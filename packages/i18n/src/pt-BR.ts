@@ -14227,6 +14227,11 @@ export const ptBR = {
     text: "Conecte o WhatsApp de um celular e os agentes que você permitir enviam mensagens desse número, para pessoas ou para os grupos dele, cada uma aprovada por uma pessoa, a não ser que o agente nunca pergunte, e leem o que os grupos dizem. A conexão é como a do WhatsApp Web, e os termos do WhatsApp valem para esse número.",
     off: "Nenhum celular conectado ainda.",
     connect: "Conectar um celular",
+    add: "Adicionar conta",
+    name: "Nome",
+    nameHint: "Os agentes usam esse nome para escolher qual conta envia ou lê.",
+    rename: "Renomear",
+    renameTitle: "Renomear conta",
     starting: "Pegando um código com o WhatsApp…",
     scanTitle: "Escaneie este código com o celular",
     scanSteps: "No celular, abra o WhatsApp e vá em Configurações › Dispositivos conectados › Conectar dispositivo.",
@@ -14245,7 +14250,7 @@ export const ptBR = {
     },
     remove: {
       title: "Desconectar o WhatsApp?",
-      text: "Este espaço de trabalho sai dos dispositivos conectados do celular. Os agentes não enviam mensagens de WhatsApp até um celular ser conectado de novo.",
+      text: "Este espaço de trabalho sai dos dispositivos conectados do celular. Os agentes não enviam nem leem por esta conta até o celular dela ser conectado de novo.",
     },
   },
   githubApp: {
@@ -16755,6 +16760,11 @@ export const ptBR = {
       stageFull: "Uma etapa tem no máximo {{max}} colunas. Exclua uma das colunas dela antes.",
       deleteForbidden: "Só quem criou esta tarefa ou um administrador pode excluir.",
       audienceEmpty: "Escolha quem vê.",
+    },
+    whatsapp: {
+      labelTaken: "Já existe uma conta de WhatsApp com esse nome.",
+      labelInvalid: "O nome precisa ter de 1 a 40 letras.",
+      tooMany: "Este espaço de trabalho já tem todas as contas de WhatsApp que pode conectar.",
     },
     connector: {
       labelTaken: "Já existe um conector com esse nome.",

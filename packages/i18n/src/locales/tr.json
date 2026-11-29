@@ -13550,6 +13550,11 @@
     "text": "Bir telefonun WhatsApp'ını bağlayın, izin verdiğiniz ajanlar o numaradan kişilere veya gruplarına mesaj gönderir (ajan hiç sormayacak şekilde ayarlanmadıysa her biri bir kişinin onayıyla) ve gruplarında söylenenleri okur. WhatsApp Web gibi bağlanır ve o numara için WhatsApp'ın koşulları geçerlidir.",
     "off": "Henüz bağlı telefon yok.",
     "connect": "Telefon bağla",
+    "add": "Hesap ekle",
+    "name": "Ad",
+    "nameHint": "Ajanlar hangi hesabın göndereceğini veya okuyacağını bu adla seçer.",
+    "rename": "Yeniden adlandır",
+    "renameTitle": "Hesabı yeniden adlandır",
     "starting": "WhatsApp’tan kod alınıyor…",
     "scanTitle": "Bu kodu telefonla tarayın",
     "scanSteps": "Telefonda WhatsApp’ı açın, ardından Ayarlar › Bağlı cihazlar › Cihaz bağla.",
@@ -13568,7 +13573,7 @@
     },
     "remove": {
       "title": "WhatsApp bağlantısı kaldırılsın mı?",
-      "text": "Bu çalışma alanı telefonun bağlı cihazlarından çıkar. Yeniden bir telefon bağlanana kadar ajanlar WhatsApp mesajı gönderemez."
+      "text": "Bu çalışma alanı telefonun bağlı cihazlarından çıkar. Telefonu yeniden bağlanana kadar ajanlar bu hesapla gönderemez ve okuyamaz."
     }
   },
   "githubApp": {
@@ -16260,6 +16265,11 @@
       "stageFull": "Bir aşama en fazla {{max}} sütun alır. Önce sütunlarından birini silin.",
       "deleteForbidden": "Bu görevi yalnızca oluşturan kişi veya bir yönetici silebilir.",
       "audienceEmpty": "Kimlerin göreceğini seçin."
+    },
+    "whatsapp": {
+      "labelTaken": "Bu ad başka bir WhatsApp hesabında zaten var.",
+      "labelInvalid": "Ad 1 ile 40 karakter arasında olmalı.",
+      "tooMany": "Bu çalışma alanında bağlanabilecek kadar WhatsApp hesabı zaten var."
     },
     "connector": {
       "labelTaken": "Bu ad başka bir bağlayıcıda zaten var.",

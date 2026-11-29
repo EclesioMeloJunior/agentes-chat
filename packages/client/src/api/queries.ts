@@ -250,6 +250,8 @@ import type {
   UnreadEvent,
   WebhookProvider,
   WebhookSetup,
+  WhatsAppAccount,
+  WhatsAppStatus,
   WifiPairing,
   WikiBulkFailed,
   WikiBulkTarget,
@@ -3326,8 +3328,8 @@ export const useMailProviders = (orgId: string, enabled = true) => {
 
 /** The organization's mailboxes (no passwords), with the agents that use each. */
 /**
- * The workspace's WhatsApp number (ADR 0262): read every 2 s while a QR waits to be scanned or the session starts, every
- * 15 s while it reconnects, else only when asked.
+ * The workspace's WhatsApp accounts (ADR 0262): read every 2 s while any of them waits for its QR to be scanned or
+ * starts, every 15 s while one reconnects, else only when asked.
  */
 export const useWhatsApp = (orgId: string, enabled = true) => {
   const api = useApi();
@@ -3336,8 +3338,9 @@ export const useWhatsApp = (orgId: string, enabled = true) => {
     queryFn: () => api.whatsapp.status(orgId),
     enabled,
     refetchInterval: (query) => {
-      const state = query.state.data?.state;
-      return state === "qr" || state === "starting" ? 2_000 : state === "closed" ? 15_000 : false;
+      const states = (query.state.data?.accounts ?? []).map((account) => account.state);
+      if (states.some((state) => state === "qr" || state === "starting")) return 2_000;
+      return states.includes("closed") ? 15_000 : false;
     },
   });
 };
@@ -3345,13 +3348,30 @@ export const useWhatsApp = (orgId: string, enabled = true) => {
 export function useWhatsAppActions(orgId: string) {
   const api = useApi();
   const qc = useQueryClient();
+  /** The account the server answered with, into the list at once: its QR shows without waiting for the next read. */
+  const put = (account: WhatsAppAccount) => {
+    qc.setQueryData<WhatsAppStatus>(keys.whatsapp(orgId), (now) =>
+      now
+        ? {
+            ...now,
+            accounts: now.accounts.some((a) => a.id === account.id)
+              ? now.accounts.map((a) => (a.id === account.id ? account : a))
+              : [...now.accounts, account],
+          }
+        : now,
+    );
+    return qc.invalidateQueries({ queryKey: keys.whatsapp(orgId) });
+  };
   return {
-    connect: useMutation({
-      mutationFn: () => api.whatsapp.connect(orgId),
-      onSuccess: (status) => qc.setQueryData(keys.whatsapp(orgId), status),
+    add: useMutation({ mutationFn: (label: string) => api.whatsapp.add(orgId, label), onSuccess: put }),
+    connect: useMutation({ mutationFn: (accountId: string) => api.whatsapp.connect(orgId, accountId), onSuccess: put }),
+    rename: useMutation({
+      mutationFn: (input: { accountId: string; label: string }) =>
+        api.whatsapp.rename(orgId, input.accountId, input.label),
+      onSuccess: put,
     }),
-    disconnect: useMutation({
-      mutationFn: () => api.whatsapp.disconnect(orgId),
+    remove: useMutation({
+      mutationFn: (accountId: string) => api.whatsapp.remove(orgId, accountId),
       onSuccess: () => qc.invalidateQueries({ queryKey: keys.whatsapp(orgId) }),
     }),
   };

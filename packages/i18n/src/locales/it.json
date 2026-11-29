@@ -14157,6 +14157,11 @@
     "text": "Collega il WhatsApp di un telefono e gli agenti che autorizzi inviano messaggi dal suo numero, a persone o ai suoi gruppi, ciascuno approvato da una persona, a meno che l'agente non chieda mai, e leggono cosa dicono i suoi gruppi. Si collega come WhatsApp Web, e a quel numero si applicano i termini di WhatsApp.",
     "off": "Nessun telefono collegato per ora.",
     "connect": "Collega un telefono",
+    "add": "Aggiungi account",
+    "name": "Nome",
+    "nameHint": "Gli agenti usano questo nome per scegliere quale account invia o legge.",
+    "rename": "Rinomina",
+    "renameTitle": "Rinomina account",
     "starting": "Richiesta di un codice a WhatsApp…",
     "scanTitle": "Scansiona questo codice con il telefono",
     "scanSteps": "Sul telefono, apri WhatsApp e poi Impostazioni › Dispositivi collegati › Collega un dispositivo.",
@@ -14175,7 +14180,7 @@
     },
     "remove": {
       "title": "Scollegare WhatsApp?",
-      "text": "Questo spazio di lavoro esce dai dispositivi collegati del telefono. Gli agenti non possono inviare messaggi WhatsApp finché non si collega di nuovo un telefono."
+      "text": "Questo spazio di lavoro esce dai dispositivi collegati del telefono. Gli agenti non possono inviare né leggere con questo account finché il suo telefono non viene collegato di nuovo."
     }
   },
   "githubApp": {
@@ -16916,6 +16921,11 @@
       "stageFull": "Una fase ha al massimo {{max}} colonne. Elimina prima una delle sue colonne.",
       "deleteForbidden": "Solo chi ha creato questa attività o un amministratore può eliminarla.",
       "audienceEmpty": "Scegli chi lo vede."
+    },
+    "whatsapp": {
+      "labelTaken": "Un altro account WhatsApp ha già questo nome.",
+      "labelInvalid": "Il nome deve avere da 1 a 40 caratteri.",
+      "tooMany": "Questo spazio di lavoro ha già tutti gli account WhatsApp che può collegare."
     },
     "connector": {
       "labelTaken": "Un altro connettore ha già questo nome.",

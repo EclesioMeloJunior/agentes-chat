@@ -13120,6 +13120,11 @@
     "text": "Tautkan WhatsApp sebuah ponsel dan agen yang Anda izinkan mengirim pesan dari nomornya, ke orang atau grupnya, masing-masing disetujui seseorang kecuali agen tidak pernah bertanya, serta membaca apa yang dikatakan grupnya. Penautannya seperti WhatsApp Web, dan ketentuan WhatsApp berlaku untuk nomor itu.",
     "off": "Belum ada ponsel yang ditautkan.",
     "connect": "Tautkan ponsel",
+    "add": "Tambah akun",
+    "name": "Nama",
+    "nameHint": "Agen memakai nama ini untuk memilih akun mana yang mengirim atau membaca.",
+    "rename": "Ganti nama",
+    "renameTitle": "Ganti nama akun",
     "starting": "Mengambil kode dari WhatsApp…",
     "scanTitle": "Pindai kode ini dengan ponsel",
     "scanSteps": "Di ponsel, buka WhatsApp, lalu Setelan › Perangkat tertaut › Tautkan perangkat.",
@@ -13138,7 +13143,7 @@
     },
     "remove": {
       "title": "Putuskan tautan WhatsApp?",
-      "text": "Ruang kerja ini keluar dari perangkat tertaut ponsel. Agen tidak bisa mengirim pesan WhatsApp sampai ponsel ditautkan lagi."
+      "text": "Ruang kerja ini keluar dari perangkat tertaut ponsel. Agen tidak bisa mengirim atau membaca dengan akun ini sampai ponselnya ditautkan lagi."
     }
   },
   "githubApp": {
@@ -15783,6 +15788,11 @@
       "stageFull": "Satu tahap paling banyak punya {{max}} kolom. Hapus dulu salah satu kolomnya.",
       "deleteForbidden": "Hanya pembuat tugas ini atau administrator yang bisa menghapusnya.",
       "audienceEmpty": "Pilih siapa yang melihat."
+    },
+    "whatsapp": {
+      "labelTaken": "Akun WhatsApp lain sudah memakai nama ini.",
+      "labelInvalid": "Nama harus terdiri dari 1 sampai 40 karakter.",
+      "tooMany": "Ruang kerja ini sudah punya akun WhatsApp sebanyak yang bisa ditautkan."
     },
     "connector": {
       "labelTaken": "Konektor lain sudah memakai nama ini.",

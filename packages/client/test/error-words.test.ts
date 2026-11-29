@@ -472,6 +472,9 @@ const PLAIN_LINE = new Set([
   // Only the landing page's partner form meets these, and it words them itself.
   "invalid_name",
   "invalid_whatsapp",
+  // The WhatsApp card shows nothing on a server without the service, so only an API client can ask it to link,
+  // rename or unlink an account there.
+  "whatsapp.unavailable",
   // A phone that follows its computer's rule shows the computer's, with no control of its own; only the installer
   // meets a bad connect code.
   "device.follows_host",

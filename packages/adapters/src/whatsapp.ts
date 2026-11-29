@@ -1,7 +1,8 @@
 /**
  * WhatsApp for agents (ADR 0262) behind one interface: the core asks a service of its own (deploy/whatsapp, on
- * zapo-js) about a workspace's session, its QR, a send (to a number or a group), its groups, what a group said lately
- * and a logout. Each workspace is one session, named by its id. Off unless `WHATSAPP_URL` is set.
+ * zapo-js) about a session, its QR, a send (to a number or a group), its groups, what a group said lately and a logout. A session
+ * is one linked phone, named by its account's id (`whatsapp_accounts`, ADR 0262's addendum on several accounts): a
+ * workspace may have several. Off unless `WHATSAPP_URL` is set.
  */
 
 export type WhatsAppState = "off" | "starting" | "qr" | "open" | "closed";
@@ -17,7 +18,7 @@ export interface WhatsAppSession {
   reason: string | null;
 }
 
-/** A group the workspace's phone is in. */
+/** A group a linked phone is in. */
 export interface WhatsAppGroup {
   /** Its address (`120363…@g.us`, `WHATSAPP_GROUP_ID`). */
   id: string;
@@ -64,25 +65,26 @@ export interface WhatsAppSent {
 }
 
 export interface WhatsAppGateway {
-  session(orgId: string): Promise<WhatsAppSession>;
+  /** `sessionId`: the account's id, the session's name in the service. */
+  session(sessionId: string): Promise<WhatsAppSession>;
   /** Starts pairing (a QR follows) or resumes a paired session. */
-  start(orgId: string): Promise<WhatsAppSession>;
+  start(sessionId: string): Promise<WhatsAppSession>;
   /** `to`: digits with the country code, or a group's address. With `picture`, `text` is its caption and may be empty. */
-  send(orgId: string, to: string, text: string, picture?: WhatsAppPicture): Promise<WhatsAppSent>;
-  /** The groups the workspace's phone is in. */
-  groups(orgId: string): Promise<WhatsAppGroup[]>;
+  send(sessionId: string, to: string, text: string, picture?: WhatsAppPicture): Promise<WhatsAppSent>;
+  /** The groups the session's phone is in. */
+  groups(sessionId: string): Promise<WhatsAppGroup[]>;
   /** Without `after` the latest entries, with it what came next. */
-  readGroup(orgId: string, groupId: string, after?: string | null): Promise<WhatsAppGroupRead>;
-  logout(orgId: string): Promise<void>;
+  readGroup(sessionId: string, groupId: string, after?: string | null): Promise<WhatsAppGroupRead>;
+  logout(sessionId: string): Promise<void>;
 }
 
 /** A group's address: older groups' are the creator's number and a time, newer ones' one long number. */
 export const WHATSAPP_GROUP_ID = /^[0-9]{5,30}(-[0-9]{5,15})?@g\.us$/;
 
 /**
- * `not_connected`: the workspace's phone isn't linked (or is offline). `refused`: a number or text it won't take.
+ * `not_connected`: the session's phone isn't linked (or is offline). `refused`: a number or text it won't take.
  * `rate_limited`: WhatsApp is asking the phone to slow down, for about `retryAfter` seconds. `queue_full`: the service
- * already holds as many of the workspace's sends as it takes; ask again in about `retryAfter` seconds.
+ * already holds as many of the session's sends as it takes; ask again in about `retryAfter` seconds.
  */
 export class WhatsAppError extends Error {
   constructor(
@@ -187,10 +189,10 @@ export function readSent(body: unknown): WhatsAppSent {
 export function createHttpWhatsApp(options: { url: string; apiKey?: string; fetch?: typeof fetch }): WhatsAppGateway {
   const base = options.url.replace(/\/+$/, "");
   const doFetch = options.fetch ?? fetch;
-  const call = async (method: string, orgId: string, path = "", body?: unknown, timeoutMs = TIMEOUT_MS) => {
+  const call = async (method: string, sessionId: string, path = "", body?: unknown, timeoutMs = TIMEOUT_MS) => {
     let res: Response;
     try {
-      res = await doFetch(`${base}/v1/sessions/${encodeURIComponent(orgId)}${path}`, {
+      res = await doFetch(`${base}/v1/sessions/${encodeURIComponent(sessionId)}${path}`, {
         method,
         headers: {
           ...(options.apiKey ? { authorization: `Bearer ${options.apiKey}` } : {}),
@@ -203,15 +205,11 @@ export function createHttpWhatsApp(options: { url: string; apiKey?: string; fetc
     } catch {
       throw new WhatsAppError("unavailable", "The WhatsApp service didn't answer.");
     }
-    if (res.status === 409) throw new WhatsAppError("not_connected", "WhatsApp isn't connected in this workspace.");
+    if (res.status === 409) throw new WhatsAppError("not_connected", "This WhatsApp account isn't connected.");
     if (res.status === 400) throw new WhatsAppError("refused", "WhatsApp refused that number, group or text.");
     if (res.status === 429) {
       const body = record(await res.json().catch(() => null));
-      throw new WhatsAppError(
-        "queue_full",
-        "The WhatsApp service's queue for this workspace is full.",
-        secondsOf(body),
-      );
+      throw new WhatsAppError("queue_full", "The WhatsApp service's queue for this account is full.", secondsOf(body));
     }
     if (res.status === 503) {
       const body = record(await res.json().catch(() => null));
@@ -223,83 +221,83 @@ export function createHttpWhatsApp(options: { url: string; apiKey?: string; fetc
     return res.status === 204 ? null : ((await res.json()) as unknown);
   };
   return {
-    session: async (orgId) => readSession(await call("GET", orgId)),
-    start: async (orgId) => readSession(await call("POST", orgId, "/start")),
-    send: async (orgId, to, text, picture) => {
+    session: async (sessionId) => readSession(await call("GET", sessionId)),
+    start: async (sessionId) => readSession(await call("POST", sessionId, "/start")),
+    send: async (sessionId, to, text, picture) => {
       const body = picture
         ? { to, text, image: { data: Buffer.from(picture.bytes).toString("base64"), mimetype: picture.contentType } }
         : { to, text };
       // A picture is uploaded to WhatsApp's media servers before the message goes.
-      return readSent(await call("POST", orgId, "/messages", body, picture ? PICTURE_TIMEOUT_MS : TIMEOUT_MS));
+      return readSent(await call("POST", sessionId, "/messages", body, picture ? PICTURE_TIMEOUT_MS : TIMEOUT_MS));
     },
-    groups: async (orgId) => readGroups(await call("GET", orgId, "/groups")),
-    readGroup: async (orgId, groupId, after) => {
+    groups: async (sessionId) => readGroups(await call("GET", sessionId, "/groups")),
+    readGroup: async (sessionId, groupId, after) => {
       if (!WHATSAPP_GROUP_ID.test(groupId)) throw new WhatsAppError("refused", "That is not a group's address.");
       const query = after && CURSOR.test(after) ? `?after=${encodeURIComponent(after)}` : "";
-      return readGroupRead(await call("GET", orgId, `/groups/${encodeURIComponent(groupId)}/messages${query}`));
+      return readGroupRead(await call("GET", sessionId, `/groups/${encodeURIComponent(groupId)}/messages${query}`));
     },
-    logout: async (orgId) => {
-      await call("DELETE", orgId);
+    logout: async (sessionId) => {
+      await call("DELETE", sessionId);
     },
   };
 }
 
 /**
- * For tests: a workspace is open once `link` is called; `sent` keeps what went out; `addGroup` puts its phone in a
+ * For tests: a session is open once `link` is called; `sent` keeps what went out; `addGroup` puts its phone in a
  * group and `say` has someone write there.
  */
 export function createFakeWhatsApp() {
   const linked = new Map<string, string>();
   const groupsOf = new Map<string, WhatsAppGroup[]>();
   const said = new Map<string, WhatsAppGroupEntry[]>();
-  const notLinked = () => new WhatsAppError("not_connected", "WhatsApp isn't connected in this workspace.");
+  const notLinked = () => new WhatsAppError("not_connected", "This WhatsApp account isn't connected.");
   const pairing = new Set<string>();
-  const sent: { orgId: string; to: string; text: string; picture?: WhatsAppPicture }[] = [];
-  const view = (orgId: string): WhatsAppSession => {
-    const phone = linked.get(orgId);
+  const sent: { session: string; to: string; text: string; picture?: WhatsAppPicture }[] = [];
+  const view = (sessionId: string): WhatsAppSession => {
+    const phone = linked.get(sessionId);
     if (phone) return { state: "open", qr: null, qrExpiresAt: null, phone, reason: null };
-    if (pairing.has(orgId))
+    if (pairing.has(sessionId))
       return { state: "qr", qr: "data:image/png;base64,AAAA", qrExpiresAt: null, phone: null, reason: null };
     return { state: "off", qr: null, qrExpiresAt: null, phone: null, reason: null };
   };
   const gateway: WhatsAppGateway = {
-    session: async (orgId) => view(orgId),
-    start: async (orgId) => {
-      if (!linked.has(orgId)) pairing.add(orgId);
-      return view(orgId);
+    session: async (sessionId) => view(sessionId),
+    start: async (sessionId) => {
+      if (!linked.has(sessionId)) pairing.add(sessionId);
+      return view(sessionId);
     },
-    send: async (orgId, to, text, picture) => {
-      if (!linked.has(orgId)) throw new WhatsAppError("not_connected", "WhatsApp isn't connected in this workspace.");
-      sent.push(picture ? { orgId, to, text, picture } : { orgId, to, text });
+    send: async (sessionId, to, text, picture) => {
+      if (!linked.has(sessionId)) throw notLinked();
+      sent.push(picture ? { session: sessionId, to, text, picture } : { session: sessionId, to, text });
       return { id: `wa-${sent.length}` };
     },
-    groups: async (orgId) => {
-      if (!linked.has(orgId)) throw notLinked();
-      return groupsOf.get(orgId) ?? [];
+    groups: async (sessionId) => {
+      if (!linked.has(sessionId)) throw notLinked();
+      return groupsOf.get(sessionId) ?? [];
     },
-    readGroup: async (orgId, groupId, after) => {
-      if (!linked.has(orgId)) throw notLinked();
-      const all = said.get(`${orgId} ${groupId}`) ?? [];
+    readGroup: async (sessionId, groupId, after) => {
+      if (!linked.has(sessionId)) throw notLinked();
+      const all = said.get(`${sessionId} ${groupId}`) ?? [];
       const from = after ? Number(after.split(".")[1] ?? 0) : Math.max(0, all.length - 50);
       return { entries: all.slice(from), cursor: `fa.${all.length}`, more: false, since: "2026-01-01T00:00:00.000Z" };
     },
-    logout: async (orgId) => {
-      linked.delete(orgId);
-      pairing.delete(orgId);
+    logout: async (sessionId) => {
+      linked.delete(sessionId);
+      pairing.delete(sessionId);
     },
   };
   return {
     gateway,
     sent,
-    link: (orgId: string, phone = "5511999999999") => {
-      pairing.delete(orgId);
-      linked.set(orgId, phone);
+    link: (sessionId: string, phone = "5511999999999") => {
+      pairing.delete(sessionId);
+      linked.set(sessionId, phone);
     },
-    addGroup: (orgId: string, group: WhatsAppGroup) => {
-      groupsOf.set(orgId, [...(groupsOf.get(orgId) ?? []), group]);
+    addGroup: (sessionId: string, group: WhatsAppGroup) => {
+      groupsOf.set(sessionId, [...(groupsOf.get(sessionId) ?? []), group]);
     },
-    say: (orgId: string, groupId: string, entry: Partial<WhatsAppGroupEntry> & { text: string }) => {
-      const key = `${orgId} ${groupId}`;
+    say: (sessionId: string, groupId: string, entry: Partial<WhatsAppGroupEntry> & { text: string }) => {
+      const key = `${sessionId} ${groupId}`;
       said.set(key, [
         ...(said.get(key) ?? []),
         { kind: "message", at: "2026-11-27T12:00:00.000Z", from: { name: null, phone: null }, fromMe: false, ...entry },

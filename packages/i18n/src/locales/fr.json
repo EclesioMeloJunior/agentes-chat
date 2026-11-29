@@ -14128,6 +14128,11 @@
     "text": "Associez le WhatsApp d'un téléphone et les agents que vous autorisez envoient des messages depuis son numéro, à des personnes ou à ses groupes, chacun approuvé par une personne, sauf si l'agent ne demande jamais, et lisent ce que disent ses groupes. L'association se fait comme pour WhatsApp Web, et les conditions de WhatsApp s'appliquent à ce numéro.",
     "off": "Aucun téléphone associé pour l’instant.",
     "connect": "Associer un téléphone",
+    "add": "Ajouter un compte",
+    "name": "Nom",
+    "nameHint": "Les agents utilisent ce nom pour choisir quel compte envoie ou lit.",
+    "rename": "Renommer",
+    "renameTitle": "Renommer le compte",
     "starting": "Demande d’un code à WhatsApp…",
     "scanTitle": "Scannez ce code avec le téléphone",
     "scanSteps": "Sur le téléphone, ouvrez WhatsApp, puis Paramètres › Appareils connectés › Connecter un appareil.",
@@ -14146,7 +14151,7 @@
     },
     "remove": {
       "title": "Dissocier WhatsApp ?",
-      "text": "Cet espace de travail quitte les appareils connectés du téléphone. Les agents ne peuvent plus envoyer de messages WhatsApp tant qu’aucun téléphone n’est associé à nouveau."
+      "text": "Cet espace de travail quitte les appareils connectés du téléphone. Les agents ne peuvent plus envoyer ni lire avec ce compte tant que son téléphone n’est pas associé à nouveau."
     }
   },
   "githubApp": {
@@ -16891,6 +16896,11 @@
       "stageFull": "Une étape contient au plus {{max}} colonnes. Supprimez d'abord une de ses colonnes.",
       "deleteForbidden": "Seule la personne qui a créé cette tâche ou un administrateur peut la supprimer.",
       "audienceEmpty": "Choisissez qui le voit."
+    },
+    "whatsapp": {
+      "labelTaken": "Un autre compte WhatsApp porte déjà ce nom.",
+      "labelInvalid": "Le nom doit compter de 1 à 40 caractères.",
+      "tooMany": "Cet espace de travail a déjà autant de comptes WhatsApp qu’il peut en associer."
     },
     "connector": {
       "labelTaken": "Un autre connecteur porte déjà ce nom.",

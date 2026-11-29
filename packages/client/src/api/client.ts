@@ -380,6 +380,7 @@ import type {
   WaitingList,
   WebhookProvider,
   WebhookSetup,
+  WhatsAppAccount,
   WhatsAppStatus,
   WifiIphones,
   WifiPairing,
@@ -2300,12 +2301,16 @@ export interface ApiClient {
     agent(orgId: string, agentId: string): Promise<AgentMailbox[]>;
     setAgent(orgId: string, agentId: string, accountId: string, input: AgentMailboxInput): Promise<AgentMailbox>;
   };
-  /** The workspace's WhatsApp number for agents (ADR 0262): who manages connectors links it by a QR. */
+  /** The workspace's WhatsApp accounts for agents (ADR 0262): who manages connectors links each by a QR. */
   whatsapp: {
     status(orgId: string): Promise<WhatsAppStatus>;
-    /** Starts linking (the QR follows on the next reads) or reconnects a linked number. */
-    connect(orgId: string): Promise<WhatsAppStatus>;
-    disconnect(orgId: string): Promise<void>;
+    /** Adds an account by its name and starts linking its phone (the QR follows on the next reads). */
+    add(orgId: string, label: string): Promise<WhatsAppAccount>;
+    /** Starts linking an account again (the QR follows on the next reads) or reconnects a linked one. */
+    connect(orgId: string, accountId: string): Promise<WhatsAppAccount>;
+    rename(orgId: string, accountId: string, label: string): Promise<WhatsAppAccount>;
+    /** Unlinks one account; the others stay. */
+    remove(orgId: string, accountId: string): Promise<void>;
   };
   /** People's Postgres databases for agents (ADR 0039): read-only queries. */
   databases: {

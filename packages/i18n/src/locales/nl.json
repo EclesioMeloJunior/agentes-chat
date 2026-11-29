@@ -13689,6 +13689,11 @@
     "text": "Koppel de WhatsApp van een telefoon en de agents die je toestaat sturen berichten vanaf dat nummer, naar mensen of naar de groepen ervan, elk goedgekeurd door een persoon, tenzij de agent nooit vraagt, en lezen wat de groepen zeggen. Het koppelen gaat zoals bij WhatsApp Web, en de voorwaarden van WhatsApp gelden voor dat nummer.",
     "off": "Nog geen telefoon gekoppeld.",
     "connect": "Telefoon koppelen",
+    "add": "Account toevoegen",
+    "name": "Naam",
+    "nameHint": "Agents kiezen met deze naam welk account stuurt of leest.",
+    "rename": "Naam wijzigen",
+    "renameTitle": "Accountnaam wijzigen",
     "starting": "Code ophalen bij WhatsApp…",
     "scanTitle": "Scan deze code met de telefoon",
     "scanSteps": "Open op de telefoon WhatsApp en dan Instellingen › Gekoppelde apparaten › Apparaat koppelen.",
@@ -13707,7 +13712,7 @@
     },
     "remove": {
       "title": "WhatsApp ontkoppelen?",
-      "text": "Deze workspace verlaat de gekoppelde apparaten van de telefoon. Agents kunnen geen WhatsApp-berichten sturen tot er weer een telefoon gekoppeld is."
+      "text": "Deze workspace verlaat de gekoppelde apparaten van de telefoon. Agents kunnen met dit account niet sturen of lezen tot de telefoon weer gekoppeld is."
     }
   },
   "githubApp": {
@@ -16399,6 +16404,11 @@
       "stageFull": "Een fase heeft hoogstens {{max}} kolommen. Verwijder eerst een van de kolommen.",
       "deleteForbidden": "Alleen wie deze taak heeft gemaakt of een beheerder kan hem verwijderen.",
       "audienceEmpty": "Kies wie het ziet."
+    },
+    "whatsapp": {
+      "labelTaken": "Een ander WhatsApp-account heeft deze naam al.",
+      "labelInvalid": "De naam moet 1 tot 40 tekens hebben.",
+      "tooMany": "Deze workspace heeft al zoveel WhatsApp-accounts als hij kan koppelen."
     },
     "connector": {
       "labelTaken": "Een andere connector heeft deze naam al.",

@@ -14232,6 +14232,13 @@ export const en = {
     text: "Link a phone's WhatsApp and the agents you allow can send messages from its number, to people or its groups, each one approved by a person unless the agent never asks, and read what its groups say. It links the way WhatsApp Web does, and WhatsApp's terms apply to that number.",
     off: "No phone linked yet.",
     connect: "Link a phone",
+    /** The button that links one more phone beside the ones already linked. */
+    add: "Add account",
+    /** The label of the field with the name a person gives a linked phone, such as "Offers" or "Support". */
+    name: "Name",
+    nameHint: "Agents use this name to choose which account sends or reads.",
+    rename: "Rename",
+    renameTitle: "Rename account",
     starting: "Getting a code from WhatsApp…",
     scanTitle: "Scan this code with the phone",
     scanSteps: "On the phone, open WhatsApp, then Settings › Linked devices › Link a device.",
@@ -14250,7 +14257,7 @@ export const en = {
     },
     remove: {
       title: "Unlink WhatsApp?",
-      text: "This workspace leaves the phone's linked devices. Agents can't send WhatsApp messages until a phone is linked again.",
+      text: "This workspace leaves the phone's linked devices. Agents can't send or read with this account until its phone is linked again.",
     },
   },
   githubApp: {
@@ -16804,6 +16811,11 @@ export const en = {
       stageFull: "A stage holds at most {{max}} columns. Delete one of its columns first.",
       deleteForbidden: "Only who created this task or an administrator can delete it.",
       audienceEmpty: "Choose who sees it.",
+    },
+    whatsapp: {
+      labelTaken: "Another WhatsApp account already has this name.",
+      labelInvalid: "The name needs 1 to 40 characters.",
+      tooMany: "This workspace already has as many WhatsApp accounts as it can link.",
     },
     connector: {
       labelTaken: "Another connector already has this name.",

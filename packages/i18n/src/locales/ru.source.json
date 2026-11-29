@@ -33264,6 +33264,21 @@
   "whatsApp.connect": {
     "value": "Link a phone"
   },
+  "whatsApp.add": {
+    "value": "Add account"
+  },
+  "whatsApp.name": {
+    "value": "Name"
+  },
+  "whatsApp.nameHint": {
+    "value": "Agents use this name to choose which account sends or reads."
+  },
+  "whatsApp.rename": {
+    "value": "Rename"
+  },
+  "whatsApp.renameTitle": {
+    "value": "Rename account"
+  },
   "whatsApp.starting": {
     "value": "Getting a code from WhatsApp…"
   },
@@ -33310,7 +33325,7 @@
     "value": "Unlink WhatsApp?"
   },
   "whatsApp.remove.text": {
-    "value": "This workspace leaves the phone's linked devices. Agents can't send WhatsApp messages until a phone is linked again."
+    "value": "This workspace leaves the phone's linked devices. Agents can't send or read with this account until its phone is linked again."
   },
   "githubApp.title": {
     "value": "GitHub repositories"
@@ -40044,6 +40059,15 @@
   },
   "errors.issue.audienceEmpty": {
     "value": "Choose who sees it."
+  },
+  "errors.whatsapp.labelTaken": {
+    "value": "Another WhatsApp account already has this name."
+  },
+  "errors.whatsapp.labelInvalid": {
+    "value": "The name needs 1 to 40 characters."
+  },
+  "errors.whatsapp.tooMany": {
+    "value": "This workspace already has as many WhatsApp accounts as it can link."
   },
   "errors.connector.labelTaken": {
     "value": "Another connector already has this name."

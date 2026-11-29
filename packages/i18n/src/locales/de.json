@@ -13618,6 +13618,11 @@
     "text": "Verknüpfe das WhatsApp eines Telefons, und die Agenten, die du zulässt, senden Nachrichten von seiner Nummer, an Personen oder seine Gruppen, jede von einer Person freigegeben, außer der Agent fragt nie, und lesen, was seine Gruppen sagen. Die Verknüpfung funktioniert wie bei WhatsApp Web, und für diese Nummer gelten die Bedingungen von WhatsApp.",
     "off": "Noch kein Telefon verknüpft.",
     "connect": "Telefon verknüpfen",
+    "add": "Konto hinzufügen",
+    "name": "Kontoname",
+    "nameHint": "Agenten wählen mit diesem Namen, welches Konto sendet oder liest.",
+    "rename": "Umbenennen",
+    "renameTitle": "Konto umbenennen",
     "starting": "Code von WhatsApp wird abgerufen…",
     "scanTitle": "Scanne diesen Code mit dem Telefon",
     "scanSteps": "Öffne auf dem Telefon WhatsApp, dann Einstellungen › Verknüpfte Geräte › Gerät hinzufügen.",
@@ -13636,7 +13641,7 @@
     },
     "remove": {
       "title": "WhatsApp-Verknüpfung aufheben?",
-      "text": "Dieser Workspace verlässt die verknüpften Geräte des Telefons. Agenten können keine WhatsApp-Nachrichten senden, bis wieder ein Telefon verknüpft ist."
+      "text": "Dieser Workspace verlässt die verknüpften Geräte des Telefons. Agenten können mit diesem Konto weder senden noch lesen, bis sein Telefon wieder verknüpft ist."
     }
   },
   "githubApp": {
@@ -16332,6 +16337,11 @@
       "stageFull": "Eine Phase hat höchstens {{max}} Spalten. Lösch zuerst eine ihrer Spalten.",
       "deleteForbidden": "Nur wer diese Aufgabe erstellt hat oder ein Administrator kann sie löschen.",
       "audienceEmpty": "Wähle, wer es sieht."
+    },
+    "whatsapp": {
+      "labelTaken": "Ein anderes WhatsApp-Konto hat schon diesen Namen.",
+      "labelInvalid": "Der Name braucht 1 bis 40 Zeichen.",
+      "tooMany": "Dieser Workspace hat schon so viele WhatsApp-Konten, wie er verknüpfen kann."
     },
     "connector": {
       "labelTaken": "Ein anderer Konnektor hat schon diesen Namen.",

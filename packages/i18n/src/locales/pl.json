@@ -14656,6 +14656,11 @@
     "text": "Połącz WhatsApp z telefonu, a agenci, którym pozwolisz, wysyłają wiadomości z jego numeru, do osób lub do jego grup, każdą zatwierdzoną przez osobę, chyba że agent nigdy nie pyta, i czytają, co piszą jego grupy. Łączy się tak jak WhatsApp Web, a do tego numeru stosuje się warunki WhatsApp.",
     "off": "Nie połączono jeszcze żadnego telefonu.",
     "connect": "Połącz telefon",
+    "add": "Dodaj konto",
+    "name": "Nazwa",
+    "nameHint": "Agenci wybierają po tej nazwie, które konto wysyła lub czyta.",
+    "rename": "Zmień nazwę",
+    "renameTitle": "Zmień nazwę konta",
     "starting": "Pobieranie kodu z WhatsApp…",
     "scanTitle": "Zeskanuj ten kod telefonem",
     "scanSteps": "Na telefonie otwórz WhatsApp, a potem Ustawienia › Połączone urządzenia › Połącz urządzenie.",
@@ -14674,7 +14679,7 @@
     },
     "remove": {
       "title": "Rozłączyć WhatsApp?",
-      "text": "Ta przestrzeń robocza zniknie z połączonych urządzeń telefonu. Agenci nie mogą wysyłać wiadomości WhatsApp, dopóki telefon nie zostanie połączony ponownie."
+      "text": "Ta przestrzeń robocza zniknie z połączonych urządzeń telefonu. Agenci nie mogą wysyłać ani czytać przez to konto, dopóki jego telefon nie zostanie połączony ponownie."
     }
   },
   "githubApp": {
@@ -17468,6 +17473,11 @@
       "stageFull": "Etap mieści najwyżej {{max}} kolumn. Najpierw usuń jedną z jego kolumn.",
       "deleteForbidden": "Tylko osoba, która utworzyła to zadanie, lub administrator może je usunąć.",
       "audienceEmpty": "Wybierz, kto to widzi."
+    },
+    "whatsapp": {
+      "labelTaken": "Inne konto WhatsApp ma już tę nazwę.",
+      "labelInvalid": "Nazwa musi mieć od 1 do 40 znaków.",
+      "tooMany": "Ta przestrzeń robocza ma już tyle kont WhatsApp, ile może połączyć."
     },
     "connector": {
       "labelTaken": "Inny konektor ma już tę nazwę.",

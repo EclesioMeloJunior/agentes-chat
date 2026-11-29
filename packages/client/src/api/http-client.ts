@@ -277,6 +277,7 @@ import type {
   UsageReport,
   WaitingList,
   WebhookSetup,
+  WhatsAppAccount,
   WhatsAppStatus,
   WifiIphones,
   WifiPairing,
@@ -418,8 +419,12 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
     },
     whatsapp: {
       status: (orgId) => request<WhatsAppStatus>(`${org(orgId)}/whatsapp`),
-      connect: (orgId) => request<WhatsAppStatus>(`${org(orgId)}/whatsapp/connect`, { method: "POST" }),
-      disconnect: (orgId) => request<void>(`${org(orgId)}/whatsapp`, { method: "DELETE" }),
+      add: (orgId, label) => request<WhatsAppAccount>(`${org(orgId)}/whatsapp/accounts`, { json: { label } }),
+      connect: (orgId, accountId) =>
+        request<WhatsAppAccount>(`${org(orgId)}/whatsapp/accounts/${accountId}/connect`, { method: "POST" }),
+      rename: (orgId, accountId, label) =>
+        request<WhatsAppAccount>(`${org(orgId)}/whatsapp/accounts/${accountId}`, { method: "PATCH", json: { label } }),
+      remove: (orgId, accountId) => request<void>(`${org(orgId)}/whatsapp/accounts/${accountId}`, { method: "DELETE" }),
     },
     mail: {
       providers: (orgId) => request<MailProviders>(`${org(orgId)}/mail/providers`),

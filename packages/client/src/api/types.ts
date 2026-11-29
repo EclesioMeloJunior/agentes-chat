@@ -8513,11 +8513,22 @@ export interface MailPreset {
 }
 
 /**
- * `GET …/whatsapp` (ADR 0262): the workspace's WhatsApp number, for who manages connectors. `available` false: this
- * server has no WhatsApp service.
+ * `GET …/whatsapp` (ADR 0262, several accounts): the workspace's WhatsApp accounts, for who manages connectors.
+ * `available` false: this server has no WhatsApp service.
  */
 export interface WhatsAppStatus {
   available: boolean;
+  /** How many accounts a workspace may link. */
+  max: number;
+  /** Oldest first. */
+  accounts: WhatsAppAccount[];
+}
+
+/** One linked phone of a workspace: its name and where its session stands. */
+export interface WhatsAppAccount {
+  id: string;
+  /** The name people gave it: what an agent gives as `account`. */
+  label: string;
   /** `qr`: waiting for the QR to be scanned; `closed`: linked but offline, reconnecting. */
   state: "off" | "starting" | "qr" | "open" | "closed";
   /** While `qr`: a PNG data URL. */

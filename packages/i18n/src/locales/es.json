@@ -14054,6 +14054,11 @@
     "text": "Vincula el WhatsApp de un teléfono y los agentes que permitas envían mensajes desde su número, a personas o a sus grupos, cada uno aprobado por una persona, salvo que el agente nunca pregunte, y leen lo que dicen sus grupos. Se vincula como WhatsApp Web, y los términos de WhatsApp se aplican a ese número.",
     "off": "Todavía no hay ningún teléfono vinculado.",
     "connect": "Vincular un teléfono",
+    "add": "Añadir cuenta",
+    "name": "Nombre",
+    "nameHint": "Los agentes usan este nombre para elegir qué cuenta envía o lee.",
+    "rename": "Renombrar",
+    "renameTitle": "Renombrar cuenta",
     "starting": "Pidiendo un código a WhatsApp…",
     "scanTitle": "Escanea este código con el teléfono",
     "scanSteps": "En el teléfono, abre WhatsApp y luego Ajustes › Dispositivos vinculados › Vincular un dispositivo.",
@@ -14072,7 +14077,7 @@
     },
     "remove": {
       "title": "¿Desvincular WhatsApp?",
-      "text": "Este espacio de trabajo sale de los dispositivos vinculados del teléfono. Los agentes no pueden enviar mensajes de WhatsApp hasta que se vincule un teléfono de nuevo."
+      "text": "Este espacio de trabajo sale de los dispositivos vinculados del teléfono. Los agentes no pueden enviar ni leer con esta cuenta hasta que su teléfono se vincule de nuevo."
     }
   },
   "githubApp": {
@@ -16817,6 +16822,11 @@
       "stageFull": "Una etapa tiene como máximo {{max}} columnas. Elimina una de sus columnas antes.",
       "deleteForbidden": "Solo quien creó esta tarea o un administrador puede eliminarla.",
       "audienceEmpty": "Elige quién lo ve."
+    },
+    "whatsapp": {
+      "labelTaken": "Otra cuenta de WhatsApp ya tiene este nombre.",
+      "labelInvalid": "El nombre necesita de 1 a 40 caracteres.",
+      "tooMany": "Este espacio de trabajo ya tiene todas las cuentas de WhatsApp que puede vincular."
     },
     "connector": {
       "labelTaken": "Otro conector ya tiene este nombre.",

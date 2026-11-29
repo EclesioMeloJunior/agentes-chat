@@ -108,6 +108,7 @@ import type {
   TeamTemplate,
   UnreadTask,
   UsageQueue,
+  WhatsAppAccount,
   WhatsAppStatus,
   WorkspaceLimits,
 } from "@agenteschat/client";
@@ -293,7 +294,7 @@ export interface FakeState {
    * installable. `uninstallRefused`: GitHub doesn't confirm a removal's uninstall.
    */
   githubApp?: GitHubAppInfo & { uninstallRefused?: boolean };
-  /** The workspace's WhatsApp number (ADR 0262); unset = the server has no WhatsApp service. */
+  /** The workspace's WhatsApp accounts (ADR 0262); unset = the server has no WhatsApp service. */
   whatsApp?: WhatsAppStatus;
   githubAccess?: { orgs: string[] | null; manageUrl: string | null };
   /** The workspace's Composio calls this month (default: none counted, no cap). */
@@ -4719,18 +4720,52 @@ export function createFakeApi(state: FakeState = seedState(), options: { seed?: 
     artifacts,
     ...createMockPlanning(ctx, (method, ...args) => state.calls.push({ method, args })),
     whatsapp: {
-      status: async () =>
-        state.whatsApp ?? { available: false, state: "off", qr: null, qrExpiresAt: null, phone: null, reason: null },
-      connect: async (orgId) => {
-        state.calls.push({ method: "whatsapp.connect", args: [orgId] });
+      status: async () => state.whatsApp ?? { available: false, max: 5, accounts: [] },
+      add: async (orgId, label) => {
+        state.calls.push({ method: "whatsapp.add", args: [orgId, label] });
         const now = state.whatsApp;
         if (!now) throw new ApiError(404, "not_found", "Not found");
-        if (now.state !== "open") state.whatsApp = { ...now, state: "qr", qr: "data:image/png;base64,iVBORw0KGgo=" };
-        return state.whatsApp ?? now;
+        if (now.accounts.some((a) => a.label.toLowerCase() === label.trim().toLowerCase()))
+          throw new ApiError(409, "whatsapp.label_taken", "Another WhatsApp account of this workspace has that name.");
+        const account: WhatsAppAccount = {
+          id: `00000000-0000-4000-8000-${String(now.accounts.length + 1).padStart(12, "0")}`,
+          label: label.trim(),
+          state: "qr",
+          qr: "data:image/png;base64,iVBORw0KGgo=",
+          qrExpiresAt: null,
+          phone: null,
+          reason: null,
+        };
+        state.whatsApp = { ...now, accounts: [...now.accounts, account] };
+        return account;
       },
-      disconnect: async (orgId) => {
-        state.calls.push({ method: "whatsapp.disconnect", args: [orgId] });
-        if (state.whatsApp) state.whatsApp = { ...state.whatsApp, state: "off", qr: null, phone: null };
+      connect: async (orgId, accountId) => {
+        state.calls.push({ method: "whatsapp.connect", args: [orgId, accountId] });
+        const found = state.whatsApp?.accounts.find((a) => a.id === accountId);
+        if (!state.whatsApp || !found) throw new ApiError(404, "not_found", "Not found");
+        const next: WhatsAppAccount =
+          found.state === "open" ? found : { ...found, state: "qr", qr: "data:image/png;base64,iVBORw0KGgo=" };
+        state.whatsApp = {
+          ...state.whatsApp,
+          accounts: state.whatsApp.accounts.map((a) => (a.id === accountId ? next : a)),
+        };
+        return next;
+      },
+      rename: async (orgId, accountId, label) => {
+        state.calls.push({ method: "whatsapp.rename", args: [orgId, accountId, label] });
+        const found = state.whatsApp?.accounts.find((a) => a.id === accountId);
+        if (!state.whatsApp || !found) throw new ApiError(404, "not_found", "Not found");
+        const next = { ...found, label: label.trim() };
+        state.whatsApp = {
+          ...state.whatsApp,
+          accounts: state.whatsApp.accounts.map((a) => (a.id === accountId ? next : a)),
+        };
+        return next;
+      },
+      remove: async (orgId, accountId) => {
+        state.calls.push({ method: "whatsapp.remove", args: [orgId, accountId] });
+        if (state.whatsApp)
+          state.whatsApp = { ...state.whatsApp, accounts: state.whatsApp.accounts.filter((a) => a.id !== accountId) };
       },
     },
     mail: mail.client,

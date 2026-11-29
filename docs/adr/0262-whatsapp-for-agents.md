@@ -6,8 +6,9 @@
 - Code: the service `deploy/whatsapp/` (`src/http.ts`, `src/sessions.ts`, `src/main.ts`, its `Dockerfile` and
   `NOTICE`), the compose file's `whatsapp` profile; adapter `packages/adapters/src/whatsapp.ts`
   (`WhatsAppGateway`, `createHttpWhatsApp`, `createFakeWhatsApp`); engine `packages/engine/src/whatsapp.ts`
-  (`whatsAppStatus`, `connectWhatsApp`, `disconnectWhatsApp`, `createWhatsAppToolSource`); routes
-  `apps/server/src/routes/app/whatsapp.ts`; web `apps/web/src/components/WhatsAppCard.tsx` in Settings › Connectors
+  (`whatsAppStatus`, `addWhatsAppAccount`, `connectWhatsAppAccount`, `renameWhatsAppAccount`,
+  `removeWhatsAppAccount`, `createWhatsAppToolSource`), table `whatsapp_accounts`; routes
+  `apps/server/src/routes/app/whatsapp.ts`; web `apps/web/src/components/WhatsAppPanel.tsx` in Settings › Connectors
 
 ## Context
 
@@ -113,3 +114,32 @@ bulk sender. An agent on a routine, or several at once, could ask the service fo
 4. **Group lists.** The same refusal on the list of groups (which every send and read asks first) keeps the last list
    10 minutes, uses it while WhatsApp refuses and asks again after 1, 5, 15 and 30 minutes; without one, the service
    answers 503 `rate_limited`, which the agent reads as a reason to wait, not as the service being down.
+
+## Addendum of 2026-11-29: several accounts
+
+One phone per workspace made a team choose: the number that posts offers could not also be the one that watches
+another group. A workspace now links up to 5 phones (`WHATSAPP_ACCOUNTS_MAX`), each an account with a name.
+
+1. **The service stays as it is.** It already kept one session per name, each with its own socket, queue, pacing,
+   holds and memory of groups. Only the name changes: it was the workspace's id, it is now the account's id.
+2. **Accounts.** `whatsapp_accounts` (`org_id`, `label`, who added it) holds one row per linked phone. Its id is the
+   session's name in the service. The label is the person's, 1 to 40 characters, once per workspace whatever its
+   case and accents (`label_key`).
+3. **A phone linked before this stays linked.** Its session is named by the workspace's id and no migration can ask
+   the service about it, so the server adopts it the first time it looks: a workspace with no row whose id is its
+   own asks the service for that session and, if it exists, writes the row with that same id and the label
+   "WhatsApp". Nothing is paired again and the person may rename it. A new account gets a random id.
+4. **Agents choose by name.** `send_whatsapp` and `read_whatsapp` take an optional `account`, the label. With one
+   account it is never needed and the tools read as before. With several, `read_whatsapp` lists each account's
+   groups under its name, a group given by name is looked for in every account and used when only one is in it, and
+   anything else (a number, a group two accounts are in) is refused with the accounts' names so the agent asks
+   again with one. An account the service can't list right now is named as not listed, never a reason to fail the
+   others.
+5. **Screens and routes.** `GET …/whatsapp` answers the accounts with each one's state, `POST …/whatsapp/accounts`
+   adds one by its name and starts its QR, `POST …/accounts/{id}/connect` links it again, `PATCH` renames it and
+   `DELETE` logs that phone out and forgets the account, the others untouched. The audit log records each
+   (`whatsapp.connect_started`, `whatsapp.renamed`, `whatsapp.disconnected`) with the account's name. Settings ›
+   Connectors lists the accounts, each with Rename and Unlink, and "Add account" asks the name before its QR.
+
+Not decided here: which agents may use which account. Every agent with the WhatsApp scopes uses any of the
+workspace's accounts.

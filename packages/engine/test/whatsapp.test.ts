@@ -4,20 +4,26 @@ import { eq, schema } from "@agenteschat/db";
 import { fakeImagePng } from "@agenteschat/providers/testing";
 import {
   ALL_TOOLS,
+  addWhatsAppAccount,
   BUILTIN_SCOPES,
-  connectWhatsApp,
+  ConflictError,
+  connectWhatsAppAccount,
   createFileArtifact,
   createToolGateway,
   createWhatsAppToolSource,
   DEFAULT_AGENT_SCOPES,
-  disconnectWhatsApp,
   ForbiddenError,
   grantKey,
   grantScopes,
   NOT_IN_ALL,
+  NotFoundError,
   postPersonMessage,
+  removeWhatsAppAccount,
+  renameWhatsAppAccount,
   type ToolContext,
   toolAccess,
+  ValidationError,
+  WHATSAPP_ACCOUNTS_MAX,
   WHATSAPP_READ_SCOPE,
   WHATSAPP_SCOPE,
   whatsAppNumber,
@@ -65,40 +71,148 @@ async function runIn(fx: Fixture): Promise<ToolContext> {
 
 const audits = (action: string) => f.db.select().from(schema.auditLog).where(eq(schema.auditLog.action, action));
 
-describe("the workspace's number", () => {
-  test("off and unavailable without the service; linked by its QR, unlinked, both in the audit log", async () => {
+describe("the workspace's accounts", () => {
+  test("unavailable without the service; an account is linked by its QR and unlinked, both in the audit log", async () => {
     f = await setup();
-    expect(await whatsAppStatus(f.db, null, f.owner.id, f.org.id)).toMatchObject({ available: false, state: "off" });
+    expect(await whatsAppStatus(f.db, null, f.owner.id, f.org.id)).toEqual({
+      available: false,
+      max: WHATSAPP_ACCOUNTS_MAX,
+      accounts: [],
+    });
 
     const wa = createFakeWhatsApp();
     expect(await whatsAppStatus(f.db, wa.gateway, f.owner.id, f.org.id)).toMatchObject({
       available: true,
-      state: "off",
-      qr: null,
+      accounts: [],
     });
-    const pairing = await connectWhatsApp(f.db, wa.gateway, f.owner.id, f.org.id);
-    expect(pairing).toMatchObject({ available: true, state: "qr" });
+    const pairing = await addWhatsAppAccount(f.db, wa.gateway, f.owner.id, f.org.id, { label: "  Ofertas  " });
+    expect(pairing).toMatchObject({ label: "Ofertas", state: "qr" });
     expect(pairing.qr).toStartWith("data:image/png;base64,");
+    // A new account's session has a name of its own, never the workspace's id.
+    expect(pairing.id).not.toBe(f.org.id);
     expect(await audits("whatsapp.connect_started")).toHaveLength(1);
 
-    wa.link(f.org.id, "5511988887777");
-    expect(await whatsAppStatus(f.db, wa.gateway, f.owner.id, f.org.id)).toMatchObject({
+    wa.link(pairing.id, "5511988887777");
+    expect((await whatsAppStatus(f.db, wa.gateway, f.owner.id, f.org.id)).accounts).toMatchObject([
+      { id: pairing.id, label: "Ofertas", state: "open", phone: "5511988887777" },
+    ]);
+    expect(await connectWhatsAppAccount(f.db, wa.gateway, f.owner.id, f.org.id, pairing.id)).toMatchObject({
       state: "open",
-      phone: "5511988887777",
     });
 
-    await disconnectWhatsApp(f.db, wa.gateway, f.owner.id, f.org.id);
-    expect(await whatsAppStatus(f.db, wa.gateway, f.owner.id, f.org.id)).toMatchObject({ state: "off", phone: null });
+    await removeWhatsAppAccount(f.db, wa.gateway, f.owner.id, f.org.id, pairing.id);
+    expect((await whatsAppStatus(f.db, wa.gateway, f.owner.id, f.org.id)).accounts).toEqual([]);
     expect(await audits("whatsapp.disconnected")).toHaveLength(1);
   });
 
-  test("only who manages connectors sees it or links it", async () => {
+  test("the phone linked before accounts had rows stays paired: its session is named by the workspace", async () => {
+    f = await setup();
+    const wa = createFakeWhatsApp();
+    wa.link(f.org.id, "5511988887777");
+    const view = await whatsAppStatus(f.db, wa.gateway, f.owner.id, f.org.id);
+    expect(view.accounts).toMatchObject([{ id: f.org.id, label: "WhatsApp", state: "open", phone: "5511988887777" }]);
+    // Read twice, one row.
+    await whatsAppStatus(f.db, wa.gateway, f.owner.id, f.org.id);
+    expect(await f.db.select().from(schema.whatsappAccounts)).toHaveLength(1);
+
+    // A second phone beside it: the first is untouched.
+    const second = await addWhatsAppAccount(f.db, wa.gateway, f.owner.id, f.org.id, { label: "Monitor" });
+    wa.link(second.id, "5511977776666");
+    const both = await whatsAppStatus(f.db, wa.gateway, f.owner.id, f.org.id);
+    expect(both.accounts.map((a) => [a.label, a.phone, a.state])).toEqual([
+      ["WhatsApp", "5511988887777", "open"],
+      ["Monitor", "5511977776666", "open"],
+    ]);
+    await removeWhatsAppAccount(f.db, wa.gateway, f.owner.id, f.org.id, second.id);
+    expect((await whatsAppStatus(f.db, wa.gateway, f.owner.id, f.org.id)).accounts).toMatchObject([
+      { id: f.org.id, state: "open" },
+    ]);
+  });
+
+  test("an old session the service resumed after another account was added still gets its row", async () => {
+    f = await setup();
+    const wa = createFakeWhatsApp();
+    const first = await addWhatsAppAccount(f.db, wa.gateway, f.owner.id, f.org.id, { label: "WhatsApp" });
+    wa.link(f.org.id);
+    const view = await whatsAppStatus(f.db, wa.gateway, f.owner.id, f.org.id);
+    expect(view.accounts.map((a) => [a.id, a.label])).toEqual([
+      [first.id, "WhatsApp"],
+      [f.org.id, "WhatsApp 2"],
+    ]);
+  });
+
+  test("names: one line, each once per workspace, renamed without touching the phone; a limit of accounts", async () => {
+    f = await setup();
+    const wa = createFakeWhatsApp();
+    const add = (label: unknown) => addWhatsAppAccount(f.db, wa.gateway, f.owner.id, f.org.id, { label });
+    const ofertas = await add("Ofertas");
+    await expect(add("  OFERTAS ")).rejects.toMatchObject({ code: "whatsapp.label_taken" });
+    await expect(add("   ")).rejects.toBeInstanceOf(ValidationError);
+    await expect(add("x".repeat(41))).rejects.toMatchObject({ code: "whatsapp.label_invalid" });
+    const suporte = await add("Suporte");
+    wa.link(suporte.id, "5511977776666");
+
+    const rename = (id: string, label: string) =>
+      renameWhatsAppAccount(f.db, wa.gateway, f.owner.id, f.org.id, id, { label });
+    await expect(rename(suporte.id, "ofertas")).rejects.toBeInstanceOf(ConflictError);
+    expect(await rename(suporte.id, "Monitor\nde grupos")).toMatchObject({
+      label: "Monitor de grupos",
+      state: "open",
+      phone: "5511977776666",
+    });
+    // Its own name in another case is a rename, not a clash.
+    expect(await rename(ofertas.id, "OFERTAS")).toMatchObject({ label: "OFERTAS" });
+    expect(await audits("whatsapp.renamed")).toHaveLength(2);
+
+    for (let n = 3; n <= WHATSAPP_ACCOUNTS_MAX; n++) await add(`Conta ${n}`);
+    await expect(add("Mais uma")).rejects.toMatchObject({ code: "whatsapp.too_many_accounts" });
+  });
+
+  test("an account that never got a session leaves no row; another workspace's account is not found", async () => {
+    f = await setup();
+    const wa = createFakeWhatsApp();
+    const start = wa.gateway.start;
+    wa.gateway.start = async () => {
+      throw new WhatsAppError("unavailable", "down");
+    };
+    await expect(
+      addWhatsAppAccount(f.db, wa.gateway, f.owner.id, f.org.id, { label: "Ofertas" }),
+    ).rejects.toBeInstanceOf(WhatsAppError);
+    expect(await f.db.select().from(schema.whatsappAccounts)).toHaveLength(0);
+    wa.gateway.start = start;
+
+    const other = await setup();
+    try {
+      const theirs = await addWhatsAppAccount(other.db, wa.gateway, other.owner.id, other.org.id, { label: "Deles" });
+      await expect(removeWhatsAppAccount(f.db, wa.gateway, f.owner.id, f.org.id, theirs.id)).rejects.toBeInstanceOf(
+        NotFoundError,
+      );
+      await expect(connectWhatsAppAccount(f.db, wa.gateway, f.owner.id, f.org.id, "not-an-id")).rejects.toBeInstanceOf(
+        NotFoundError,
+      );
+    } finally {
+      await other.close();
+    }
+  });
+
+  test("only who manages connectors sees them or changes them", async () => {
     f = await setup();
     const wa = createFakeWhatsApp();
     const member = await addMember(f.db, f.org.id, "member");
+    const id = crypto.randomUUID();
     await expect(whatsAppStatus(f.db, wa.gateway, member.id, f.org.id)).rejects.toBeInstanceOf(ForbiddenError);
-    await expect(connectWhatsApp(f.db, wa.gateway, member.id, f.org.id)).rejects.toBeInstanceOf(ForbiddenError);
-    await expect(disconnectWhatsApp(f.db, wa.gateway, member.id, f.org.id)).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(
+      addWhatsAppAccount(f.db, wa.gateway, member.id, f.org.id, { label: "Ofertas" }),
+    ).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(connectWhatsAppAccount(f.db, wa.gateway, member.id, f.org.id, id)).rejects.toBeInstanceOf(
+      ForbiddenError,
+    );
+    await expect(
+      renameWhatsAppAccount(f.db, wa.gateway, member.id, f.org.id, id, { label: "x" }),
+    ).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(removeWhatsAppAccount(f.db, wa.gateway, member.id, f.org.id, id)).rejects.toBeInstanceOf(
+      ForbiddenError,
+    );
   });
 
   test("what the service says is kept to its shapes: a QR only as a PNG data URL, while it waits", () => {
@@ -165,7 +279,7 @@ describe("send_whatsapp", () => {
       content: "Sent the message on WhatsApp to +5511988887777.",
       data: { to: "5511988887777" },
     });
-    expect(wa.sent).toEqual([{ orgId: f.org.id, to: "5511988887777", text: "O pedido 123 saiu hoje." }]);
+    expect(wa.sent).toEqual([{ session: f.org.id, to: "5511988887777", text: "O pedido 123 saiu hoje." }]);
   });
 
   test("a bad number is refused before anyone is asked, and an unlinked workspace says how to link it", async () => {
@@ -361,7 +475,12 @@ describe("send_whatsapp with a picture", () => {
       data: { group: CASA.id, picture: true },
     });
     expect(wa.sent).toEqual([
-      { orgId: f.org.id, to: CASA.id, text: "Casa nova no garimpo", picture: { bytes: png, contentType: "image/png" } },
+      {
+        session: f.org.id,
+        to: CASA.id,
+        text: "Casa nova no garimpo",
+        picture: { bytes: png, contentType: "image/png" },
+      },
     ]);
 
     // A picture needs no words.
@@ -393,5 +512,126 @@ describe("send_whatsapp with a picture", () => {
     const out = await noDrive?.execute({ to, image: png.id, text: "oi" }, ctx);
     expect(out).toMatchObject({ isError: true });
     expect(wa.sent).toEqual([]);
+  });
+});
+
+// Several accounts (ADR 0262, addendum on several accounts): the old phone, its session named by the workspace, and
+// a second one with a session of its own.
+const PROMO = { id: "120363111111111111@g.us", name: "Promoções da Semana", size: 2300, adminsOnly: true };
+
+async function twoAccounts() {
+  const { wa, ctx, send, read } = await grouped();
+  // The first read gives the old phone its row, as "WhatsApp".
+  await whatsAppStatus(f.db, wa.gateway, f.owner.id, f.org.id);
+  const monitor = await addWhatsAppAccount(f.db, wa.gateway, f.owner.id, f.org.id, { label: "Monitor" });
+  wa.link(monitor.id, "5511977776666");
+  wa.addGroup(monitor.id, PROMO);
+  return { wa, ctx, send, read, monitor };
+}
+
+describe("several accounts", () => {
+  test("a group only one account is in needs no account; the reply and the data say which one sent", async () => {
+    const { wa, ctx, send, monitor } = await twoAccounts();
+    expect(await send.checkCall({ group: "promocoes da semana", text: "oi" }, ctx)).toEqual({ ok: true });
+    const out = await send.execute({ group: "promocoes da semana", text: "oi" }, ctx);
+    expect(out).toMatchObject({
+      content: 'Sent the message on WhatsApp to the group "Promoções da Semana" from the account "Monitor".',
+      data: { group: PROMO.id, account: "Monitor" },
+    });
+    await send.execute({ group: "Garimpei Casa", text: "Bom dia" }, ctx);
+    expect(wa.sent.map((m) => [m.session, m.to])).toEqual([
+      [monitor.id, PROMO.id],
+      [f.org.id, CASA.id],
+    ]);
+  });
+
+  test("a number needs the account named; a name no account has is refused before anyone is asked", async () => {
+    const { wa, ctx, send, monitor } = await twoAccounts();
+    const to = "+5511988887777";
+    const unnamed = await send.checkCall({ to, text: "oi" }, ctx);
+    expect(unnamed).toMatchObject({ ok: false });
+    if (!unnamed.ok) expect(unnamed.message).toContain('"WhatsApp", "Monitor"');
+    expect(await send.execute({ to, text: "oi" }, ctx)).toMatchObject({
+      isError: true,
+      data: { error: "account_needed" },
+    });
+    const wrong = await send.checkCall({ to, text: "oi", account: "Vendas" }, ctx);
+    expect(wrong).toMatchObject({ ok: false });
+    if (!wrong.ok) expect(wrong.message).toContain('no WhatsApp account called "Vendas"');
+    expect(wa.sent).toEqual([]);
+
+    expect(await send.checkCall({ to, text: "oi", account: "monitor" }, ctx)).toEqual({ ok: true });
+    expect(send.describe?.({ to, text: "oi", account: "Monitor" }).title).toBe(
+      'Send a WhatsApp message to +5511988887777 from the account "Monitor"',
+    );
+    const out = await send.execute({ to, text: "oi", account: "MONITOR" }, ctx);
+    expect(out).toMatchObject({
+      content: 'Sent the message on WhatsApp to +5511988887777 from the account "Monitor".',
+      data: { to: "5511988887777", account: "Monitor" },
+    });
+    expect(wa.sent).toEqual([{ session: monitor.id, to: "5511988887777", text: "oi" }]);
+  });
+
+  test("a group two accounts are in asks which; a group of another account is not the named account's", async () => {
+    const { wa, ctx, send, read, monitor } = await twoAccounts();
+    wa.addGroup(monitor.id, CASA);
+    const both = await send.checkCall({ group: "Garimpei Casa", text: "oi" }, ctx);
+    expect(both).toMatchObject({ ok: false });
+    if (!both.ok) expect(both.message).toContain("say which one with `account`");
+    expect(await read.execute({ group: CASA.id }, ctx)).toMatchObject({
+      isError: true,
+      data: { error: "account_needed" },
+    });
+    await send.execute({ group: "Garimpei Casa", text: "oi", account: "Monitor" }, ctx);
+    expect(wa.sent).toEqual([{ session: monitor.id, to: CASA.id, text: "oi" }]);
+
+    const notTheirs = await send.execute({ group: "Obra", text: "oi", account: "Monitor" }, ctx);
+    expect(notTheirs).toMatchObject({ isError: true, data: { error: "unknown_group" } });
+    expect(notTheirs.content).toContain('The WhatsApp account "Monitor" is in no group called "Obra"');
+    expect(wa.sent).toHaveLength(1);
+  });
+
+  test("read_whatsapp lists each account's groups under its name, and a read says whose group it is", async () => {
+    const { wa, ctx, read, monitor } = await twoAccounts();
+    const list = await read.execute({}, ctx);
+    expect(list.isError).toBeFalsy();
+    expect(list.content).toContain("The workspace's 2 WhatsApp accounts are in 3 groups");
+    const casa = list.content.indexOf("Garimpei Casa");
+    const promo = list.content.indexOf("Promoções da Semana");
+    expect(list.content.indexOf('Account "WhatsApp":')).toBeLessThan(casa);
+    expect(list.content.indexOf('Account "Monitor":')).toBeGreaterThan(casa);
+    expect(list.content.indexOf('Account "Monitor":')).toBeLessThan(promo);
+    expect(list.data).toMatchObject({
+      groups: [
+        { id: CASA.id, account: "WhatsApp" },
+        { id: OBRA.id, account: "WhatsApp" },
+        { id: PROMO.id, account: "Monitor" },
+      ],
+    });
+
+    const one = await read.execute({ account: "Monitor" }, ctx);
+    expect(one.content).toContain('The WhatsApp account "Monitor" is in 1 group.');
+    expect(one.content).not.toContain("Obra");
+
+    wa.say(monitor.id, PROMO.id, { from: { name: "Loja", phone: null }, text: "Sofá por R$ 899" });
+    const got = await read.execute({ group: "Promoções da Semana" }, ctx);
+    expect(got.data).toMatchObject({ group: PROMO.id, account: "Monitor", count: 1 });
+    expect(got.content).toContain('1 entries in "Promoções da Semana" (account "Monitor")');
+    expect(got.content).toContain("Loja: Sofá por R$ 899");
+  });
+
+  test("one account offline doesn't hide the other's groups, and a send through it names it", async () => {
+    const { wa, ctx, send, read, monitor } = await twoAccounts();
+    await wa.gateway.logout(f.org.id);
+    const list = await read.execute({}, ctx);
+    expect(list.isError).toBeFalsy();
+    expect(list.content).toContain("Promoções da Semana");
+    expect(list.content).toContain('Not listed right now (offline, or told to slow down): "WhatsApp".');
+    await send.execute({ group: PROMO.id, text: "oi" }, ctx);
+    expect(wa.sent).toEqual([{ session: monitor.id, to: PROMO.id, text: "oi" }]);
+
+    const out = await send.execute({ to: "+5511988887777", text: "oi", account: "WhatsApp" }, ctx);
+    expect(out).toMatchObject({ isError: true, data: { error: "not_connected" } });
+    expect(out.content).toContain('The WhatsApp account "WhatsApp" isn\'t connected right now');
   });
 });
