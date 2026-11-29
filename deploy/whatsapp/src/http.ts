@@ -6,6 +6,7 @@
 import { timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { GroupRead } from "./inbox.ts";
+import type { Outbox } from "./outbox.ts";
 
 /** Where a session stands: `off` none started, `starting` connecting, `qr` waiting for a scan, `open`, `closed`. */
 export type SessionState = "off" | "starting" | "qr" | "open" | "closed";
@@ -42,7 +43,10 @@ export interface Sessions {
    * unless the session is open.
    */
   send(id: string, to: string, text: string, picture?: Picture): Promise<{ id: string }>;
-  /** The groups the linked phone is in. Throws `NotConnectedError` unless the session is open. */
+  /**
+   * The groups the linked phone is in. Throws `NotConnectedError` unless the session is open, and `RateLimitedError`
+   * while WhatsApp refuses to list them and no earlier list is kept.
+   */
   groups(id: string): Promise<GroupView[]>;
   /** What a group said lately (`inbox.ts`). Throws `NotConnectedError` when the session was never started. */
   readGroup(id: string, group: string, after: string | null, limit: number): Promise<GroupRead>;
@@ -62,6 +66,35 @@ export class NotConnectedError extends Error {
     this.name = "NotConnectedError";
   }
 }
+
+/** WhatsApp refused for now (its 429, `rate-overlimit`); `retryAt` is when the service asks it again. */
+export class RateLimitedError extends Error {
+  // A plain field: Node strips types only, and a constructor's parameter property needs a compiler.
+  readonly retryAt: number;
+  constructor(retryAt: number) {
+    super("rate limited");
+    this.name = "RateLimitedError";
+    this.retryAt = retryAt;
+  }
+}
+
+/** A session's send queue is full (`outbox.ts`): the app is told to stop asking for `retryAfter` seconds. */
+export class QueueFullError extends Error {
+  readonly retryAfter: number;
+  constructor(retryAfter: number) {
+    super("queue full");
+    this.name = "QueueFullError";
+    this.retryAfter = retryAfter;
+  }
+}
+
+/** Whether WhatsApp refused a query for asking too often: zapo says so in the message (`… (429: rate-overlimit)`). */
+export const isRateLimit = (error: unknown) =>
+  error instanceof RateLimitedError || (error instanceof Error && /\b429\b|rate-overlimit/i.test(error.message));
+
+/** An error for the log: its class and message, every digit masked, since a library's message may carry a number. */
+export const errorLine = (error: unknown) =>
+  error instanceof Error ? `${error.name}: ${error.message.replace(/[0-9]/g, "#").slice(0, 200)}` : "unknown";
 
 /** A workspace's id, or any name of the same shape: never a path. */
 export const SESSION_ID = /^[A-Za-z0-9-]{1,64}$/;
@@ -124,8 +157,11 @@ async function readJson(req: IncomingMessage): Promise<unknown> {
   return JSON.parse(Buffer.concat(chunks).toString("utf8") || "null");
 }
 
-/** The request handler: `apiKey` empty = no token asked (a network only the app reaches). */
-export function createHandler(sessions: Sessions, apiKey: string) {
+/**
+ * The request handler: `apiKey` empty = no token asked (a network only the app reaches). Sends go through `outbox`,
+ * which paces them per session.
+ */
+export function createHandler(sessions: Sessions, apiKey: string, outbox: Outbox) {
   return async (req: IncomingMessage, res: ServerResponse) => {
     try {
       const url = new URL(req.url ?? "/", "http://sidecar");
@@ -135,7 +171,7 @@ export function createHandler(sessions: Sessions, apiKey: string) {
         if (!auth.startsWith("Bearer ") || !sameKey(auth.slice(7), apiKey))
           return reply(res, 401, { error: "unauthorized" });
       }
-      const m = /^\/v1\/sessions\/([^/]+)(\/start|\/messages|\/groups|\/groups\/([^/]+)\/messages)?$/.exec(
+      const m = /^\/v1\/sessions\/([^/]+)(\/start|\/messages|\/outbox|\/groups|\/groups\/([^/]+)\/messages)?$/.exec(
         url.pathname,
       );
       if (!m) return reply(res, 404, { error: "not_found" });
@@ -147,10 +183,12 @@ export function createHandler(sessions: Sessions, apiKey: string) {
 
       if (action === "" && req.method === "GET") return reply(res, 200, sessions.view(id));
       if (action === "" && req.method === "DELETE") {
+        outbox.drop(id);
         await sessions.logout(id);
         return reply(res, 204);
       }
       if (action === "/start" && req.method === "POST") return reply(res, 200, await sessions.start(id));
+      if (action === "/outbox" && req.method === "GET") return reply(res, 200, outbox.status(id));
       if (action === "/messages" && req.method === "POST") {
         let body: unknown;
         try {
@@ -168,9 +206,17 @@ export function createHandler(sessions: Sessions, apiKey: string) {
         if (typeof words !== "string" || words.length > TEXT_MAX || (!picture && words.trim() === ""))
           return reply(res, 400, { error: "invalid_text" });
         try {
-          return reply(res, 200, await sessions.send(id, target, words, picture ?? undefined));
+          const outcome = await outbox.send(id, target, words, picture ?? undefined);
+          if (outcome.status === "sent") return reply(res, 200, { id: outcome.id });
+          // Still waiting its turn (`outbox.ts`): it leaves on its own, so the app must not ask again.
+          const { status: _, ...queued } = outcome;
+          return reply(res, 202, { queued: true, ...queued });
         } catch (error) {
           if (error instanceof NotConnectedError) return reply(res, 409, { error: "not_connected" });
+          if (error instanceof QueueFullError) {
+            res.setHeader("retry-after", String(error.retryAfter));
+            return reply(res, 429, { error: "queue_full", retryAfter: error.retryAfter });
+          }
           throw error;
         }
       }
@@ -195,9 +241,16 @@ export function createHandler(sessions: Sessions, apiKey: string) {
       }
       return reply(res, 405, { error: "method_not_allowed" });
     } catch (error) {
-      // The error's class only: a library's message may carry a number.
-      console.error("whatsapp sidecar: request failed", error instanceof Error ? error.name : "unknown");
-      if (!res.headersSent) reply(res, 502, { error: "failed" });
+      console.error("whatsapp sidecar: request failed", errorLine(error));
+      if (res.headersSent) return;
+      if (isRateLimit(error)) {
+        // WhatsApp is asking the phone to slow down: the app says so instead of "didn't answer".
+        const wait =
+          error instanceof RateLimitedError ? Math.max(1, Math.ceil((error.retryAt - Date.now()) / 1000)) : 60;
+        res.setHeader("retry-after", String(wait));
+        return reply(res, 503, { error: "rate_limited", retryAfter: wait });
+      }
+      reply(res, 502, { error: "failed" });
     }
   };
 }

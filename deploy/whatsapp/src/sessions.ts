@@ -10,9 +10,12 @@ import { createSqliteStore } from "@zapo-js/store-sqlite";
 import QRCode from "qrcode";
 import { ConsoleLogger, createStore, WaClient } from "zapo-js";
 import {
+  errorLine,
   GROUP_ID,
   type GroupView,
+  isRateLimit,
   NotConnectedError,
+  RateLimitedError,
   type SessionState,
   type Sessions,
   type SessionView,
@@ -21,8 +24,13 @@ import { createGroupInbox, phoneOf, textOf } from "./inbox.ts";
 
 /** The pauses between reconnections of a paired session, the last one repeated. */
 const RECONNECT_MS = [2_000, 5_000, 15_000, 60_000, 300_000];
-/** How long a session's list of groups is reused before WhatsApp is asked again. */
-const GROUPS_TTL_MS = 60_000;
+/**
+ * How long a session's list of groups is reused before WhatsApp is asked again. Every send and read lists them first,
+ * and WhatsApp answers 429 (`rate-overlimit`) to a phone that asks every minute.
+ */
+const GROUPS_TTL_MS = 10 * 60_000;
+/** After WhatsApp refuses the list, the pauses before it is asked again, the last one repeated; the last list stands meanwhile. */
+const GROUPS_BACKOFF_MS = [60_000, 5 * 60_000, 15 * 60_000, 30 * 60_000];
 
 interface Entry {
   client: WaClient;
@@ -37,7 +45,11 @@ interface Entry {
   timer: ReturnType<typeof setTimeout> | null;
   /** Set when the service closes it (a logout, a stop): no reconnection. */
   closing: boolean;
+  /** The last list WhatsApp gave; `at` 0 when a group changed since, so the next read asks again. */
   groups: { at: number; list: GroupView[] } | null;
+  /** Refusals of the list in a row, and when WhatsApp may be asked again. */
+  groupsRefused: number;
+  groupsRetryAt: number;
 }
 
 /** `5511999999999:12@s.whatsapp.net` → `5511999999999`. */
@@ -100,7 +112,7 @@ export async function createZapoSessions(dataDir: string): Promise<Sessions & { 
     e.client.connect().catch((error: unknown) => {
       e.state = "closed";
       e.reason = "connect_failed";
-      console.error("whatsapp sidecar: connect failed", error instanceof Error ? error.name : "unknown");
+      console.error("whatsapp sidecar: connect failed", errorLine(error));
       if (e.paired) retry(id, e);
     });
   };
@@ -145,6 +157,8 @@ export async function createZapoSessions(dataDir: string): Promise<Sessions & { 
       timer: null,
       closing: false,
       groups: null,
+      groupsRefused: 0,
+      groupsRetryAt: 0,
     };
     client.on("message", (event) => {
       const group = event.key?.remoteJid;
@@ -178,7 +192,8 @@ export async function createZapoSessions(dataDir: string): Promise<Sessions & { 
     client.on("group", (event) => {
       const group = event.groupJid;
       if (!group || !GROUP_ID.test(group) || (event.action !== "add" && event.action !== "remove")) return;
-      e.groups = null;
+      // Asked again on the next read, but kept for when WhatsApp refuses.
+      if (e.groups) e.groups.at = 0;
       for (const person of event.participants ?? [])
         inbox.add(id, group, {
           kind: event.action === "add" ? "joined" : "left",
@@ -255,8 +270,24 @@ export async function createZapoSessions(dataDir: string): Promise<Sessions & { 
     async groups(id) {
       const e = entries.get(id);
       if (e?.state !== "open") throw new NotConnectedError();
-      if (e.groups && Date.now() - e.groups.at < GROUPS_TTL_MS) return e.groups.list;
-      const all = await e.client.group.queryAllGroups();
+      const now = Date.now();
+      if (e.groups && now - e.groups.at < GROUPS_TTL_MS) return e.groups.list;
+      if (now < e.groupsRetryAt) {
+        if (e.groups) return e.groups.list;
+        throw new RateLimitedError(e.groupsRetryAt);
+      }
+      let all: Awaited<ReturnType<WaClient["group"]["queryAllGroups"]>>;
+      try {
+        all = await e.client.group.queryAllGroups();
+      } catch (error) {
+        e.groupsRetryAt = now + (GROUPS_BACKOFF_MS[Math.min(e.groupsRefused, GROUPS_BACKOFF_MS.length - 1)] ?? 0);
+        e.groupsRefused++;
+        console.error("whatsapp sidecar: groups query failed", errorLine(error));
+        if (e.groups) return e.groups.list;
+        throw isRateLimit(error) ? new RateLimitedError(e.groupsRetryAt) : error;
+      }
+      e.groupsRefused = 0;
+      e.groupsRetryAt = 0;
       const list = all
         .filter((g) => GROUP_ID.test(g.jid) && !g.isParentGroup)
         .map((g) => ({

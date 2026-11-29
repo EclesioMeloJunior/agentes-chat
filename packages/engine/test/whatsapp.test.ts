@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { createFakeWhatsApp, readSession } from "@agenteschat/adapters";
+import { createFakeWhatsApp, readSession, WhatsAppError } from "@agenteschat/adapters";
 import { eq, schema } from "@agenteschat/db";
 import { fakeImagePng } from "@agenteschat/providers/testing";
 import {
@@ -289,6 +289,46 @@ describe("read_whatsapp", () => {
     const [, unlinked] = await createWhatsAppToolSource({ whatsapp: wa.gateway }).tools(ctx);
     const out = await unlinked?.execute({}, ctx);
     expect(out).toMatchObject({ isError: true, data: { error: "not_connected" } });
+  });
+});
+
+describe("WhatsApp asking the phone to slow down", () => {
+  test("a send and a read say to wait, never that the service is down", async () => {
+    const { wa, ctx, send, read } = await grouped();
+    wa.gateway.groups = async () => {
+      throw new WhatsAppError("rate_limited", "WhatsApp is asking this phone to slow down.", 240);
+    };
+    for (const out of [
+      await send.execute({ group: "Garimpei Casa", text: "Bom dia" }, ctx),
+      await read.execute({}, ctx),
+    ]) {
+      expect(out).toMatchObject({ isError: true, data: { error: "rate_limited" } });
+      expect(out.content).toContain("in about 4 minutes");
+      expect(out.content).not.toContain("offline");
+    }
+    expect(wa.sent).toHaveLength(0);
+  });
+});
+
+describe("a send the service queues (pacing)", () => {
+  test("the agent hears it is on its way and not to send it again; a full queue says to stop for a while", async () => {
+    const { wa, ctx, send } = await grouped();
+    const sendAfter = new Date(Date.now() + 10 * 60_000).toISOString();
+    wa.gateway.send = async () => ({ id: "", queued: { position: 4, sendAfter, held: true } });
+    const queued = await send.execute({ group: "Garimpei Casa", text: "Bom dia" }, ctx);
+    expect(queued.isError).toBeFalsy();
+    expect(queued.content).toContain("Queued the message on WhatsApp for the group");
+    expect(queued.content).toContain("on hold");
+    expect(queued.content).toContain("in about 10 minutes");
+    expect(queued.content).toContain("Don't send it again");
+    expect(queued.data).toMatchObject({ group: CASA.id, messageId: null, queued: { position: 4, held: true } });
+
+    wa.gateway.send = async () => {
+      throw new WhatsAppError("queue_full", "full", 300);
+    };
+    const full = await send.execute({ to: "+55 11 99999-9999", text: "Bom dia" }, ctx);
+    expect(full).toMatchObject({ isError: true, data: { error: "queue_full" } });
+    expect(full.content).toContain("about 5 minutes");
   });
 });
 

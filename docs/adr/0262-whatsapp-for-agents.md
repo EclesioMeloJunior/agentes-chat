@@ -90,3 +90,26 @@ People asked agents to post a listing's photo with its description, which text a
 4. **The service's route.** `POST …/messages` takes `image: { data: base64, mimetype }` (`invalid_image` when it is
    not what it says), and its body may be up to 8 MB. The service sends it as zapo-js's `image` message, uploaded to
    WhatsApp's media servers; the app waits up to 60 s for it.
+
+## Addendum of 2026-11-29: pacing and holding sends
+
+WhatsApp answered a phone that asked too often with 429 (`rate-overlimit`), and it bans numbers that send like a
+bulk sender. An agent on a routine, or several at once, could ask the service for a burst no person would write.
+
+1. **One queue per session, in memory.** Every send goes into its workspace's queue in the service
+   (`deploy/whatsapp/src/outbox.ts`) and leaves it one at a time: 1.5 s apart, 6 s apart once more than 6 came in a
+   minute. Nothing is written to disk: a restart loses what was waiting, and a message still waiting after 6 hours is
+   dropped. A queue takes up to 500 messages or 128 MB; past that the service answers 429 `queue_full` with a
+   `retryAfter`.
+2. **Held past what reads as spam.** More than 20 asks in a minute, 150 in an hour or 10 to one chat in a minute holds
+   the session's sends for 5 minutes, then 15, 30 and 60 when it happens again within 2 hours. What was asked stays
+   queued and goes after the hold. WhatsApp's own refusal of a send holds the session the same way, the message kept
+   at the head of the queue.
+3. **What the app is told.** The request waits up to 8 s for its send: gone, it answers 200 with WhatsApp's id as
+   before; still waiting, 202 with `queued`, its place, when it should leave and whether it is `held`. The agent reads
+   that the message is on its way and not to send it again (`sentLine` in `packages/engine/src/whatsapp.ts`).
+   `GET /v1/sessions/{id}/outbox` says how many wait, until when sends are held and how many came in the last minute
+   and hour, never a number or words. A logout forgets the session's queue.
+4. **Group lists.** The same refusal on the list of groups (which every send and read asks first) keeps the last list
+   10 minutes, uses it while WhatsApp refuses and asks again after 1, 5, 15 and 30 minutes; without one, the service
+   answers 503 `rate_limited`, which the agent reads as a reason to wait, not as the service being down.

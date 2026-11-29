@@ -54,12 +54,21 @@ export interface WhatsAppPicture {
 
 export const WHATSAPP_PICTURE_MAX = 5 * 1024 * 1024;
 
+/**
+ * A send the service took (ADR 0262, addendum on pacing): gone, with WhatsApp's id, or still in the service's queue,
+ * where it leaves on its own around `sendAfter`; `held` when the number's sends are held for asking too fast.
+ */
+export interface WhatsAppSent {
+  id: string;
+  queued?: { position: number; sendAfter: string; held: boolean };
+}
+
 export interface WhatsAppGateway {
   session(orgId: string): Promise<WhatsAppSession>;
   /** Starts pairing (a QR follows) or resumes a paired session. */
   start(orgId: string): Promise<WhatsAppSession>;
   /** `to`: digits with the country code, or a group's address. With `picture`, `text` is its caption and may be empty. */
-  send(orgId: string, to: string, text: string, picture?: WhatsAppPicture): Promise<{ id: string }>;
+  send(orgId: string, to: string, text: string, picture?: WhatsAppPicture): Promise<WhatsAppSent>;
   /** The groups the workspace's phone is in. */
   groups(orgId: string): Promise<WhatsAppGroup[]>;
   /** Without `after` the latest entries, with it what came next. */
@@ -70,11 +79,16 @@ export interface WhatsAppGateway {
 /** A group's address: older groups' are the creator's number and a time, newer ones' one long number. */
 export const WHATSAPP_GROUP_ID = /^[0-9]{5,30}(-[0-9]{5,15})?@g\.us$/;
 
-/** `not_connected`: the workspace's phone isn't linked (or is offline). `refused`: a number or text it won't take. */
+/**
+ * `not_connected`: the workspace's phone isn't linked (or is offline). `refused`: a number or text it won't take.
+ * `rate_limited`: WhatsApp is asking the phone to slow down, for about `retryAfter` seconds. `queue_full`: the service
+ * already holds as many of the workspace's sends as it takes; ask again in about `retryAfter` seconds.
+ */
 export class WhatsAppError extends Error {
   constructor(
-    readonly reason: "not_connected" | "refused" | "unavailable",
+    readonly reason: "not_connected" | "refused" | "rate_limited" | "queue_full" | "unavailable",
     message: string,
+    readonly retryAfter: number | null = null,
   ) {
     super(message);
     this.name = "WhatsAppError";
@@ -152,6 +166,24 @@ export function readGroupRead(body: unknown): WhatsAppGroupRead {
   };
 }
 
+/** A `retryAfter` the service gave, in seconds, when it is one. */
+const secondsOf = (body: Record<string, unknown> | null) => {
+  const wait = body?.retryAfter;
+  return typeof wait === "number" && Number.isSafeInteger(wait) && wait > 0 ? wait : null;
+};
+
+/** What a send answered: 200 with WhatsApp's id, or 202 with its place in the service's queue. */
+export function readSent(body: unknown): WhatsAppSent {
+  const b = record(body) ?? {};
+  if (b.queued !== true) return { id: typeof b.id === "string" ? b.id.slice(0, 128) : "" };
+  const position =
+    typeof b.position === "number" && Number.isSafeInteger(b.position) && b.position > 0 ? b.position : 1;
+  return {
+    id: "",
+    queued: { position, sendAfter: isoOr(b.sendAfter, new Date().toISOString()), held: b.held === true },
+  };
+}
+
 export function createHttpWhatsApp(options: { url: string; apiKey?: string; fetch?: typeof fetch }): WhatsAppGateway {
   const base = options.url.replace(/\/+$/, "");
   const doFetch = options.fetch ?? fetch;
@@ -173,6 +205,20 @@ export function createHttpWhatsApp(options: { url: string; apiKey?: string; fetc
     }
     if (res.status === 409) throw new WhatsAppError("not_connected", "WhatsApp isn't connected in this workspace.");
     if (res.status === 400) throw new WhatsAppError("refused", "WhatsApp refused that number, group or text.");
+    if (res.status === 429) {
+      const body = record(await res.json().catch(() => null));
+      throw new WhatsAppError(
+        "queue_full",
+        "The WhatsApp service's queue for this workspace is full.",
+        secondsOf(body),
+      );
+    }
+    if (res.status === 503) {
+      const body = record(await res.json().catch(() => null));
+      if (body?.error === "rate_limited") {
+        throw new WhatsAppError("rate_limited", "WhatsApp is asking this phone to slow down.", secondsOf(body));
+      }
+    }
     if (!res.ok) throw new WhatsAppError("unavailable", `The WhatsApp service answered ${res.status}.`);
     return res.status === 204 ? null : ((await res.json()) as unknown);
   };
@@ -184,10 +230,7 @@ export function createHttpWhatsApp(options: { url: string; apiKey?: string; fetc
         ? { to, text, image: { data: Buffer.from(picture.bytes).toString("base64"), mimetype: picture.contentType } }
         : { to, text };
       // A picture is uploaded to WhatsApp's media servers before the message goes.
-      const sent = (await call("POST", orgId, "/messages", body, picture ? PICTURE_TIMEOUT_MS : TIMEOUT_MS)) as {
-        id?: unknown;
-      } | null;
-      return { id: typeof sent?.id === "string" ? sent.id.slice(0, 128) : "" };
+      return readSent(await call("POST", orgId, "/messages", body, picture ? PICTURE_TIMEOUT_MS : TIMEOUT_MS));
     },
     groups: async (orgId) => readGroups(await call("GET", orgId, "/groups")),
     readGroup: async (orgId, groupId, after) => {

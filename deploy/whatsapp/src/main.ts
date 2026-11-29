@@ -5,6 +5,7 @@
 import { mkdirSync } from "node:fs";
 import { createServer } from "node:http";
 import { createHandler } from "./http.ts";
+import { createOutbox } from "./outbox.ts";
 import { createZapoSessions } from "./sessions.ts";
 
 const dataDir = process.env.WHATSAPP_DATA || "/data";
@@ -13,7 +14,8 @@ const apiKey = process.env.WHATSAPP_API_KEY ?? "";
 mkdirSync(dataDir, { recursive: true });
 
 const sessions = await createZapoSessions(dataDir);
-const server = createServer(createHandler(sessions, apiKey));
+const outbox = createOutbox({ state: (id) => sessions.view(id).state, send: sessions.send });
+const server = createServer(createHandler(sessions, apiKey, outbox));
 server.listen(port, () => {
   console.log(
     `whatsapp sidecar on :${port}${apiKey ? "" : " (no WHATSAPP_API_KEY: any caller on its network is let in)"}`,

@@ -12,7 +12,7 @@ FROM node:24-bookworm-slim
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY package.json NOTICE ./
-COPY src/http.ts src/inbox.ts src/sessions.ts src/main.ts ./src/
+COPY src/http.ts src/inbox.ts src/outbox.ts src/sessions.ts src/main.ts ./src/
 ENV NODE_ENV=production WHATSAPP_DATA=/data PORT=8080
 RUN mkdir -p /data && chown 10001:10001 /data
 USER 10001:10001

@@ -73,6 +73,44 @@ test("the HTTP gateway: a group's path, the cursor in the query only when it is 
   expect(urls).toHaveLength(3);
 });
 
+test("the service's rate limit is its own reason, with how long to wait; another 503 is still unavailable", async () => {
+  const gateway = (status: number, body: unknown) =>
+    createHttpWhatsApp({
+      url: "http://whatsapp:8080",
+      fetch: (async () => Response.json(body, { status })) as unknown as typeof fetch,
+    });
+  const slowed = await gateway(503, { error: "rate_limited", retryAfter: 240 })
+    .groups("org-1")
+    .catch((e: unknown) => e);
+  expect(slowed).toBeInstanceOf(WhatsAppError);
+  expect(slowed).toMatchObject({ reason: "rate_limited", retryAfter: 240 });
+  const odd = await gateway(503, { error: "rate_limited", retryAfter: "soon" })
+    .groups("org-1")
+    .catch((e: unknown) => e);
+  expect(odd).toMatchObject({ reason: "rate_limited", retryAfter: null });
+  const down = await gateway(503, { error: "failed" })
+    .groups("org-1")
+    .catch((e: unknown) => e);
+  expect(down).toMatchObject({ reason: "unavailable" });
+});
+
+test("a send the service queues comes back with its place; a full queue is its own reason", async () => {
+  const answer = (status: number, body: unknown) =>
+    createHttpWhatsApp({
+      url: "http://whatsapp:8080",
+      fetch: (async () => Response.json(body, { status })) as unknown as typeof fetch,
+    });
+  expect(await answer(200, { id: "3EB0" }).send("org-1", G, "oi")).toEqual({ id: "3EB0" });
+  const at = "2026-11-29T12:00:00.000Z";
+  expect(
+    await answer(202, { queued: true, ticket: "q1", position: 3, sendAfter: at, held: true }).send("org-1", G, "oi"),
+  ).toEqual({ id: "", queued: { position: 3, sendAfter: at, held: true } });
+  const full = await answer(429, { error: "queue_full", retryAfter: 120 })
+    .send("org-1", G, "oi")
+    .catch((e: unknown) => e);
+  expect(full).toMatchObject({ reason: "queue_full", retryAfter: 120 });
+});
+
 test("a picture goes as base64 beside its caption, a text alone without it", async () => {
   const bodies: unknown[] = [];
   const wa = createHttpWhatsApp({

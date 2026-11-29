@@ -13,6 +13,7 @@ import {
   type WhatsAppGroup,
   type WhatsAppGroupEntry,
   type WhatsAppPicture,
+  type WhatsAppSent,
   type WhatsAppSession,
 } from "@agenteschat/adapters";
 import type { Database } from "@agenteschat/db";
@@ -115,6 +116,27 @@ const groupLines = (groups: readonly WhatsAppGroup[]) => {
 /** Group names are their members' words: framed as outside text wherever a run reads them. */
 const framed = (groups: readonly WhatsAppGroup[]) => untrustedBlock("WhatsApp groups", groupLines(groups));
 
+/** `retryAfter` seconds as a run reads them. */
+const aboutMinutes = (seconds: number | null) => {
+  if (!seconds) return "a few minutes";
+  const minutes = Math.max(1, Math.ceil(seconds / 60));
+  return `about ${minutes} minute${minutes === 1 ? "" : "s"}`;
+};
+
+/**
+ * A send the service took: gone, or still in its queue (ADR 0262, addendum on pacing), which a run must not send
+ * again.
+ */
+function sentLine(sent: WhatsAppSent, what: string, where: string) {
+  if (!sent.queued) return `Sent ${what} on WhatsApp to ${where}.`;
+  const seconds = Math.ceil((Date.parse(sent.queued.sendAfter) - Date.now()) / 1000);
+  const when = seconds > 60 ? `in ${aboutMinutes(seconds)}` : "within a minute";
+  const why = sent.queued.held
+    ? "this number's sends are on hold for a while because too many were asked for at once"
+    : "the service paces this number's sends so WhatsApp doesn't take them for spam";
+  return `Queued ${what} on WhatsApp for ${where}: ${why}. It goes out on its own ${when} (number ${sent.queued.position} in line). Don't send it again. Tell the person it is on its way.`;
+}
+
 /** Why a call to the service failed, in the words a run reads. */
 function failure(err: unknown): { error: string; message: string } {
   if (err instanceof WhatsAppError && err.reason === "not_connected")
@@ -125,6 +147,17 @@ function failure(err: unknown): { error: string; message: string } {
     };
   if (err instanceof WhatsAppError && err.reason === "refused")
     return { error: "refused", message: "WhatsApp refused that number, group or text." };
+  if (err instanceof WhatsAppError && err.reason === "queue_full")
+    return {
+      error: "queue_full",
+      message: `The WhatsApp service already holds as many of this workspace's messages as it takes, waiting their turn: too many were asked for at once. Send nothing more for ${aboutMinutes(err.retryAfter)}, and tell the person.`,
+    };
+  if (err instanceof WhatsAppError && err.reason === "rate_limited") {
+    return {
+      error: "rate_limited",
+      message: `WhatsApp is asking this phone to slow down, so its groups can't be listed right now. The service is up: don't restart it or retry at once. Try again in ${aboutMinutes(err.retryAfter)}, and tell the person if it can't wait.`,
+    };
+  }
   return {
     error: "unavailable",
     message: "The WhatsApp service didn't answer (it may be offline). Try again later.",
@@ -372,8 +405,13 @@ export function createWhatsAppToolSource(deps: {
             try {
               const sent = await gateway.send(ctx.orgId, picked.group.id, text, picture);
               return {
-                content: `Sent ${what} on WhatsApp to the group "${shownName(picked.group.name)}".`,
-                data: { group: picked.group.id, messageId: sent.id || null, picture: Boolean(picture) },
+                content: sentLine(sent, what, `the group "${shownName(picked.group.name)}"`),
+                data: {
+                  group: picked.group.id,
+                  messageId: sent.id || null,
+                  picture: Boolean(picture),
+                  ...(sent.queued ? { queued: sent.queued } : {}),
+                },
               };
             } catch (err) {
               return failed(err, "Nothing was sent.");
@@ -384,8 +422,13 @@ export function createWhatsAppToolSource(deps: {
           try {
             const sent = await gateway.send(ctx.orgId, to, text, picture);
             return {
-              content: `Sent ${what} on WhatsApp to ${shownNumber(to)}.`,
-              data: { to, messageId: sent.id || null, picture: Boolean(picture) },
+              content: sentLine(sent, what, shownNumber(to)),
+              data: {
+                to,
+                messageId: sent.id || null,
+                picture: Boolean(picture),
+                ...(sent.queued ? { queued: sent.queued } : {}),
+              },
             };
           } catch (err) {
             return failed(err, "Nothing was sent.");
