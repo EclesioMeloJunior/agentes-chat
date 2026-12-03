@@ -16,12 +16,13 @@ import {
   relayedAnswers,
 } from "@agenteschat/client/lib/consult-group";
 import { taskConversationOf } from "@agenteschat/client/lib/issues";
+import { handedReportsShown } from "@agenteschat/client/lib/long-work";
 import { supersededBrainNotices } from "@agenteschat/client/lib/machine-outages";
 import { stopsMovedOn } from "@agenteschat/client/lib/work";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { useTranslation } from "react-i18next";
 import { markRowId, receiptMessageId } from "../agent-receipts";
-import { buildRows, keepSameRows } from "../logic";
+import { buildRows, inTimeOrder, keepSameRows } from "../logic";
 import { timesOnPull } from "../look";
 import type { Unseen } from "../scroll";
 import { movedOnKey, stoppedRunsKey, stoppedRunsOf } from "../stopped-runs";
@@ -87,8 +88,9 @@ export function useChatRows({
     top,
   } = data;
   // ── Rows ──
-  // One waiting card per agent and computer: an older "my computer is away" gives way to the newer one.
-  const superseded = useMemo(() => supersededBrainNotices(list), [list]);
+  // One waiting card per agent and computer: an older "my computer is away" gives way to the newer one. A helper's
+  // report of a failed hand-off gives way to the line under the reply that handed it (`handedReportsShown`).
+  const superseded = useMemo(() => new Set([...supersededBrainNotices(list), ...handedReportsShown(list)]), [list]);
   // Looked for again when the messages, the receipts or which runs there are change, not on every redraw (an agent's
   // step).
   const liveRunIds = live.runs.map((r) => r.runId).join(" ");
@@ -119,10 +121,7 @@ export function useChatRows({
   const consultData = consultations.data;
   const relaysNow = useMemo(() => {
     const shown = isThread && threadId ? list.filter((m) => m.id !== threadId) : list.filter((m) => !m.threadId);
-    return relayedAnswers(
-      [...shown].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id)),
-      consultData ?? NO_CONSULTATIONS,
-    );
+    return relayedAnswers(inTimeOrder(shown), consultData ?? NO_CONSULTATIONS);
   }, [isThread, threadId, list, consultData]);
   const relaysKey = [...relaysNow.relays].map(([id, r]) => `${id}:${r.message.id}`).join(" ");
   // biome-ignore lint/correctness/useExhaustiveDependencies: `relaysKey` stands for the folds

@@ -44,6 +44,11 @@ export interface RoutineBrief {
   report: RoutineReport;
   /** How it fired: `schedule`, `manual` or `event`. */
   trigger: string;
+  /**
+   * Fed by calls to its own address (ADR 0106 addendum), not a connector's event: anyone holding the address writes
+   * what it reads, so its run acts for nobody (`fedByWebhook`).
+   */
+  webhook?: true;
   /** The slot it was due at (ISO); for a manual or event run, when it was asked. */
   dueAt: string;
   /**
@@ -75,6 +80,7 @@ export function routineBriefOf(meta: Record<string, unknown> | null | undefined)
     access: routineAccessOf(b.access),
     report: routineReportOf(b.report),
     trigger: typeof b.trigger === "string" ? b.trigger : "schedule",
+    ...(b.webhook === true ? { webhook: true } : {}),
     dueAt: typeof b.dueAt === "string" ? b.dueAt : "",
     ...widgetOf(b.widget),
     ...(typeof b.aiUserId === "string" || b.aiUserId === null ? { aiUserId: b.aiUserId } : {}),

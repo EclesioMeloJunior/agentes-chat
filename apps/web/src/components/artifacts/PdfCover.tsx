@@ -1,9 +1,7 @@
+import { useNearScreen } from "@agenteschat/ui";
 import type { PDFDocumentLoadingTask, RenderTask } from "pdfjs-dist";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { pdfJs } from "@/lib/pdf";
-
-/** Drawn this far before it scrolls into view, so it is there when it arrives. */
-const NEAR = "600px 0px";
 
 /**
  * A PDF's first page on its chat tile or Drive card, drawn by pdf.js from the file's download once it comes near the
@@ -14,24 +12,9 @@ const NEAR = "600px 0px";
 export function PdfCover({ src, label, fallback }: { src: string; label: string; fallback: ReactNode }) {
   const box = useRef<HTMLSpanElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
-  const [near, setNear] = useState(false);
+  const near = useNearScreen(box);
   const [drawn, setDrawn] = useState(false);
   const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    const el = box.current;
-    if (!el || typeof IntersectionObserver === "undefined") return setNear(true);
-    const io = new IntersectionObserver(
-      (entries) => {
-        if (!entries.some((e) => e.isIntersecting)) return;
-        setNear(true);
-        io.disconnect();
-      },
-      { rootMargin: NEAR },
-    );
-    io.observe(el);
-    return () => io.disconnect();
-  }, []);
 
   useEffect(() => {
     if (!near) return;

@@ -144,6 +144,8 @@ export const skills = pgTable(
       prior?: { edited: boolean; linkBase: { body: string; description: string; at: string } | null };
       /** A change a person asked for in words (`rewriteSkill`): who asked. */
       byUserId?: string;
+      /** A typed change turned a skill from its link into `manual`: undoing it gives back this `source`. */
+      source?: string;
     }>(),
     /**
      * Its name for people ("Weekly sales report"), written by the workspace's summary model when it is installed or

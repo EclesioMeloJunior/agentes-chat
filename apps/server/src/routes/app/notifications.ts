@@ -1,6 +1,8 @@
 import { SCREEN_KINDS } from "@agenteschat/adapters";
 import {
   askAdmins,
+  askToTalk,
+  decideTalkAsk,
   listNotifications,
   markAllNotificationsDone,
   markAllNotificationsRead,
@@ -13,6 +15,7 @@ import {
   notificationCounts,
   setNoticePref,
   snoozeNotification,
+  talkAsksIn,
 } from "@agenteschat/engine";
 import { createRoute, z } from "@hono/zod-openapi";
 import { ApprovalOrigin } from "./approvals";
@@ -68,6 +71,9 @@ export const NotificationSource = z.object({
     .string()
     .optional()
     .openapi({ description: "`plan_lent`: the plan's account (`POST …/ai-accounts/{id}/take-back`)." }),
+  requestId: z.string().optional().openapi({
+    description: "`device.access_request`, `device.join_request`: the request; `talk_request`: the talk ask to decide.",
+  }),
   label: z.string().optional(),
 });
 
@@ -176,6 +182,21 @@ const Counts = z.object({
   reactions: z.number().int(),
 });
 const NotificationParams = OrgParams.extend({ notificationId: z.uuid() });
+
+const TalkAsk = z
+  .object({
+    id: z.uuid(),
+    agentId: z.uuid(),
+    channelId: z.uuid(),
+    messageId: z.uuid(),
+    requesterUserId: z.string(),
+    status: z.enum(["pending", "once", "always", "denied"]),
+    decidedByUserId: z.string().nullable(),
+    sentTo: z.array(z.string()).openapi({ description: "On the requester's own asks: whom it was sent to." }),
+    canDecide: z.boolean(),
+    createdAt: z.string(),
+  })
+  .openapi("TalkAsk");
 
 const NoticeCategory = z.enum(NOTICE_CATEGORIES).openapi({
   description:
@@ -377,7 +398,7 @@ export function notificationRoutes(deps: AppDeps) {
       security,
       summary: '"Pedir a um admin": an inbox row for whoever may do it, which does it or opens where it is done',
       description:
-        "`channel_agent` (`channelId`, `agentId`): who manages channels, an Adicionar on the row, done once the agent is added. `create_agents`: who gives roles. `webhook` (`provider`): who sets up connectors. `voice`: the server's owner, to choose what turns voice into text (Settings › Voice). Refused: `admin_ask.self` (409) to someone who may do it.",
+        "`channel_agent` (`channelId`, `agentId`): who manages channels, an Adicionar on the row, done once the agent is added. `create_agents`: who gives roles. `webhook` (`provider`): who sets up connectors. `voice`: the server's owner, to choose what turns voice into text (Settings › Voice). `connector` (`messageId`): who manages connectors, to connect what an agent's Connect card names; done once it is connected. Refused: `admin_ask.self` (409) to someone who may do it.",
       request: {
         params: OrgParams,
         body: body(
@@ -386,12 +407,65 @@ export function notificationRoutes(deps: AppDeps) {
             z.object({ what: z.literal("create_agents") }),
             z.object({ what: z.literal("webhook"), provider: z.enum(["github", "sentry"]) }),
             z.object({ what: z.literal("voice") }),
+            z.object({ what: z.literal("connector"), messageId: z.uuid() }),
           ]),
         ),
       },
       responses: { 200: json(z.object({ sent: z.number().int() })), ...errors },
     }),
     async (c) => c.json(await askAdmins(nd, c.get("user").id, c.req.valid("param").orgId, c.req.valid("json")), 200),
+  );
+
+  app.openapi(
+    createRoute({
+      method: "get",
+      path: "/organizations/{orgId}/channels/{channelId}/talk-asks",
+      tags,
+      security,
+      summary: '"Pedir para falar" in a conversation: my own asks, and the waiting ones I may decide',
+      request: { params: OrgParams.extend({ channelId: z.uuid() }) },
+      responses: { 200: json(z.object({ asks: z.array(TalkAsk) })), ...errors },
+    }),
+    async (c) => {
+      const { orgId, channelId } = c.req.valid("param");
+      return c.json({ asks: await talkAsksIn(nd, c.get("user").id, orgId, channelId) }, 200);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "post",
+      path: "/organizations/{orgId}/talk-asks",
+      tags,
+      security,
+      summary: '"Pedir para falar": ask who looks after an agent my message named, which doesn\'t answer me, to let it',
+      description:
+        "Sent to the agent's owner (else who manages it) as a waiting inbox row. Refused: `talk_ask.not_yours` (403), `talk_ask.talks`, `talk_ask.not_here`, `talk_ask.not_audience` (their roles or this channel), `audience.plan_owner_only`, `talk_ask.nobody` (409). Asking again returns the same ask.",
+      request: { params: OrgParams, body: body(z.object({ messageId: z.uuid(), agentId: z.uuid() })) },
+      responses: { 200: json(TalkAsk), ...errors },
+    }),
+    async (c) => c.json(await askToTalk(nd, c.get("user").id, c.req.valid("param").orgId, c.req.valid("json")), 200),
+  );
+
+  app.openapi(
+    createRoute({
+      method: "post",
+      path: "/organizations/{orgId}/talk-asks/{askId}/decide",
+      tags,
+      security,
+      summary: "Decide a talk ask: answer this once, always (after adding them to who talks to it), or not now",
+      description:
+        "Who owns or manages the agent. `once` and `always` start the agent's run on the message. Refused: `talk_ask.not_decider` (403), `talk_ask.decided`, `talk_ask.not_added`, `talk_ask.not_here`, `talk_ask.kept_out` (the requester's roles or this channel), `audience.plan_owner_only` (409).",
+      request: {
+        params: OrgParams.extend({ askId: z.uuid() }),
+        body: body(z.object({ decision: z.enum(["once", "always", "denied"]) })),
+      },
+      responses: { 200: json(TalkAsk), ...errors },
+    }),
+    async (c) => {
+      const { orgId, askId } = c.req.valid("param");
+      return c.json(await decideTalkAsk(nd, c.get("user").id, orgId, askId, c.req.valid("json").decision), 200);
+    },
   );
 
   return app;

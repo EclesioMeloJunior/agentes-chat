@@ -19,12 +19,14 @@ import {
   type RelayInstance,
   RelayRateLimitError,
   registerRelayInstance,
+  relayCloseLiveActivityChannel,
   relayLiveActivities,
+  relayOpenLiveActivityChannel,
   relaySend,
 } from "../src/push-relay";
 import { relayCredentials } from "../src/push-relay-client";
 
-const { pushRelayInstances, instancePush } = schema;
+const { pushRelayInstances, instancePush, liveActivityChannels } = schema;
 
 let db: Database;
 let close: () => Promise<void>;
@@ -346,6 +348,126 @@ describe("relay sending, Live Activities (ADR 0210)", () => {
       activity(8),
     ]);
     expect(skipped[0]).toMatchObject({ token: activityToken(8), ok: false, unregistered: false, skipped: true });
+  });
+});
+
+describe("relay broadcast channels, Live Activities (ADR 0210 addendum of 2026-12-01)", () => {
+  const APP = { apns: { topic: "chat.agentes.app", sandbox: true } };
+
+  test("opened at Apple for one installation, which alone may broadcast to, start on and close it", async () => {
+    const { instance } = await registered();
+    const { instance: other } = await registered();
+    const sender = createFakePushSender();
+    const deps = { db, sender, rateLimiter: createMemoryRateLimiter() };
+    const now = new Date("2026-12-01T12:00:00Z");
+
+    const opened = await relayOpenLiveActivityChannel(deps, instance, APP, now);
+    expect(opened).toEqual({ ok: true, channel: btoa("channel-1") });
+    const channel = btoa("channel-1");
+    expect(await db.select().from(liveActivityChannels)).toMatchObject([
+      {
+        id: channel,
+        appId: "chat.agentes.app",
+        apnsSandbox: true,
+        relayInstanceId: instance.id,
+        closeAt: new Date(now.getTime() + 12 * 3600_000),
+      },
+    ]);
+
+    // Its own: a start listening on it and broadcasts go to Apple; another's channel is answered gone, never sent.
+    const start = activity(1, {
+      event: "start",
+      alert: { title: "Iris", body: "Programando" },
+      attributesType: "LiveActivityAttributes",
+      attributes: { url: "agenteschat://island?org=o&channel=c" },
+      inputPushChannel: channel,
+      priority: 10,
+    });
+    const broadcast = activity(0, { to: channel, channel: true });
+    expect(await relayLiveActivities(deps, instance, [start, broadcast])).toEqual([
+      { token: activityToken(1), ok: true, unregistered: false },
+      { token: channel, ok: true, unregistered: false },
+    ]);
+    expect(sender.liveActivities).toEqual([start, broadcast]);
+    expect(await relayLiveActivities(deps, other, [broadcast, start])).toEqual([
+      { token: channel, ok: false, unregistered: true, error: "not a channel of this installation" },
+      {
+        token: activityToken(1),
+        ok: false,
+        unregistered: false,
+        retryable: false,
+        error: "not a channel of this installation",
+      },
+    ]);
+    expect(sender.liveActivities).toHaveLength(2);
+
+    // Closing: another installation's attempt is answered gone and leaves it open; its own closes it at Apple.
+    expect(await relayCloseLiveActivityChannel(deps, other, { channel }, now)).toMatchObject({ unregistered: true });
+    expect(sender.closed).toEqual([]);
+    expect(await relayCloseLiveActivityChannel(deps, instance, { channel, ...APP }, now)).toEqual({
+      token: channel,
+      ok: true,
+      unregistered: false,
+    });
+    expect(sender.closed).toEqual([channel]);
+    expect(await db.select().from(liveActivityChannels)).toEqual([]);
+    expect(await relayLiveActivities(deps, instance, [broadcast])).toMatchObject([{ unregistered: true }]);
+  });
+
+  test("malformed ones refuse the request; a broadcast never starts; a start listens on a channel or a token", async () => {
+    const { instance } = await registered();
+    const sender = createFakePushSender();
+    const deps = { db, sender, rateLimiter: createMemoryRateLimiter() };
+    const channel = btoa("channel-1");
+    const bad: unknown[] = [
+      activity(1, { to: channel }),
+      activity(1, { to: "not a channel!", channel: true }),
+      activity(1, { to: channel, channel: true, event: "start" }),
+      activity(1, { channel: "yes" as never }),
+      activity(1, { inputPushChannel: channel }),
+      activity(1, { event: "start", inputPushChannel: "not base64!" }),
+      activity(1, { event: "start", inputPushChannel: channel, inputPushToken: true }),
+    ];
+    for (const m of bad) {
+      await expect(relayLiveActivities(deps, instance, [m])).rejects.toBeInstanceOf(ValidationError);
+    }
+    const otherApp = relayOpenLiveActivityChannel(deps, instance, { apns: { topic: "not a bundle id" } });
+    await expect(otherApp).rejects.toBeInstanceOf(ValidationError);
+    const notAChannel = relayCloseLiveActivityChannel(deps, instance, { channel: "x" });
+    await expect(notAChannel).rejects.toBeInstanceOf(ValidationError);
+    expect(sender.liveActivities).toEqual([]);
+  });
+
+  test("within the installation's hourly opens and channels open at once; Apple's refusal comes back as is", async () => {
+    const { instance } = await registered();
+    const sender = createFakePushSender();
+    const rateLimiter = createMemoryRateLimiter();
+    const deps = { db, sender, rateLimiter };
+    const now = new Date();
+    await db.insert(liveActivityChannels).values(
+      Array.from({ length: PUSH_RELAY_LIMITS.openChannels }, (_, i) => ({
+        id: btoa(`held-${i}-channel`),
+        relayInstanceId: instance.id,
+        closeAt: new Date(now.getTime() + 3600_000),
+      })),
+    );
+    const full = relayOpenLiveActivityChannel(deps, instance, APP);
+    await expect(full).rejects.toBeInstanceOf(RelayRateLimitError);
+    await db.delete(liveActivityChannels);
+
+    sender.refuseChannels = { retryable: false, error: "APNs answered 403 to a new channel" };
+    expect(await relayOpenLiveActivityChannel(deps, instance, APP)).toEqual({
+      ok: false,
+      retryable: false,
+      error: "APNs answered 403 to a new channel",
+    });
+    expect(await db.select().from(liveActivityChannels)).toEqual([]);
+
+    for (let i = 2; i < PUSH_RELAY_LIMITS.channelOpens.limit; i++) {
+      await rateLimiter.consume(`push-relay:ch:${instance.id}`, PUSH_RELAY_LIMITS.channelOpens);
+    }
+    const tooMany = relayOpenLiveActivityChannel(deps, instance, APP);
+    await expect(tooMany).rejects.toBeInstanceOf(RelayRateLimitError);
   });
 });
 

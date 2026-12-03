@@ -1,4 +1,4 @@
-import type { Agent, AppNotification, Mission, Routine } from "@agenteschat/client";
+import type { Agent, AppNotification, Mission, RecentPlace, Routine } from "@agenteschat/client";
 import {
   useAiStatus,
   useChannels,
@@ -6,13 +6,14 @@ import {
   useMissionList,
   useNotificationAction,
   useNotifications,
+  useRecents,
   useRoutines,
   useSendDm,
   useSetStart,
   useWorkingRuns,
 } from "@agenteschat/client";
 import { canTalk, listsAgent } from "@agenteschat/client/lib/audience";
-import { firstName, relativeTime, timeLeft, upcomingAt } from "@agenteschat/client/lib/format";
+import { firstName, relativeTime, upcomingAt } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import {
   HOME_ROWS,
@@ -22,9 +23,10 @@ import {
   homeWidgetFailures,
   upcomingRoutines,
 } from "@agenteschat/client/lib/home";
-import { latestText } from "@agenteschat/client/lib/message-body";
+import { latestText, previewBody } from "@agenteschat/client/lib/message-body";
 import { waitingParts, waitingText } from "@agenteschat/client/lib/missions";
 import { allItems, waitingCardOf, widgetNoticeOf } from "@agenteschat/client/lib/notifications";
+import { recentDid, recentFace, recentName, recentTarget, recentWhere } from "@agenteschat/client/lib/recents";
 import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import { dayPart } from "@agenteschat/client/lib/welcome";
 import { WORKING_POLL_MS, type WorkItem, workByAgent, workingNow } from "@agenteschat/client/lib/working";
@@ -33,12 +35,14 @@ import { Composer, EmptyState, GroupHeading, Icon, OrbitGlyph, PageHeader, Selec
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, type RefObject, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import { AgentAvatar } from "@/components/AgentAvatar";
+import { ActorAvatar, AgentAvatar } from "@/components/AgentAvatar";
+import { useActors } from "@/components/actors";
 import { useFirstRun } from "@/components/FirstRun";
 import { useMissionsWaitingYou } from "@/components/missions/MissionWaiting";
-import { useNotificationOpener } from "@/components/NotificationOpen";
+import { goToTarget, useNotificationOpener } from "@/components/NotificationOpen";
 import { Face, Headline, SystemFace } from "@/components/NotificationParts";
 import { useOrg } from "@/components/org-context";
+import { openPalette } from "@/components/palette";
 import { HomeMural } from "@/components/widgets/HomeMural";
 import { WidgetNoticeActions, widgetNoticeLine } from "@/components/widgets/WidgetNotice";
 import { useDirectory } from "@/hooks/useDirectory";
@@ -46,6 +50,7 @@ import { useNow } from "@/hooks/useNow";
 import { agentLine, useAgentPresence } from "@/hooks/usePresence";
 import { TYPED_VALUES } from "@/i18n";
 import { lookOf } from "@/lib/look";
+import { RECENT_ICON } from "@/lib/recents";
 import "./home.css";
 // Its "Para você" draws the inbox's rows (Face, SystemFace, the calm card).
 import "./notifications.css";
@@ -141,6 +146,8 @@ export function HomePage() {
 
       {/* Being deleted, the workspace takes no message: the line on top says why. */}
       {askable.length > 0 && !org.deletion && <AskAgent agents={askable} composer={composer} />}
+
+      <Continue now={now} />
 
       <HomeMural
         orgId={org.id}
@@ -366,6 +373,78 @@ function Section({
   );
 }
 
+/** The places "Continuar de onde parou" shows on Início; "Ver tudo" opens ⌘K, which lists more. */
+const CONTINUE_ROWS = 3;
+
+/**
+ * "Continuar de onde parou": where I was last, on any device (a thread, a DM, a task's chat…), so a person who moves
+ * from the phone to the computer finds it first thing. Hidden until there is a place.
+ */
+function Continue({ now }: { now: number }) {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  const places = useRecents(org.id).data ?? [];
+  if (places.length === 0) return null;
+  return (
+    <section className="home-sec" aria-label={t("recents.title")}>
+      <GroupHeading
+        title={t("recents.title")}
+        aside={
+          places.length > CONTINUE_ROWS ? (
+            <button type="button" className="home-sec__more" onClick={openPalette}>
+              {t("home.seeAll")}
+            </button>
+          ) : null
+        }
+      />
+      <ul className="list-card home-list">
+        {places.slice(0, CONTINUE_ROWS).map((p, i) => (
+          <RecentRow key={`${p.channelId}:${p.threadId ?? ""}`} p={p} now={now} first={i === 0} />
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** A place I was: its face, its name, its last line, where it is and what I did there; the first one says Continuar. */
+function RecentRow({ p, now, first }: { p: RecentPlace; now: number; first: boolean }) {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  const navigate = useNavigate();
+  const actors = useActors();
+  const face = recentFace(p);
+  const last = p.lastMessage;
+  const sub =
+    last && last.author.type !== "app" && last.author.id
+      ? t("threads.lastLine", {
+          name: actors.name({ type: last.author.type, id: last.author.id }),
+          text: previewBody(t, last.excerpt, last.meta, last.mediaKind),
+        })
+      : last
+        ? previewBody(t, last.excerpt, last.meta, last.mediaKind)
+        : null;
+  return (
+    <li>
+      <button
+        type="button"
+        className="home-row ac-mediarow ac-mediarow--row"
+        data-unread={p.unread || undefined}
+        onClick={() => goToTarget(navigate, org.id, recentTarget(p))}
+      >
+        <RowBody
+          face={
+            face ? <ActorAvatar actor={face} name={actors.name(face)} /> : <Icon name={RECENT_ICON[p.kind]} size={16} />
+          }
+          title={p.unread ? <b>{recentName(p)}</b> : recentName(p)}
+          sub={sub}
+          meta={[recentWhere(t, p), recentDid(t, p, now)].join(" · ")}
+          action={first ? t("common.continue") : undefined}
+        />
+      </button>
+    </li>
+  );
+}
+
 /** One row: the face on top, who and what, the exact thing, where and when, and its one button. */
 function RowBody({
   face,
@@ -410,18 +489,13 @@ function InboxRow({ n, dir, now }: { n: AppNotification; dir: Dir; now: number }
   const opener = useNotificationOpener();
   const ai = useAiStatus(org.id);
   const card = n.waiting ? waitingCardOf(n) : null;
-  const left = card?.expiresAt ? timeLeft(t, card.expiresAt, new Date(now)) : null;
   const sub = card
     ? card.title
     : n.kind === "agent_reply" || n.kind === "mention"
       ? latestText(t, n.latest)
       : (n.source.label ?? n.latest.title ?? n.latest.text);
-  const meta = [
-    left ? t("approvals.left", { time: left }) : "",
-    relativeTime(t, i18n.language, n.updatedAt, new Date(now)),
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  // When it came, never the time left on a request (ADR 0273).
+  const meta = relativeTime(t, i18n.language, n.updatedAt, new Date(now));
   const channelName = (id: string) => channels.data?.find((c) => c.id === id)?.name ?? "";
   const open = () => {
     if (n.readAt === null) read.mutate({ type: "read", item: n, read: true });

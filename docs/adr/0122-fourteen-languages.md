@@ -92,3 +92,15 @@ AGPL and self-hostable) waits for human translators.
 - Open: Traditional Chinese readers get Simplified; Spanish register; whether Terms and Privacy translations ship
   before a lawyer reads them (each carries "English prevails"); help pages on the landing; the app host's
   `robots.txt` and 404s for files (research findings awaiting approval); PDF fonts.
+
+## Addendum (2026-12-02): help pages name the app's own words, and agents read them
+
+- A help page that names **Settings › X** names a settings section the app shows, in that language's own word for it
+  (`settings.section.*`, or the desktop app's "This {{device}}"). A test in `packages/i18n/test/help.test.ts` holds every
+  page in every language to it. Its first run fixed paths that had drifted in all 14 languages (people and invitations
+  as one entry, Connectors without "and MCPs", Approvals under "You" instead of Your account).
+- A new page, **AI plans and accounts** (`ai-plans`), in all 14 languages: which AIs a sign-in serves for every agent,
+  which ask for one sign-in per agent where each agent is its own user, and how to switch an agent's account. A test
+  holds it to the app's labels in each language.
+- Agents read these pages through `product_help` (ADR 0137, addendum of this date), so a product fact is fixed once,
+  on its page.

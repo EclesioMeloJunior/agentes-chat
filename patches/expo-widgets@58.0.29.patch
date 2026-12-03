@@ -1,0 +1,107 @@
+diff --git a/build/Widgets.d.ts b/build/Widgets.d.ts
+index fb37d5d..535cbf1 100644
+--- a/build/Widgets.d.ts
++++ b/build/Widgets.d.ts
+@@ -137,6 +137,14 @@ export declare function addUserInteractionListener(listener: ExpoWidgetsEvents['
+  * @platform ios
+  */
+ export declare function addPushToStartTokenListener(listener: ExpoWidgetsEvents['onExpoWidgetsPushToStartTokenReceived']): EventSubscription;
++/**
++ * agentes (ADR 0210): adds a listener for every Live Activity's push token as iOS hands it over, those of activities a
++ * push started included (iOS wakes the app in the background to hand those over).
++ * @param listener Callback function to handle push token events.
++ * @return An event subscription that can be used to remove the listener.
++ * @platform ios
++ */
++export declare function addActivityPushTokenListener(listener: (event: PushTokenEvent) => void): EventSubscription;
+ /**
+  * A directory that can be used to store shared images for widgets.
+  * The contents of this directory are accessible by both the main app and widgets.
+diff --git a/build/Widgets.js b/build/Widgets.js
+index cc1efce..4e74cf3 100644
+--- a/build/Widgets.js
++++ b/build/Widgets.js
+@@ -176,6 +176,15 @@ import ExpoWidgetsModule from './ExpoWidgets';
+  */ export function addPushToStartTokenListener(listener) {
+     return ExpoWidgetsModule.addListener('onExpoWidgetsPushToStartTokenReceived', listener);
+ }
++/**
++ * agentes (ADR 0210): adds a listener for every Live Activity's push token as iOS hands it over, those of activities a
++ * push started included (iOS wakes the app in the background to hand those over).
++ * @param listener Callback function to handle push token events.
++ * @return An event subscription that can be used to remove the listener.
++ * @platform ios
++ */ export function addActivityPushTokenListener(listener) {
++    return ExpoWidgetsModule.addListener('onExpoWidgetsTokenReceived', listener);
++}
+ /**
+  * A directory that can be used to store shared images for widgets.
+  * The contents of this directory are accessible by both the main app and widgets.
+diff --git a/ios/WidgetsModule.swift b/ios/WidgetsModule.swift
+index 285136b..3dbdfc5 100644
+--- a/ios/WidgetsModule.swift
++++ b/ios/WidgetsModule.swift
+@@ -11,6 +11,8 @@ let onUserInteractionNotification = Notification.Name(onUserInteraction)
+ 
+ public final class WidgetsModule: Module {
+   var pushToStartTokenObserverTask: Task<Void, Never>?
++  // agentes (ADR 0210): every Live Activity's push token, those of activities a push started included.
++  var activityPushTokensObserverTask: Task<Void, Never>?
+ 
+   public func definition() -> ModuleDefinition {
+     Name("ExpoWidgets")
+@@ -45,6 +47,17 @@ public final class WidgetsModule: Module {
+       pushToStartTokenObserverTask = nil
+     }
+ 
++    OnStartObserving(onTokenReceived) {
++      if pushNotificationsEnabled {
++        observeActivityPushTokens()
++      }
++    }
++
++    OnStopObserving(onTokenReceived) {
++      activityPushTokensObserverTask?.cancel()
++      activityPushTokensObserverTask = nil
++    }
++
+     Constant("widgetsDirectory") { () -> String? in
+       guard let appGroupIdentifier = WidgetsStorage.appGroupIdentifier,
+             let containerUrl = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupIdentifier) else {
+@@ -151,6 +164,36 @@ public final class WidgetsModule: Module {
+     }
+   }
+ 
++  // agentes (ADR 0210): iOS wakes the app in the background to hand over the push token of a Live Activity that a push
++  // started, but only an observer of `activityUpdates` hears of that activity. This forwards the token of every
++  // activity, running now or started later, as the module's `onExpoWidgetsTokenReceived`, so the app can pass it on to
++  // its server while it has that moment.
++  private func observeActivityPushTokens() {
++    activityPushTokensObserverTask?.cancel()
++    activityPushTokensObserverTask = Task {
++      await withTaskGroup(of: Void.self) { group in
++        var watched = Set<String>()
++        for activity in Activity<LiveActivityAttributes>.activities {
++          if watched.insert(activity.id).inserted {
++            group.addTask { await self.forwardPushTokens(of: activity) }
++          }
++        }
++        for await activity in Activity<LiveActivityAttributes>.activityUpdates {
++          if watched.insert(activity.id).inserted {
++            group.addTask { await self.forwardPushTokens(of: activity) }
++          }
++        }
++      }
++    }
++  }
++
++  private func forwardPushTokens(of activity: Activity<LiveActivityAttributes>) async {
++    for await data in activity.pushTokenUpdates {
++      let token = data.reduce("") { $0 + String(format: "%02x", $1) }
++      sendEvent(onTokenReceived, ["activityId": activity.id, "pushToken": token])
++    }
++  }
++
+   private var pushNotificationsEnabled: Bool {
+     Bundle.main.object(forInfoDictionaryKey: pushNotificationsEnabledKey) as? Bool ?? false
+   }

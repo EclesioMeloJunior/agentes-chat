@@ -21,6 +21,7 @@ import { bodyLimit } from "hono/body-limit";
 import { storedResponse } from "../../http/byte-range";
 import { apiError, errorResponse } from "../../http/errors";
 import { type AppDeps, body, createAppRouter, errors, json, OrgParams, requireSession, security } from "./context";
+import { LiveSelection } from "./schemas";
 
 const tags = ["Chat"];
 
@@ -34,6 +35,8 @@ const ChannelParams = OrgParams.extend({ channelId: z.uuid() });
 const ClipParams = OrgParams.extend({ clipId: z.uuid() });
 // The count is the engine's to refuse (`message.too_many_attachments`), as for a typed message.
 const AttachmentIds = z.array(z.uuid());
+/** A typed message's `liveRef` (chat.ts), sent as a JSON field. */
+const LiveRefField = z.object({ artifactId: z.uuid(), selection: LiveSelection.optional() });
 
 /**
  * Voice messages (ADR 0100): the app sends the finished recording and shows it at once; the message arrives over the
@@ -96,6 +99,14 @@ export function voiceRoutes(deps: AppDeps) {
                   description:
                     "JSON array of file (artifact) ids you uploaded or of this channel, as a typed message's `attachments`: stored as the message's `meta.artifacts`.",
                 }),
+                liveRef: z.string().max(20_000).optional().openapi({
+                  description:
+                    "JSON of a typed message's `liveRef` ({ artifactId, selection? }): in a live file's conversation (ADR 0199), what was selected in the file, posted as the message's `meta.liveRef`. Only that conversation's own file (400 `message.live_ref`).",
+                }),
+                openThread: z.enum(["true", "false"]).optional().openapi({
+                  description:
+                    'Sent from the thread panel ("Responder"), with `threadId`, as a typed message\'s `openThread`.',
+                }),
               }),
             },
           },
@@ -128,6 +139,19 @@ export function voiceRoutes(deps: AppDeps) {
       if (!attachments.success) {
         throw new ValidationError("attachments is a JSON array of file ids", "message.attachment_not_found");
       }
+      let liveRef: z.infer<typeof LiveRefField> | null = null;
+      if (form.liveRef) {
+        let raw: unknown = null;
+        try {
+          raw = JSON.parse(form.liveRef);
+        } catch {
+          raw = null;
+        }
+        const parsed = LiveRefField.safeParse(raw);
+        if (!parsed.success)
+          throw new ValidationError("liveRef is a JSON { artifactId, selection? }", "message.live_ref");
+        liveRef = parsed.data;
+      }
       let peaks: unknown = [];
       try {
         peaks = JSON.parse(form.peaks ?? "[]");
@@ -146,6 +170,8 @@ export function voiceRoutes(deps: AppDeps) {
           language: form.language ?? null,
           text: form.text ?? null,
           attachments: attachments.data,
+          liveRef,
+          openThread: form.openThread === "true",
         });
         deps.wakeWorkers?.();
         return c.json(accepted, 202);

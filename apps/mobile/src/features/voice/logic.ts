@@ -59,16 +59,36 @@ export function playedColumns(width: number): { count: number; start: number } {
   return { count, start: Math.round((width - (count * WAVE_PITCH - (WAVE_PITCH - WAVE_CELL))) / 2) };
 }
 
-/** Where a played wave's handle starts at `progress`: flush with its left end at 0:00, with its right end at the end. */
-export function handleAt(progress: number, width: number): number {
+/**
+ * Where a played wave's handle (`handle` wide, the square's by default) starts at `progress`: flush with its left end
+ * at 0:00, with its right end at the end. A worklet takes no default naming a constant: on the UI thread a default is
+ * read before the worklet's captured values, where the constant doesn't exist (a voice message crashed its
+ * conversation), so the default is set in the body.
+ */
+export function handleAt(progress: number, width: number, handle?: number): number {
   "worklet";
-  return progress * (width - WAVE_HANDLE);
+  return progress * (width - (handle ?? WAVE_HANDLE));
+}
+
+/**
+ * The whole columns a played wave leaves out around its handle (`x`, its left edge), `room` clear on each side of it:
+ * where they start and how wide, 0 wide when none. The handle never sits on the wave, and no column is cut in two.
+ */
+export function handleRoom(x: number, start: number, room: number): { left: number; width: number } {
+  "worklet";
+  const from = Math.floor((x - room - WAVE_CELL - start) / WAVE_PITCH) + 1;
+  const to = Math.ceil((x + WAVE_HANDLE + room - start) / WAVE_PITCH) - 1;
+  if (to < from) return { left: 0, width: 0 };
+  const left = start + from * WAVE_PITCH;
+  return { left, width: start + to * WAVE_PITCH + WAVE_CELL - left };
 }
 
 /** Where `x` falls on a played wave `width` wide: the handle's middle there, up to 0.999 at the end. */
-export function waveAt(x: number, width: number): number {
+export function waveAt(x: number, width: number, handle?: number): number {
   "worklet";
-  return Math.max(0, Math.min(0.999, (x - WAVE_HANDLE / 2) / (width - WAVE_HANDLE)));
+  // The default in the body (see `handleAt`).
+  const h = handle ?? WAVE_HANDLE;
+  return Math.max(0, Math.min(0.999, (x - h / 2) / (width - h)));
 }
 
 /** A finger's position during a hold: what it asks for now. */
@@ -98,7 +118,7 @@ export function spokenWords(message: Pick<Message, "body" | "meta" | "local">): 
 
 export const hasWords = (message: Pick<Message, "body" | "meta" | "local">) => spokenWords(message) !== null;
 
-/** The upload's form fields besides the recording; an older server ignores `text` and `attachments`. */
+/** The upload's form fields besides the recording; an older server ignores `text`, `attachments` and `liveRef`. */
 export function voiceFields(item: VoiceSend): [string, string][] {
   const fields: [string, string][] = [
     ["durationMs", String(item.durationMs)],
@@ -110,19 +130,12 @@ export function voiceFields(item: VoiceSend): [string, string][] {
   if (item.language) fields.push(["language", item.language]);
   if (item.text?.trim()) fields.push(["text", item.text]);
   if (item.artifacts?.length) fields.push(["attachments", JSON.stringify(item.artifacts.map((a) => a.id))]);
+  if (item.liveRef) {
+    const { artifactId, selection } = item.liveRef;
+    fields.push(["liveRef", JSON.stringify(selection ? { artifactId, selection } : { artifactId })]);
+  }
   return fields;
 }
-
-/** A refused take's typed text and files, for the composer of the conversation it was sent from (null anywhere else). */
-export const takeBack = (
-  item: Pick<VoiceSend, "text" | "artifacts" | "channelId" | "threadId">,
-  here: { channelId: string; threadId: string | null },
-) => {
-  const text = item.text ?? "";
-  const artifacts = item.artifacts ?? [];
-  const same = item.channelId === here.channelId && item.threadId === here.threadId;
-  return same && (text || artifacts.length > 0) ? { text, artifacts } : null;
-};
 
 /** Tries before the bubble says it didn't go (the first miss is often a blip the next try fixes). */
 const FAILED_AFTER = 2;
@@ -144,6 +157,7 @@ export const localVoiceMessage = (item: VoiceSend): Message => ({
       ...(item.text ? { text: item.text } : {}),
     },
     ...(item.artifacts?.length ? { artifacts: item.artifacts } : {}),
+    ...(item.liveRef ? { liveRef: item.liveRef } : {}),
     // Why it didn't go yet, under "Não foi enviada" once it failed: a sender is never left guessing.
     ...(item.lastError ? { sendError: item.lastError } : {}),
     // The server has it (it answered 202): it posts the message once the words are made out, which can take a moment;
@@ -151,7 +165,8 @@ export const localVoiceMessage = (item: VoiceSend): Message => ({
     ...(item.accepted ? { voiceAccepted: true } : {}),
   },
   clientId: item.clientId,
-  local: (item.tries ?? 0) >= FAILED_AFTER ? "failed" : "pending",
+  ...(item.failure ? { sendFailure: item.failure } : {}),
+  local: item.refused || (item.tries ?? 0) >= FAILED_AFTER ? "failed" : "pending",
   createdAt: item.createdAt,
 });
 

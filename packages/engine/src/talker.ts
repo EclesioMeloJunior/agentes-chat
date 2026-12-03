@@ -231,6 +231,26 @@ async function heldOrHandedOn(db: Executor, run: AgentRun, messageId: string): P
   return handed !== undefined;
 }
 
+/**
+ * The agent says its own line for this message as it takes it in (`steerTriage.line`: its triage's, or a tool boundary
+ * that handed it to the turn, `readAtToolBoundary`), or a boundary took it with one a fast reply already answered: a
+ * fast reply would be a second answer.
+ */
+async function answersItself(db: Executor, runId: string, messageId: string): Promise<boolean> {
+  const [own] = await db
+    .select({ id: agentRunSteps.id })
+    .from(agentRunSteps)
+    .where(
+      and(
+        eq(agentRunSteps.runId, runId),
+        sql`${agentRunSteps.data}->'steerTriage'->>'messageId' = ${messageId}`,
+        sql`(${agentRunSteps.data}->'steerTriage'->'line' = 'true'::jsonb or ${agentRunSteps.data}->>'reason' = 'boundary')`,
+      ),
+    )
+    .limit(1);
+  return own !== undefined;
+}
+
 /** The snapshot as the model reads it. */
 const promptOf = (s: TalkerSnapshot) => JSON.stringify({ snapshot: s }, null, 1);
 
@@ -284,6 +304,7 @@ export function createTalker(deps: TalkerDeps): Talker {
       if (await threadIsConfidential(deps.db, run.orgId, run.threadRootId)) return decide("confidential");
       // No model call for a reply that can't be posted (checked again before posting: it may pause meanwhile).
       if (await heldOrHandedOn(deps.db, run, message.id)) return decide("held");
+      if (await answersItself(deps.db, run.id, message.id)) return decide("own_line");
       try {
         const snapshot = await loadTalkerSnapshot(deps.db, {
           run: waited
@@ -373,6 +394,8 @@ async function postReply(
     const [locked] = await tx.select().from(agentRuns).where(eq(agentRuns.id, run.id)).for("update");
     if (!locked || isTerminal(locked.status)) return "ended" as const;
     if (await heldOrHandedOn(tx, locked, message.id)) return "held" as const;
+    // Under the same lock as a tool boundary that hands the message to the turn with a line of its own.
+    if (await answersItself(tx, run.id, message.id)) return "own_line" as const;
     // Under the run's lock: two messages considered at once get one reply.
     const last = await lastReplyAt(tx, run, at);
     if (last && (at.getTime() - last.getTime() < TALKER_MIN_GAP_MS || last >= message.createdAt)) {

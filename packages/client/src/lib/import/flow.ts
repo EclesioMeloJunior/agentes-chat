@@ -2,6 +2,7 @@ import type { TFunction } from "i18next";
 import type { ApiClient } from "../../api/client";
 import { ApiError } from "../../api/http";
 import type {
+  BundleAgent,
   BundleNote,
   BundleTodo,
   ImportItemKind,
@@ -50,7 +51,23 @@ export const kindsLine = (t: TFunction, count: (kind: ImportItemKind) => number)
 export function todoLine(t: TFunction, todo: BundleTodo, nameOf: (key: string) => string): string {
   const names = todo.agents.map(nameOf);
   const who = names.length > 0 ? joinNames(names, t) : t("onboarding.import.need.someone");
-  return t(`onboarding.import.need.${todo.kind}`, { who, label: todo.label, count: Math.max(names.length, 1) });
+  const kind = todo.kind === "computer" && ABSOLUTE_PATH.test(todo.label) ? "computerFolder" : todo.kind;
+  return t(`onboarding.import.need.${kind}`, { who, label: todo.label, count: Math.max(names.length, 1) });
+}
+
+/** A `computer` to-do's folder: a path from the root (`/work/room`, `C:\work\room`); else it names an MCP server. */
+const ABSOLUTE_PATH = /^(?:\/|[A-Za-z]:[\\/])/;
+
+/**
+ * What a new agent's row says about how much it asks, from the source's approval mode: the level it gets, `dropped`
+ * when the source never asked and the importer may not set that (it follows the workspace), else nothing.
+ */
+export function asksOf(
+  item: ImportItemResult,
+  wanted: BundleAgent["approvals"],
+): "always" | "never" | "dropped" | null {
+  if (item.action !== "create" || !wanted) return null;
+  return item.approvals ?? "dropped";
 }
 
 /** Apps that answer `EXPORT_PROMPT`: the brand, and the `source.app` the prompt suggests it writes. */
@@ -212,6 +229,28 @@ export function blockedItems(
   for (const n of bundle.notes) {
     if (n.agent !== null && gone(`agent:${n.agent}`)) out.set(`note:${n.key}`, "agent_not_picked");
   }
+  return out;
+}
+
+/**
+ * What comes with one agent of a bundle (the onboarding brings one, ADR 0264 addendum of 2026-11-29), as item ids:
+ * the agent, the skills it uses, its routines and the group chats they post in, the group chats it is in, its own
+ * memories and the ones about everyone. Empty for a key the bundle has no agent for.
+ */
+export function agentOwn(bundle: MigrationBundle, key: string): Set<string> {
+  const out = new Set<string>();
+  const agent = bundle.agents.find((a) => a.key === key);
+  if (!agent) return out;
+  out.add(itemId({ kind: "agent", key }));
+  for (const skill of agent.skills) out.add(itemId({ kind: "skill", key: skill }));
+  for (const r of bundle.routines) {
+    if (r.agent !== key) continue;
+    out.add(itemId({ kind: "routine", key: r.key }));
+    if (r.channel !== null) out.add(itemId({ kind: "channel", key: r.channel }));
+  }
+  for (const c of bundle.channels)
+    if (c.agents.some((m) => m.key === key)) out.add(itemId({ kind: "channel", key: c.key }));
+  for (const n of bundle.notes) if (n.agent === key || n.agent === null) out.add(itemId({ kind: "note", key: n.key }));
   return out;
 }
 

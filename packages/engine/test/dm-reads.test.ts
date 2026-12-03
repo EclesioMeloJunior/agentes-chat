@@ -142,3 +142,16 @@ describe("a DM's unread count and its threads", () => {
     expect(await unread(bia.id)).toBe(0);
   });
 });
+
+describe("a DM's last message, as the lists show it", () => {
+  test("it says whose it is: mine for me, not for the other one", async () => {
+    f = await setup();
+    const bia = await addMember(f.db, f.org.id, "member", "bia");
+    const dm = await openDm(f.db, f.owner.id, f.org.id, { userId: bia.id });
+    await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, dm.id, { body: "Viu o orçamento?" });
+    const last = async (userId: string) =>
+      (await listDms(f.db, userId, f.org.id)).find((d) => d.channelId === dm.id)?.lastMessage;
+    expect(await last(f.owner.id)).toMatchObject({ body: "Viu o orçamento?", mine: true });
+    expect(await last(bia.id)).toMatchObject({ body: "Viu o orçamento?", mine: false });
+  });
+});

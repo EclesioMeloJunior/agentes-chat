@@ -342,6 +342,22 @@ describe("shared_drive", () => {
     expect(await titles(bob.id)).toEqual(["nota.md"]);
   });
 
+  test("upload_file filing in a folder or the shared Drive saves quietly: no card, unless post asks for one", async () => {
+    await world();
+    const dm = await openDm(f.db, f.owner.id, f.org.id, { agentId: f.agent.id });
+    const ctx = ctxOf(await runAfter(f.agent.id, dm.id, "organiza os vídeos"));
+    const filed = await call(ctx, "upload_file", { path: "relatorio.pdf", folder: "Arquivo" });
+    expect(filed.content).toContain('It is in the Drive folder "Arquivo". Not attached to your reply.');
+    expect(filed.data).toBeUndefined();
+    const shared = await call(ctx, "upload_file", { path: "relatorio.pdf", shared_drive: true });
+    expect(shared.data).toBeUndefined();
+    const posted = await call(ctx, "upload_file", { path: "relatorio.pdf", folder: "Arquivo", post: true });
+    expect(posted.data?.artifact).toBeDefined();
+    const plain = await call(ctx, "upload_file", { path: "relatorio.pdf" });
+    expect(plain.data?.artifact).toBeDefined();
+    expect(plain.content).not.toContain("Not attached");
+  });
+
   test("from a routine: in the workspace's Drive, whoever it reports to", async () => {
     const { bob } = await world();
     const run = await routineRun({ target: { type: "dm" } });

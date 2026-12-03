@@ -1,7 +1,9 @@
+import { newReportId } from "@agenteschat/adapters/error-reports";
 import type { ErrorReportsConfig } from "@agenteschat/client";
 import { noAnswer } from "@agenteschat/client/lib/errors";
 import { isNotFound, isRedirect } from "@tanstack/react-router";
-import { reloadingForNewVersion } from "./app-version";
+import { buildNumber, loadedBuild, reloadingForNewVersion } from "./app-version";
+import { desktopVersion } from "./desktop";
 
 /** Who and where, for the reports from now on: internal ids and the route's pattern (`/org/$orgId/c/$channelId`). */
 export interface ErrorScope {
@@ -16,8 +18,7 @@ export interface ErrorSdk {
   scope(scope: ErrorScope): void;
 }
 
-/** The short id the error screen shows, also a tag of its report so support can look it up. */
-export const shortErrorId = (eventId: string) => eventId.slice(0, 8);
+export { shortErrorId } from "@agenteschat/adapters/error-reports";
 
 /** Where the app's own files are served: `/assets/` on the page's origin. */
 export const appFiles = () => `${location.origin}/assets/`;
@@ -50,6 +51,7 @@ let sdk: ErrorSdk | null = null;
 let off = false;
 let waiting: { error: unknown; id: string }[] = [];
 let scope: ErrorScope = {};
+let release: string | null = null;
 const sent = new WeakMap<object, string>();
 /** Reports the SDK took past its own dedupe, by id: a code support can find. */
 const taken = new Set<string>();
@@ -82,14 +84,24 @@ export function reportError(error: unknown): string | undefined {
   const key = typeof error === "object" && error !== null ? error : null;
   const known = key && sent.get(key);
   if (known) return known;
-  // A report's id is 32 hex characters; `crypto.randomUUID` is missing on a plain-http address, this isn't.
-  const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join(
-    "",
-  );
+  const id = newReportId();
   if (key) sent.set(key, id);
   if (sdk) sdk.capture(error, id);
   else if (waiting.length < MAX_WAITING) waiting.push({ error, id });
   return id;
+}
+
+/** The server's release the reports go under (`2026.11.28.3`), once it said where they go; null before or without. */
+export const reportRelease = () => release;
+
+/**
+ * What the error screen says this app is: the desktop app's version, then the server's release and this page's build
+ * ("1.4.0 · 2026.11.28.3 (20261128.2221)"). Empty in a dev server with no reports.
+ */
+export function appVersionText(): string {
+  const build = loadedBuild();
+  const page = [release, build && `(${buildNumber(build)})`].filter(Boolean).join(" ");
+  return [desktopVersion(), page].filter(Boolean).join(" · ");
 }
 
 export function setErrorScope(next: ErrorScope) {
@@ -113,6 +125,7 @@ export function catchEarlyErrors() {
 export async function startErrorReports(config: ErrorReportsConfig | null, load = () => import("./error-sdk")) {
   sdk = null;
   off = !config;
+  release = config?.release || null;
   try {
     if (config) sdk = (await load()).startSdk(config, markTaken);
   } catch {

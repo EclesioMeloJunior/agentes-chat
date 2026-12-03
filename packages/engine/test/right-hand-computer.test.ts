@@ -275,7 +275,10 @@ test("a computer that runs every agent as one user gives each person a place the
 
 test("a connected computer marked the workspace's and open to everyone is the right hand's computer", async () => {
   const { hub, lodi, machineId, ran, runner } = await home(false, "connected");
-  const mine = await lodiRun(lodi.id, f.owner.id);
+  // A member who didn't connect it: its own pairer's right hand may take it as their own place (ADR 0175, amendment
+  // of 2026-12-02), never anyone else's.
+  const bia = await addMember(f.db, f.org.id, "member", "Bia");
+  const mine = await lodiRun(lodi.id, bia.id);
   const noHome = "this workspace has no computer of its own connected";
   expect(JSON.stringify((await runCode(mine)).content)).toContain(noHome);
 
@@ -290,7 +293,7 @@ test("a connected computer marked the workspace's and open to everyone is the ri
   // Its runner hears whom it serves now.
   expect(runner.sent.slice(framesBefore).some((frame) => frame.type === "agents")).toBe(true);
   expect((await runCode(mine)).isError).toBeFalsy();
-  expect(ran.map((r) => r.agent)).toEqual([await seatId(f.owner.id)]);
+  expect(ran.map((r) => r.agent)).toEqual([await seatId(bia.id)]);
 
   // Connected by a member who is no admin: whoever runs it would read every member's right hand there.
   const member = await addMember(f.db, f.org.id, "member", "Pat Example");

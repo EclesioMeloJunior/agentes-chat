@@ -87,7 +87,8 @@ describe("profile photo", () => {
     const call = state.calls.find((c) => c.method === "orgs.setAvatar");
     expect(call?.args[1]).toMatchObject({ contentType: "image/png" });
     expect(state.members.find((m) => m.userId === "u-walter")?.avatarUrl).toStartWith("data:image/png;base64,");
-    expect(document.body.textContent).toContain("Foto atualizada.");
+    // The new photo is the answer: no toast says so.
+    expect(document.body.textContent).not.toContain("Foto atualizada.");
   });
 });
 
@@ -132,7 +133,7 @@ describe("workspace logo", () => {
     await settle(8);
     const call = state.calls.find((c) => c.method === "orgs.setLogo");
     expect(call?.args[0]).toBe(ORG_ID);
-    expect(document.body.textContent).toContain("Logo atualizado.");
+    expect(document.body.textContent).not.toContain("Logo atualizado.");
     const mark = document.querySelector<HTMLImageElement>("img.sidebar__org-mark.org-mark");
     expect(mark?.getAttribute("src")).toStartWith("data:image/png;base64,");
     expect(screen().getByRole("button", { name: "Trocar logo" })).toBeTruthy();

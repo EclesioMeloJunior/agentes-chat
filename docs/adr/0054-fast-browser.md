@@ -87,7 +87,7 @@ Then it looks once, at the whole tree (`snapshot`, not `-c`: on a page of plain 
 - **on a new page:** what can be acted on, meaning lines with a ref plus headings, dialogs and alerts (up to 6,000 characters);
 - **in both cases:** the address.
 
-Page text stays inside the untrusted `page_content` block. `browser_open` answers with the new page's controls, so the agent acts at once. `browser_read` is for reading text. With `find` it returns only the lines that answer a question ("the order total"), with three lines of context. The page goes in windows of at most 200 lines and 20,000 characters. Each window is its own request, with a Choice over its lines and a Noul for whether they answer the question, and all of them are asked at once. Jev reads at most 32k tokens per question and 64k per request, so a long page in one request fails. Past 12 windows, the ones with the question's words are asked, and the answer says how much of the page was searched.
+Page text stays inside the untrusted `page_content` block. `browser_open` answers with the new page's controls, so the agent acts at once. `browser_read` is for reading text. With `find` it returns only the lines that answer a question ("the order total"), with three lines of context. The page goes in windows of at most 200 lines and 20,000 characters. Each window is its own request, with a Choice over its lines and a Noul for whether they answer the question, and all of them are asked at once. Jev reads at most 32k tokens per question and 64k per request, so a long page in one request fails. Past 6 windows, the 6 with the most of the question's words are asked (a word counts less the more windows have it), and the answer says how much of the page was searched.
 
 ### 4. Plans: `browser_do`
 

@@ -99,7 +99,7 @@ describe("An approved request waiting for another", () => {
     later.afterIds = [];
     await renderApp(`/org/${ORG_ID}/notifications?approval=ap-later`, { api: createFakeApi(state) });
     await settle(6);
-    expect(document.querySelector(".ib-read .rq")).not.toBeNull();
+    expect(document.querySelector(".ib-read .rqp")).not.toBeNull();
     expect(document.querySelector(".ib-read .ap-held")).toBeNull();
     cleanup();
     const stale = heldState();
@@ -108,7 +108,7 @@ describe("An approved request waiting for another", () => {
     first.createdAt = new Date(Date.now() - 31 * 60_000).toISOString();
     await renderApp(`/org/${ORG_ID}/notifications?approval=ap-later`, { api: createFakeApi(stale) });
     await settle(6);
-    expect(document.querySelector(".ib-read .rq")).not.toBeNull();
+    expect(document.querySelector(".ib-read .rqp")).not.toBeNull();
     expect(document.querySelector(".ib-read .ap-held")).toBeNull();
   });
 });

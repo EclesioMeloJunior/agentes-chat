@@ -68,8 +68,8 @@
   align-items: center;
   gap: var(--space-2);
 }
-/* No plate on hover, pressed or open: the icon's own color says it, as Discord's header does. Its target grows to 44
-   past the box, 4 to each side, so two boxes 8 apart never share one (`::after`). */
+/* Hover, pressed or open: the plate every icon button takes, and the icon brightens. Its target grows to 44 past the
+   box, 4 to each side, so two boxes 8 apart never share one (`::after`). */
 .channel__icon.ac-btn {
   position: relative;
   width: var(--control-h-sm);
@@ -88,12 +88,15 @@
 .channel__acts > .channel__icon.ac-btn:last-child {
   margin-right: calc((20px - var(--control-h-sm)) / 2);
 }
-.channel__icon.ac-btn,
+.channel__icon.ac-btn {
+  background: none;
+  box-shadow: none;
+}
 .channel__icon.ac-btn:hover,
 .channel__icon.ac-btn:active,
 .channel__icon.ac-btn[aria-pressed="true"],
 .channel__icon.ac-btn[aria-expanded="true"] {
-  background: none;
+  background: var(--plate);
   box-shadow: none;
 }
 .channel__icon.ac-btn > .ac-icon {

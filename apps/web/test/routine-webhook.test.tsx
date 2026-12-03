@@ -80,6 +80,10 @@ describe("Rotinas: started by a webhook", () => {
     const first = page.textContent?.match(url)?.[0];
     expect(page.textContent).toContain("Desligada: o agente recebe qualquer chamada ao endereço.");
     expect(page.textContent).toContain("Nenhuma chamada ainda.");
+    // A call's run works for nobody: the page says what it can't reach.
+    expect(page.textContent).toContain(
+      "Execuções iniciadas por uma chamada funcionam sem o e-mail, o Cofre e a memória de quem criou a rotina",
+    );
 
     await click(within(page).getByRole("button", { name: "Exigir assinatura" }));
     await settle(4);
@@ -252,6 +256,9 @@ describe("Rotinas: started by a webhook", () => {
     await open(webhookRoutine, api);
     const page = await details("Pedidos pagos");
     expect(page.textContent).toContain("Só quem pode mudar a rotina vê o endereço.");
+    expect(page.textContent).toContain(
+      "Execuções iniciadas por uma chamada funcionam sem o e-mail, o Cofre e a memória de quem criou a rotina",
+    );
     expect(within(page).queryByRole("button", { name: "Testar" })).toBeNull();
     expect(page.textContent).not.toContain("/api/hooks/");
   });

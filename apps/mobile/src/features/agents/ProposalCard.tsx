@@ -36,7 +36,7 @@ import { useOrg } from "@/providers/org";
 import { AgentAvatar, Button, Icon, LineIcon, Text, useTheme } from "@/ui";
 import { router } from "@/ui/navigation";
 import { openConnectAi } from "../ai/NoAiCard";
-import { type AskAnswer, AskButtons, AskCard, AskFoot, ExpiryLine, useAskStore } from "../chat/asks";
+import { type AskAnswer, AskButtons, AskCard, AskFoot, useAskStore } from "../chat/asks";
 import { requestComposerText } from "../chat/composer-request";
 import { ConnectorIcon } from "../connectors/ConnectorIcon";
 import { chatHref } from "../links/logic";
@@ -61,19 +61,16 @@ import { useDelegateUndoAction } from "./RightHandDelegate";
 export function ProposalCard({ message: m }: { message: Message }) {
   const card = agentProposalOf(m.meta);
   if (!card || m.author.type !== "agent") return null;
-  return <AgentProposalView messageId={m.id} proposerId={m.author.id} sentAt={m.createdAt} card={card} />;
+  return <AgentProposalView messageId={m.id} proposerId={m.author.id} card={card} />;
 }
 
 export function AgentProposalView({
   messageId,
   proposerId,
-  sentAt,
   card,
 }: {
   messageId: string;
   proposerId: string | null;
-  /** When the card was posted: the fuse burns from it to the expiry. */
-  sentAt: string;
   card: AgentProposalCard;
 }) {
   const { t, i18n } = useTranslation();
@@ -225,7 +222,6 @@ export function AgentProposalView({
           </>
         ) : undefined
       }
-      expiry={<ExpiryLine createdAt={sentAt} expiresAt={card.expiresAt} />}
       foot={
         <AskFoot>
           {decides && rightHand ? (

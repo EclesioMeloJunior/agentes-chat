@@ -1,6 +1,7 @@
 import type { WikiPageSummary } from "@agenteschat/client";
 import { parseWikiToken, type TableAlign, tableAt } from "@agenteschat/client/lib/markdown";
 import { type WikiFolder, wikiTree } from "@agenteschat/client/lib/wiki";
+import { latestFirst } from "../chats/logic";
 
 /**
  * The wiki on the phone: the home's parts (Fixadas, Editadas recentemente, Pastas and the
@@ -42,7 +43,7 @@ export function wikiHome(pages: WikiPageSummary[], folder = ""): WikiHome | null
     pinned: top ? pages.filter((p) => p.pinned).sort(byTitle) : [],
     recent:
       top && pages.length > RECENT_COUNT
-        ? [...pages].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, RECENT_COUNT)
+        ? [...pages].sort((a, b) => latestFirst(a.updatedAt, b.updatedAt)).slice(0, RECENT_COUNT)
         : [],
     folders: node.folders.map((f) => ({ name: f.name, path: f.path, count: countOf(f) })),
     pages: node.pages,

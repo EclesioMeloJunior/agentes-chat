@@ -62,11 +62,21 @@ test("a file saved or changed in the open conversation: its cards and viewer rea
   expect(stale(qc, keys.messages("o1", "c1"))).toBe(false);
 });
 
-test("a file deleted in the open conversation: its cards say so (the conversation reads again)", () => {
-  const qc = filled([keys.messages("o1", "c1"), keys.messages("o1", "c2")]);
+test("a file deleted in the open conversation: its cards say so where they are, the rest of the conversation reads again", () => {
+  const qc = filled([keys.messages("o1", "c2"), keys.pins("o1", "c1")]);
+  const holder = { id: "m1", meta: { artifacts: [{ id: "f1", version: 1, title: "plano.pdf" }] } };
+  qc.setQueryData(keys.messages("o1", "c1"), [holder, { id: "m2", meta: {} }]);
+  qc.setQueryData(keys.thread("o1", "c1", "m9"), [{ id: "m9", meta: {} }]);
   const event = { type: "artifact.deleted", channelId: "c1", artifactId: "f1" } as unknown as ChannelEvent;
   expect(applyConversationEvent(qc, "o1", event)).toBe(true);
-  expect(stale(qc, keys.messages("o1", "c1"))).toBe(true);
+  // Its lists aren't read again: the attachment says the file is gone, as the server lists a deleted one.
+  expect(stale(qc, keys.messages("o1", "c1"))).toBe(false);
+  expect(stale(qc, keys.thread("o1", "c1", "m9"))).toBe(false);
+  expect(qc.getQueryData<{ meta: { artifacts: unknown[] } }[]>(keys.messages("o1", "c1"))?.[0]?.meta.artifacts).toEqual(
+    [{ id: "f1", deleted: true, title: "plano.pdf" }],
+  );
+  // What else shows its messages (the pins) reads again; other conversations stay.
+  expect(stale(qc, keys.pins("o1", "c1"))).toBe(true);
   expect(stale(qc, keys.messages("o1", "c2"))).toBe(false);
 });
 

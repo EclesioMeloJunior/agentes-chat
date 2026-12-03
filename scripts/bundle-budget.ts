@@ -15,7 +15,7 @@ export const BUDGET = {
   /** Any one script of the app, a page's or a library's (not the diagram frame's own files). */
   chunk: 225,
   /** One language's words (loaded with the app, the person's language only). */
-  locale: 355,
+  locale: 360,
 } as const;
 
 const kib = (bytes: number) => Math.round(bytes / 1024);

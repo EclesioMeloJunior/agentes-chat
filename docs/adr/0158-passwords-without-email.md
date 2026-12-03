@@ -1,6 +1,6 @@
 # 0158. Passwords on a server that sends no email
 
-- Status: Accepted
+- Status: Accepted. Amended 2026-12-02: signing in on another device with a one-time code or link (addendum below)
 - Date: 2026-11-09
 - Amends: 0006 (password reset only by email), 0060 §6 (the owner key signs the desktop app's owner in)
 - Code: engine `password-link.ts` (`issuePasswordLink`, `memberPasswordLink`, `passwordLinkByEmail`); server
@@ -43,3 +43,36 @@ only be added to an account that had none.
   workspaces bound it.
 - The desktop app's owner needs no password to delete a workspace or the account either: a fresh Continue on this Mac
   is the proof there (ADR 0088 §2, amended 2026-11-14).
+
+## Addendum (2026-12-02): sign in on another device
+
+A person signed in on one device (often the server's owner on its computer, who has no password, or someone who
+signed in with a provider on the phone) could hand a sign-in only to the phone app (the QR code of "Open on your
+phone"). A laptop or a browser on it needed a password set first, at the computer.
+
+1. **One sign-in, three forms.** `POST /api/app/phone-sign-in` (the route keeps its name) answers the one-time
+   token and also `code`, the same sign-in as 8 characters to type (`ABCD-EFGH`, the connect links' alphabet, no
+   letters people confuse). Both are stored as SHA-256 only, with the code's row pointing at the token's, so trading
+   either spends both. As before: single use, 3 minutes, minted from a session and void once it ends, and the new
+   session keeps that session's `createdAt` (it never counts as a fresh sign-in).
+2. **"Open on another device"** (Settings › Your account) has two tabs: Phone (the QR code, as before) and Computer
+   (the code, the steps and "Copy link": `<server>/desktop/handover#token=…`, which any browser opens; the token rides
+   in the fragment only, which no server, proxy log or link preview receives). Each tab mints its own sign-in. An
+   account with no password is offered "Add a password" there, and on the desktop app's server it is offered in
+   Settings › Server and at the end of Run here, in the signed-in window.
+3. **"Have a code?"** on the sign-in page takes the code (`POST /api/auth/sign-in/code { code }`), typed in any case,
+   with or without the dash. Tries are counted per network (10 in 15 minutes) and per code (5 in 15 minutes); past
+   either the answer is 429 `TOO_MANY_CODE_TRIES` with `Retry-After`. A wrong, used or expired code is 401
+   `SIGN_IN_CODE_INVALID`. 31^8 codes, 3 minutes each and these counts make guessing hopeless. The desktop app on
+   another computer loads the same page, so it takes the code too.
+4. **The phone app** has "Sign in on a computer" in Conta: the same code and Share for the link.
+5. **Who may:** any member, for their own account only. Nothing here names another person.
+6. **Recorded:** every trade of a sign-in minted from a session (the QR code, the link, the code) writes
+   `auth.signed_in_other_device` to the audit log (how, the browser's family, the system and the address, never the
+   token or code) and a `new_sign_in` row in their inbox, both in the workspace the giving device had open (else their
+   first) and no other, so the address never reaches a workspace that has no part in it: "New sign-in to your account: Chrome 142 · Windows · 203.0.113.7". It opens Your account,
+   where a new password ends every other session. The owner key's and an approved request's sign-ins are not
+   recorded this way: they are that person's own first sign-in.
+
+The code is a bearer credential for 3 minutes, so it can be phished like any one-time code. Approving a sign-in from
+a device already signed in is the stronger design, kept for later if the code proves risky.

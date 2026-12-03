@@ -232,6 +232,44 @@ its page on GitHub (`missingGitHubAppEvents`, from `GET /app`). `git/github-even
 - **Not done.** `pull_request_review_thread` (resolved threads) is subscribed but wakes nobody. Who wrote a review the
   bot left isn't known from a reply to it: the item's agent hears it. An edit to a comment wakes nobody.
 
+## Addendum (2026-12-02): GitHub read every minute where its webhook doesn't reach
+
+A self-hosted server on a private network (or with an app that has no webhook secret) never got GitHub's events, so its
+agents heard nothing on GitHub. `git/github-poll.ts` reads GitHub instead, on the worker loop every 60 seconds
+(`githubPoll`), whenever the server has an app and `githubPolls` holds: no webhook secret, or `reachableFromInternet
+(PUBLIC_URL)` is false (the rule Telegram's `getUpdates` fallback uses, ADR 0170). Nothing to set. agentes.chat's
+servers are reachable and keep the webhook alone.
+
+- **What it reads.** Per workspace with a bound, unsuspended installation: the repositories of its `github_items`
+  touched in the last 30 days and of its open code sessions, at most 25 per installation (`GITHUB_POLL_REPOS`), with
+  the installation's short repository token (`issues` and `pull_requests` read, no new permission). Per repository:
+  `GET /repos/{r}/issues/comments`, `/pulls/comments` and `/issues?state=all`, each with `since`, ascending by update,
+  100 at most (the rest comes next minute); and `GET /pulls/{n}/reviews` for the 10 items agents opened there most
+  recently (a number that answers 404 is an issue and isn't asked again). A merge or a close of an item an agent
+  opened asks `GET /issues/{n}` once for `closed_by`, which the list leaves out. A pull request opened on a repository
+  with an open code session asks `GET /pulls/{n}` once for its head branch, so one opened by hand from an agent's
+  `agentes/*` branch reaches its code session (ADR 0215) as the webhook's would.
+- **Cursors.** `github_poll_cursors` (migration 0379): per workspace, repository and stream, `since` (GitHub's own time
+  of the newest item read) and the answer's `etag`. A stream's first look only sets `since` to now, so no backlog
+  arrives. `since` is asked inclusively, so an unchanged answer keeps the same URL and comes back as a 304 to its
+  ETag, which GitHub doesn't count against the rate limit. Fewer than 100 calls left in the installation's hour, a 429,
+  or a 403 with `Retry-After` (GitHub's secondary limit) ends the workspace's round. Any other 403 is a permission the
+  installation lacks (an install that hasn't accepted `pull_requests`): that stream is skipped, and so are that
+  repository's reviews this round; the other streams and repositories are still read.
+- **Same path as the webhook.** Each new item is shaped as the webhook's payload and goes through `githubAppEventOf` and
+  `queueGitHubAppEvent`, so bots, our agents' signed text, who is behind the run, outside content and the right hand
+  stay as above. Only comments new since the cursor count (an edit isn't news, as on the webhook).
+- **Once, whichever comes first.** The job's dedupe key is now the event's own identity where GitHub's payload has one
+  (`issue_comment:<id>`, `pull_request_review_comment:<id>`, `review:<id>`, `closed:<repo>#<n>:<closed_at>`,
+  `opened:<repo>#<n>`), the webhook's delivery id otherwise: a webhook and a poll of the same event, or the poll's
+  inclusive re-read, queue it once.
+- **The panel.** `GET …/github-app` says `polled`. Settings › Connectors on the web and the phone then add one line
+  under the installed accounts: GitHub can't send its events here, agents check every minute on the repositories they
+  worked on, and mentions of the app elsewhere aren't heard.
+- **Not done.** Up to a minute late. Mentions of the app on repositories no agent worked on, review requests,
+  discussions and failed checks on an agent's branch (`check_run`) aren't polled. Reviews past the first 100 on one
+  pull request are missed. Several processes on one database each poll (deduped, at the cost of more calls).
+
 ## Addendum (2026-11-11): an organization's installation links only for one of its owners
 
 Decision 10 ties a new link to an install started here, by time: GitHub made the installation after the state was

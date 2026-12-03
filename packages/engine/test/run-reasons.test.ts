@@ -226,6 +226,15 @@ test("a CLI's failure says who failed it: the provider as a key's failure reads,
   expect(cliFailureText(cli("boom", undefined, "runner_error"))).toBeNull();
 });
 
+test("a Gemini plan without the Antigravity CLI reads as Google refusing the account, in its own words", () => {
+  const license = "Your Google account does not have a valid license for Antigravity CLI.";
+  const stored = cliFailureText(cli(license, { cause: "account_disabled", httpStatus: 403 }, "antigravity_failed"));
+  expect(runErrorDetail(stored)).toEqual({
+    errorCode: "run.provider_no_access",
+    errorParams: { provider: "Gemini", detail: license },
+  });
+});
+
 test("what a CLI said is safe to show anyone: no secrets, no sign-ins, no folders, one short line", () => {
   const words = cliErrorWords(
     "Error: request failed: Authorization: Bearer sk-ant-oat01-FAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKE reading C:\\Users\\ana\\notes\\todo.md and ~/work/acme/.env",

@@ -5,9 +5,12 @@ import {
   createThreadFromRange,
   deleteThread,
   getThread,
+  listRecents,
   listThreads,
+  markAllThreadsRead,
   markThreadRead,
   moveContextIntoThread,
+  RECENTS_MAX,
   reopenThread,
   returnContextToChannel,
   setThreadFollow,
@@ -335,6 +338,23 @@ export function threadRoutes(deps: AppDeps) {
     },
   );
 
+  app.openapi(
+    createRoute({
+      method: "post",
+      path: "/organizations/{orgId}/unread-threads/read",
+      tags,
+      security,
+      summary: 'Mark every thread you follow read up to now ("Marcar tudo como lido")',
+      description: "The threads the unread-threads count counts. Your devices hear `thread.read` for each one.",
+      request: { params: OrgParams, body: body(z.object({})) },
+      responses: { 200: json(z.object({ count: z.number().int() })), ...errors },
+    }),
+    async (c) => {
+      const { orgId } = c.req.valid("param");
+      return c.json({ count: await markAllThreadsRead(threads(), c.get("user").id, orgId) }, 200);
+    },
+  );
+
   const UnreadTask = z
     .object({ issueId: z.uuid(), unread: z.number().int(), mentions: z.number().int() })
     .openapi("UnreadTask");
@@ -374,6 +394,59 @@ export function threadRoutes(deps: AppDeps) {
     async (c) => {
       const { orgId } = c.req.valid("param");
       return c.json({ files: await unreadFileConversations(db, c.get("user").id, orgId) }, 200);
+    },
+  );
+
+  const RecentPlace = z
+    .object({
+      kind: z.enum(["channel", "dm", "thread", "task", "file", "code"]),
+      channelId: z.uuid(),
+      threadId: z.uuid().nullable().openapi({ description: "A thread's root message; null for every other kind." }),
+      title: z.string().nullable().openapi({
+        description: "The thread's, task's, file's or code session's title, or the channel's name. Null for a DM.",
+      }),
+      channelName: z.string().nullable().openapi({ description: "Where a thread lives; null in a DM." }),
+      with: z
+        .object({ type: z.enum(["person", "agent"]), id: z.string(), name: z.string() })
+        .nullable()
+        .openapi({ description: "The other one of a DM, or of the DM a thread lives in." }),
+      issueNumber: z.number().int().nullable(),
+      artifactId: z.uuid().nullable(),
+      codeSessionId: z.uuid().nullable(),
+      at: z.string().openapi({ description: "Your last action there." }),
+      did: z.enum(["wrote", "read"]),
+      lastMessage: z
+        .object({
+          author: z.object({ type: z.enum(["person", "agent", "app"]), id: z.string().nullable() }),
+          excerpt: z.string(),
+          meta: PreviewMeta,
+          mediaKind: z.string().nullable(),
+          createdAt: z.string(),
+          mine: z.boolean(),
+        })
+        .nullable(),
+      unread: z.boolean().openapi({ description: "Someone wrote there after your last action." }),
+    })
+    .openapi("RecentPlace");
+  app.openapi(
+    createRoute({
+      method: "get",
+      path: "/organizations/{orgId}/recents",
+      tags,
+      security,
+      summary: "Where you were, on any device: the places you last read or wrote in, newest first",
+      description:
+        "Channels, DMs, threads and the chats of tasks, files and code sessions, by your own last action in the last 30 days (anyone else's activity never moves one). Only the ones you can still read.",
+      request: {
+        params: OrgParams,
+        query: z.object({ limit: z.coerce.number().int().min(1).max(RECENTS_MAX).optional() }),
+      },
+      responses: { 200: json(z.object({ places: z.array(RecentPlace) })), ...errors },
+    }),
+    async (c) => {
+      const { orgId } = c.req.valid("param");
+      const { limit } = c.req.valid("query");
+      return c.json({ places: await listRecents(db, c.get("user").id, orgId, limit) }, 200);
     },
   );
 

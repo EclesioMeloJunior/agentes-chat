@@ -56,8 +56,10 @@ import { isRightHand, isRightHandId } from "../right-hand";
 import {
   machineScope,
   NO_SEAT_MESSAGE,
+  rightHandPlaceOn,
   SHARED_SEAT,
   screenPersonOf,
+  seatPlaceOf,
   seatUserOf,
   toolMachineId,
   viewerScope,
@@ -512,7 +514,7 @@ export async function screenAccess(
   const seat = isRightHand(row);
   const ofShared = seat && (shared || (handoff != null && handoff.seatUserId === null));
   if (seat && !ofShared) {
-    const access = { owns: true, machineId: await workspaceHomeId(db, orgId), admin: false, seat };
+    const access = { owns: true, machineId: (await seatPlaceOf(db, orgId, userId)).machineId, admin: false, seat };
     if (handoff && handoff.seatUserId !== userId) return { access, refusal: "none" } as const;
     const keyed = admin || can(membership, full ? "own_computers" : "own_browsers");
     return { access, refusal: keyed ? null : "level" } as const;
@@ -623,8 +625,9 @@ export async function browserOnDesktop(db: Executor, orgId: string, agentId: str
     .select()
     .from(agents)
     .where(and(eq(agents.id, agentId), eq(agents.orgId, orgId)));
-  // The right hand's own is the workspace's, where each person's seat has its desktop (ADR 0175).
-  const own = await toolMachineId(db, agent);
+  // The right hand's own is the computer each seat sits on, where that seat has its desktop (ADR 0175).
+  const placed = isRightHand(agent) && machineId && (await rightHandPlaceOn(db, orgId, machineId));
+  const own = placed ? machineId : await toolMachineId(db, agent);
   if (!agent || !own || (machineId ?? agent.browserMachineId ?? own) !== own) return false;
   const [machine] = await db
     .select()
@@ -709,7 +712,10 @@ export async function browserMachineOf(
     .from(agents)
     .where(and(eq(agents.id, agentId), eq(agents.orgId, orgId)));
   if (!agent) return null;
-  return SCREENS[screen].machine({ ...agent, machineId: await toolMachineId(db, agent) });
+  // The right hand's screen is the one of the seat named (ADR 0175), on the computer that seat sits on.
+  const machineId =
+    isRightHand(agent) && person ? (await seatPlaceOf(db, orgId, person)).machineId : await toolMachineId(db, agent);
+  return SCREENS[screen].machine({ ...agent, machineId });
 }
 
 async function loadHandoff(db: Executor, orgId: string, handoffId: string) {
@@ -952,14 +958,14 @@ export function createBrowserHandoffToolSource(
     // The same computer and checks as the other browser tools: the mission's in a mission thread, else the agent's.
     async browser(ctx) {
       const missionMachine = (await missionOfRun(ctx))?.machineId ?? null;
-      const s = await agentBrowserStatus(ctx.db, hub, ctx.orgId, ctx.agentId, missionMachine);
+      const s = await agentBrowserStatus(ctx.db, hub, ctx.orgId, ctx.agentId, missionMachine, ctx);
       return s.available
         ? { machineId: s.machineId, name: s.machineName, online: s.online }
         : { unavailable: browserUnavailableText(s) };
     },
     async desktop(ctx) {
       const agent = await getAgentCached(ctx.db, ctx.orgId, ctx.agentId);
-      const machineId = await toolMachineId(ctx.db, agent);
+      const machineId = await toolMachineId(ctx.db, agent, ctx);
       const s = machineId && hub ? await hub.status(machineId) : null;
       if (!s || s.orgId !== ctx.orgId) {
         return { unavailable: "Your desktop only runs on a connected computer, and you don't use one. Say so." };
@@ -1153,8 +1159,13 @@ export function createBrowserHandoffToolSource(
       { channelId: where.channelId, threadId: where.threadId },
       drivers ?? undefined,
     ).catch(() => {});
+    // Who reads it, said back: a consultation's card goes to the agent's owner, not to the person the work is for.
+    const [askedPerson] = asked ? await ctx.db.select({ name: users.name }).from(users).where(eq(users.id, asked)) : [];
+    const whom = askedPerson
+      ? `${askedPerson.name}${agentsOnly ? ", who answers for you here (the person the work is for can't be asked from here)" : ""}`
+      : "the people who may help";
     return {
-      content: `Asked for help (if nobody opens it within ${formatDuration(minutes * 60)} you'll be told). End your turn now; you'll be woken with the result.`,
+      content: `Asked ${whom} for help (if nobody opens it within ${formatDuration(minutes * 60)} you'll be told). End your turn now; you'll be woken with the result.`,
       // The run waits on this handoff and resumes with the result (`resumeRunWithResult`).
       data: { pause: { kind: "input", id: created.row.id }, handoffId: created.row.id },
     };
@@ -1189,13 +1200,13 @@ export function createBrowserHandoffToolSource(
       "browser",
       BROWSER_SCOPE,
       BROWSER_TOOL_INFO.browser_ask_person.label,
-      "Hand a person the step only they can do in your browser (sign in, scan a QR code with their phone, type a code sent to them, solve a captcha, confirm on their phone) and wait until they're done. Open the page and get to that step first, so it is ready for them, and call it as soon as the task reaches it: it is never a reason to stop or to say you can't. Write what to do in one short sentence in the language the people use. Before asking, try what you can yourself (a password you were given through request_secret goes in with browser_type_secret; a link or a code the site sent to a mailbox you can read, you get there yourself). Passkeys and security keys don't work in your browser: when a site asks for one, ask the person to choose another way to sign in (like a password and a code). End your turn after calling it: you are woken with the result, then read the page again and check.",
+      "Hand a person the step only they can do in your browser (sign in, scan a QR code with their phone, pick where a code is sent, solve a captcha, confirm on their phone) and wait until they're done. Open the page and get to that step first, so it is ready for them, and call it as soon as the task reaches it: it is never a reason to stop or to say you can't. Write what to do in one short sentence in the language of your replies to the person you work for, never the page's or the app's. Before asking, try what you can yourself. A password or a code the page wants is never a hand-over: ask for it with request_secret (its private card, with `site`, and `code` for a code sent to the person), then type it with browser_type_secret. A link or a code the site sent to a mailbox you can read, you get there yourself. Passkeys and security keys don't work in your browser: when a site asks for one, ask the person to choose another way to sign in (like a password and a code). End your turn after calling it: you are woken with the result, then read the page again and check.",
     ),
     desktop: tool(
       "desktop",
       DESKTOP_SCOPE,
       DESKTOP_TOOL_INFO.desktop_ask_person.label,
-      "Hand a person the step only they can do on your desktop (sign in to an app, scan a QR code with their phone, type a code sent to them, answer a prompt only a person should) and wait until they're done. Open the app and get to that step first, and call it as soon as the task reaches it: it is never a reason to stop or to say you can't. Only people who may use your computer as you are asked. Write what to do in one short sentence in the language the people use. End your turn after calling it: you are woken with the result, then look at the screen again and check.",
+      "Hand a person the step only they can do on your desktop (sign in to an app, scan a QR code with their phone, type a code sent to them, answer a prompt only a person should) and wait until they're done. Open the app and get to that step first, and call it as soon as the task reaches it: it is never a reason to stop or to say you can't. Only people who may use your computer as you are asked. Write what to do in one short sentence in the language of your replies to the person you work for, never the page's or the app's. End your turn after calling it: you are woken with the result, then look at the screen again and check.",
     ),
   };
   return {

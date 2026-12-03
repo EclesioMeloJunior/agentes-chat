@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { and, eq, schema } from "@agenteschat/db";
 import {
   addChannelMember,
   addContextItemByPerson,
@@ -10,10 +11,12 @@ import {
   ForbiddenError,
   insertContextItem,
   type MigrationBundle,
+  openDm,
   parseSkillMarkdown,
   saveSkill,
   setAgentAppearance,
   setAgentSkills,
+  setRoutineActive,
 } from "../src";
 import { addMember, addUser, type Fixture, setup } from "./fixtures";
 
@@ -41,7 +44,8 @@ function shape(b: MigrationBundle) {
   const handle = new Map(b.agents.map((a) => [a.key, a.handle]));
   const channel = new Map(b.channels.map((c) => [c.key, c.name]));
   return {
-    agents: b.agents.map(({ key: _key, skills, ...a }) => ({ ...a, skills: skills.length })),
+    // Each workspace has its own right hand.
+    agents: b.agents.filter((a) => !a.builtin).map(({ key: _key, skills, ...a }) => ({ ...a, skills: skills.length })),
     skills: b.skills.map((s) => parseSkillMarkdown(s.markdown)),
     channels: b.channels.map((c) => ({
       name: c.name,
@@ -141,9 +145,9 @@ test("export: what everyone may see, never keys; imported into another workspace
   expect(bundle.notes.map((n) => n.content)).toEqual(["A Acme lança foguetes às sextas."]);
   expect(bundle.leftOut).toEqual(
     expect.arrayContaining([
-      { kind: "routine", label: "Nova issue" },
-      { kind: "routine", label: "Resumo da diretoria" },
-      { kind: "file", label: "relatorio-semanal/templates/relatorio.md" },
+      { kind: "routine", label: "Nova issue", reason: "event_trigger" },
+      { kind: "routine", label: "Resumo da diretoria", reason: "private_or_archived_channel" },
+      { kind: "file", label: "relatorio-semanal/templates/relatorio.md", reason: "skill_file" },
     ]),
   );
   const text = JSON.stringify(bundle);
@@ -170,4 +174,63 @@ test("export: what everyone may see, never keys; imported into another workspace
   expect(shape(copy)).toEqual(shape(bundle));
   expect(copy.channels[0]?.key).not.toBe(general.id);
   expect((await into()).items.every((i) => i.action === "unchanged")).toBe(true);
+});
+
+test("export: routines asked in a DM come, paused ones paused; the right hand comes marked and lands on the other's own", async () => {
+  f = await setup({ rightHand: true });
+  const { db, owner, org, agent } = f;
+  const deps = { db, pubsub: f.pubsub };
+  const [lodi] = await db.select().from(schema.agents).where(eq(schema.agents.builtin, "right_hand"));
+  if (!lodi) throw new Error("no right hand");
+  const daily = { freq: "daily" as const, times: ["08:30"], timezone: "America/Sao_Paulo" };
+  for (const [who, name] of [
+    [agent.id, "Resumo das vendas"],
+    [agent.id, "Pauta da reunião"],
+    [lodi.id, "Agenda da semana"],
+  ] as const) {
+    const dm = await openDm(db, owner.id, org.id, { agentId: who });
+    await createRoutine(deps, owner.id, org.id, {
+      name,
+      agentId: who,
+      prompt: `${name}, por favor.`,
+      target: { type: "conversation", channelId: dm.id, threadId: null },
+      trigger: { type: "schedule", rule: daily },
+    });
+  }
+  const [paused] = await db.select().from(schema.routines).where(eq(schema.routines.name, "Pauta da reunião"));
+  await setRoutineActive(deps, owner.id, org.id, paused?.id ?? "", false);
+
+  const bundle = await exportBundle(db, owner.id, org.id);
+  expect(bundle.leftOut.filter((l) => l.kind === "routine")).toEqual([]);
+  expect(bundle.routines.map((r) => [r.name, r.agent, r.channel, r.paused ?? false])).toEqual([
+    ["Resumo das vendas", agent.id, null, false],
+    ["Pauta da reunião", agent.id, null, true],
+    ["Agenda da semana", lodi.id, null, false],
+  ]);
+  expect(bundle.agents.find((a) => a.key === lodi.id)).toMatchObject({ builtin: "right_hand", handle: "lodi" });
+  expect(bundle.agents.find((a) => a.key === agent.id)?.builtin).toBeUndefined();
+
+  // Another workspace keeps its own right hand: nothing new is made for it, its routine lands there.
+  const other = await addUser(db, "bia");
+  const { organization: orgB } = await createOrganization(db, other.id, { name: "Acme Cloud" });
+  const [lodiB] = await db
+    .select()
+    .from(schema.agents)
+    .where(and(eq(schema.agents.orgId, orgB.id), eq(schema.agents.builtin, "right_hand")));
+  const applied = await applyImport(
+    { db, blobs: f.artifactDeps.blobs, pubsub: f.pubsub },
+    other.id,
+    orgB.id,
+    { bundle, dryRun: false },
+    { model: "claude-haiku-5-5" },
+  );
+  expect(applied.items.find((i) => i.key === lodi.id)).toMatchObject({ action: "unchanged", targetId: lodiB?.id });
+  const agentsB = await db.select().from(schema.agents).where(eq(schema.agents.orgId, orgB.id));
+  expect(agentsB.filter((a) => a.handle.startsWith("lodi"))).toHaveLength(1);
+  const routinesB = await db.select().from(schema.routines).where(eq(schema.routines.orgId, orgB.id));
+  expect(routinesB.map((r) => [r.name, r.agentId === lodiB?.id, r.active]).sort()).toEqual([
+    ["Agenda da semana", true, true],
+    ["Pauta da reunião", false, false],
+    ["Resumo das vendas", false, true],
+  ]);
 });

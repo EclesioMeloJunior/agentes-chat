@@ -85,6 +85,15 @@ describe("the setup checklist in a new agent's DM", () => {
     expect(card()).toBeNull();
   });
 
+  test("an agent in use (it finished work once) shows none, done or not, to whoever manages it too", async () => {
+    const state = withSetup(seedState(), ["apps", "who", "how"]);
+    const ada = state.agents.find((a) => a.id === ADA_ID);
+    if (ada?.setup) ada.setup = { ...ada.setup, used: true };
+    await openDm(state);
+    expect(card()).toBeNull();
+    expect(document.body.textContent).not.toContain("Estou pronto");
+  });
+
   test("alone in a personal workspace nobody else could talk to it, nor a channel to join: neither step, back once someone joins (ADR 0159)", async () => {
     const personal = (alone: boolean) => {
       const state = withSetup(seedState());
@@ -168,5 +177,92 @@ describe("a template agent's greeting", () => {
       });
     await openDm(state);
     expect(card()?.textContent).toContain("Sem apps por enquanto");
+  });
+});
+
+describe("the agents an onboarding import left for later (ADR 0264 addendum of 2026-11-29)", () => {
+  const rest = { app: "Meus bots", names: ["Ana", "Bia", "Caio"] };
+  const agent = (key: string, name: string, role: string) => ({
+    key,
+    name,
+    handle: key,
+    role,
+    instructions: `${role}.`,
+    model: null,
+    appearance: {},
+    skills: [],
+  });
+  const withRest = (state: FakeState) => {
+    withSetup(state);
+    state.firstDelivery = {
+      agentId: ADA_ID,
+      area: "import",
+      task: "",
+      armedAt: new Date().toISOString(),
+      firedAt: null,
+      runId: null,
+      rest,
+    };
+    state.firstAgentRest = {
+      ...rest,
+      bundle: {
+        format: "agenteschat.bundle",
+        version: 1,
+        source: { app: "openbotrun", ref: "time", name: "Time", files: [] },
+        agents: [
+          agent("ana", "Ana", "Atendimento"),
+          agent("bia", "Bia", "Financeiro"),
+          agent("caio", "Caio", "Vendas"),
+        ],
+        skills: [],
+        channels: [],
+        routines: [],
+        notes: [],
+        todo: [],
+        leftOut: [],
+      },
+    };
+    return state;
+  };
+  const restRow = () =>
+    [...(card()?.querySelectorAll<HTMLElement>(".setup-row") ?? [])].find((r) =>
+      r.textContent?.includes("Trazer Ana, Bia e Caio"),
+    );
+
+  test("its first agent's checklist has their row, counted; Trazer opens the import read already, and once they came they go", async () => {
+    const state = withRest(seedState());
+    await openDm(state);
+    expect(restRow()?.textContent).toContain("Os outros 3 do Meus bots, cada um com as rotinas e skills dele.");
+    expect(card()?.textContent).toContain("2 de 4");
+    await click(within(restRow() as HTMLElement).getByRole("button", { name: "Trazer" }), 16);
+    expect(state.calls.map((c) => c.method)).toContain("firstAgents.rest");
+    const dialog = screen().getByRole("dialog", { name: "Trazer agentes de outro app" });
+    // The export as read: the three picked, nothing to paste again.
+    await click(within(dialog).getByRole("button", { name: /^Importar \d+ ite/ }), 16);
+    expect(["Ana", "Bia", "Caio"].every((n) => state.agents.some((a) => a.name === n))).toBe(true);
+    await click(within(screen().getByRole("dialog")).getAllByRole("button", { name: "Fechar" })[0] as HTMLElement, 12);
+    expect(state.calls.map((c) => c.method)).toContain("firstAgents.dropRest");
+    expect(restRow()).toBeUndefined();
+    expect(card()?.textContent).toContain("2 de 3");
+  });
+
+  test("Agora não lets them go; closing the import with nothing brought keeps them", async () => {
+    const state = withRest(seedState());
+    await openDm(state);
+    await click(within(restRow() as HTMLElement).getByRole("button", { name: "Trazer" }), 16);
+    await click(within(screen().getByRole("dialog")).getAllByRole("button", { name: "Fechar" })[0] as HTMLElement, 12);
+    expect(state.calls.map((c) => c.method)).not.toContain("firstAgents.dropRest");
+    expect(restRow()).toBeTruthy();
+    await click(within(restRow() as HTMLElement).getByRole("button", { name: "Agora não" }), 12);
+    expect(state.calls.map((c) => c.method)).toContain("firstAgents.dropRest");
+    expect(restRow()).toBeUndefined();
+  });
+
+  test("another agent's checklist has no such row", async () => {
+    const state = withRest(seedState());
+    if (state.firstDelivery) state.firstDelivery.agentId = "someone-else";
+    await openDm(state);
+    expect(card()).toBeTruthy();
+    expect(restRow()).toBeUndefined();
   });
 });

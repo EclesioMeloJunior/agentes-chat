@@ -49,10 +49,12 @@ export function searchCatalog(list: ConnectorDef[], query: string, shown: (d: Co
   return q ? list.filter((d) => `${d.label} ${d.id} ${d.description} ${shown(d)}`.toLowerCase().includes(q)) : list;
 }
 
-/** How it connects, for the card: one click (OAuth), OAuth or a key, a key only, or through Composio. */
-export function authKind(d: ConnectorDef): "oneClick" | "oauthOrKey" | "key" | "composio" {
-  if (d.via === "composio") return "composio";
-  if (d.kind === "remote_mcp") return "oneClick";
+/**
+ * How it connects, for the card: one click (OAuth), OAuth or a key, or a key only. A service behind Composio is one
+ * click to the person: the connect flow says whose page opens when it opens (ADR 0107 §4).
+ */
+export function authKind(d: ConnectorDef): "oneClick" | "oauthOrKey" | "key" {
+  if (d.via === "composio" || d.kind === "remote_mcp") return "oneClick";
   return d.oauthConfigured && d.auth.includes("oauth") ? "oauthOrKey" : "key";
 }
 
@@ -76,8 +78,11 @@ export interface CatalogEntry {
   how: HowKind;
   /** What agents could do there; `asks` = it always asks a person first. */
   can: { text: string; asks: boolean }[];
-  /** What connecting does to who can use it, or why this server can't connect it yet. */
-  after: string;
+  /**
+   * What connecting changes beyond the strip's "Who uses it": why this server can't connect it yet, or what another
+   * sign-in keeps. Null when the strip already says it all.
+   */
+  after: string | null;
   /** A first connection is every agent's (a catalog connector); else no agent uses it until someone chooses. */
   everyone: boolean;
   /** Connected already, the button adds another account (mailboxes, databases, MCP servers) or signs in again. */
@@ -180,7 +185,7 @@ export function useCatalogEntries({
         look: brandLook(MAIL_BRANDS[c]?.iconUrl, MAIL_BRANDS[c]?.brandColor),
         how: mailAuthKind(c),
         can: capabilities(t, exists, `mail-${c}`),
-        after: t("connectors.detail.afterText"),
+        after: null,
         everyone: false,
         again: "add",
         pick: () => mail?.onPick?.(c),
@@ -201,7 +206,7 @@ export function useCatalogEntries({
             look: brandLook(POSTGRES_MARK, null),
             how: "addressPassword",
             can: capabilities(t, exists, "database"),
-            after: t("connectors.detail.afterText"),
+            after: null,
             everyone: false,
             again: "add",
             pick: () => database.onPick?.(),
@@ -225,18 +230,14 @@ export function useCatalogEntries({
           look: brandLook(d.iconUrl, d.brandColor),
           how: authKind(d),
           can: capabilities(t, exists, d.id, d),
-          // As the server does: a first connection is every agent's; then an MCP server takes another account
-          // (no agent yet) and a catalog connector a new sign-in (who uses it stays).
-          after: t(
+          // As the server does: a first connection is every agent's (the strip says so); then an MCP server takes
+          // another account (no agent yet) and a catalog connector a new sign-in (who uses it stays).
+          after:
             d.needsApp && !connected.has(d.id)
-              ? "connectors.needsApp"
+              ? t("connectors.needsApp", { name: connectorName(t, d) })
               : !connected.has(d.id)
-                ? "connectors.detail.allText"
-                : d.kind === "remote_mcp"
-                  ? "connectors.detail.accountsText"
-                  : "connectors.detail.replaceText",
-            { name: connectorName(t, d) },
-          ),
+                ? null
+                : t(d.kind === "remote_mcp" ? "connectors.detail.accountsText" : "connectors.detail.replaceText"),
           everyone: !connected.has(d.id) && !d.needsApp,
           again: d.kind === "remote_mcp" ? "add" : "reconnect",
           pick: () => onPick?.(d),
@@ -651,10 +652,12 @@ export function ServiceDialog({
             </ul>
           </section>
         )}
-        <section>
-          <h4>{t("connectors.store.afterTitle")}</h4>
-          <p className="store-after">{entry.after}</p>
-        </section>
+        {entry.after && (
+          <section>
+            <h4>{t("connectors.store.afterTitle")}</h4>
+            <p className="store-after">{entry.after}</p>
+          </section>
+        )}
       </DialogBody>
       <DialogFooter note={t(`connectors.how.${entry.how}`)}>
         {entry.available ? (

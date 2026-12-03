@@ -6,6 +6,7 @@ import {
   approveJoinRequest,
   askToJoin,
   assertMemberRoom,
+  createAgent,
   createFakeJudge,
   createFileArtifact,
   createInvitation,
@@ -13,6 +14,7 @@ import {
   deleteArtifact,
   enableOperatorEvents,
   getOrgLimits,
+  insertMessage,
   inviteLink,
   inviteMany,
   listMessages,
@@ -396,8 +398,17 @@ describe("the platform's AI", () => {
     ).rejects.toThrow(PLATFORM_CAP);
   });
 
-  test("the router starts nobody past the cap and says so; @mentions still start their agents", async () => {
+  test("past the cap no step reads a message: nobody is picked and it says so, but @mentions and the conversation with an agent go on", async () => {
     f = await setup();
+    // A second agent here, so the rule for a channel's only agent doesn't answer for the cap.
+    const ops = await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      { name: "ops", handle: "ops" },
+      { model: "claude-sonnet-5-5" },
+    );
+    await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: f.general.id, agentId: ops.id });
     const decided: string[] = [];
     const strategy: RouterStrategy = {
       name: "jev",
@@ -412,8 +423,8 @@ describe("the platform's AI", () => {
       policy: { minScore: 0.5, maxAgents: 2, maxHops: 3 },
       platformCapReached: (orgId: string) => platformCapReached(f.db, orgId),
     };
-    const post = (body: string) =>
-      postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, { body });
+    const post = (body: string, threadId?: string) =>
+      postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, { body, threadId });
     await limit({ platformUsdPerMonth: 3 });
     await spend(3);
 
@@ -429,8 +440,23 @@ describe("the platform's AI", () => {
     const listed = await listMessages(f.db, f.owner.id, f.org.id, f.general.id);
     expect(listed.find((m) => m.id === plain.id)?.receipts).toMatchObject({ platformCap: true, seenBy: [] });
 
-    await post("@dev are you there?");
+    const asked = await post("@dev are you there?");
     expect(await f.db.select().from(schema.agentRuns)).toHaveLength(1);
+
+    // The agent answered in the thread under it: the person's reply there, with no @, is for it.
+    await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      threadId: asked.id,
+      author: { type: "agent", agentId: f.agent.id, runId: null, hop: 1, stretchId: null },
+      body: "Here. The report is half done.",
+    });
+    const reply = await post("send me the first half now", asked.id);
+    expect((await routeMessage(deps, { orgId: f.org.id, messageId: reply.id })).selected).toEqual([f.agent.id]);
+    // Only an emoji, nothing to read without a step: it stays as it was.
+    const emoji = await post("👍", asked.id);
+    expect(await routeMessage(deps, { orgId: f.org.id, messageId: emoji.id })).toMatchObject({ reason: PLATFORM_CAP });
+    expect(decided).toEqual([]);
 
     // Only Jev bills the platform: the router checks the cap only with Jev in its chain.
     const router = (jev: boolean) =>
@@ -444,6 +470,14 @@ describe("the platform's AI", () => {
 
   test("past the cap the workspace's own small model still picks who answers: only Jev is skipped", async () => {
     f = await setup();
+    const ops = await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      { name: "ops", handle: "ops" },
+      { model: "claude-sonnet-5-5" },
+    );
+    await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: f.general.id, agentId: ops.id });
     const asked: string[] = [];
     const step = (name: string): RouterStrategy => ({
       name,
@@ -469,11 +503,9 @@ describe("the platform's AI", () => {
       f.agent.id,
     ]);
     expect(asked).toEqual(["llm"]);
-    // With no model of its own, nobody is picked and the receipt says why.
+    // With no model of its own no step reads it, but the talk with that agent goes on in code.
     const none = await post("still there?");
-    expect(await routeMessage(deps(null), { orgId: f.org.id, messageId: none.id })).toMatchObject({
-      reason: PLATFORM_CAP,
-    });
+    expect((await routeMessage(deps(null), { orgId: f.org.id, messageId: none.id })).selected).toEqual([f.agent.id]);
     expect(asked).toEqual(["llm"]);
   });
 

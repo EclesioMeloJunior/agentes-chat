@@ -376,7 +376,9 @@ describe("Sua conta › Conversa", () => {
     expect(document.documentElement.dataset.textSize).toBe("xl");
     expect(preview()?.dataset.textSize).toBe("xl");
     // The looks' small pictures stay at the default size, so a big step never crowds them.
-    const pictures = [...document.querySelectorAll<HTMLElement>(".chat-look__mini:not(.chat-look__mini--real)")];
+    const pictures = [
+      ...document.querySelectorAll<HTMLElement>(".chat-look__mini:not(.chat-look__mini--real, .chat-look__list)"),
+    ];
     expect(pictures).toHaveLength(6);
     expect(new Set(pictures.map((m) => m.dataset.textSize))).toEqual(new Set(["md"]));
     expect(state.me?.organizations[0]?.chatPrefs).toEqual({ textSize: "xl" });

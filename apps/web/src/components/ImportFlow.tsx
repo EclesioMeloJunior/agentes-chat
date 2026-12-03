@@ -37,7 +37,13 @@ import { useApi } from "@/api/context";
 import { failedOffline } from "@/chat/offline";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { HelpLink } from "@/components/HelpLink";
-import { type ImportFocus, ImportSheet, type ImportSheetKind, useFocusOn } from "@/components/ImportSheet";
+import {
+  type ImportFocus,
+  ImportSheet,
+  type ImportSheetKind,
+  type OneAgentImport,
+  useFocusOn,
+} from "@/components/ImportSheet";
 import { arrivals } from "@/components/lodi-cursor/arrivals";
 import { useOrg } from "@/components/org-context";
 import { holdReload } from "@/lib/app-version";
@@ -55,6 +61,7 @@ import {
   agentsArrived,
   agentsSince,
   applyInChunks,
+  asksOf,
   blockedItems,
   bundleOrigin,
   CARD_MARK,
@@ -102,6 +109,7 @@ const TODO_ICON: Record<BundleTodo["kind"], IconName> = {
   file: "file",
   path: "file",
   webhook: "link",
+  computer: "computer",
 };
 /** Why the agents' files stay behind, in the order they're listed. */
 const FILE_LEFT: Record<FileLeft, IconName> = {
@@ -131,12 +139,13 @@ type ReadInput = { files: PickedFile[] | Promise<PickedFile[]> } | { url: string
  * linked or pasted into a bundle; plan it on the server (dry run); the person
  * picks; apply. Nothing is written before `apply`.
  */
-export function useImportFlow(orgId: string | null) {
+export function useImportFlow(orgId: string | null, startCard: ImportCard | null = null) {
   const api = useApi();
   const qc = useQueryClient();
   const { t } = useTranslation();
   const toast = useToast();
-  const [card, pickCard] = useState<ImportCard | null>(null);
+  // `startCard`: the source picked before the flow opened (the onboarding's "Start from what you already use").
+  const [card, pickCard] = useState<ImportCard | null>(startCard);
   const [busy, setBusy] = useState<"reading" | "planning" | null>(null);
   const [failure, setFailure] = useState<ImportFailure | null>(null);
   const [planned, setPlanned] = useState<{
@@ -296,6 +305,38 @@ export function useImportFlow(orgId: string | null) {
   };
 
   /**
+   * Plans a bundle already read, as a read does after parsing: the agents an onboarding import left for later (ADR
+   * 0264 addendum of 2026-11-29), which the first agent's checklist brings. Everything it can bring is picked; what the
+   * onboarding brought shows as already here. Its files, read only from a folder, aren't kept: none to copy.
+   */
+  const load = async (bundle: MigrationBundle) => {
+    if (!orgId) return;
+    setTouched(true);
+    const mine = ++run.current;
+    last.current = null;
+    setFailure(null);
+    setBusy("planning");
+    try {
+      const plan = await api.imports.apply(orgId, { bundle, dryRun: true });
+      if (mine !== run.current) return;
+      done.current = new Map();
+      agentIds.current = new Map();
+      sent.current = new Set();
+      focus.current = "preview";
+      setPlanned({ bundle, items: plan.items, skipped: [], files: [], junk: 0, workflows: [], passes: {} });
+      setPick(new Set(plan.items.filter(choosable).map(itemId)));
+      setReport(null);
+      setCopyFiles(false);
+      setCopy(null);
+      setCard(bundleOrigin(bundle).card);
+    } catch (cause) {
+      if (mine === run.current) setFailure({ from: "paste", step: "plan", cause });
+    } finally {
+      if (mine === run.current) setBusy(null);
+    }
+  };
+
+  /**
    * Copies the agents' files into their Drive folders, without holding the import up: progress and what stayed
    * behind show in the report, a toast says when it's done. Each agent then keeps a line in its memory about where
    * its files are. `before`: an earlier copy whose failed files these are.
@@ -371,6 +412,9 @@ export function useImportFlow(orgId: string | null) {
     }
   };
 
+  /** Picks exactly these, the rest unpicked: the onboarding's one agent and what is its own (`agentOwn`). */
+  const only = useCallback((ids: Iterable<string>) => setPick(new Set(ids)), []);
+
   const toggle = (ids: string[], on: boolean, set = setPick) =>
     set((p) => {
       const next = new Set(p);
@@ -419,7 +463,9 @@ export function useImportFlow(orgId: string | null) {
       setBusy(null);
     },
     apply,
+    load,
     toggle: (ids: string[], on: boolean) => toggle(ids, on),
+    only,
     copyFiles,
     setCopyFiles,
     copy,
@@ -451,6 +497,8 @@ export function useImportFlow(orgId: string | null) {
 }
 
 export type ImportFlowState = ReturnType<typeof useImportFlow>;
+/** The onboarding's way (`OneAgentImport`), for the dialogs around the flow: the sheet itself loads only with it. */
+export type { OneAgentImport };
 
 const applyErrorText = (t: TFunction, error: unknown) => importApplyErrorText(t, error, failedOffline);
 
@@ -463,21 +511,25 @@ function whyText(t: TFunction, kind: ImportItemKind, reason: ImportSkipReason) {
 
 /**
  * The whole flow: the source cards and the drop zone, the plan to pick from,
- * then the report. `standalone` (Configurações) has its own Importar button and
- * links to the workspace's pages; onboarding applies when its agents step
- * continues, and links nowhere (until it's finished, every page of the workspace
- * leads back to it). `level` is the flow's top heading level.
+ * its Importar button, then the report. `standalone` (Configurações, a new agent's
+ * card) links to the workspace's pages; the onboarding's links nowhere (until it's
+ * finished, every page of the workspace leads back to it), and what it brings
+ * becomes the first agent as its dialog closes (ADR 0264 addendum). `level` is the
+ * flow's top heading level.
  */
 export function ImportFlow({
   flow,
   orgId,
   standalone = false,
   level = 2,
+  one,
 }: {
   flow: ImportFlowState;
   orgId: string;
   standalone?: boolean;
   level?: 2 | 3;
+  /** The onboarding's: one agent comes, and the others wait (`OneAgentImport`). */
+  one?: OneAgentImport;
 }) {
   // Every source has its sheet, over whichever step shows (ADR 0055, addendum 2026-11-16). Picked before this showed
   // (the onboarding's own cards): its sheet is open from the start.
@@ -487,6 +539,11 @@ export function ImportFlow({
     setSheet(kind);
   };
   const close = () => {
+    // The onboarding's one agent is chosen on the sheet only: once read, closing it leaves the import.
+    if (one && flow.planned && !flow.report) {
+      one.onLeave();
+      return;
+    }
     // Back on the page, what it shows now takes the focus: the sheet's own opener may be gone.
     if (flow.planned) flow.focus.current = flow.report ? "report" : "preview";
     setSheet(null);
@@ -498,7 +555,7 @@ export function ImportFlow({
       {flow.planned && flow.report ? (
         <ImportReport flow={flow} orgId={orgId} level={level} onAnother={flow.reset} linked={standalone} />
       ) : flow.planned ? (
-        <Preview flow={flow} orgId={orgId} standalone={standalone} level={level} />
+        <Preview flow={flow} orgId={orgId} level={level} />
       ) : (
         <Picker flow={flow} open={sheet} onOpen={open} />
       )}
@@ -508,6 +565,7 @@ export function ImportFlow({
         orgId={orgId}
         onClose={close}
         standalone={standalone}
+        one={one}
         todos={
           todo.length > 0 ? (
             <Todos todo={todo} nameOf={index.nameOf} orgId={orgId} linked={standalone && flow.report !== null} />
@@ -642,17 +700,7 @@ function useBundleIndex(flow: ImportFlowState) {
 const RANK: Record<ImportItemResult["action"], number> = { create: 0, update: 0, unchanged: 1, skip: 2 };
 
 /** The dry run, to pick from: groups with a status per row, then what to do after and what stays behind. */
-export function Preview({
-  flow,
-  orgId,
-  standalone,
-  level,
-}: {
-  flow: ImportFlowState;
-  orgId: string;
-  standalone: boolean;
-  level: 2 | 3;
-}) {
+export function Preview({ flow, orgId, level }: { flow: ImportFlowState; orgId: string; level: 2 | 3 }) {
   const { t } = useTranslation();
   const heading = useFocusOn<HTMLHeadingElement>(flow, "preview");
   const index = useBundleIndex(flow);
@@ -733,19 +781,12 @@ export function Preview({
         <span>{t("onboarding.import.never")}</span>
       </p>
 
-      {standalone ? (
-        <ApplyBar flow={flow} count={picks.length} />
-      ) : (
-        <p className="imp-note ac-iconline">
-          <Icon name="info" size={16} />
-          <span>{t("onboarding.import.withTeam")}</span>
-        </p>
-      )}
+      <ApplyBar flow={flow} count={picks.length} />
     </section>
   );
 }
 
-/** Importar (Configurações): the count, the progress while it runs, and what to do when it fails. */
+/** Importar: the count, the progress while it runs, and what to do when it fails. */
 function ApplyBar({ flow, count }: { flow: ImportFlowState; count: number }) {
   const { t } = useTranslation();
   const apply = useMutation({ mutationFn: () => flow.apply(), meta: { silent: true } });
@@ -1021,6 +1062,8 @@ function Row({
   else {
     if (item.reason === "model_not_in_catalog") notes.push(t("onboarding.import.why.model_not_in_catalog"));
     if (item.action === "update") notes.push(t("onboarding.import.updates"));
+    const asks = item.kind === "agent" ? asksOf(item, index.agents.get(item.key)?.approvals) : null;
+    if (asks) notes.push(t(`onboarding.import.asks.${asks}`));
   }
   if (item.renamedTo && !reason) {
     const wanted = index.agents.get(item.key)?.handle ?? item.key;
@@ -1082,7 +1125,7 @@ function Row({
   );
 }
 
-/** Where a to-do is done: Conectores, the team or the Drive. A secret has no page: the agent asks for it in the chat. */
+/** Where a to-do is done: Conectores, the team, the Drive or the computers. A secret has no page: the agent asks for it in the chat. */
 function TodoLink({ kind, orgId }: { kind: BundleTodo["kind"]; orgId: string }) {
   const { t } = useTranslation();
   if (kind === "secret") return null;
@@ -1104,6 +1147,17 @@ function TodoLink({ kind, orgId }: { kind: BundleTodo["kind"]; orgId: string }) 
   if (kind === "webhook") {
     return (
       <Link to="/org/$orgId/routines" params={{ orgId }} className="ac-link imp-todo__link">
+        {label}
+      </Link>
+    );
+  }
+  if (kind === "computer") {
+    return (
+      <Link
+        to="/org/$orgId/settings/$section"
+        params={{ orgId, section: "computers" }}
+        className="ac-link imp-todo__link"
+      >
         {label}
       </Link>
     );

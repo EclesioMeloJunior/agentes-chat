@@ -1,6 +1,7 @@
+import { useTabRootShown } from "@/features/launch/tab-root";
 import { SearchScreen } from "@/features/search/SearchScreen";
 
-/** Buscar: conversations, messages and files. */
+/** Buscar: conversations, messages and files. Drawn once shown or once the app has launched (`useTabRootShown`). */
 export default function SearchTab() {
-  return <SearchScreen />;
+  return useTabRootShown() ? <SearchScreen /> : null;
 }

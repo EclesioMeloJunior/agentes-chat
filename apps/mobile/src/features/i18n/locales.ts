@@ -1,15 +1,18 @@
 import type { AppLocale } from "@agenteschat/i18n/locale";
 import type { LocaleStrings } from "@agenteschat/i18n/plurals";
-import { featureKeysEn } from "./keys.en";
-import { featureKeysPtBR } from "./keys.pt-BR";
 
 /**
- * The screens' strings per language. The other languages are getters: Metro bundles every file but runs one only on
- * its first `require`, so the phone parses only the language it shows (as the shared strings, `providers/i18n.ts`).
+ * The screens' strings per language, every one a getter: Metro bundles every file but runs one only on its first
+ * `require`, so the phone builds only the language it shows (as the shared strings, `providers/i18n.ts`), and English
+ * only when a key needs it.
  */
 export const FEATURES: Record<AppLocale, LocaleStrings> = {
-  en: featureKeysEn,
-  "pt-BR": featureKeysPtBR,
+  get en() {
+    return (require("./keys.en") as typeof import("./keys.en")).featureKeysEn;
+  },
+  get "pt-BR"() {
+    return (require("./keys.pt-BR") as typeof import("./keys.pt-BR")).featureKeysPtBR;
+  },
   get es() {
     return require("./locales/es.json");
   },

@@ -13,7 +13,33 @@
       "camera": "Ajanların bu {{device}} kamerasını kullanması için gerekli.",
       "microphone": "Ajanların bu {{device}} mikrofonunu kullanması için gerekli.",
       "automation": "Ajanların bu {{device}} üzerindeki diğer uygulamaları kontrol etmesi için gerekli."
-    }
+    },
+    "by": "{{agent}} istedi",
+    "how": "Nasıl izin verilir",
+    "steps": {
+      "settings": "Sistem Ayarları › Gizlilik ve Güvenlik › {{pane}} bölümünü açın.",
+      "prefs": "Sistem Tercihleri › Güvenlik ve Gizlilik › Gizlilik › {{pane}} bölümünü açın ve değişiklik yapmak için kilide tıklayın.",
+      "turnOn": "agentes.chat’i açın.",
+      "turnOnAdd": "agentes.chat’i açın. Listede yok mu? + düğmesine tıklayın ve Uygulamalar’dan agentes.chat’i seçin.",
+      "automation": "agentes.chat altında, ajanın denetlemek istediği uygulamayı açın.",
+      "reopen": "macOS sorduğunda Çık ve Yeniden Aç’ı seçin: agentes.chat burada yeniden açılır ve ajan kendiliğinden devam eder.",
+      "back": "Buraya dönün ve İzin verdim’e tıklayın."
+    },
+    "panes": {
+      "screen": "Ekran Kaydı",
+      "screen15": "Ekran ve Sistem Sesi Kaydı",
+      "disk": "Tam Disk Erişimi",
+      "accessibility": "Erişilebilirlik",
+      "automation": "Otomasyon",
+      "app_management": "Uygulama Yönetimi",
+      "network": "Yerel Ağ",
+      "camera": "Kamera",
+      "microphone": "Mikrofon"
+    },
+    "onTitle": "{{permission}} açık",
+    "goesOn": "{{agent}} yaptığı işe devam ediyor.",
+    "goOn": "Bekleyen ajanlar yaptıkları işe devam ediyor.",
+    "ok": "Bitti"
   },
   "device": {
     "mac": "Mac",
@@ -22,7 +48,8 @@
   },
   "windowTitle": {
     "welcome": "Hoş geldiniz",
-    "prefs": "Tercihler"
+    "prefs": "Tercihler",
+    "settings": "Ayarlar"
   },
   "background": {
     "title": "agentes.chat çalışmaya devam ediyor",
@@ -97,10 +124,7 @@
     },
     "label": "agentes.chat",
     "now": "Şimdi",
-    "seeAll": "Tümünü gör",
     "background": "Arka planda",
-    "nothingNow": "Şu an bir şey yok",
-    "waitingConnection": "Bağlantı bekleniyor",
     "calmTitle": "Burada her şey sakin",
     "calmBody": "Ajanlar gerektiğinde bu {{device}} üzerinde çalışır.",
     "pausedEmptyTitle": "Her şey beklemede",
@@ -117,7 +141,7 @@
     "pauseHintServer": "Zaten çalışan işler normal şekilde biter. Sunucu açık kalır.",
     "resume": "Ajanları sürdür",
     "open": "agentes.chat'i aç",
-    "prefs": "Tercihler…",
+    "thisMac": "Bu {{device}} ayarları…",
     "quit": "agentes.chat'ten çık",
     "pausedFor1h": "1 saatliğine duraklatıldı",
     "pausedTomorrow": "Yarın saat 09.00'a kadar duraklatıldı",
@@ -125,9 +149,9 @@
     "resumed": "Ajanlar geri döndü",
     "reconnect": "Yeniden bağlan",
     "reconnecting": "Yeniden bağlanıyor…",
-    "offlineTitle": "İnternet yok. Yeniden deneniyor…",
+    "offlineTitle": "İnternet yok",
     "offlineBody": "Başlamış olanlar burada çalışmaya devam eder ve bağlantı gelince sonucu gönderir.",
-    "unreachable": "{{host}} sunucusuna ulaşılamıyor. Yeniden deneniyor…",
+    "unreachable": "{{host}} adresine ulaşılamıyor",
     "unreachableBody": "Başlamış olanlar burada çalışmaya devam eder ve sunucu geri gelince sonucu gönderir.",
     "pausedUntil": "{{time}} saatine kadar duraklatıldı",
     "pausedUntilResume": "Siz sürdürene kadar duraklatıldı",
@@ -171,14 +195,156 @@
     "quitTitle": "agentes.chat'ten çıkılsın mı?",
     "quitBody": "Uygulama kapalıyken ajanlar bu {{device}} üzerinde çalışamaz. Zaten çalışanlar biter ve uygulamayı yeniden açtığınızda sonucu gönderir.",
     "quitHereBody": "agentes.chat bu {{device}} üzerinde durur: uygulamayı yeniden açana kadar ne burada, ne telefonunuzda ne de ekip arkadaşlarınızın cihazlarında kimse onu kullanamaz.",
-    "quitConfirm": "Çık"
+    "quitConfirm": "Çık",
+    "needsYou_one": "{{count}} şey sizi bekliyor",
+    "needsYou_other": "{{count}} şey sizi bekliyor",
+    "allSet": "Her şey hazır",
+    "thisDevice": "Bu {{device}}",
+    "settings": "Bu {{device}} ayarları",
+    "essential": {
+      "turnOn": "Aç",
+      "turnOnAgain": "Yeniden aç",
+      "fix": "Düzelt",
+      "launchAtLogin": {
+        "title": "agentes.chat oturum açılınca açılmıyor",
+        "body": "Yeniden başlatmadan sonra, siz uygulamayı açana kadar ajanlar bu {{device}} cihazını kullanamaz."
+      },
+      "notifications": {
+        "title": "Bildirimler macOS'ta kapalı",
+        "body": "Bir ajanın burada size ihtiyacı olduğunda haberiniz olmaz."
+      },
+      "screen": {
+        "body": "Bu olmadan ajanlar ekranı göremez."
+      },
+      "disk": {
+        "body": "Ajanlar her klasör için sormak üzere durabilir."
+      },
+      "reach": {
+        "approve": {
+          "title": "Tailscale tek bir tık bekliyor",
+          "body": "Tailscale'in yönetim sayfasında izin verdiğinizde telefonunuz ve ekibiniz agentes.chat'e ulaşır."
+        },
+        "down": {
+          "title": "Tailscale bu {{device}} üzerinde bağlı değil",
+          "body": "Telefonunuz ve ekibiniz agentes.chat'e ulaşamıyor."
+        },
+        "address": {
+          "title": "Adresiniz şu an buraya yönlendirmiyor",
+          "body": "Bu düzelene kadar telefonunuz ve ekibiniz agentes.chat'e ulaşamaz. Tünelinizin açık olduğunu kontrol edin."
+        }
+      },
+      "backup": {
+        "off": {
+          "title": "Gece yedeği kapalı",
+          "body": "agentes.chat'in her gece bir kopya tutması için açın."
+        },
+        "backup": {
+          "body": "Bugünkü çalışmanın bir kopyası olsun diye şimdi yedekleyin."
+        },
+        "copy": {
+          "title": "Dün geceki yedek kopya klasörüne ulaşmadı",
+          "body": "Kopyalandığı klasör çıkarılmış ya da dolu olabilir."
+        }
+      },
+      "autoUpdate": {
+        "title": "Güncellemeler kendiliğinden yüklenmiyor",
+        "body": "Bu {{device}} çalışmaya devam eden bir sürümde kalsın diye açın."
+      }
+    }
   },
   "first": {
     "addTitle": "Çalışma alanı ekle",
     "addLead": "Zaten sahip olduklarınız, her biri kendi girişiyle burada kalır.",
     "addCloud": "agentes.chat'te çalışma alanı oluştur",
     "addNew": "Yeni bir workspace mi istiyorsun?",
-    "addNewLink": "Bir tane oluştur"
+    "addNewLink": "Bir tane oluştur",
+    "companyFlow": "Bir sunucuda",
+    "welcome": {
+      "title": "agentes.chat'e hoş geldiniz",
+      "lead": "Yapay zeka ajanlarından oluşan ekibiniz, sohbette sizinle birlikte çalışıyor.",
+      "google": "Google ile devam et",
+      "apple": "Apple ile devam et",
+      "email": "E-posta ile devam et",
+      "others": "Diğer kullanım yolları",
+      "here": "Bu {{device}} üzerinde ücretsiz çalıştır",
+      "hereText": "Verileriniz burada kalır. Bulut hesabı gerekmez.",
+      "company": "Bir sunucuya giriş yap",
+      "companyText": "Sizin ya da ekibinizin çalıştırdığı, adresiyle.",
+      "install": "Bir sunucuya mı kuruyorsunuz?",
+      "installLink": "Nasıl yapılır",
+      "foundTailnet": "agentes.chat ağınızda",
+      "foundHere": "agentes.chat bu {{device}} üzerinde çalışıyor"
+    },
+    "run": {
+      "step": "Bu {{device}} üzerinde çalıştır · {{n}}/{{total}}",
+      "flow": "Bu {{device}} üzerinde çalıştır",
+      "ownerTitle": "Sahibi kim olacak?",
+      "ownerLead": "Bu e-postayla giriş yaparsınız ve istediğiniz kişileri sonra davet edersiniz. Her şey bu {{device}} üzerinde tutulur.",
+      "usage": "Anonim kullanım istatistikleri gönder",
+      "usageText": "Yalnızca sayılar, asla mesajlar, dosyalar ya da adlar değil.",
+      "whereTitle": "Nerede kullanacaksınız?",
+      "whereLead": "İstediğiniz zaman değiştirebilirsiniz.",
+      "everywhere": "Bu {{device}}, telefonunuz ve ekibiniz",
+      "everywhereText": "Tailscale ya da size ait bir adres üzerinden.",
+      "hereOnly": "Yalnızca bu {{device}} üzerinde",
+      "hereOnlyText": "Telefon daha sonra eklenebilir.",
+      "netTitle": "Telefon ve ekip buraya nasıl ulaşacak?",
+      "netLead": "Daha sonra Ayarlar'dan değiştirebilirsiniz.",
+      "later": "Sonra yap",
+      "changeAddress": "Adresi değiştir",
+      "ask": "<b>Bir tık kaldı.</b> Açılan Tailscale sayfasında <b>Enable</b> düğmesine tıklayın. Bu, adresinizi kilitli ve güvenli yapar. Gerisine kendimiz devam ederiz, acele yok.",
+      "askOpen": "Sayfayı aç",
+      "askSkip": "Onsuz bitir",
+      "doneTitle": "Tamam. Şimdi telefonunuza geçin",
+      "phone1": "agentes.chat uygulamasını yükleyin",
+      "phone1Text": "App Store'dan ya da Google Play'den.",
+      "phone2": "Tailscale'i yükleyin ve aynı hesapla giriş yapın",
+      "phone2Text": "Telefonunuzu her yerden bu {{device}} cihazına ulaştıran odur.",
+      "phone3": "Kamerayı koda tutun",
+      "phone3Text": "Hemen giriş yaparsınız. Kod kendiliğinden yenilenir.",
+      "qrLabel": "Telefonunuzda giriş yapmak için QR kodu",
+      "qrFailed": "Kod yüklenmedi.",
+      "address": "Adresiniz: <b>{{address}}</b>",
+      "open": "agentes.chat'i aç"
+    }
+  },
+  "reach": {
+    "label": "Telefon ve ekip buraya nasıl ulaşır",
+    "tailscale": "Tailscale üzerinden",
+    "tailscaleText": "Ücretsiz. Sizin ve ekibinizin cihazları arasında özel bir ağ.",
+    "address": "Bana ait bir adres üzerinden",
+    "addressText": "Bu {{device}} üzerinde, zaten buraya yönlendiren bir tünel.",
+    "checking": "Bu {{device}} üzerinde Tailscale kontrol ediliyor…",
+    "tailscaleOn": "Tailscale bu {{device}} üzerinde bağlı.",
+    "download": "Tailscale'i indir",
+    "downloadNote": "Ücretsiz, Tailscale'in kendi sitesinden.",
+    "openApp": "Tailscale'i açın ve giriş yapın",
+    "tray": "Tailscale'i saatin yanındaki simgesinden açın ve giriş yapın.",
+    "terminal": "Tailscale'i terminalde bağlayın:",
+    "waitNow": "Tailscale bekleniyor…",
+    "waitInstall": "Yükleyin, açın ve giriş yapın. Gerisi kendiliğinden devam eder, acele yok.",
+    "waitSignIn": "Orada giriş yapın. Gerisi kendiliğinden devam eder, acele yok.",
+    "addressLabel": "Adresiniz",
+    "pointAt": "Şuraya yönlendirin",
+    "problem": {
+      "notHttps": "Adres https:// ile başlamalı",
+      "unreachable": "Açamadık. Tünelinizin açık olduğunu ve {{target}} adresine yönlendirdiğini kontrol edin.",
+      "unreachablePlain": "Açamadık. Tünelinizin açık olduğunu ve bu {{device}} cihazına yönlendirdiğini kontrol edin.",
+      "otherServer": "Bu {{device}} cihazının değil, başka bir sunucuyu açıyor.",
+      "error": "Bir hatayla yanıt verdi ({{status}}).",
+      "errorPlain": "Bir hatayla yanıt verdi."
+    },
+    "reason": {
+      "address": "adresiniz buraya yönlendirmiyor"
+    },
+    "stage": {
+      "checking": "Adresiniz kontrol ediliyor…",
+      "done": "Hazır: telefonunuz ve ekibiniz açabilir."
+    },
+    "line": {
+      "address": "Çalışıyor · adresinizde",
+      "addressDown": "Çalışıyor · adresiniz şu an buraya yönlendirmiyor"
+    }
   },
   "place": {
     "title": "Workspace'iniz nerede olacak?",
@@ -211,23 +377,24 @@
     "title": "Var olan bir workspace'e giriş yap",
     "lead": "Adresi, tarayıcıda açtığınızla aynı.",
     "label": "Sunucu adresi",
-    "placeholder": "agentes.ekibiniz.ts.net",
+    "placeholder": "agentes.example.com",
     "go": "Giriş yap",
     "checking": "Kontrol ediliyor…",
     "found": "Bulunanlar",
     "looking": "Sunucunuz aranıyor…",
-    "foundTailnet": "Ekibinizin ağında",
+    "foundTailnet": "Tailscale ağınızda",
     "foundHere": "agentes.chat burada çalışıyor",
     "foundNoOwner": "Sahip hesabını bekliyor",
     "use": "Kullan",
     "setUp": "Kur",
-    "noneFound": "Sunucu bulunamadı.",
+    "noneFound": "Bu {{device}} üzerinde ve Tailscale ağınızda sunucu bulunamadı.",
+    "noneFoundHere": "Bu {{device}} üzerinde sunucu bulunamadı.",
     "lookAgain": "Tekrar ara",
     "tailnetOff": "Bu {{device}} üzerinde Tailscale kapalı, bu yüzden Tailscale ağınızdaki sunucular burada görünmüyor.",
     "addressHint": "https ile başlayan bir adres ya da .ts.net ile biten Tailscale adresi.",
     "checkUpdates": "Güncellemeleri denetle",
     "noneYet": "Henüz yok mu?",
-    "invalid": "Adresi kontrol edin, agentes.ekibiniz.ts.net gibi bir şey olmalı.",
+    "invalid": "Adresi kontrol edin, agentes.example.com gibi bir şey olmalı.",
     "httpRefused": "{{host}} güvenli bağlantı (https) kullanmıyor ve yalnızca bu {{device}} üzerindeki sunucular onsuz çalışabilir. Onun https adresini ya da Tailscale adresini kullanın.",
     "noOwner": "{{host}} adresinin henüz sahibi yok. Sunucuyu kuran kişi, sahip hesabını oluşturmak için bir bağlantı aldı: o bağlantıyı bu {{device}} üzerinde ya da telefonunuzda açın.",
     "unreachable": "{{host}} sunucusuna ulaşamıyoruz. Adresi ve sunucunun açık olduğunu kontrol edin, sonra tekrar deneyin.",
@@ -240,7 +407,6 @@
   },
   "here": {
     "title": "Bu {{device}} cihazını hazırlayalım",
-    "how": "Bir dakika sürer. Her şey burada, yalnızca sizde kalır.",
     "again": "Daha önce burada çalıştı ve verileri hâlâ {{path}} konumunda.",
     "ownerNone": "Burada hiç hesap kalmadı. Adınız ve e-postanızla yeni sahibi siz olursunuz.",
     "name": "Adınız",
@@ -248,34 +414,27 @@
     "email": "E-postanız",
     "emailNeeded": "E-postanızı yazın, ör. ana@example.com.",
     "reach": "Telefonunuzdan ve ekip arkadaşlarınızdan erişin",
-    "reachText": "Cihazlarınız için özel bir ağ olan Tailscale ile: telefonunuz ve davet ettiğiniz kişiler bu ağa katılır, başka hiç kimse agentes.chat'e ulaşamaz.",
-    "reachOff": "Tailscale bağlı değil.",
-    "reachOffTerminal": "Tailscale bağlı değil. Terminalden bağlayın:",
-    "reachTray": "Tailscale bağlı değil. Saatin yanındaki simgesinden bağlayın.",
-    "reachMissing": "Ücretsiz olan Tailscale gerekiyor.",
-    "reachChecking": "Tailscale'in bağlı olup olmadığı kontrol ediliyor…",
+    "reachText": "Cihazlarınız için ücretsiz özel bir ağ olan Tailscale ya da size ait bir adres üzerinden: telefonunuz ve davet ettiğiniz kişiler agentes.chat'i her yerden açar.",
     "reachStage": {
       "sharing": "Tailscale'den paylaşması isteniyor…",
       "approve": "Tailscale, ağınızda HTTPS'nin açılmasını istiyor. Onun sayfasından açın: gerisi kendiliğinden devam eder.",
-      "restarting": "agentes.chat yeni adresinde yeniden başlatılıyor…",
-      "signingIn": "Yeni adreste yeniden giriş yapılıyor…"
+      "restarting": "agentes.chat yeni adresinde yeniden başlatılıyor…"
     },
     "approveOpen": "Tailscale sayfasını aç",
     "approveStop": "Beklemeyi bırak",
     "openTailscale": "Tailscale'i aç",
-    "getTailscale": "Tailscale'i indir",
     "usage": "agentes.chat'e anonim kullanım istatistikleri gönder",
     "usageText": "Kişi ve ajan sayısı, makine boyutları, kullanılan yapay zeka token'ları, ajanların tarayıcılarının ne kadar veri gönderip aldığı ve uygulamaların ne kadar hızlı açılıp çalıştığı gibi sayılar. Asla mesajlar, dosyalar, adlar veya siteler değil.",
-    "start": "Başla",
     "setting": "Her şey hazırlanıyor",
-    "rest": "Uygulamayı kapattığınızda ajanlarınız dinlenir. Yeniden açtığınız anda geri gelirler.",
+    "settingAlmost": "Neredeyse hazır",
+    "settingFailed": "Kurulum tamamlanmadı",
     "step": {
       "database": "Verileriniz için yer açılıyor",
       "databaseNote": "yalnızca ilk seferde",
       "start": "agentes.chat açılıyor",
       "account": "Hesabınız oluşturuluyor",
       "computer": "Ajanlarınız çağrılıyor",
-      "reach": "Telefondan erişim açılıyor"
+      "reach": "Her yerden erişim açılıyor"
     },
     "stepState": {
       "active": "devam ediyor",
@@ -287,7 +446,7 @@
       "start": "agentes.chat bu {{device}} üzerinde başlamadı.",
       "database": "Veritabanı hazırlanamadı.",
       "account": "Hesabınız oluşturulamadı.",
-      "retry": "Tercihler'de tekrar dene"
+      "retry": "Ayarlar'da tekrar dene"
     },
     "reason": {
       "https": "Tailscale ağınızda HTTPS kapalı",
@@ -352,8 +511,6 @@
     "removeBody": "Sunucu ve oradaki hesabınız olduğu gibi kalır.",
     "removeAgents": "Çalışma alanlarının ajanları bu {{device}} üzerinde çalışmayı bırakır.",
     "removed": "{{host}} bu uygulamadan kaldırıldı",
-    "workspaces_one": "{{count}} çalışma alanı",
-    "workspaces_other": "{{count}} çalışma alanı",
     "signedOut": "Giriş yapılmadı",
     "offline": "{{time}} saatinden beri çevrim dışı",
     "signIn": "Giriş yap",
@@ -473,35 +630,77 @@
   },
   "pair": {
     "title": "{{org}} ajanları bu {{device}} üzerinde çalışabilsin mi?",
-    "body": "{{host}} istedi. Ajanlar komutları, tarayıcıyı ve kodlama araçlarını kullanır. Klasörleri sonra Tercihler'den eklersin.",
+    "body": "{{host}} istedi. Ajanlar burada komutları, tarayıcıyı ve kodlama araçlarını kullanır. Klasörler sonra, Ayarlar'da.",
     "allow": "İzin ver",
     "notNow": "Şimdi değil",
     "offerTitle": "{{org}} ajanları bu {{device}} cihazını kullanabilsin mi?",
     "keepReady": "Hazır tut: oturum açılınca agentes.chat'i başlat",
     "offerOnlyIf": "Yalnızca bu {{device}} cihazının da ajanların işini yapmasını istiyorsan. Şimdi değil dersen {{org}} alanını burada her zamanki gibi kullanmaya devam edersin.",
     "canDo": "Ajanların burada yapabilecekleri",
-    "foldersLater": "Henüz hiçbir klasörün yok. Daha sonra Tercihler › Klasörler bölümünden ekle.",
+    "foldersLater": "Henüz klasörünüz yok. Sonra Ayarlar › Klasörler ve araçlar bölümünden ekleyin.",
     "linkTitle": "Bu {{device}} cihazı {{org}} ile bağlansın mı?",
+    "connectTitle": "Bu {{device}} bağlansın mı?",
     "askedBy": "İsteyen",
     "from": "Nereden",
     "linkBody": "Bunu sen istemediysen Şimdi değil seçeneğini seç.",
     "waiting": "{{by}} kişisinin içeri almasını bekliyor…",
     "done": "{{org}} ile bağlandı",
+    "doneLead": "Ajanlar artık bu {{device}} üzerinde çalışabilir.",
     "share": "Tüm çalışma alanı kullansın",
     "internet": "Ajanlar bu bilgisayarın internetini kullanır",
     "internetOn": "Ajanların eriştiği siteler ve sunucular konumunu görür",
     "internetOff": "Kapalı: ajanlar her zamanki bağlantılarını kullanır",
-    "internetHint": "Çalışma alanının ajanları bu bilgisayarın bağlantısı üzerinden çevrimiçi olur: web siteleri, git, SSH, veritabanları ve diğer TCP bağlantıları. Kendi ağındaki hiçbir şeye asla erişilmez, 25 numaralı porttan e-posta da gönderilmez. Ad sorguları, aramalar ve diğer UDP trafiği her zamanki bağlantılarını kullanır, bu bilgisayar çevrimdışıyken de her şey öyle.",
-    "internetHintProxy": "Çalışma alanının ajanlarının tarayıcısı ve proxy ayarlarına uyan programlar (HTTPS üzerinden git, curl, çoğu komut satırı aracı) bu bilgisayarın bağlantısı üzerinden çevrimiçi olur. SSH, veritabanı istemcileri ve proxy ayarlarını yok sayan diğer programlar her zamanki bağlantılarını kullanır, ad sorguları ve UDP trafiği de öyle. Kendi ağındaki hiçbir şeye asla erişilmez, 25 numaralı porttan e-posta da gönderilmez. Bu bilgisayar çevrimdışıyken her şey her zamanki bağlantıyı kullanır.",
+    "internetHint": "Çalışma alanının ajanları bu bilgisayarın bağlantısı üzerinden çevrimiçi olur: web siteleri, git, SSH, veritabanları ve diğer TCP bağlantıları. Kendi ağındaki hiçbir şeye asla erişilmez, 25 numaralı porttan e-posta da gönderilmez. Ajanların yapay zekâsı, ad sorguları, aramalar ve diğer UDP trafiği her zamanki bağlantılarını kullanır, bu bilgisayar çevrimdışıyken de her şey öyle.",
+    "internetHintProxy": "Çalışma alanının ajanlarının tarayıcısı ve proxy ayarlarına uyan programlar (HTTPS üzerinden git, curl, çoğu komut satırı aracı) bu bilgisayarın bağlantısı üzerinden çevrimiçi olur. SSH, veritabanı istemcileri ve proxy ayarlarını yok sayan diğer programlar her zamanki bağlantılarını kullanır, ajanların yapay zekâsı, ad sorguları ve UDP trafiği de öyle. Kendi ağındaki hiçbir şeye asla erişilmez, 25 numaralı porttan e-posta da gönderilmez. Bu bilgisayar çevrimdışıyken her şey her zamanki bağlantıyı kullanır.",
+    "internetOnly": "Yalnızca bu bilgisayarın internetini kullan",
+    "internetOnlyHint": "Ajanlar, yapay zekâları dahil yalnızca bu bilgisayarın internetini kullanır, her zamanki bağlantıyı asla kullanmaz. Bu bilgisayar çevrimdışıyken, geri gelene kadar internetleri olmaz.",
     "shareOff": "Şimdilik yalnızca siz",
     "shareHint": "{{org}} içindeki herkesin ajanları üzerinde sizin kullanıcınız olarak görev çalıştırabilir.",
     "addFolders": "Klasör ekle",
-    "expired": "Bu bağlantının süresi doldu. Cihazlar bölümünde yenisini oluştur.",
     "openDevices": "Cihazları aç",
-    "denied": "{{by}} içeri almadı. Hiçbir şey değişmedi.",
+    "expiredTitle": "Bu bağlantının süresi doldu",
+    "expiredLead": "{{server}} üzerinde Cihazlar bölümünde yenisini oluştur.",
+    "deniedTitle": "{{by}} içeri almadı",
+    "deniedLead": "Bu {{device}} üzerinde hiçbir şey değişmedi.",
+    "unreachableTitle": "{{server}} adresine ulaşılamadı",
+    "unreachableLead": "Bağlantıyı kontrol edip tekrar dene.",
+    "failedTitle": "Bu {{device}} bağlanamadı",
     "letOrg": "{{org}} ajanları bu {{device}} cihazını kullanabilsin",
     "canUse": "Ajanlar kullanabilir",
     "notUsing": "Ajanları bu {{device}} cihazını kullanmıyor"
+  },
+  "sheets": {
+    "step": "Bu {{device}} · {{at}}/{{total}}",
+    "stepOnly": "Bu {{device}}",
+    "ready": {
+      "title": "Bu {{device}}, {{org}} ajanları için hazırlansın mı?",
+      "lead": "Böylece {{device}} açıkken buradan daha fazlasını yapabilirler.",
+      "browser": "Ajanların kendi tarayıcısı",
+      "browserDesc": "Sizin girişleriniz ve parolalarınız olmadan.",
+      "code": "Komutlar ve kodlama araçları",
+      "codeOne": "{{tool}} zaten burada. Sizin kullanıcınız olarak çalışırlar.",
+      "codeTwo": "{{a}} ve {{b}} zaten burada. Sizin kullanıcınız olarak çalışırlar.",
+      "codeNone": "Sizin kullanıcınız olarak çalışırlar.",
+      "folders": "Klasörleriniz yalnızca sizin onayınızla",
+      "foldersDesc": "Her istek sohbette ve uygulamanın simgesinde görünür.",
+      "foldersDescMac": "Her istek sohbette ve menü çubuğunda görünür.",
+      "login": "{{device}} açılınca kendiliğinden açılır",
+      "loginDesc": "Siz hatırlamak zorunda kalmadan ajanlar geri gelsin diye.",
+      "help": "İstediğiniz zaman Ayarlar › Bu {{device}} bölümünden değiştirin.",
+      "allow": "Hazırla"
+    },
+    "prepare": {
+      "title": "macOS bir kez üç şey soruyor",
+      "lead": "Bunlar olmadan ajanlar sormak için işlerinin ortasında durur.",
+      "notifications": "Bildirimler",
+      "notificationsDesc": "Bir ajanın size ihtiyacı olduğunda.",
+      "screenDesc": "Ajanlar ekranda ne yaptıklarını görebilsin diye.",
+      "diskDesc": "İzin verdiğiniz klasörleri macOS yeniden sormadan açmak için.",
+      "waitList": "Açılan Sistem Ayarları'nda listedeki agentes.chat'i açın. Kendimiz fark ederiz.",
+      "waitNotifications": "Açılan Sistem Ayarları'nda agentes.chat için bildirimlere izin verin. Kendimiz fark ederiz.",
+      "help": "Bir güncelleme bunlardan birini kapatırsa hemen söyleriz.",
+      "later": "Sonra yap"
+    }
   },
   "prepare": {
     "title": "Bu {{device}} cihazını hazırla",
@@ -511,6 +710,8 @@
     "screenAgain": "macOS yaklaşık ayda bir yeniden sorar. İzin ver'i seç.",
     "disk": "Tam Disk Erişimi",
     "diskDesc": "Ajanların dosyalarını, macOS her klasör için sormadan açmasını sağlar.",
+    "notifications": "Bildirimler",
+    "notificationsDesc": "Ajanların size ihtiyacı olduğunda ve bu {{device}} üzerinde bir şey çalışmayı bıraktığında haber verir.",
     "diskHow": "Ayarlar'da listedeki agentes.chat'i aç ya da + ile ekle.",
     "network": "Yerel ağ (Wi-Fi üzerinden telefonlar)",
     "networkDesc": "Ajanların Wi-Fi ağındaki Android telefonları bulup kullanmasını sağlar.",
@@ -524,6 +725,35 @@
     "skip": "Şimdilik atla",
     "prefsTitle": "İzinler",
     "prefsHint": "Uygulama güncellendiğinde macOS bunları kapatabilir. Buradan yeniden aç."
+  },
+  "essentials": {
+    "tray": "Bu {{device}} üzerinde bir şey sizi bekliyor",
+    "notify": {
+      "screen": {
+        "title": "Ekran Kaydı kapalı",
+        "body": "macOS bunu kapattı. Siz yeniden izin verene kadar ajanlar ekran görüntüsü alamaz."
+      },
+      "disk": {
+        "title": "Tam Disk Erişimi kapalı",
+        "body": "Siz yeniden açana kadar ajanlar klasörler için sormak üzere durabilir."
+      },
+      "reach": {
+        "title": "Telefonunuz ve ekibiniz agentes.chat'e ulaşamıyor",
+        "body": "Cihazlarınızdan erişim için bu {{device}} üzerinde size ihtiyaç var. Düzeltmek için uygulamayı açın."
+      },
+      "backup": {
+        "title": "Dün geceki yedek tamamlanmadı",
+        "body": "Yeniden yedeklemek için uygulamayı açın."
+      },
+      "autoUpdate": {
+        "title": "agentes.chat'in güncellenmesi gerekiyor",
+        "body": "Bu sürüm çalışmaya devam edemez. Yenisini yüklemek için uygulamayı açın."
+      },
+      "awake": {
+        "title": "Bu {{device}} hizmet verirken uyuyabilir",
+        "body": "Telefonunuz ve ekibiniz için uyanık kalsın diye agentes.chat'i burada yeniden başlatın."
+      }
+    }
   },
   "tools": {
     "claudeName": "Claude Code",
@@ -836,6 +1066,100 @@
       "folderDesc": "Her çalışma alanı için bir klasör, içinde her ajan için bir klasör."
     }
   },
+  "settings": {
+    "nav": {
+      "label": "Ayarlar",
+      "thisDevice": "Bu {{device}}",
+      "overview": "Genel bakış",
+      "folders": "Klasörler ve araçlar",
+      "server": "Bu {{device}} üzerindeki sunucu",
+      "activity": "Etkinlik",
+      "app": "Uygulama ayarları",
+      "needs_one": "{{count}} şey sizi bekliyor",
+      "needs_other": "{{count}} şey sizi bekliyor"
+    },
+    "away": {
+      "title": "{{name}} ile bağlantı yok.",
+      "body": "Bu {{device}} cihazına ait olanlar aynı şekilde çalışır. Kimlerin kullanabileceği ve ajanların adları bağlantıyla geri gelir."
+    },
+    "overview": {
+      "rename": "Yeniden adlandır",
+      "allSet": "Her şey hazır",
+      "used": "{{orgs}} ajanları bu {{device}} cihazını kullanıyor",
+      "version": "sürüm {{version}}, güncel",
+      "versionNewer": "sürüm {{version}}, {{latest}} çıktı",
+      "always": "Her zaman hazır",
+      "who": "Bu {{device}} cihazını kimler kullanıyor"
+    },
+    "essentials": {
+      "on": "Açık",
+      "allOn": "Hepsi açık",
+      "turnOn": "Aç",
+      "turnOnAgain": "Yeniden aç",
+      "permissions": "macOS izinleri",
+      "permissionsOff": "Hâlâ kapalı: {{names}}.",
+      "launchAtLogin": "{{device}} açılınca açılır",
+      "reach": "Her yerden erişim",
+      "reachOff": "Yalnızca bu {{device}} üzerinde. Telefonunuz ve ekibiniz açamaz.",
+      "reachDown": "Tailscale bu {{device}} üzerinde bağlı değil.",
+      "reachApprove": "Tailscale, ağınızda HTTPS'nin açılmasını bekliyor.",
+      "reachAddress": "Adresiniz şu an buraya yönlendirmiyor.",
+      "checkAgain": "Yeniden kontrol et",
+      "backup": "Her gece yedek",
+      "backupOff": "Kapatıldı",
+      "autoUpdate": "Geceleri kendiliğinden güncellenir",
+      "autoUpdateDesc": "Yeni sürüm açılmazsa kendiliğinden geri döner",
+      "updateRequired": "Bu sürüm çalışmaya devam edemez.",
+      "awake": "Ajanlar çalışırken uyumaz",
+      "awakeOff": "Uyanık kalması için agentes.chat'i burada yeniden başlatın.",
+      "powerRestart": "Elektrik kesintisinden sonra kendiliğinden açılır",
+      "systemOnly": "Bunu yalnızca macOS ayarları açabilir."
+    },
+    "server": {
+      "anywhere": "telefonunuz ve ekibiniz açabilir",
+      "onlyHere": "yalnızca bu {{device}} üzerinde",
+      "onlyHereDesc": "Telefonunuz ve ekibiniz açamaz.",
+      "wayTailscale": "Tailscale üzerinden, kilitli",
+      "wayAddress": "Adresiniz üzerinden",
+      "changeWay": "Değiştir",
+      "reachOff": "Kapat",
+      "useWay": "Bunu kullan",
+      "phoneDesc": "agentes.chat uygulamasını ve Tailscale'i aynı hesapla yükleyin, kamerayı tutun. Kendiliğinden giriş yapar.",
+      "phoneDescAddress": "agentes.chat uygulamasını yükleyin ve kamerayı tutun. Kendiliğinden giriş yapar.",
+      "phoneSignedOut": "Kodu göstermek için bu {{device}} üzerindeki uygulamada agentes.chat'e giriş yapın.",
+      "qrLabel": "Telefonda giriş yapmak için QR kodu",
+      "invite": "Ekipten birini davet et",
+      "inviteDesc": "Onu çalışma alanına davet edin, sonra Tailscale'de bu {{device}} cihazını onunla paylaşın.",
+      "inviteDescAddress": "Onu çalışma alanına davet edin. Adresinizden açar.",
+      "inviteButton": "Davet et",
+      "share": "Tailscale'de paylaş",
+      "everyNight": "Her gece, saat {{at}}",
+      "copyAlso": "Bir kopyası da şurada",
+      "backupsOff": "Gece yedekleri kapalı"
+    },
+    "access": {
+      "title": "Klasörler ve araçlar",
+      "lead": "Ajanların tüm çalışma alanlarında bu {{device}} üzerinde kullandıkları.",
+      "tools": "Araçlar",
+      "browserDesc": "Yalnızca ajanların, sizin girişleriniz olmadan",
+      "commandsDesc": "Sizin olarak çalışır ve bu {{device}} cihazının geri kalanına ulaşır",
+      "notHere": "Henüz bu {{device}} üzerinde yok",
+      "folders": "İzin verilen klasörler",
+      "addTitle": "Başka bir klasöre izin ver",
+      "addDesc": "Bir ajanın klasöre ihtiyacı olduğunda sohbette ve burada sorar.",
+      "addFor": "{{org}} için"
+    },
+    "app": {
+      "title": "Uygulama ayarları",
+      "notifications": "Bildirimler",
+      "thisApp": "Bu uygulama",
+      "servers": "Sunucular ve hesaplar",
+      "advanced": "Gelişmiş",
+      "onlyHere": "Yalnızca bu {{device}} üzerinde",
+      "version": "Sürüm {{version}}",
+      "otherServer": "Başka bir sunucu"
+    }
+  },
   "iphone": {
     "lead": "Kurulumu bu {{device}} yapar. iPhone'a yalnızca bir adım istediğinde dokunursunuz.",
     "account": "Xcode'daki Apple Hesabı",
@@ -864,15 +1188,10 @@
   "cover": {
     "offline": "İnternet bağlantısı yok · yeniden deneniyor…",
     "unreachable": "{{host}} sunucusuna ulaşılamıyor · yeniden deneniyor…",
-    "tailnet": "Tailscale bu {{device}} üzerinde bağlı mı?",
     "starting": "agentes.chat bu {{device}} üzerinde başlatılıyor…",
     "migrating": "agentes.chat bu {{device}} üzerinde güncelleniyor. Bu bir dakika sürebilir.",
     "stopped": "agentes.chat bu {{device}} üzerinde durdu",
     "failing": "agentes.chat bu {{device}} üzerinde başlamıyor",
-    "tailnetOff": "agentes.chat'i açmak için bu {{device}} üzerinde Tailscale'i bağlayın.",
-    "tailnetUp": "Terminalde: sudo tailscale up",
-    "tailnetTray": "Saatin yanındaki simgesinden açın.",
-    "onlyHere": "Yalnızca bu {{device}} üzerinde kullan",
     "start": "Başlat",
     "copy": "Ayrıntıları kopyala",
     "copied": "Kopyalandı",
@@ -886,8 +1205,14 @@
     "heldUntil": "agentes.chat bu {{device}} üzerinde durduruldu. {{time}} saatinde kendiliğinden geri gelir.",
     "startNow": "Şimdi başlat",
     "openOther": "{{server}} aç",
-    "onlyHereWorking": "Cihazlarınızdan erişim kapatılıyor…",
-    "onlyHereFailed": "Cihazlarınızdan erişim kapatılamadı."
+    "privateTitle": "{{org}} özel ağda",
+    "privateTitleAny": "Bu çalışma alanı özel ağda",
+    "privateLine": "Ama bu {{device}} üzerinde ağ kapalı. Açın, çalışma alanı kendiliğinden açılır.",
+    "privateMissing": "Ama özel ağ olan Tailscale bu {{device}} üzerinde henüz yok. İndirin, giriş yapın, çalışma alanı kendiliğinden açılır.",
+    "privateTray": "Ama bu {{device}} üzerinde ağ kapalı. Saatin yanındaki Tailscale simgesinden açın, çalışma alanı kendiliğinden açılır.",
+    "privateElsewhere": "Ama bu {{device}} üzerinde ağ kapalı. Tailscale'i açın, çalışma alanı kendiliğinden açılır.",
+    "useOther": "Başka bir çalışma alanı kullan",
+    "getTailscale": "Tailscale'i indir"
   },
   "report": {
     "button": "Rapor gönder",

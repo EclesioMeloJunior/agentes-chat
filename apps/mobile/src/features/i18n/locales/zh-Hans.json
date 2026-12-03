@@ -4,12 +4,17 @@
     "send": "发送"
   },
   "categories": {
-    "where": "#{{channel}} 显示的位置",
-    "whereHelp": "对所有人生效。频道的成员保持不变。",
-    "order": "在列表中的位置",
     "up": "上移",
     "down": "下移",
     "channelPosition": "第 {{at}} 个，共 {{count}} 个。"
+  },
+  "sections": {
+    "title": "分区",
+    "where": "#{{channel}} 在你列表中的位置",
+    "whereHelp": "只改变你的列表。每个人整理自己的分区。",
+    "none": "无分区",
+    "order": "在分区中的位置",
+    "tooLong": "最多 40 个字符。"
   },
   "blocks": {
     "send": "发送",
@@ -89,7 +94,6 @@
   },
   "tabs": {
     "chats": "聊天",
-    "threads": "话题",
     "agents": "智能体",
     "activity": "收件箱",
     "search": "搜索",
@@ -112,9 +116,10 @@
     "directChat": "私聊"
   },
   "approval": {
+    "cancelAheadTitle": "取消此计划的操作？",
+    "cancelAheadText": "它不会在预定时间运行。若要稍后执行，请在智能体请求时再次批准。",
     "asksIn": "请求你审批 · #{{channel}}",
     "asksYou": "请求你审批",
-    "expiresIn_other": "{{count}} 分钟后过期",
     "refuse": "拒绝",
     "approve": "批准",
     "hold": "长按以批准",
@@ -133,6 +138,13 @@
       "why": "原因",
       "service": "服务",
       "nextTime": "下次"
+    },
+    "fromMailbox": "来自 {{from}}",
+    "details": {
+      "does": "{{name}} 将要做什么",
+      "exact": "仅此一次，使用这些值。确切调用：`{{call}}`",
+      "from": "来源",
+      "asked": "请求时间"
     },
     "whyPlaceholderF": "为什么？可选，但 {{name}} 会从中学习",
     "whyPlaceholderM": "为什么？可选，但 {{name}} 会从中学习",
@@ -181,11 +193,11 @@
       "text": "它可能已停机，或不在你的网络中。恢复后你的聊天会自动显示。",
       "kept": "正在显示应用中已有的内容。"
     },
-    "pinned": "已置顶",
+    "favorites": "收藏",
     "recent": "最近",
     "view": {
       "title": "显示对话",
-      "sectors": "部门",
+      "sections": "分区",
       "dms": "私信",
       "channels": "频道"
     },
@@ -318,12 +330,16 @@
     "recording": "正在录音",
     "discard": "删除",
     "send": "发送",
-    "seeAll": "查看全部"
+    "seeAll": "查看全部",
+    "nowPlaying": "语音消息",
+    "nowPlayingFile": "音频"
   },
   "chat": {
+    "followUpCancelTitle": "取消 {{name}} {{when}} 的跟进？",
     "someone": "某人",
     "handedTo": "已交给 {{name}}",
     "handedTo_female": "已交给 {{name}}",
+    "inBackground": "后台进行中",
     "pairAsked": "{{from}} 提问",
     "messageTo": "发消息给 {{name}}",
     "messageIn": "在 {{channel}} 发消息",
@@ -745,8 +761,7 @@
     "section": {
       "missions": "专项任务",
       "threads": "话题"
-    },
-    "splitEmpty": "你的话题会在这里打开。"
+    }
   },
   "agents": {
     "title": "智能体",
@@ -885,6 +900,7 @@
       "admin_ask_create_agents": "{{names}} 请求获得创建智能体的权限",
       "admin_ask_webhook": "{{names}} 请你为例行任务设置 {{service}} Webhook",
       "admin_ask_voice": "{{names}} 请你开启语音消息",
+      "admin_ask_connector": "{{names}} 请你连接 {{service}}",
       "routine_paused_other": "例行工作已暂停",
       "routine_stalled_other": "例行工作正在等待电脑",
       "agent_unreached_other": "一项例行工作无法呼叫智能体",
@@ -1061,7 +1077,6 @@
     "fromWorkspace": "来自工作区",
     "issues": "任务",
     "issuesWithMe_other": "{{count}} 个与你有关",
-    "drive": "Drive",
     "connectors": "连接器和 MCP",
     "preferences": "偏好设置",
     "editProfile": "编辑资料",
@@ -1104,14 +1119,21 @@
     "teamServerFoot": "你不会退出任何工作区:团队的服务器会加入你的列表,使用你在那里的账号。",
     "workspacesHoldHint": "长按以切换工作区",
     "workspacesSheetFoot": "你在所有工作区都保持登录。每个工作区的通知都会发到这里。",
-    "addWorkspaceTeamShort": "加入团队的服务器",
+    "addWorkspaceTeamShort": "登录服务器",
     "addWorkspaceTeamSubShort": "地址或电脑上的二维码",
     "addWorkspaceFoot": "你不会退出任何工作区。",
-    "addAccount": "登录其他账号",
-    "addAccountSub": "在 {{host}} 上，无需退出当前账号",
+    "addAccount": "添加另一个账户",
+    "addAccountSub": "另一个人在 {{host}} 上的登录，与你的并存",
     "accountNoWorkspace": "还没有工作区",
-    "teamServerLeadShort": "你的团队在浏览器中打开的地址。",
-    "teamServerQuestion": "你团队的地址是什么？",
+    "teamServerLeadShort": "与你在浏览器中打开的相同。",
+    "teamServerQuestion": "服务器的地址是什么？",
+    "computerSignIn": {
+      "title": "在电脑上登录",
+      "stepOpen": "在电脑上打开 {{server}}。",
+      "stepCode": "在登录页选择“{{ask}}”并输入这个登录码。",
+      "stepLink": "把这个链接发给自己，在电脑上打开。",
+      "share": "分享链接"
+    },
     "account": {
       "title": "账号",
       "save": "确定",
@@ -1120,8 +1142,6 @@
       "fromCamera": "拍照",
       "removePhoto": "移除照片",
       "noCamera": "无法访问相机",
-      "photoSaved": "照片已保存",
-      "photoRemoved": "照片已移除",
       "photoFailed": "无法上传照片",
       "photoTooBig": "照片太大了，请换一张。",
       "name": "名称",
@@ -1282,7 +1302,9 @@
       "priority": "优先级",
       "assignee": "负责人",
       "cancel": "取消任务",
-      "canceled": "#{{number}} 已取消"
+      "canceled": "#{{number}} 已取消",
+      "cancelTitle": "取消任务 #{{number}}？",
+      "cancelText": "它会从未完成的任务中移出。之后可以重新打开。"
     },
     "nobody": "无人",
     "you": "你",
@@ -1415,7 +1437,40 @@
       "lastDay": "最后一天"
     }
   },
+  "calendar": {
+    "proposalBy": "{{name}} 的提议",
+    "confirm": "确认",
+    "due": "截止",
+    "allDay": "全天",
+    "until": "到 {{time}}",
+    "nothingThatDay": "没有安排。",
+    "after": "之后",
+    "showWeek": "只显示本周",
+    "showMonth": "显示整月",
+    "day": "日期",
+    "time": "时间",
+    "repeats": "重复",
+    "going": "你参加吗？",
+    "participantsCount": "参与者 · {{count}}",
+    "timeRange": "{{from}} 至 {{to}}",
+    "dayRange": "{{from}} 至 {{to}}",
+    "noAnswer": "尚未回复",
+    "agentPrepares": "会提前准备摘要",
+    "task": "任务",
+    "conversation": "对话",
+    "deleteEvent": "删除活动",
+    "deleteAsk": "删除此活动？",
+    "starts": "开始",
+    "ends": "结束",
+    "noRepeat": "不重复",
+    "addPeople": "添加人员或智能体"
+  },
   "coding": {
+    "removeTitle": "将 {{name}} 移出会话？",
+    "removeText": "对方将不再看到该会话及其对话。要再次邀请，请在对话中输入 @ 和其名字。",
+    "removeConfirm": "移出会话",
+    "leaveTitle": "离开会话？",
+    "leaveText": "它会从你的列表中消失。要回来，需要会话中的某人邀请你。",
     "pill": "{{who}}。查看代码",
     "seeChanges": "查看改动",
     "project": "项目",
@@ -1440,8 +1495,22 @@
   "taskManager": {
     "loadFailed": "无法加载任务。",
     "gone": "这个任务已经不在这里了。",
-    "quiet": "没有进行中的事项",
-    "doneToday_other": "今天完成 {{count}} 个",
+    "title": "进行中",
+    "sections": {
+      "you": "等你处理",
+      "working": "工作中",
+      "later": "稍后"
+    },
+    "computerBusy": "{{name}} 正忙。",
+    "wantsOk": "等待你的批准",
+    "asked": "向你提了一个问题",
+    "routine": "例行任务",
+    "asks": "{{name}} 的请求",
+    "approveNote": "你一批准，{{name}} 就继续。",
+    "answer": "在对话中回复",
+    "progress": "进度",
+    "allSteps_other": "查看全部 {{count}} 个步骤",
+    "stopAll_other": "停止全部 {{count}} 个任务",
     "request": "请求",
     "stopTitle": "停止“{{title}}”？",
     "stopBody": "{{name}} 会立即停止，并在对话中说明目前完成了什么。"
@@ -1852,8 +1921,9 @@
       "shareNote": "共享手机绝不会共享 {{host}}。",
       "showHow": "告诉我怎么做",
       "name": "名称",
-      "renamed": "已重命名为 {{name}}",
       "stop": "停止 {{name}}",
+      "stopTitle": "在 {{device}} 上停止 {{name}}？",
+      "stopText": "上面正在运行的内容会立即停止。之后可以再次请求。",
       "stopped": "{{device}} 已从 {{name}} 那里收回",
       "forget": "忘记这台手机",
       "forgetTitle": "忘记“{{name}}”？",
@@ -2007,7 +2077,8 @@
       "allowOnce": "允许一次",
       "always": "始终允许 {{name}}",
       "no": "不允许",
-      "stop": "停止"
+      "stop": "停止",
+      "stopTitle": "停止使用 {{device}}？"
     },
     "wait": {
       "waiting": "正在等待 {{device}}",
@@ -2206,6 +2277,8 @@
     "failed": "无法保存，请重试。"
   },
   "ai": {
+    "dontRunTitle": "不运行此请求？",
+    "dontRunText": "它会被取消，额度恢复后也不会运行。",
     "yourPlan": "你的 AI 套餐",
     "plansSub": "Claude、ChatGPT、Gemini、GLM 等",
     "plansFoot": "智能体使用你的套餐思考，无需 API 密钥。套餐会在智能体的电脑上登录。",
@@ -2236,7 +2309,7 @@
     "stepOf": "{{step}}/{{total}}"
   },
   "crash": {
-    "title": "此页面出了点问题",
+    "text": "请重试以继续。",
     "retry": "重试"
   },
   "notFound": {

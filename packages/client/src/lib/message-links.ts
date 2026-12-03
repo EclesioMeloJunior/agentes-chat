@@ -1,6 +1,6 @@
 /**
  * Message permalinks in chat (web and phone): "Copiar link da mensagem" copies one (`messagePath`), and one pasted
- * in a message (`parseMessageLink`, only this server's) shows as a pill like Discord's, "# general › 💬", whose
+ * in a message (`parseMessageLink`, only this server's) shows as a pill, "# general › 💬", whose
  * place and author the server gives only to who may see the message (`useMessageCard`).
  */
 

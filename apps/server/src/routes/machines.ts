@@ -41,9 +41,11 @@ import {
   renameMachine,
   restoreHostComputer,
   retryCliFetch,
+  rightHandPlaceView,
   safeEqual,
   setAgentComputerTarget,
   setMachinePause,
+  setRightHandPlace,
   startDeviceCode,
   startLinkedDeviceCode,
   syncHostComputer,
@@ -164,6 +166,10 @@ export const Machine = z
     offlineCause: z.enum(["unresponsive", "stopped", "dropped"]).nullable().openapi({
       description:
         "Why it is offline, from its runner's last close: `unresponsive` (stopped answering: no network, or too busy), `stopped` (its runner stopped), `dropped` (the link dropped). Null: online, the workspace's own computer, or unknown.",
+    }),
+    movedAway: z.boolean().openapi({
+      description:
+        "Offline because the computer was connected to another workspace (one runner home holds one connection, ADR 0025). That workspace is never named.",
     }),
     lastSeenAt: z.string().nullable(),
     hostname: z.string(),
@@ -290,6 +296,14 @@ export const Machine = z
         description:
           "A computer that borrows (the workspace's own, or on a self-hosted server this server's own or one marked the workspace's that doesn't lend): the person's computer whose internet its agents' web traffic uses now (ADR 0237), and who connected it. Null: its usual way out.",
       }),
+    egressOffline: z
+      .object({ machineId: z.string(), name: z.string(), userName: z.string().nullable() })
+      .nullable()
+      .optional()
+      .openapi({
+        description:
+          "The workspace's own computer: its agents use only this person's computer's internet (ADR 0237, \"Use only this computer's internet\"), and it is offline or paused, so they have none now. Null: they have internet.",
+      }),
     moving: z.boolean().optional().openapi({
       description:
         "The workspace's own computer is away for what we do to it (`maintenance` says what; a move for apps from before it): it comes back by itself. A change comes as `machine.updated`.",
@@ -346,6 +360,33 @@ export const ComputerTarget = z
     }),
   ])
   .openapi("ComputerTarget");
+
+const RightHandPlace = z
+  .object({
+    current: z.object({ machineId: z.uuid(), own: z.boolean() }).nullable().openapi({
+      description:
+        "Where your own right hand works now: a computer you connected (`own`), or the workspace's. Null: none.",
+    }),
+    fallback: z
+      .object({ reason: z.enum(["gone", "role"]), name: z.string().nullable() })
+      .nullable()
+      .openapi({
+        description:
+          "Back on the workspace's computer: the one you picked is gone (`gone`), or your role no longer lets you use your own agents' computers (`role`). `name`: that computer.",
+      }),
+    workspace: z.object({ machineId: z.uuid(), name: z.string(), online: z.boolean() }).nullable(),
+    canPick: z.boolean(),
+    computers: z.array(
+      z.object({
+        machineId: z.uuid(),
+        name: z.string(),
+        os: z.string(),
+        online: z.boolean(),
+        audience: z.enum(["owner", "people", "everyone"]).openapi({ description: "Who besides you may use it." }),
+      }),
+    ),
+  })
+  .openapi("RightHandPlace");
 
 const HostComputer = z
   .object({ machineId: z.uuid(), on: z.boolean().openapi({ description: "false: an admin stopped it here." }) })
@@ -419,6 +460,10 @@ const DeviceCode = z
         description:
           "The code brings back this machine (same name, permissions and agents); only for people who may manage it.",
       }),
+    connected: z.object({ orgId: z.uuid().nullable() }).optional().openapi({
+      description:
+        "The computer is connected to a workspace now: confirming it in another takes it from there. `orgId` only when the person is a member of it.",
+    }),
   })
   .openapi("MachineDeviceCode");
 
@@ -1181,6 +1226,41 @@ export function machineAppRoutes(deps: AppDeps) {
       const { orgId, machineId } = c.req.valid("param");
       const result = await moveAgentsFromMachine(outageDeps(), c.get("user").id, orgId, machineId, c.req.valid("json"));
       return c.json(result, 200);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "get",
+      path: "/organizations/{orgId}/me/right-hand-place",
+      tags,
+      security,
+      summary: "Where your own right hand works: the workspace's computer or one you connected (ADR 0175)",
+      request: { params: OrgParams },
+      responses: { 200: json(RightHandPlace), ...errors },
+    }),
+    async (c) => {
+      const { orgId } = c.req.valid("param");
+      return c.json(await rightHandPlaceView(db, c.get("user").id, orgId), 200);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "put",
+      path: "/organizations/{orgId}/me/right-hand-place",
+      tags,
+      security,
+      summary: "Put your own right hand on a computer you connected, or with null back on the workspace's",
+      description:
+        "Only what you ask it in your own conversation with it works there; channels, routines and everything else stay on the workspace's computer. Needs your role's `own_computers` (403). A computer you didn't connect, one marked the workspace's or set up for many users: 404. Moving copies no files or sign-ins.",
+      request: { params: OrgParams, body: body(z.object({ machineId: z.uuid().nullable() })) },
+      responses: { 200: json(RightHandPlace), ...errors },
+    }),
+    async (c) => {
+      const { orgId } = c.req.valid("param");
+      const view = await setRightHandPlace({ db, pubsub }, c.get("user").id, orgId, c.req.valid("json").machineId);
+      return c.json(view, 200);
     },
   );
 

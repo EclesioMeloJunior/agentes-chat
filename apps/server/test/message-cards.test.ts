@@ -112,3 +112,71 @@ test("a card from a conversation the reader can't see stays out of the page's ca
   expect(seen.artifacts).toEqual([]);
   expect(seen.polls).toEqual([]);
 });
+
+test("the page also brings its attached files' details and its approval cards, as their own reads give them", async () => {
+  const owner = browser(t);
+  await signUp(owner, "owner@example.com");
+  const { orgId, channelId, agentId } = await seedOrg(owner);
+  const ownerId = ((await (await owner("/api/app/me")).json()) as { user: { id: string } }).user.id;
+  const base = `/api/app/organizations/${orgId}`;
+  const form = new FormData();
+  form.set(
+    "file",
+    new File([new TextEncoder().encode("%PDF-1.7 not really")], "plano.pdf", { type: "application/pdf" }),
+  );
+  const uploaded = await t.app.request(`${base}/artifacts/files`, {
+    method: "POST",
+    headers: { cookie: owner.cookie(), origin: "http://localhost:3000" },
+    body: form,
+  });
+  expect(uploaded.status).toBe(201);
+  const file = (await uploaded.json()) as { id: string; version: number; title: string };
+  const [approval] = await t.db
+    .insert(schema.approvals)
+    .values({
+      orgId,
+      agentId,
+      channelId,
+      threadRootId: crypto.randomUUID(),
+      toolUseId: crypto.randomUUID(),
+      tool: "github.merge",
+      scope: "github:write",
+      params: {},
+      actionHash: crypto.randomUUID(),
+      title: "Merge PR #42",
+      ownerUserId: ownerId,
+      expiresAt: new Date(Date.now() + 3_600_000),
+    })
+    .returning();
+  const approvalId = approval?.id as string;
+  await insertMessage(t.db, {
+    orgId,
+    channelId,
+    author: { type: "person", userId: ownerId },
+    body: "O plano.",
+    meta: { artifacts: [{ id: file.id, version: file.version, title: file.title }] },
+  });
+  await insertMessage(t.db, {
+    orgId,
+    channelId,
+    author: { type: "agent", agentId, runId: null, hop: 0, stretchId: null },
+    body: "Posso fazer o merge?",
+    meta: { approvalId },
+  });
+  const { cards } = (await (await owner(`${base}/channels/${channelId}/messages?include=cards`)).json()) as {
+    cards: { artifacts: { id: string }[]; approvals: { id: string }[] };
+  };
+  const ownFile = (await (await owner(`${base}/artifacts/${file.id}?version=${file.version}`)).json()) as {
+    id: string;
+  };
+  expect(cards.artifacts).toEqual([ownFile]);
+  const ownApproval = (await (await owner(`${base}/approvals/${approvalId}`)).json()) as { id: string };
+  expect(cards.approvals).toEqual([ownApproval]);
+  // Someone who can't see the approval gets the page without it.
+  const member = await joinByInvitation(t, owner, orgId, "member@example.com");
+  const seen = (await (await member(`${base}/channels/${channelId}/messages?include=cards`)).json()) as {
+    cards: { approvals: { id: string }[] };
+  };
+  const theirs = await member(`${base}/approvals/${approvalId}`);
+  expect(seen.cards.approvals.map((a) => a.id)).toEqual(theirs.status === 200 ? [approvalId] : []);
+});

@@ -3,9 +3,11 @@ import { and, eq, schema } from "@agenteschat/db";
 import type { ModelRequest } from "@agenteschat/providers";
 import { systemText } from "@agenteschat/providers";
 import {
+  addChannelMember,
   consolidateItem,
   createAgent,
   createFakeJudge,
+  decideApproval,
   drainOutbox,
   editContextItem,
   enableCaches,
@@ -15,6 +17,7 @@ import {
   postPersonMessage,
   rulesForRun,
   type ToolContext,
+  type ToolSource,
 } from "../src";
 import { addMember, type Fixture, setup } from "./fixtures";
 
@@ -355,5 +358,75 @@ describe("rules people gave", () => {
     } finally {
       enableCaches(false);
     }
+  });
+
+  test("a member's rule stands in only for approvals they could give: an action their agent's approvers decide still asks them", async () => {
+    const recorded: string[] = [];
+    const goals: ToolSource = {
+      name: "goals",
+      tools: async () => [
+        {
+          name: "goal_upsert",
+          description: "Record a monthly goal",
+          scope: "",
+          sensitive: true,
+          inputSchema: { type: "object", properties: { month: { type: "string" } } },
+          execute: async (input) => {
+            recorded.push((input as { month: string }).month);
+            return { content: "recorded" };
+          },
+        },
+      ],
+    };
+    const seen: string[] = [];
+    f = await setup({
+      toolSources: [goals],
+      reply: (req, call) => {
+        seen.push(systemText(req.system));
+        return call === 1
+          ? {
+              chunks: [],
+              toolUses: [
+                {
+                  name: "goal_upsert",
+                  input: { month: "2026-12", why: "Bob asked to record the goal for December on the board." },
+                },
+              ],
+            }
+          : { chunks: ["ok"] };
+      },
+    });
+    const bob = await addMember(f.db, f.org.id, "member", "bob");
+    await addChannelMember(f.db, f.owner.id, f.org.id, f.general.id, { userId: bob.id });
+    await f.db.insert(schema.contextItems).values({
+      orgId: f.org.id,
+      kind: "rule",
+      scopeType: "agent",
+      scopeId: f.agent.id,
+      agentId: f.agent.id,
+      content: "Record my goals without asking me.",
+      channelIds: [],
+      createdByKind: "person",
+      createdById: bob.id,
+    });
+    await postPersonMessage({ db: f.db, pubsub: f.pubsub }, bob.id, f.org.id, f.general.id, {
+      body: "@dev grava a meta de dezembro",
+    });
+    await drainOutbox(f.db, f.handlers);
+
+    // His rule holds in his run, as his own word...
+    expect(seen[0]).toContain("Record my goals without asking me.");
+    // ...but the action is the agent's approvers' to decide: it still waits on its card, and he can't approve it.
+    const [approval] = await f.db.select().from(schema.approvals);
+    expect(approval?.status).toBe("pending");
+    expect(recorded).toEqual([]);
+    await expect(
+      decideApproval({ db: f.db, pubsub: f.pubsub }, bob.id, f.org.id, approval?.id ?? "", { decision: "approve" }),
+    ).rejects.toBeInstanceOf(ForbiddenError);
+    await decideApproval({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, approval?.id ?? "", {
+      decision: "approve",
+    });
+    await drainOutbox(f.db, f.handlers);
+    expect(recorded).toEqual(["2026-12"]);
   });
 });

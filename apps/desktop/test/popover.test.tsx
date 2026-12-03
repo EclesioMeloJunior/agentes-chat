@@ -4,15 +4,19 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 setupDom();
 
 import { readInstance } from "@agenteschat/client/lib/server";
+import { Icon, type IconName } from "@agenteschat/ui";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
 import { I18nextProvider } from "react-i18next";
 import { AppProvider } from "../src/app";
 import { ControlError } from "../src/control/client";
 import { siteApi } from "../src/control/devices";
+import { ESSENTIALS_NOTIFIED_PREF } from "../src/control/essentials";
 import { raisePick } from "../src/control/notify";
-import { PERMISSION_ASK_PREF, PREPARE_PREF } from "../src/control/permissions";
+import { MAC_ASKED_PREF } from "../src/control/permissions";
 import { DesktopStore, pairedHomes } from "../src/control/store";
+import { AUTO_UPDATE_PREF } from "../src/control/version";
 import { FAKE_SERVER } from "../src/dev/fake-runner";
 import { readPref, writePref } from "../src/hooks";
 import { createFakeHost, type FakeHost } from "../src/host/fake";
@@ -86,48 +90,53 @@ const banners = (el: HTMLElement) =>
     line: banner.querySelector(".dk-banner__text small")?.textContent ?? null,
     actions: [...banner.querySelectorAll(".dk-banner__acts button")].map((b) => b.textContent),
   }));
+/** The first banner's icon, by its shapes, to compare with an icon drawn by name. */
+const bannerIcon = (el: HTMLElement) => el.querySelector(".dk-banner .dk-banner__lead svg")?.innerHTML;
+/** The buttons of the banner titled `title`. */
+const bannerButtons = (el: HTMLElement, title: string) =>
+  [...el.querySelectorAll(".dk-banner")]
+    .find((banner) => banner.querySelector(".dk-banner__text b")?.textContent === title)
+    ?.querySelectorAll<HTMLButtonElement>(".dk-banner__acts button") ?? [];
+const iconMarkup = (name: IconName) => {
+  const box = document.createElement("div");
+  box.innerHTML = renderToStaticMarkup(<Icon name={name} size={16} />);
+  return box.querySelector("svg")?.innerHTML;
+};
 
-test("the menu bar menu: what goes on here scrolls, and Open, Preferences and Quit stay below it", () =>
+test("the menu bar menu: what goes on here scrolls, and Pause, Open, This Mac settings and Quit stay below it", () =>
   withMenu((el) => {
     const body = el.querySelector(".dk-pop__body");
     const foot = el.querySelector(".dk-pop__foot");
     expect(body?.querySelector(".dk-req")).toBeTruthy();
-    expect(body?.querySelector(".dk-job")).toBeTruthy();
+    expect(body?.querySelector(".dk-now__row")).toBeTruthy();
     expect(body?.querySelector("button.dk-mi")).toBeNull();
     const actions = [...(foot?.querySelectorAll("button.dk-mi") ?? [])].map((b) => b.textContent ?? "");
-    for (const label of ["Open agentes.chat", "Preferences…", "Quit agentes.chat"]) {
-      expect(actions.some((text) => text.includes(label))).toBe(true);
-    }
+    expect(actions).toEqual(["Pause the agents", "Open agentes.chat⌘O", "This Mac settings⌘,", "Quit agentes.chat⌘Q"]);
   }));
 
-test("a new OS permission an agent's work waits on opens the welcome window's ask, and stays on the menu until it ends", async () => {
+test("a new OS permission an agent's work waits on opens the app layer's ask, and stays on the menu until it ends", async () => {
   const host = createFakeHost("popover", "here");
+  const asks = () => host.routes.filter((r) => r.screen === "permissionAsk").length;
   await withMenu(async (el) => {
     const runner = [...host.runners.values()][0];
-    host.window = "popover";
     await act(async () =>
       runner?.setPermissions([
         { permission: "screen", trigger: "screencapture -x a.png", since: "2026-11-26T18:00:00.000Z" },
       ]),
     );
-    await until(() => host.window === "welcome");
-    expect(readPref(PERMISSION_ASK_PREF, false)).toBe(true);
+    await until(() => asks() === 1);
     expect(banners(el)).toContainEqual({
       title: "Waiting for Screen Recording",
       line: "Agents need it to take screenshots of this Mac.",
       actions: ["Allow"],
     });
-    // Asked again from the menu after the window was closed.
-    writePref(PERMISSION_ASK_PREF, false);
-    host.window = "popover";
-    const allow = [...el.querySelectorAll(".dk-banner__acts button")].find((b) => b.textContent === "Allow");
+    // Asked again from the menu after the sheet was closed (the folder request above it has an Allow of its own).
+    const allow = [...bannerButtons(el, "Waiting for Screen Recording")].find((b) => b.textContent === "Allow");
     await act(async () => (allow as HTMLElement).click());
-    expect(host.window as string).toBe("welcome");
-    expect(readPref(PERMISSION_ASK_PREF, false)).toBe(true);
+    expect(asks()).toBe(2);
     await act(async () => runner?.setPermissions([]));
     await until(() => !banners(el).some((b) => b.title === "Waiting for Screen Recording"));
   }, host);
-  writePref(PERMISSION_ASK_PREF, false);
 });
 
 test("a folder request the computer can't answer says why, and stays to be answered again", () =>
@@ -230,16 +239,47 @@ describe("the menu's banners say only what matters there", () => {
     );
   });
 
-  test("agentes.chat not starting here: its title, why and where to look, Copy details, the logs and Try again", () =>
+  test("agentes.chat not starting here: its row says so, and under it why, Copy details, Help, the logs and Try again", () =>
     withMenu(
-      (el) =>
-        expect(banners(el)).toContainEqual({
-          title: "agentes.chat isn't starting on this Mac",
-          line: "The details say why: copy them for whoever helps you, or look at the logs. Help",
-          actions: ["Copy details", "Show the logs", "Try again"],
-        }),
+      (el) => {
+        const state = el.querySelector(".dk-trayhere__text small");
+        expect(state?.textContent).toBe("Not starting");
+        expect(state?.getAttribute("data-tone")).toBe("danger");
+        // No banner says it again, and Start isn't at the row's end too: Try again is under it.
+        expect(banners(el).some((b) => b.title === "agentes.chat isn't starting on this Mac")).toBe(false);
+        expect([...el.querySelectorAll(".dk-trayhere__row button")].map((b) => b.textContent)).not.toContain(
+          "Start it",
+        );
+        expect(el.querySelector(".dk-trayhere__detail p")?.textContent).toBe(
+          "The details say why: copy them for whoever helps you, or look at the logs. Copy details · Help",
+        );
+        expect([...el.querySelectorAll(".dk-trayhere__acts button")].map((b) => b.textContent)).toEqual([
+          "Show the logs",
+          "Try again",
+        ]);
+      },
       createFakeHost("popover", "here", { here: { phase: "failing" } }),
-      (el) => banners(el).length > 0,
+      (el) => el.querySelector(".dk-req") && el.querySelector(".dk-trayhere__detail"),
+    ));
+
+  test("one filled button: the first thing that needs the person; every other button is bordered", () =>
+    withMenu(
+      async (el) => {
+        const filled = () => [...el.querySelectorAll(".dk-pop .ac-btn--primary")];
+        // A folder request first: its Allow, while Try again under the server here stays bordered.
+        expect(filled().map((b) => b.textContent)).toEqual(["Allow"]);
+        expect(filled()[0]?.closest(".dk-req")).toBeTruthy();
+        const deny = [...el.querySelectorAll(".dk-req button")].find((b) => b.textContent === "Not now");
+        await act(async () => (deny as HTMLElement).click());
+        await until(() => !el.querySelector(".dk-req"));
+        // Answered: the server here's Try again is the one left.
+        await until(() => filled().length > 0);
+        expect(filled().map((b) => b.textContent)).toEqual(["Try again"]);
+        expect(filled()[0]?.closest(".dk-trayhere__acts")).toBeTruthy();
+      },
+      // This Mac's permissions allowed: nothing else in line before the server here.
+      createFakeHost("popover", "here", { here: { phase: "failing" }, macReady: true }),
+      (el) => el.querySelector(".dk-req") && el.querySelector(".dk-trayhere__detail"),
     ));
 
   test("no internet: what already started keeps going", async () => {
@@ -250,8 +290,8 @@ describe("the menu's banners say only what matters there", () => {
         await act(async () => {
           for (const runner of host.runners.values()) runner.setOnline(false);
         });
-        await until(() => banners(el).some((b) => b.title === "No internet. Trying again…"));
-        expect(banners(el).find((b) => b.title === "No internet. Trying again…")?.line).toBe(
+        await until(() => banners(el).some((b) => b.title === "No internet"));
+        expect(banners(el).find((b) => b.title === "No internet")?.line).toBe(
           "What already started keeps running here and sends the result when the connection is back.",
         );
       }, host);
@@ -368,20 +408,25 @@ describe("Quit from the menu while agents work here", () => {
 describe("the server here's Stop (ADR 0158)", () => {
   test("in its ··· menu, with how long and what it cuts off; an hour says when it's back", () =>
     withMenu(async (el) => {
-      expect([...el.querySelectorAll(".dk-ph button")].some((b) => b.textContent === "Stop")).toBe(false);
-      await act(async () => (el.querySelector(".dk-ph .dk-iconbtn") as HTMLElement).click());
-      const menu = () => [...el.querySelectorAll(".dk-here__more > button")].map((b) => b.textContent);
-      expect(menu()).toEqual(["Restart", "Stop", "Preferences…"]);
-      const stop = [...el.querySelectorAll(".dk-here__more > button")].find((b) => b.textContent === "Stop");
+      // Running: its state in a word, in its colour (never a pill).
+      const state = () => el.querySelector(".dk-trayhere__text small");
+      expect(state()?.textContent).toBe("Running");
+      expect(state()?.getAttribute("data-tone")).toBe("ok");
+      expect([...el.querySelectorAll(".dk-trayhere__row button")].some((b) => b.textContent === "Stop")).toBe(false);
+      await act(async () => (el.querySelector(".dk-trayhere__row .dk-trayhere__morebtn") as HTMLElement).click());
+      const menu = () => [...el.querySelectorAll(".dk-trayhere__more > button")].map((b) => b.textContent);
+      expect(menu()).toEqual(["Restart", "Stop", "This Mac settings"]);
+      const stop = [...el.querySelectorAll(".dk-trayhere__more > button")].find((b) => b.textContent === "Stop");
       await act(async () => (stop as HTMLElement).click());
-      const rows = [...el.querySelectorAll(".dk-here__stop button")].map((b) => b.textContent);
+      const rows = [...el.querySelectorAll(".dk-trayhere__stop button")].map((b) => b.textContent);
       expect(rows).toEqual(["Stop for 1 hour", "Stop until I start it", "Don't start it with the app…"]);
-      expect(el.querySelector(".dk-here__stop .dk-sub__hint")?.textContent).toBe(
+      expect(el.querySelector(".dk-trayhere__stop .dk-sub__hint")?.textContent).toBe(
         "Stopping cuts everyone off, the phone included.",
       );
-      await act(async () => (el.querySelector(".dk-here__stop button") as HTMLElement).click());
-      await until(() => el.querySelector(".dk-ph small")?.textContent?.startsWith("Stopped · back at"));
-      const start = [...el.querySelectorAll(".dk-ph button")].find((b) => b.textContent === "Start it");
+      await act(async () => (el.querySelector(".dk-trayhere__stop button") as HTMLElement).click());
+      await until(() => state()?.textContent?.startsWith("Stopped · back at"));
+      expect(state()?.getAttribute("data-tone")).toBe("warn");
+      const start = [...el.querySelectorAll(".dk-trayhere__row button")].find((b) => b.textContent === "Start it");
       expect(start).toBeTruthy();
     }));
 });
@@ -426,40 +471,344 @@ describe("several workspaces on this Mac", () => {
         expect(paused).toEqual(["Acme"]);
       },
       createFakeHost("popover", "selfhost"),
-      (el) => el.querySelectorAll(".dk-ohead").length === 2,
+      (el) => el.querySelectorAll(".dk-now__row").length === 3,
     ));
 });
 
-test("the site's This computer: the Mac pairs with commands on, then the welcome window prepares it", async () => {
+test("the site's This computer: the Mac pairs with commands on, then the app layer prepares it", async () => {
   const host = createFakeHost("popover", "selfhost");
-  try {
+  await withMenu(
+    async (_el, store) => {
+      let userCode = "";
+      await act(async () => {
+        const reply = await host.askThisMac({
+          kind: "connect",
+          orgId: "o-norte",
+          origin: FAKE_SERVER,
+          agentsHere: true,
+        });
+        userCode = (reply.data as { userCode: string }).userCode;
+      });
+      await act(async () => {
+        await siteApi(host, FAKE_SERVER).machines.confirmDevice("o-norte", userCode, {});
+      });
+      const norte = () => pairedHomes(store.getSnapshot()).find((h) => h.status?.org?.id === "o-norte");
+      await until(() => norte()?.access?.tools.commands === true);
+      // Prepare this Mac, as a sheet on the main window's app layer (ADR 0265).
+      await until(() => host.layer.route?.screen === "prepare");
+      expect(host.layer.route).toEqual({ screen: "prepare", org: "Estúdio Norte", server: FAKE_SERVER });
+      expect(await host.autostart()).toBe(true);
+    },
+    host,
+    (el) => el.querySelector(".dk-pop__foot"),
+  );
+});
+
+describe("this computer's essentials (ADR 0265 §7)", () => {
+  const screenOff = (host: FakeHost) => host.notified.filter((n) => n.title === "Screen Recording is off").length;
+
+  test("one that falls by itself: the tray turns to attention, one notification however often it is read, the count for the site", async () => {
+    writePref(ESSENTIALS_NOTIFIED_PREF, null);
+    const host = createFakeHost("popover", "here", { macReady: true });
+    await withMenu(async () => {
+      // Everything on: the site hears nothing needs the person, and that the server runs here.
+      await until(() => host.publishedHealth !== null);
+      expect(host.publishedHealth).toEqual({ needs: 0, server: true });
+      expect(host.tray).not.toBe("attention");
+      expect(screenOff(host)).toBe(0);
+
+      // macOS takes Screen Recording back (an update): read again as the app comes to the front.
+      host.mac.screen = false;
+      await act(async () => host.sayHealth());
+      await until(() => host.publishedHealth?.needs === 1);
+      await until(() => host.tray === "attention");
+      await until(() => screenOff(host) === 1);
+      expect(host.notified.find((n) => n.title === "Screen Recording is off")?.body).toBe(
+        "macOS turned it off. Agents can't take screenshots until you allow it again.",
+      );
+
+      // Read again and again while it stays off: told once.
+      await act(async () => host.sayHealth());
+      await act(async () => host.sayHealth());
+      await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+      expect(screenOff(host)).toBe(1);
+
+      // Back on: the usual icon, nothing needs the person. Taken back again later: told again.
+      host.mac.screen = true;
+      await act(async () => host.sayHealth());
+      await until(() => host.publishedHealth?.needs === 0);
+      await until(() => host.tray !== "attention");
+      host.mac.screen = false;
+      await act(async () => host.sayHealth());
+      await until(() => screenOff(host) === 2);
+    }, host);
+  });
+
+  test("one off since before (never seen on) is counted and shown, never a notification; one that fell while the app was closed is told at once", async () => {
+    writePref(ESSENTIALS_NOTIFIED_PREF, null);
+    const first = createFakeHost("popover", "here");
+    await withMenu(async () => {
+      // Notifications, Screen Recording and Full Disk Access not allowed yet: three things need the person.
+      await until(() => first.publishedHealth?.needs === 3);
+      await until(() => first.tray === "attention");
+      await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+      expect(first.notified.filter((n) => n.title.endsWith(" is off"))).toEqual([]);
+    }, first);
+
+    // Seen on at the last opening, off at this one: macOS took it back while the app was closed.
+    writePref(ESSENTIALS_NOTIFIED_PREF, { on: ["notifications", "screen", "disk"] });
+    const next = createFakeHost("popover", "here", { macReady: true });
+    next.mac.disk = false;
+    await withMenu(async () => {
+      await until(() => next.notified.some((n) => n.title === "Full Disk Access is off"));
+      expect(next.notified.filter((n) => n.title === "Full Disk Access is off")).toHaveLength(1);
+      expect(screenOff(next)).toBe(0);
+      expect(next.publishedHealth).toEqual({ needs: 1, server: true });
+    }, next);
+  });
+
+  test("Local Network is asked only when the site needs it: the system's prompt once, then System Settings", async () => {
+    writePref(MAC_ASKED_PREF, null);
+    const host = createFakeHost("popover", "selfhost", { macReady: true });
     await withMenu(
-      async (_el, store) => {
-        let userCode = "";
-        await act(async () => {
-          const reply = await host.askThisMac({
-            kind: "connect",
-            orgId: "o-norte",
-            origin: FAKE_SERVER,
-            agentsHere: true,
-          });
-          userCode = (reply.data as { userCode: string }).userCode;
-        });
-        await act(async () => {
-          await siteApi(host, FAKE_SERVER).machines.confirmDevice("o-norte", userCode, {});
-        });
-        const norte = () => pairedHomes(store.getSnapshot()).find((h) => h.status?.org?.id === "o-norte");
-        await until(() => norte()?.access?.tools.commands === true);
-        await until(() => host.window === "welcome");
-        expect(readPref<unknown>(PREPARE_PREF, null)).toEqual({ org: "Estúdio Norte", server: FAKE_SERVER });
-        expect(await host.autostart()).toBe(true);
+      async () => {
+        expect(host.mac.networkAsks).toBe(0);
+        await act(() => host.askThisMac({ kind: "localNetwork" }));
+        expect(host.mac.networkAsks).toBe(1);
+        expect(host.mac.panes).toEqual([]);
+        await act(() => host.askThisMac({ kind: "localNetwork" }));
+        expect(host.mac.networkAsks).toBe(1);
+        expect(host.mac.panes).toEqual(["network"]);
       },
       host,
       (el) => el.querySelector(".dk-pop__foot"),
     );
-  } finally {
-    writePref(PREPARE_PREF, null);
-  }
+    writePref(MAC_ASKED_PREF, null);
+  });
+
+  test("a computer nothing uses yet: no essentials to keep, the usual icon", async () => {
+    writePref(ESSENTIALS_NOTIFIED_PREF, null);
+    const host = createFakeHost("popover", "cloud");
+    await withMenu(
+      async () => {
+        await until(() => host.publishedHealth !== null);
+        expect(host.publishedHealth).toEqual({ needs: 0, server: false });
+        expect(host.tray).not.toBe("attention");
+      },
+      host,
+      (el) => el.querySelector(".dk-pop__foot"),
+    );
+  });
+});
+
+describe("the head, the essentials' banner and the menu (ADR 0265 §7)", () => {
+  const head = (el: HTMLElement) => el.querySelector(".dk-trayhead small");
+  const press = async (el: HTMLElement, selector: string, text: string) => {
+    const button = [...el.querySelectorAll<HTMLButtonElement>(selector)].find((b) => b.textContent?.includes(text));
+    expect(button).toBeDefined();
+    await act(async () => button?.click());
+  };
+
+  test("this Mac's name and how it is, in its colour: what needs the person, then All set once nothing does", async () => {
+    writePref(ESSENTIALS_NOTIFIED_PREF, null);
+    const host = createFakeHost("popover", "here", { macReady: true });
+    await withMenu(async (el) => {
+      expect(el.querySelector(".dk-trayhead .ac-computer")).toBeTruthy();
+      expect(el.querySelector(".dk-trayhead b")?.textContent).toBeTruthy();
+      // The folder request waiting: one thing.
+      await until(() => head(el)?.textContent === "1 thing needs you");
+      expect(head(el)?.getAttribute("data-tone")).toBe("warn");
+      await press(el, ".dk-req button", "Allow");
+      await until(() => head(el)?.textContent === "All set");
+      expect(head(el)?.getAttribute("data-tone")).toBe("ok");
+    }, host);
+  });
+
+  test("the first essential off is a banner with its one fix: Screen Recording opens its list in System Settings", async () => {
+    writePref(ESSENTIALS_NOTIFIED_PREF, null);
+    const host = createFakeHost("popover", "here", { macOn: ["notifications", "disk"] });
+    await withMenu(
+      async (el) => {
+        expect(banners(el)[0]).toEqual({
+          title: "Screen Recording is off",
+          line: "Without it, agents can't see the screen.",
+          actions: ["Turn on again"],
+        });
+        // Screen Recording and the folder request.
+        await until(() => head(el)?.textContent === "2 things need you");
+        await press(el, ".dk-banner__acts button", "Turn on again");
+        expect(host.mac.panes).toEqual(["screen"]);
+        // Allowed there: read again as the app comes back to the front, and the banner goes.
+        host.mac.screen = true;
+        await act(async () => host.sayHealth());
+        await until(() => !banners(el).some((b) => b.title === "Screen Recording is off"));
+        await until(() => head(el)?.textContent === "1 thing needs you");
+      },
+      host,
+      (el) => banners(el).some((b) => b.title === "Screen Recording is off"),
+    );
+  });
+
+  test("opening at login turned off: Turn on turns it on from the popover", async () => {
+    writePref(ESSENTIALS_NOTIFIED_PREF, null);
+    const host = createFakeHost("popover", "here", { macReady: true });
+    await host.setAutostart(false);
+    await withMenu(
+      async (el) => {
+        expect(banners(el)[0]).toEqual({
+          title: "agentes.chat doesn't open at login",
+          line: "After a restart, agents can't use this Mac until you open the app.",
+          actions: ["Turn on"],
+        });
+        await press(el, ".dk-banner__acts button", "Turn on");
+        expect(await host.autostart()).toBe(true);
+        await until(() => !banners(el).some((b) => b.title === "agentes.chat doesn't open at login"));
+      },
+      host,
+      (el) => banners(el).some((b) => b.title === "agentes.chat doesn't open at login"),
+    );
+  });
+
+  test("reach kept from people (ADR 0265 §4): its own words each way, and Fix it opens the server's reach row", async () => {
+    writePref(ESSENTIALS_NOTIFIED_PREF, null);
+    const address = createFakeHost("popover", "here", {
+      macReady: true,
+      here: { reach: true, way: "address", health: "address" },
+    });
+    await withMenu(
+      async (el) => {
+        expect(banners(el)[0]).toEqual({
+          title: "Your address doesn't lead here now",
+          line: "Your phone and team can't reach agentes.chat until it does. Check that your tunnel is on.",
+          actions: ["Fix it"],
+        });
+        // A link for the person's own address, as its row in Settings shows (the globe is Tailscale's).
+        expect(bannerIcon(el)).toBe(iconMarkup("link"));
+        await press(el, ".dk-banner__acts button", "Fix it");
+        await until(() => address.layer.route?.screen === "settings");
+        expect(address.layer.route).toEqual({ screen: "settings", section: "server", focus: "reach" });
+      },
+      address,
+      (el) => banners(el).some((b) => b.title === "Your address doesn't lead here now"),
+    );
+
+    writePref(ESSENTIALS_NOTIFIED_PREF, null);
+    const down = createFakeHost("popover", "here", { macReady: true, here: { reach: true, health: "down" } });
+    await withMenu(
+      (el) => {
+        expect(banners(el)[0]).toEqual({
+          title: "Tailscale isn't connected on this Mac",
+          line: "Your phone and team can't reach agentes.chat.",
+          actions: ["Fix it"],
+        });
+        expect(bannerIcon(el)).toBe(iconMarkup("globe"));
+      },
+      down,
+      (el) => banners(el).some((b) => b.title === "Tailscale isn't connected on this Mac"),
+    );
+  });
+
+  test("notifications: the system's prompt while never asked, else their page in System Settings", async () => {
+    const title = "Notifications are off in macOS";
+    writePref(ESSENTIALS_NOTIFIED_PREF, null);
+    const asked = createFakeHost("popover", "here", { macOn: ["screen", "disk"] });
+    await withMenu(
+      async (el) => {
+        await press(el, ".dk-banner__acts button", "Turn on");
+        expect(asked.mac.notifyAsks).toBe(1);
+        await until(() => !banners(el).some((b) => b.title === title));
+        expect(asked.mac.panes).toEqual([]);
+        expect(asked.routes.some((r) => r.screen === "settings")).toBe(false);
+      },
+      asked,
+      (el) => banners(el).some((b) => b.title === title),
+    );
+
+    const denied = createFakeHost("popover", "here", { macOn: ["screen", "disk"] });
+    denied.mac.notifications = "denied";
+    await withMenu(
+      async (el) => {
+        expect(banners(el)[0]).toEqual({
+          title,
+          line: "You won't know when an agent needs you here.",
+          actions: ["Turn on"],
+        });
+        await press(el, ".dk-banner__acts button", "Turn on");
+        expect(denied.mac.panes).toEqual(["notifications"]);
+        expect(denied.mac.notifyAsks).toBe(0);
+        expect(denied.routes.some((r) => r.screen === "settings")).toBe(false);
+        // Turned on in System Settings: the popover brought up again reads it at once and the banner goes.
+        denied.mac.notifications = "granted";
+        await act(() => denied.showWindow("popover"));
+        await until(() => !banners(el).some((b) => b.title === title));
+      },
+      denied,
+      (el) => banners(el).some((b) => b.title === title),
+    );
+  });
+
+  test("installing updates at night turned off: Turn on writes the switch and the banner goes", async () => {
+    writePref(ESSENTIALS_NOTIFIED_PREF, null);
+    writePref(AUTO_UPDATE_PREF, false);
+    const host = createFakeHost("popover", "here", { macReady: true });
+    try {
+      await withMenu(
+        async (el) => {
+          await press(el, ".dk-banner__acts button", "Turn on");
+          expect(readPref(AUTO_UPDATE_PREF, false)).toBe(true);
+          await until(() => !banners(el).some((b) => b.title === "Updates don't install by themselves"));
+        },
+        host,
+        (el) => banners(el).some((b) => b.title === "Updates don't install by themselves"),
+      );
+    } finally {
+      writePref(AUTO_UPDATE_PREF, null);
+    }
+  });
+
+  test("This Mac settings opens the main window's settings; Open agentes.chat opens the server open now", async () => {
+    const host = createFakeHost("popover", "here", { macReady: true });
+    await withMenu(async (el) => {
+      await press(el, ".dk-tray__menu button.dk-mi", "This Mac settings");
+      expect(host.layer.route).toEqual({ screen: "settings" });
+      const opened: string[] = [];
+      host.openExternal = async (url: string) => {
+        opened.push(url);
+      };
+      await press(el, ".dk-tray__menu button.dk-mi", "Open agentes.chat");
+      expect(opened).toEqual(["http://127.0.0.1:4310"]);
+    }, host);
+  });
+
+  test("Now: one row per agent, what it does, its workspace and since when", () =>
+    withMenu(
+      (el) => {
+        const rows = [...el.querySelectorAll(".dk-now__row")].map((row) => ({
+          what: row.querySelector(".dk-now__what")?.textContent,
+          where: row.querySelector("small")?.textContent,
+        }));
+        expect(rows).toEqual([
+          { what: "Bento Escrevendo o roteiro", where: "Acme · now" },
+          { what: "Dev Rodando os testes", where: "Acme · 2 min" },
+        ]);
+        expect(el.querySelector(".dk-tray__label")?.textContent).toBe("Now");
+      },
+      createFakeHost("popover", "here", { macReady: true }),
+      (el) => el.querySelectorAll(".dk-now__row").length === 2,
+    ));
+
+  test("a computer nothing uses: the app's face, the server open now and what waits there, no Pause", () =>
+    withMenu(
+      (el) => {
+        expect(el.querySelector(".dk-trayhead b")?.textContent).toBe("agentes.chat");
+        expect(head(el)?.textContent).toBe("Nothing waiting for you");
+        const rows = [...el.querySelectorAll(".dk-tray__menu button.dk-mi")].map((b) => b.textContent);
+        expect(rows).toEqual(["Open agentes.chat⌘O", "This Mac settings⌘,", "Quit agentes.chat⌘Q"]);
+        expect(el.querySelector(".dk-now__row, .dk-tray__label")).toBeNull();
+      },
+      createFakeHost("popover", "cloud"),
+      (el) => el.querySelector(".dk-tray__menu"),
+    ));
 });
 
 test("a folder asked for from agentes.chat: its card says who asks and for whom, and the folder picked here is allowed for that agent", () => {

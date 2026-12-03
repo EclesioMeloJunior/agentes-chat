@@ -60,7 +60,7 @@ import { MissingScreen } from "../dashboards/parts";
 import { chatHref, widgetHref } from "../links/logic";
 import { openSwitchComputer } from "../outages/OutageNotice";
 import { useMachineOutages } from "../outages/queries";
-import { CommandBlock } from "../settings/parts";
+import { CommandBlock, confirmAction } from "../settings/parts";
 import { AgentFace } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
 import {
@@ -273,7 +273,19 @@ function Details({ routine: r, refetch }: { routine: Routine; refetch: () => Pro
                       icon="stop"
                       label={t(stopWordsKey(r))}
                       disabled={controls.action.isPending}
-                      onPress={controls.stop}
+                      // Asked first, as a task's stop: the run it ends can't be taken back.
+                      onPress={() =>
+                        confirmAction({
+                          title: t("mobile.taskManager.stopTitle", { title: r.name }),
+                          text:
+                            r.state === "usage_paused"
+                              ? t("usageCard.dontRunHint")
+                              : t("mobile.taskManager.stopBody", agentGrammar(agentName)),
+                          action: t(stopWordsKey(r)),
+                          cancel: t("common.cancel"),
+                          onConfirm: controls.stop,
+                        })
+                      }
                     />
                   ) : (
                     <GroupedRow
@@ -419,7 +431,9 @@ function Details({ routine: r, refetch }: { routine: Routine; refetch: () => Pro
             ) : (
               <>
                 <GroupedHeader>{t("routines.form.kind.webhook")}</GroupedHeader>
-                <GroupedFooter>{t("routines.webhook.hidden")}</GroupedFooter>
+                <GroupedFooter>
+                  {t("common.joinSentences", { a: t("routines.webhook.hidden"), b: t("routines.webhook.nobody") })}
+                </GroupedFooter>
               </>
             )
           ) : null}
@@ -651,7 +665,12 @@ function RunItem({ run: x, routine: r, last }: { run: RoutineRun; routine: Routi
         {words ? <FoldedBody body={words} muted /> : null}
         {link && !approval ? (
           // Nothing added above: that is where its words' "Mostrar mais" is.
-          <Pressable onPress={go} accessibilityRole="button" hitSlop={{ bottom: 13, left: 13, right: 13 }}>
+          <Pressable
+            onPress={go}
+            accessibilityRole="button"
+            hitSlop={{ bottom: 13, left: 13, right: 13 }}
+            style={({ pressed }) => (pressed ? styles.pressed : null)}
+          >
             <Text variant="footnote" tone="muted" style={styles.open}>
               {t("routines.openInChat")}
             </Text>
@@ -679,6 +698,7 @@ function RunCalls({ routine: r, run: x, count }: { routine: Routine; run: Routin
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
         hitSlop={{ bottom: 13, left: 13, right: 13 }}
+        style={({ pressed }) => (pressed ? styles.pressed : null)}
       >
         <Text variant="footnote" tone="muted" style={styles.open}>
           {t(open ? "routines.runCalls.hide" : "routines.runCalls.show", { n: count })}

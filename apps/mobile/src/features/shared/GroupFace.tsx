@@ -1,7 +1,7 @@
 import { memo } from "react";
 import { StyleSheet, View } from "react-native";
 import { Icon, Text } from "@/ui";
-import { AgentFace } from "./Face";
+import { AgentFace, Face } from "./Face";
 import { useColors } from "./hooks";
 
 /** The most faces a group's face shows: four, or three and how many else. */
@@ -31,24 +31,32 @@ function places(count: number, side: number, cell: number, gap: number): [number
 }
 
 /**
- * A personal workspace's group conversation as one face (ADR 0159, amendment of 2026-11-26), as the web's: its agents'
- * own tiles in the box of one face, two on a diagonal, three as two over one, four as two by two, more as three and
- * "+N". With no agent, an empty tile with the people mark. Still frames: it sits in lists and bars.
+ * A conversation of several as one face, as the web's: a personal workspace's group conversation (ADR 0159, amendment
+ * of 2026-11-26) and, on the phone, every channel in place of a # (amendment of 2026-11-29). Its agents' own tiles
+ * first, then its people's faces, in the box of one face: two on a diagonal, three as two over one, four as two by two,
+ * more as three and "+N". With no one, an empty tile with the people mark. Still frames: it sits in lists and bars.
  */
 export const GroupFace = memo(function GroupFace({
   agentIds,
+  personIds = [],
   count,
   size,
 }: {
   /** Its agents, in the order they joined (the channel list's `agentIds`). */
   agentIds: readonly string[];
-  /** How many agents it has in all, when `agentIds` holds only the first ones. */
+  /** Its people other than the viewer, in the order they joined (the channel list's `personIds`). */
+  personIds?: readonly string[];
+  /** How many it has in all, when the ids hold only the first ones. */
   count?: number;
   size: number;
 }) {
   const c = useColors();
-  const total = Math.max(count ?? agentIds.length, agentIds.length);
-  const shown = agentIds.slice(0, total > FACES ? FACES - 1 : FACES);
+  const members = [
+    ...agentIds.map((id) => ({ type: "agent" as const, id })),
+    ...personIds.map((id) => ({ type: "person" as const, id })),
+  ];
+  const total = Math.max(count ?? members.length, members.length);
+  const shown = members.slice(0, total > FACES ? FACES - 1 : FACES);
   const more = total - shown.length;
   const box = { width: size, height: size };
   if (shown.length === 0)
@@ -67,9 +75,13 @@ export const GroupFace = memo(function GroupFace({
   const at = places(cells, size, cell, gap);
   return (
     <View style={box} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      {shown.map((id, i) => (
-        <View key={id} style={[styles.cell, { left: at[i]?.[0] ?? 0, top: at[i]?.[1] ?? 0 }]}>
-          <AgentFace agentId={id} size={cell} live={false} framed />
+      {shown.map((m, i) => (
+        <View key={`${m.type}:${m.id}`} style={[styles.cell, { left: at[i]?.[0] ?? 0, top: at[i]?.[1] ?? 0 }]}>
+          {m.type === "agent" ? (
+            <AgentFace agentId={m.id} size={cell} live={false} framed />
+          ) : (
+            <Face who={m} size={cell} live={false} />
+          )}
         </View>
       ))}
       {more > 0 ? (

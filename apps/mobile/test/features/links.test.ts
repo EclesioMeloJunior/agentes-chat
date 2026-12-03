@@ -7,6 +7,7 @@ import {
   notificationHref,
   notificationWebPath,
   pushAsNotification,
+  recentHref,
   routineHref,
 } from "../../src/features/links/logic";
 import { notification } from "./fixtures";
@@ -18,6 +19,29 @@ describe("deep links", () => {
     expect(chatHref("c1", null, "m1")).toBe("/chat/c1?m=m1");
     expect(chatHref("c1", "t1", "m1")).toBe("/chat/c1?thread=t1&m=m1");
     expect(chatHref("c1", "c1")).toBe("/chat/c1");
+  });
+
+  test("a place I was (GET …/recents) opens where it lives", () => {
+    const base = {
+      kind: "channel" as const,
+      channelId: "c1",
+      threadId: null,
+      title: "vendas",
+      channelName: null,
+      with: null,
+      issueNumber: null,
+      artifactId: null,
+      codeSessionId: null,
+      at: "2026-12-01T14:05:00.000Z",
+      did: "read" as const,
+      lastMessage: null,
+      unread: false,
+    };
+    expect(recentHref(base)).toBe("/chat/c1");
+    expect(recentHref({ ...base, kind: "thread", threadId: "t1" })).toBe("/chat/c1?thread=t1");
+    expect(recentHref({ ...base, kind: "task", issueNumber: 4 })).toBe("/issues/4");
+    expect(recentHref({ ...base, kind: "file", artifactId: "f1" })).toBe("/file/f1");
+    expect(recentHref({ ...base, kind: "code", codeSessionId: "s1" })).toBe("/coding/s1");
   });
 
   test("agenteschat:// links map to routes, and nothing else does", () => {

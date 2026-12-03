@@ -466,7 +466,7 @@ describe("the computer dialog, live", () => {
     const t = await dialog({ handoff: screenAsk() });
     const banner = box().querySelector(".cmp-banner") as HTMLElement;
     expect(banner.dataset.tone).toBe("warn");
-    expect(banner.textContent).toContain("A Ada precisa de você: “Entrar no banco com o token da empresa” · 4 min");
+    expect(banner.textContent).toContain("A Ada precisa de você: “Entrar no banco com o token da empresa”");
     // Who asks and what: the banner's alone, its line beside a button.
     expect(sub()).not.toMatch(/precisa de você|pediu/);
     expect(box().querySelector(":scope > .cmp-body > .cmp-banner > .ac-btn")?.textContent).toBe("Ajudar");
@@ -743,7 +743,7 @@ describe("the computer dialog, self-host", () => {
     });
     expect(box().textContent).toContain("O navegador da Ada está desligado no Mac mini");
     expect(box().textContent).toContain(
-      "Quem conectou o computador liga aqui ou no app do agentes.chat nele: Preferências → Ferramentas.",
+      "Quem conectou o computador liga aqui ou no app do agentes.chat nele: Configurações\u00a0›\u00a0Este Mac\u00a0›\u00a0Pastas e ferramentas.",
     );
     expect(box().textContent).not.toContain("A tela da Ada não pode ser mostrada agora");
   });

@@ -1,10 +1,25 @@
 import type { PubSub } from "@agenteschat/adapters";
 import { and, type Database, eq, isNotNull, isNull, schema, sql } from "@agenteschat/db";
+import { getAgentCached } from "./agents";
+import { runBrainOf } from "./brains/select";
 import { type MachineRow, machineOnline, publishMachineUpdated, shownStandby, TASK_OFFLINE_GRACE_MS } from "./machines";
 import { recordWakeWanted } from "./operator-events";
 import { enqueue } from "./outbox";
+import { RIGHT_HAND } from "./right-hand";
+import { routineFiresAt } from "./routines";
+import { openOrg, standingRefusal } from "./standing";
 
-const { machines, agents, agentRuns, machineTasks, machineHolds, browserHandoffs, organizationMembers } = schema;
+const {
+  machines,
+  agents,
+  agentRuns,
+  machineTasks,
+  machineHolds,
+  browserHandoffs,
+  organizationMembers,
+  organizations,
+  routines,
+} = schema;
 
 /**
  * The workspace's own computer asleep when nobody uses it (ADR 0161). The operator puts it in standby
@@ -13,8 +28,17 @@ const { machines, agents, agentRuns, machineTasks, machineHolds, browserHandoffs
  * the standby (`machine-hub.ts`).
  */
 
-/** What wants the computer: a run (its turn, or its wait for the computer), a person's view of it, a request to it. */
-export type WakeWhy = "run" | "view" | "call";
+/**
+ * What wants the computer: a run (its turn, or its wait for the computer), a person's view of it, a request to it, or a
+ * guess that a run comes soon (`intent`, `wake-intent.ts`).
+ */
+export type WakeWhy = "run" | "view" | "call" | "intent";
+
+/** A computer is woken on a guess at most once this often, and at most `INTENT_WAKES_PER_HOUR` times an hour. */
+export const INTENT_WAKE_EVERY_MS = 2 * 60_000;
+export const INTENT_WAKES_PER_HOUR = 10;
+// ponytail: per process; a workspace's people may sit on two replicas, each with its own count.
+const intentWakes = new Map<string, number[]>();
 
 /** `wanted_at` is written at most this often per computer and server process. */
 export const WANTED_WRITE_MS = 30_000;
@@ -34,6 +58,7 @@ const managedRow = (machineId: string) =>
  * operator to wake it (`machine.wake_wanted`). Any other computer: nothing.
  */
 export async function wantMachine(db: Database, machineId: string, why: WakeWhy, now = Date.now()) {
+  if (why === "intent") return guessWake(db, machineId, now);
   const last = wantedWrites.get(machineId);
   const write = last === undefined || now - last >= WANTED_WRITE_MS;
   if (write) {
@@ -58,6 +83,58 @@ export async function wantMachine(db: Database, machineId: string, why: WakeWhy,
     .returning({ id: machines.id });
   if (first) await checkWakeLater(db, row.orgId, machineId, new Date(now));
 }
+
+let wakeAtRunStart = false;
+/** `WAKE_AT_RUN_START`, set at boot. */
+export const setWakeAtRunStart = (on: boolean) => {
+  wakeAtRunStart = on;
+};
+
+/**
+ * Runs just written (committed) for these agents: with `WAKE_AT_RUN_START`, the computer each one thinks on is asked to
+ * wake now (`run`), so the wake overlaps the run's wait for a job slot and its context build instead of following
+ * them; the run asks again where it lines up for the computer (`executor.ts`). Never for an agent that thinks with the
+ * API (its run never waits on the computer), nor a run `standingRefusal` fails (a workspace that can't work, a held
+ * agent). Reads go through the per-process caches, so a warm server adds no statement for an API agent. Never throws:
+ * callers don't wait for it.
+ */
+export function wakeForRuns(db: Database, orgId: string, agentIds: readonly string[]): Promise<void> {
+  if (!wakeAtRunStart || agentIds.length === 0) return Promise.resolve();
+  // ponytail: the right hand (no computer of its own, a person's plan picks one) wakes where it lines up, as before.
+  const wake = async () => {
+    const machineIds = new Set<string>();
+    for (const agentId of new Set(agentIds)) {
+      const agent = await getAgentCached(db, orgId, agentId);
+      if (!agent?.machineId || runBrainOf({}, agent) === "model") continue;
+      if (await standingRefusal(db, orgId, agentId)) continue;
+      machineIds.add(agent.machineId);
+    }
+    await Promise.all([...machineIds].map((machineId) => wantMachine(db, machineId, "run")));
+  };
+  return wake().catch(() => {});
+}
+
+/**
+ * A guess that a run comes soon: one in standby, and not waking already, is asked back (`machine.wake_wanted` with
+ * `why: intent`). Nothing else is written: no `wanted_at`, so the guess never counts as use and never keeps it awake,
+ * and no wake's clock, so a guess that fails never shows the computer down.
+ */
+async function guessWake(db: Database, machineId: string, now: number) {
+  const recent = (intentWakes.get(machineId) ?? []).filter((at) => now - at < 60 * 60_000);
+  const last = recent.at(-1);
+  if ((last !== undefined && now - last < INTENT_WAKE_EVERY_MS) || recent.length >= INTENT_WAKES_PER_HOUR) return;
+  const [row] = await db
+    .select({ orgId: machines.orgId, standbyAt: machines.standbyAt, wakeWantedAt: machines.wakeWantedAt })
+    .from(machines)
+    .where(managedRow(machineId));
+  if (!row?.standbyAt || row.wakeWantedAt) return;
+  if (intentWakes.size >= 10_000) intentWakes.clear();
+  intentWakes.set(machineId, [...recent, now]);
+  await recordWakeWanted(db, { orgId: row.orgId, machineId, why: "intent" }, now);
+}
+
+/** Tests: forgets the guesses' wakes. */
+export const resetIntentWakes = () => intentWakes.clear();
 
 /** One `machine.wake_overdue` per wake's clock: it is due when the clock runs out. */
 const checkWakeLater = (db: Database, orgId: string, machineId: string, wakeWantedAt: Date) =>
@@ -123,13 +200,15 @@ export async function setMachineStandby(
  * running on it, something an agent keeps running on it (a live hold, ADR 0176), someone in control of one of its
  * agents' screens, or someone wanting it in the last `WANTED_BUSY_MS`.
  * Last used: the latest of the workspace's runs and this computer's tasks (of the last 7 days), `wanted_at`, and its
- * people's last visit. One query.
+ * people's last visit; last worked (`workedAt`): the same without the visit. Next routine (`routineDueAt`): when the
+ * soonest routine that starts a run of an agent working on this computer fires, so the operator has it awake by then.
+ * One query.
  */
 export async function machineActivity(
   db: Database,
   machine: Pick<MachineRow, "id" | "orgId">,
   now = new Date(),
-): Promise<{ busy: boolean; lastUsedAt: Date | null }> {
+): Promise<{ busy: boolean; lastUsedAt: Date | null; workedAt: Date | null; routineDueAt: Date | null }> {
   const { id, orgId } = machine;
   const since = sql`${new Date(now.getTime() - ACTIVITY_WINDOW_MS).toISOString()}::timestamptz`;
   const nowAt = sql`${now.toISOString()}::timestamptz`;
@@ -159,14 +238,31 @@ export async function machineActivity(
         where a.org_id = ${orgId} and t.machine_id = ${id})`.mapWith(at),
       seenAt: sql<Date | null>`(select max(${organizationMembers.lastSeenAt}) from ${organizationMembers}
         where ${organizationMembers.orgId} = ${orgId})`.mapWith(at),
+      // Paused, deleted and fired-once routines have no next slot, and a reminder only posts. A slot of a workspace
+      // that can't work or of a held agent passes without a run (`standingRefusal` in `fireClaimedRun`). The right hand
+      // works on the workspace's own computer, the only one this is read for. Inner names are aliased: unqualified ones
+      // here resolve to `routines`.
+      routineDueAt: sql<Date | null>`(select min(${routineFiresAt}) from ${routines}
+        where ${routines.orgId} = ${orgId} and ${routines.active} and ${routines.deletedAt} is null
+          and ${routines.nextRunAt} is not null and ${routines.triggerType} in ('schedule', 'once')
+          and coalesce(${routines.target}->>'reminder', 'false') <> 'true'
+          and exists (select 1 from ${organizations} where ${organizations.id} = ${orgId} and ${openOrg})
+          and ${routines.agentId} in (select ra.id from ${agents} ra where ra.org_id = ${orgId}
+            and ra.operator_hold_at is null
+            and (ra.machine_id = ${id} or (ra.machine_id is null and ra.builtin = ${RIGHT_HAND}))))`.mapWith(at),
     })
     .from(machines)
     .where(eq(machines.id, id));
-  if (!row) return { busy: false, lastUsedAt: null };
+  if (!row) return { busy: false, lastUsedAt: null, workedAt: null, routineDueAt: null };
   const wanted = row.wantedAt !== null && now.getTime() - row.wantedAt.getTime() < WANTED_BUSY_MS;
-  const times = [row.runAt, row.taskAt, row.wantedAt, row.seenAt].filter((d): d is Date => d !== null);
+  const latest = (...ds: (Date | null)[]) => {
+    const times = ds.filter((d): d is Date => d !== null).map((d) => d.getTime());
+    return times.length ? new Date(Math.max(...times)) : null;
+  };
   return {
     busy: row.working || wanted,
-    lastUsedAt: times.length ? new Date(Math.max(...times.map((d) => d.getTime()))) : null,
+    lastUsedAt: latest(row.runAt, row.taskAt, row.wantedAt, row.seenAt),
+    workedAt: latest(row.runAt, row.taskAt, row.wantedAt),
+    routineDueAt: row.routineDueAt,
   };
 }

@@ -65,6 +65,8 @@ export const strings: Partial<PushStrings> = {
   deviceJoinRequestBody: "탭해서 참여를 허용하거나 거절하세요.",
   waitingTitle: "확인할 일이 있어요",
   openBody: "탭해서 여세요.",
+  cutBody: "끝내기 전에 멈췄어요. 계속하려면 다시 요청하세요.",
+  movedBody: "시간이 좀 걸릴 것 같아 백그라운드에서 계속할게요.",
   sentGif: "GIF를 보냈어요",
   sentSticker: "스티커를 보냈어요",
   sentVoice: "음성 메시지를 보냈어요",
@@ -83,6 +85,8 @@ export const strings: Partial<PushStrings> = {
   deviceAccessTitle: (a, p, d) =>
     p ? `${a}이(가) ${p} 님을 위해 내 ${d} 사용을 요청해요` : `${a}이(가) 내 ${d} 사용을 요청해요`,
   deviceAccessBody: "탭해서 한 번 허용, 항상 허용 또는 거절을 선택하세요.",
+  talkRequestTitle: (p, a) => `${p} 님이 ${a}와 대화하고 싶어 해요`,
+  talkRequestBody: "이번만 허용, 항상 허용, 또는 지금은 안 함을 선택하세요.",
   deviceToolTitle: (a, d) => `${a} 님이 ${d}의 도구를 켜 달라고 요청합니다`,
   deviceToolBody: "탭해서 한 번에 켜세요.",
   deviceCliTitle: (a, d) => `${a} 님이 ${d}에 프로그램을 설치해 달라고 요청합니다`,

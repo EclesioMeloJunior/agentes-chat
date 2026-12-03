@@ -2,11 +2,11 @@
  * A tab opened before a deploy keeps running the old app: it reads events the new server sends
  * with old code (another agent's answer shown as the agent's raw words), and crashes already fixed
  * keep coming from it. The page's own bundle (`/assets/index-<hash>.js`) is compared with the one
- * the server's index.html names now; once they differ the app is stale: the next page change loads
- * the new one, and so does the first safe moment (`reloadWhenSafe`).
+ * the server's index.html names now; once they differ the app is stale: it says so, and loads the new one at the first
+ * safe moment (`reloadWhenSafe`), or at the next page change when the version is urgent.
  */
 import { writesInFlight } from "@agenteschat/client";
-import { lastInputAt, onSight, recordingVoice, type Sight, sight } from "@agenteschat/ui";
+import { lastInputAt, onScreenKeyboard, onSight, recordingVoice, type Sight, sight } from "@agenteschat/ui";
 import { STORAGE_KEYS, sessionStore } from "./storage";
 
 /** How often an open tab asks, besides on focus and after the realtime socket reconnects (a deploy). */
@@ -103,6 +103,9 @@ export function loadedEntry(doc: Document = document): string | null {
 export function loadedBuild(doc: Document = document): string | null {
   return doc.querySelector<HTMLMetaElement>('meta[name="agentes-build"]')?.content ?? null;
 }
+
+/** A build's number from its time (`agentes-build`): "2026-11-28T22:21:09Z" is 20261128.2221, in UTC. */
+export const buildNumber = (iso: string) => iso.slice(0, 16).replace(/[-:]/g, "").replace("T", ".");
 
 /** The server's index.html now (revalidated: never the browser's cached copy). */
 export async function fetchIndexHtml(): Promise<string> {
@@ -237,13 +240,25 @@ export function reloadWouldCut(doc: Document = document): boolean {
 export const URGENT_PAUSE_MS = 15_000;
 
 /**
- * A stale tab moves when nothing would be lost, and nobody is using it: out of sight, or no input for a while
- * (`sight`'s idle). An urgent one (`VersionWatch.urgent`) moves at the first short pause too.
+ * A stale tab moves when nothing would be lost, and nobody is using it: out of sight, or on a computer, no input for a
+ * while (`sight`'s idle) or another window in front. A phone or tablet held still is someone reading, so a touch screen
+ * waits until the page is out of sight. An urgent one (`VersionWatch.urgent`) moves at the first short pause anywhere.
  */
-export function safeToReload(state: { sight: Sight; pausedMs: number; urgent: boolean; cuts: boolean }): boolean {
+export function safeToReload(state: {
+  sight: Sight;
+  pausedMs: number;
+  urgent: boolean;
+  cuts: boolean;
+  touch: boolean;
+}): boolean {
   if (state.cuts) return false;
-  return state.sight !== "present" || (state.urgent && state.pausedMs >= URGENT_PAUSE_MS);
+  if (state.sight === "hidden") return true;
+  if (state.urgent) return state.sight !== "present" || state.pausedMs >= URGENT_PAUSE_MS;
+  return !state.touch && state.sight !== "present";
 }
+
+/** A page change in a stale tab loads it as a whole new page (the boot sky): only for an urgent version. */
+export const reloadOnNavigation = (watch: Pick<VersionWatch, "stale" | "urgent">) => watch.stale && watch.urgent;
 
 /** How often a stale tab looks for its safe moment, besides each change of who is looking. */
 const SAFE_CHECK_MS = 5_000;
@@ -254,7 +269,13 @@ const SAFE_CHECK_MS = 5_000;
  */
 export function reloadWhenSafe(watch: VersionWatch, now = () => Date.now()) {
   const attempt = () => {
-    const state = { sight: sight(), pausedMs: now() - lastInputAt(), urgent: watch.urgent, cuts: reloadWouldCut() };
+    const state = {
+      sight: sight(),
+      pausedMs: now() - lastInputAt(),
+      urgent: watch.urgent,
+      cuts: reloadWouldCut(),
+      touch: onScreenKeyboard(),
+    };
     if (watch.stale && safeToReload(state)) reloadForNewVersion(now());
   };
   const timer = setInterval(attempt, SAFE_CHECK_MS);

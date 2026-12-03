@@ -1,5 +1,6 @@
 import type { AppNotification } from "@agenteschat/client";
 import { appCreatedLine } from "@agenteschat/client/lib/apps";
+import { newSignInLine } from "@agenteschat/client/lib/devices";
 import { formatUsd } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { restrictionOf, workspaceHeadline } from "@agenteschat/client/lib/notifications";
@@ -66,7 +67,14 @@ export function useNoticeTitle(n: AppNotification) {
     problem ??
     (n.kind === "budget_paused"
       ? t("chat.body.usage_paused_budget", { agent: NAMES, percent: n.latest.percent ?? 0 })
-      : null);
+      : n.kind === "new_sign_in"
+        ? newSignInLine(t, n)
+        : n.kind === "talk_request"
+          ? t("talkAsk.requestTitle", {
+              person: NAMES,
+              name: (n.source.agentId && dir.nameOf({ type: "agent", id: n.source.agentId })) || n.source.label || "",
+            })
+          : null);
   // A widget's alert or failure, an agent asking to publish a dashboard (ADR 0135): the dashboards' own words.
   const template = held
     ? t("standing.notification.agentHold", { name: NAMES })

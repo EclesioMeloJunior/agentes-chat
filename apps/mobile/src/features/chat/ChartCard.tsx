@@ -1,4 +1,11 @@
-import { type ChartSpec, chartShares, chartTable, formatChartValue } from "@agenteschat/client/lib/chart";
+import {
+  barPointText,
+  barSegments,
+  type ChartSpec,
+  chartShares,
+  chartTable,
+  formatChartValue,
+} from "@agenteschat/client/lib/chart";
 import type { AgentColorName } from "@agenteschat/ui/agent/engine";
 import {
   areaCells,
@@ -9,12 +16,13 @@ import {
   chartInk,
   chartRamp,
   chartSlices,
-  linePoints,
   lineTops,
   ringCells,
+  seriesLinePoints,
+  seriesTone,
   smoothPath,
 } from "@agenteschat/ui/sky/chart";
-import { Canvas, Circle, Group, Path, Skia } from "@shopify/react-native-skia";
+import { Canvas, Circle, DashPathEffect, Group, Path, Skia } from "@shopify/react-native-skia";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { type LayoutChangeEvent, Pressable, ScrollView, type ScrollViewInstance, StyleSheet, View } from "react-native";
@@ -188,7 +196,11 @@ export function ChartView({
 }) {
   switch (spec.type) {
     case "bar":
-      return <Bars spec={spec} accent={accent} big={big} still={still} />;
+      return spec.vertical || spec.series.length > 1 ? (
+        <SeriesBars spec={spec} accent={accent} big={big} still={still} />
+      ) : (
+        <Bars spec={spec} accent={accent} big={big} still={still} />
+      );
     case "line":
       return <Line spec={spec} accent={accent} big={big} still={still} />;
     case "pie":
@@ -353,6 +365,163 @@ function Bar({
   );
 }
 
+/**
+ * Bars of several series (side by side, or stacked as parts of each label's total) or going up as columns, as the web
+ * draws them: plain fills, one tone of the agent's per series, a legend naming them. Tap a label for its values.
+ */
+function SeriesBars({
+  spec,
+  accent,
+  big,
+  still,
+}: {
+  spec: ChartSpec;
+  accent: AgentColorName;
+  big: boolean;
+  still: boolean;
+}) {
+  const { i18n } = useTranslation();
+  const { scheme } = useTheme();
+  const c = useColors();
+  const dark = scheme === "dark";
+  const reduced = useReducedMotion() || still;
+  const bars = useMemo(() => barSegments(spec), [spec]);
+  const slices = useMemo(() => chartSlices(accent, dark), [accent, dark]);
+  const [picked, setPicked] = useState<number | null>(null);
+  const one = spec.series.length === 1;
+  const tone = (k: number) => (one ? chartInk(accent, dark) : seriesTone(slices, k, spec.series.length));
+  const vertical = spec.vertical === true;
+  const stacked = spec.stacked === true;
+  const lanes = stacked ? 1 : spec.series.length;
+  const total = (i: number) => spec.series.reduce((a, s) => a + (s.values[i] ?? 0), 0);
+  // Stacked, parts meet square and only each stack's free end is rounded.
+  const corners = (end: boolean) =>
+    !stacked ? null : !end ? styles.square : vertical ? styles.roundTop : styles.roundEnd;
+  const track = (i: number) => (
+    <View
+      style={[
+        styles.seriesTrack,
+        vertical
+          ? [styles.flex, stacked && styles.stackRoom]
+          : [styles.clip, { height: 14 + 6 * (lanes - 1), backgroundColor: c.plate }],
+      ]}
+    >
+      {vertical && stacked ? (
+        // On its own stack, however short, so it reads as that column's total.
+        <Text
+          variant="caption"
+          tone="ink2"
+          numberOfLines={1}
+          style={[styles.columnTotal, { bottom: `${Math.max(0, ...(bars[i] ?? []).map((b) => b.to)) * 100}%` }]}
+        >
+          {formatChartValue(total(i), spec.unit, i18n.language)}
+        </Text>
+      ) : null}
+      {(bars[i] ?? []).map((b) => {
+        const lane = `${((stacked ? 0 : b.series) / lanes) * 100}%` as const;
+        const size = `${100 / lanes}%` as const;
+        const length = `${(b.to - b.from) * 100}%` as const;
+        const from = `${b.from * 100}%` as const;
+        return (
+          <Animated.View
+            key={b.series}
+            entering={reduced ? undefined : FadeIn.duration(400)}
+            style={[
+              styles.seriesBar,
+              corners(b.end),
+              { backgroundColor: tone(b.series) },
+              vertical
+                ? { left: lane, width: size, height: length, bottom: from }
+                : { top: lane, height: size, width: length, left: from },
+            ]}
+          />
+        );
+      })}
+    </View>
+  );
+  const press = (i: number) => ({
+    onPress: () => setPicked((p) => (p === i ? null : i)),
+    accessibilityRole: "button" as const,
+    accessibilityLabel: barPointText(spec, i, i18n.language),
+  });
+  return (
+    <View>
+      {vertical ? (
+        <>
+          <View style={[styles.columns, { height: big ? 240 : 150, borderBottomColor: c.line }]}>
+            {spec.labels.map((_, i) => (
+              <Pressable
+                // biome-ignore lint/suspicious/noArrayIndexKey: the labels of one chart, in order
+                key={i}
+                {...press(i)}
+                style={({ pressed }) => [
+                  styles.column,
+                  picked !== null && picked !== i ? styles.dim : null,
+                  pressed && styles.pressed,
+                ]}
+              >
+                {track(i)}
+              </Pressable>
+            ))}
+          </View>
+          <View style={styles.columnLabels}>
+            {spec.labels.map((l, i) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: the labels, in order
+              <Text key={i} variant="caption" tone="faint" numberOfLines={1} style={styles.columnLabel}>
+                {l}
+              </Text>
+            ))}
+          </View>
+        </>
+      ) : (
+        <View style={styles.bars}>
+          {spec.labels.map((label, i) => (
+            <Pressable
+              // biome-ignore lint/suspicious/noArrayIndexKey: the rows of one chart, in order
+              key={i}
+              {...press(i)}
+              style={({ pressed }) => [
+                styles.barRow,
+                picked !== null && picked !== i ? styles.dim : null,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Text variant="footnote" tone="ink2" numberOfLines={1} style={styles.barLabel}>
+                {label}
+              </Text>
+              <View style={styles.rail}>{track(i)}</View>
+              <Text variant="footnote" tone="ink" style={styles.barValue}>
+                {stacked
+                  ? formatChartValue(total(i), spec.unit, i18n.language)
+                  : spec.series.map((s) => formatChartValue(s.values[i] ?? 0, spec.unit, i18n.language)).join(" · ")}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
+      {!one ? <SeriesLegend spec={spec} tone={tone} /> : null}
+      <Picked text={picked === null ? null : barPointText(spec, picked, i18n.language)} />
+    </View>
+  );
+}
+
+/** Names each series of a chart beside its tone. */
+function SeriesLegend({ spec, tone }: { spec: ChartSpec; tone: (k: number) => string }) {
+  return (
+    <View style={styles.seriesLegend}>
+      {spec.series.map((s, k) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: the series, in order
+        <View key={k} style={styles.legendRow}>
+          <View style={[styles.swatch, { backgroundColor: tone(k) }]} />
+          <Text variant="caption" tone="muted">
+            {s.name}
+          </Text>
+        </View>
+      ))}
+    </View>
+  );
+}
+
 /* ---------- line ---------- */
 
 /** The line and its dithered area; `spark` draws it bare (no points, no labels), as a widget's trend (ADR 0135). */
@@ -380,11 +549,26 @@ export function Line({
   const h = height ?? (big ? 240 : 150);
   const values = spec.series[0]?.values ?? [];
   const [picked, setPicked] = useState<number | null>(null);
-  const points = useMemo(
-    () => (width > 10 && values.length > 1 ? linePoints(values, width, h) : []),
-    [width, h, values],
+  // Every series on one scale; the first draws with its area and points, the others as dashed lines over it.
+  const lines = useMemo(
+    () =>
+      width > 10 && values.length > 1
+        ? seriesLinePoints(
+            spec.series.map((s) => s.values),
+            width,
+            h,
+          )
+        : [],
+    [width, h, values, spec.series],
   );
+  const points = lines[0] ?? [];
   const stroke = useMemo(() => (points.length ? Skia.Path.MakeFromSVGString(smoothPath(points)) : null), [points]);
+  const others = useMemo(
+    () => lines.slice(1).map((pts) => (pts.length > 1 ? Skia.Path.MakeFromSVGString(smoothPath(pts)) : null)),
+    [lines],
+  );
+  const slices = useMemo(() => chartSlices(accent, dark), [accent, dark]);
+  const several = spec.series.length > 1;
   const area = useMemo(() => {
     const cols = Math.round(width / CHART_CELL);
     const rows = Math.round(h / CHART_CELL);
@@ -418,6 +602,21 @@ export function Line({
         {width > 0 && stroke ? (
           <Canvas style={{ width, height: h }}>
             <Cells paths={area} tone={tone} />
+            {others.map((path, k) =>
+              path ? (
+                <Path
+                  // biome-ignore lint/suspicious/noArrayIndexKey: the series, in order
+                  key={k}
+                  path={path}
+                  color={seriesTone(slices, k + 1, spec.series.length)}
+                  style="stroke"
+                  strokeWidth={1.8}
+                  end={drawn}
+                >
+                  <DashPathEffect intervals={[4, 4]} />
+                </Path>
+              ) : null,
+            )}
             <Path path={stroke} color={ink} style="stroke" strokeWidth={big ? 3 : 2.4} strokeCap="round" end={drawn} />
             {!spark &&
               points.map(([x, y], i) => (
@@ -447,13 +646,10 @@ export function Line({
               </Text>
             ))}
           </View>
-          <Picked
-            text={
-              picked === null
-                ? null
-                : `${spec.labels[picked]} · ${formatChartValue(values[picked] ?? 0, spec.unit, i18n.language)}`
-            }
-          />
+          {several ? (
+            <SeriesLegend spec={spec} tone={(k) => (k === 0 ? ink : seriesTone(slices, k, spec.series.length))} />
+          ) : null}
+          <Picked text={picked === null ? null : barPointText(spec, picked, i18n.language)} />
         </>
       ) : null}
     </View>
@@ -598,6 +794,28 @@ const styles = StyleSheet.create({
   railTrack: { borderRadius: BAR_RADIUS, overflow: "hidden" },
   barValue: { minWidth: 44, textAlign: "right", fontWeight: "600", fontVariant: ["tabular-nums"] },
   xLabels: { flexDirection: "row", justifyContent: "space-between", paddingTop: 6, paddingHorizontal: 2 },
+  seriesTrack: { position: "relative", borderRadius: BAR_RADIUS },
+  clip: { overflow: "hidden" },
+  stackRoom: { marginTop: 20 },
+  seriesBar: { position: "absolute", borderRadius: 3 },
+  square: { borderRadius: 0 },
+  roundTop: { borderRadius: 0, borderTopLeftRadius: 3, borderTopRightRadius: 3 },
+  roundEnd: { borderRadius: 0, borderTopRightRadius: 3, borderBottomRightRadius: 3 },
+  columns: { flexDirection: "row", alignItems: "stretch", gap: 6, borderBottomWidth: StyleSheet.hairlineWidth },
+  column: { flex: 1, minWidth: 0 },
+  columnTotal: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    lineHeight: 16,
+    textAlign: "center",
+    paddingBottom: 4,
+    fontWeight: "600",
+    fontVariant: ["tabular-nums"],
+  },
+  columnLabels: { flexDirection: "row", gap: 6, paddingTop: 6 },
+  columnLabel: { flex: 1, minWidth: 0, textAlign: "center" },
+  seriesLegend: { flexDirection: "row", flexWrap: "wrap", columnGap: 12, rowGap: 4, paddingTop: 10 },
   picked: { paddingTop: 8, fontVariant: ["tabular-nums"] },
   pie: { flexDirection: "row", alignItems: "center", gap: 16 },
   pieCenter: { alignItems: "center", justifyContent: "center" },

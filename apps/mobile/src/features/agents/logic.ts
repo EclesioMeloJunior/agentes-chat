@@ -25,6 +25,7 @@ import { isAuto, providerLabel } from "@agenteschat/client/lib/providers";
 import { splitPinned } from "@agenteschat/client/lib/sidebar-view";
 import { type WorkItem, workByAgent } from "@agenteschat/client/lib/working";
 import type { TFunction } from "i18next";
+import { latestFirst } from "../chats/logic";
 import { daysAgo, previewOf } from "../shared/logic";
 
 /**
@@ -136,7 +137,7 @@ export function teamLines(
         if (a.computer === undefined) return 1;
         if (b.computer === undefined) return -1;
       }
-      if (a.at && b.at) return b.at.localeCompare(a.at);
+      if (a.at && b.at) return latestFirst(a.at, b.at);
       if (a.at) return -1;
       if (b.at) return 1;
       return a.agent.name.localeCompare(b.agent.name);
@@ -303,7 +304,7 @@ export function memoryOrigin(m: Pick<Memory, "from" | "origin" | "editedByUserId
 export function knownAboutMe(list: Memory[] | undefined): Memory[] {
   return (list ?? [])
     .filter((m) => !m.archived)
-    .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt.localeCompare(a.updatedAt));
+    .sort((a, b) => Number(b.pinned) - Number(a.pinned) || latestFirst(a.updatedAt, b.updatedAt));
 }
 
 /**

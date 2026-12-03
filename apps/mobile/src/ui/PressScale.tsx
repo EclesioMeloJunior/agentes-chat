@@ -9,7 +9,10 @@ export interface PressScaleProps extends Omit<PressableProps, "style" | "childre
   to?: number;
   /** Also sink half a point (buttons). */
   sink?: boolean;
-  /** A light haptic when the press lands (default true); never when the finger only starts a scroll. */
+  /**
+   * A light haptic when the press lands (default true); never when the finger only starts a scroll. A long press is
+   * felt as it takes (`haptics.medium`) either way: it opens a menu.
+   */
   haptic?: boolean;
   /**
    * The press area fills the view (default true: a sized circle or tile centers its content). Off for
@@ -52,6 +55,7 @@ export function PressScale({
   onPress,
   onPressIn,
   onPressOut,
+  onLongPress,
   disabled,
   ...rest
 }: PressScaleProps) {
@@ -60,8 +64,10 @@ export function PressScale({
   const animated = useAnimatedStyle(() => ({
     transform: [{ scale: 1 - (1 - to) * k.value }, { translateY: sink ? 0.5 * k.value : 0 }],
   }));
+  // The wrapper reaches as far as the press does: iOS never asks a view's children about a touch outside it (unless
+  // they overflow it), so a `hitSlop` only on the Pressable, which fills the wrapper, was never reached there.
   return (
-    <Animated.View style={[style, animated]}>
+    <Animated.View hitSlop={rest.hitSlop} style={[style, animated]}>
       <Pressable
         unstable_pressDelay={PRESS_DELAY}
         {...rest}
@@ -80,6 +86,14 @@ export function PressScale({
               onPress: (e: Parameters<NonNullable<PressableProps["onPress"]>>[0]) => {
                 if (haptic && !disabled) haptics.light();
                 onPress(e);
+              },
+            }
+          : {})}
+        {...(onLongPress
+          ? {
+              onLongPress: (e: Parameters<NonNullable<PressableProps["onLongPress"]>>[0]) => {
+                haptics.medium();
+                onLongPress(e);
               },
             }
           : {})}

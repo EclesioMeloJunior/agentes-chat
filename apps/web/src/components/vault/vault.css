@@ -17,9 +17,6 @@
   gap: 12px;
   min-width: 0;
 }
-.vlt-body > .ac-seg {
-  align-self: flex-start;
-}
 .vlt-tabnote {
   gap: 6px;
   margin: 0;
@@ -654,57 +651,26 @@ html:not([data-pointer]) .vlt-drop__area:focus-visible {
 }
 
 /* "Save to the Vault" on a secret request's card: the check, then what it saves as, under the field. */
+/* One line (ADR 0273): the box and who will use it, the box beside the words' first line, so a name long enough to wrap
+   leaves it there. */
 .vlt-save {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin-top: 12px;
-  padding-top: 12px;
-  border-top: 1px solid var(--line);
-}
-/* The box on the first line of its label (the checkbox's own 2px top margin), why it helps under the label. */
-.vlt-save__check {
   display: flex;
   align-items: flex-start;
   gap: 8px;
-}
-.vlt-save__text {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 0;
-}
-.vlt-save__text label {
+  margin-top: 12px;
   font-size: 13.5px;
   line-height: 20px;
-  font-weight: 600;
-  cursor: pointer;
 }
-.vlt-save__text small {
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--muted);
-}
-.vlt-save__more {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding-left: 26px;
-}
-.vlt-save__line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-.vlt-save__hint {
-  font-size: 12px;
-  color: var(--faint);
+/* At the line's top, not the box's own 2px margin (made for a 22px line): measured, Source Sans 3's capitals at 13.5px
+   centre 0.8px above this 20px line's middle, so the 18px box's middle lands within 0.2px of theirs. */
+.vlt-save > .ac-check {
+  margin-top: 0;
 }
 .vlt-save__label {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--muted);
+  flex: 1;
+  min-width: 0;
+  color: var(--ink2);
+  cursor: pointer;
 }
 /* Under a closed request card: "Sent, but not saved to the Vault", with Retry while the value is kept (ADR 0144). */
 .vlt-save__failed {

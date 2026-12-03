@@ -1723,7 +1723,7 @@ describe("the dialog's size (computer.css)", () => {
     expect(document.querySelector(".dsk-line")).toBeNull();
   });
 
-  test("the head's icon buttons are whole 32 px squares 8 apart, with no plate under the pointer", async () => {
+  test("the head's icon buttons are whole 32 px squares 8 apart, with every icon button's plate under the pointer", async () => {
     const text = await css();
     // Full screen keeps its whole box: no air of its own that would shrink its square or bring it over the close's.
     expect(text).not.toContain("--glyph-air");
@@ -1742,14 +1742,16 @@ describe("the dialog's size (computer.css)", () => {
         kit,
         ".ac-acts > :is(.ac-btn--ghost.ac-btn--icon, .ac-btn--glyph):has(+ :is(.ac-btn--ghost.ac-btn--icon, .ac-btn--glyph))",
       ),
-    ).toContain("margin-inline-end: calc(var(--space-2) - var(--ghost-plate) - var(--glyph-air, 0px))");
-    // A hover only brightens the icon.
-    const hover = rule(
-      kit,
-      ':is(.ac-dialog__head, .ac-details__head)\n  .ac-btn--ghost:is(.ac-btn--icon, .ac-btn--glyph):is(:hover, [aria-pressed="true"], [data-state="open"])',
+    ).toContain("margin-inline-end: calc(var(--space-2) - var(--ghost-plate))");
+    // A head takes away no plate: its icon buttons show the ghost's, a glyph's over its whole box.
+    expect(kit).not.toContain(
+      ":is(.ac-dialog__head, .ac-details__head) .ac-btn--ghost:is(.ac-btn--icon, .ac-btn--glyph)",
     );
-    expect(hover).toContain("background: transparent");
-    expect(hover).toContain("color: var(--ink)");
+    expect(kit).not.toContain(
+      ":is(.ac-dialog__head, .ac-details__head)\n  .ac-btn--ghost:is(.ac-btn--icon, .ac-btn--glyph)",
+    );
+    expect(rule(kit, ".ac-btn--ghost.ac-btn--glyph:hover::before")).toContain("background: var(--plate)");
+    expect(rule(kit, ".ac-btn--ghost.ac-btn--glyph::before")).toContain("inset: 0;");
     await dialog();
     await connected();
     expect(view().getByRole("button", { name: "Tela cheia" }).className).toContain("cmp-full ac-btn--glyph");
@@ -1853,9 +1855,9 @@ describe("the dialog's size (computer.css)", () => {
     // ⌘K stays in the sidebar, as on the web.
     expect(desktop).toContain("--titlebar-h: calc(48px / var(--app-zoom, 1))");
     expect(desktop).not.toContain(".titlebar__search");
-    expect(layout.split("\n.shell__work {")[1]?.split("}")[0]).toContain("padding: 8px 8px 8px 0");
+    expect(layout.split("\n.shell__work {")[1]?.split("}")[0]).toContain("padding: var(--sheet-top) 8px 8px 0");
     const wide = desktop.split("@media (min-width: 761px) {\n  html[data-desktop] .titlebar {")[1]?.split("\n}\n")[0];
-    expect(wide).toContain("html[data-desktop] .shell__work {\n    padding-top: 0;");
+    expect(wide).toContain("html[data-desktop] {\n    --sheet-top: 0px;");
   });
 
   test("a tablet keeps room for the Keyboard button: watching or in control, one screen size", async () => {

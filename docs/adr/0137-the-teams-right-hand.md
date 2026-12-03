@@ -1,6 +1,6 @@
 # 0137. The team's right hand
 
-- Status: Accepted; §6 and §7 amended 2026-11-06 by ADR 0079 §7 (built: engine, server, the shared client, the web and the phone app); amended 2026-11-03 (§5, a person alone with the team; §4 and §6 written as decided); amended 2026-11-04 (§8, agents act on agentes.chat through their tools, never by signing in to it); amended 2026-11-04 (§4, it starts everything a person does in the app, as cards); amended 2026-11-04 (§1, §4 and §7: it thinks with a person's plan through Claude Code or OpenCode, locked down and checked before each turn; then through Codex and Cursor too, the owner accepting their residual risk); amended 2026-11-04 (§4: through Grok Build too, checked on its `init` like Claude Code, ADR 0142); amended 2026-11-04 (§4: through the Antigravity CLI too, as an agent with no tool of its own, checked on its `init` and every step, ADR 0143); amended 2026-11-04 (§9, "Semana da equipe": a weekly card in each admin's DM, from stored data); amended 2026-11-04 (§10: the team set up from three questions, one team card, team templates); amended 2026-11-04 (§4: the team map's drag posts its settings card, ADR 0148); amended 2026-11-05 (§11, each person's own AI); amended 2026-11-06 (§12, it reads the Drive and the wiki for the person); amended 2026-11-06 (§13, the one you talk to: it sees the team and hands work on); amended 2026-11-11 (§4: a teammate's skills on its settings card); amended 2026-11-12 (§4: every agent asks for its own settings on the same card, always a click); amended 2026-11-12 (§4, §12, §13: it has a normal agent's tools); amended 2026-11-12 (§1, §4, §13: a computer of its own, a seat per person, ADR 0175); amended 2026-11-12 (§11: a routine or widget a person set up thinks with that person's AI); amended 2026-11-23 (§2, §5: the router may pick it in a channel); §5 amended 2026-11-23 by ADR 0095 (in a channel with a responsible agent, that agent takes the pick for a person alone with the agents)
+- Status: Accepted; §6 and §7 amended 2026-11-06 by ADR 0079 §7 (built: engine, server, the shared client, the web and the phone app); amended 2026-11-03 (§5, a person alone with the team; §4 and §6 written as decided); amended 2026-11-04 (§8, agents act on agentes.chat through their tools, never by signing in to it); amended 2026-11-04 (§4, it starts everything a person does in the app, as cards); amended 2026-11-04 (§1, §4 and §7: it thinks with a person's plan through Claude Code or OpenCode, locked down and checked before each turn; then through Codex and Cursor too, the owner accepting their residual risk); amended 2026-11-04 (§4: through Grok Build too, checked on its `init` like Claude Code, ADR 0142); amended 2026-11-04 (§4: through the Antigravity CLI too, as an agent with no tool of its own, checked on its `init` and every step, ADR 0143); amended 2026-11-04 (§9, "Semana da equipe": a weekly card in each admin's DM, from stored data); amended 2026-11-04 (§10: the team set up from three questions, one team card, team templates); amended 2026-11-04 (§4: the team map's drag posts its settings card, ADR 0148); amended 2026-11-05 (§11, each person's own AI); amended 2026-11-06 (§12, it reads the Drive and the wiki for the person); amended 2026-11-06 (§13, the one you talk to: it sees the team and hands work on); amended 2026-11-11 (§4: a teammate's skills on its settings card); amended 2026-11-12 (§4: every agent asks for its own settings on the same card, always a click); amended 2026-11-12 (§4, §12, §13: it has a normal agent's tools); amended 2026-11-12 (§1, §4, §13: a computer of its own, a seat per person, ADR 0175); amended 2026-11-12 (§11: a routine or widget a person set up thinks with that person's AI); amended 2026-11-23 (§2, §5: the router may pick it in a channel); amended 2026-12-02 (§4, §13: its "Computador" row picks where each person's own place is, as any agent's, ADR 0175); §5 amended 2026-11-23 by ADR 0095 (in a channel with a responsible agent, that agent takes the pick for a person alone with the agents)
 - Date: 2026-11-03
 - Supersedes: ADR 0093 (the team's coordinator)
 - Amends: ADR 0081 (one-click Criar and Criar e testar on the right hand's cards), ADR 0092 §5 (a teammate's settings, on the right hand's card)
@@ -20,7 +20,7 @@ ADR 0093 tried a narrower fix: a switch that made one agent take the messages th
 - It is an ordinary `agents` row marked `builtin = 'right_hand'`, with a unique partial index on `org_id`. DMs, runs, budget, the Model Gateway's accounting, cards, the profile and the phone work as for any agent. Jev stays the router and judge behind the scenes; Ada stays a ready-made agent.
 - It is made with the workspace (`ensureRightHand` in `createOrganization`) and, for workspaces made before, by a backfill that runs off the boot path (`ensureRightHands`), so every workspace has it on the next load. No announcement is posted.
 - Its name is **Lodi**, the same in every language, with the teal look, happy eyes and the headset. Admins may rename it and change its look. Its label stays fixed: "seu braço direito" (en "your right hand", localized as each language says it).
-- It can't be archived or deleted (403 `agent.right_hand_permanent`). Only its name, handle, AI and model, budget, look and audience change (`RIGHT_HAND_EDITABLE`), and it is on no computer (`agents.machine_id` stays null: no computer tools, no desktop, no terminal as it). It is left out of exports, so imports never make one, and out of the team counts and the invitation page.
+- It can't be archived or deleted (403 `agent.right_hand_permanent`). Only its name, handle, AI and model, budget, look and audience change (`RIGHT_HAND_EDITABLE`), and it is on no computer (`agents.machine_id` stays null: no computer tools, no desktop, no terminal as it). An import never makes one: the export carries it marked, and what it brings lands on the importing workspace's own (ADR 0055 addendum 2026-11-28), and out of the team counts and the invitation page.
 - Amended 2026-11-04: its AI settings are any agent's: an API key of any provider (the model brain, as before) or a person's plan through any CLI the runner locks down for it: Claude's plan or a coding plan's key through Claude Code, OpenCode's, ChatGPT's through Codex and Cursor's (§4). On a plan it stores that brain and that plan's account (`brain_account_id`, never a computer's own sign-in), and its turns run as that CLI on the computer where the account is signed in (`thinkingAgent`: the Cloud workspace's always-on computer, or on a self-hosted server a computer someone connected). That computer lists it in its `agents` frame while it thinks there, so a computer where each agent is its own OS user lends it the sign-in; nothing else puts it on that computer, and every save of its AI sends the frames again, so the computer of a plan it left stops lending it even when the person saving never connected that computer. Only the account's owner gives their plan to it (`account.not_owner` otherwise); anyone who sets its AI may take it back to a key.
 - **Codex and Cursor, an accepted risk** (the owner's decision, 2026-11-04). They were refused first (403 `brain.right_hand_plan`, now gone) for reasons checked on their CLIs, and those reasons still hold: neither says which tools a turn gets before it can use one (Codex 0.165's `exec --json` and app-server list none, and `codex debug prompt-input` with every feature that can be off still shows `exec` (a JavaScript sandbox with `apply_patch` and MCP resources in it), `wait`, `request_user_input` and the collaboration tools; Cursor's stream-json `init` documents no tool list), and both read their own sign-in from the account's folder, so a command of theirs could read that sign-in and print it. The owner accepted that: the people who could try it are the workspace's own, and with no malicious insider it doesn't happen. What is done instead is every mitigation the CLIs allow (§4): their tools switched off or denied as far as each documents, an instruction in its prompt, a kill at the first tool call that isn't our bridge's, and a scrub of every reply for sign-ins and keys. **The residual risk, plainly:** a determined insider could still get one command run (or one file read) before the runner sees its event and kills the process, and what that command does (send the sign-in out over the network, for one) is done by then; the scrub only keeps it out of the reply.
 - "Atende outras pessoas" on a plan is its own switch (`agents.plan_for_others`, off when it moves onto a plan), never its audience: off, only the plan's owner's DM thinks with the plan and anyone else's run stops at once with one line (`plan_not_shared`); on, every DM within its audience does. It follows any agent's rule (ADR 0059 §5): the plan's owner chooses, an admin may override, and when someone else turns it on the plan's owner gets the same email (`planOpened`, `agent.plan_opened`, sent to the plan's owner through `thinkingAgent`). Each turn still acts as the person in that DM (§2), and each DM is its own CLI session, so it still keeps no memory across people.
@@ -629,3 +629,93 @@ it is the best fit.
 
 This replaces "the router never picks it" in §2 and in the 2026-11-12 amendment. Its channel runs work in the shared
 seat (ADR 0175) and think with the AI of the person behind the message, as a mention's do.
+
+## Amendment (2026-12-02): Lodi is masculine in languages with grammatical gender
+
+### Context
+
+Like every agent, the right hand stores no gender: the copy picks it from the name (`isFeminineName` in
+`@agenteschat/i18n/format`), and "Lodi" reads as masculine. Its own replies had no such hint, so in Portuguese a model
+could write about itself as "a Lodi" or "pronta" while the app around it says "o Lodi".
+
+### Decision
+
+- Lodi is masculine: "o Lodi", "do Lodi", "pelo Lodi", "ele" in Portuguese, and the same agreement in the other
+  gendered languages. A workspace that renames it gets the gender of the new name, as any agent does.
+- Its prompt states that gender (`genderLine` in `packages/engine/src/format.ts`, from the same `isFeminineName` the
+  apps use), also when it answers another agent. Other agents' prompts leave it out: every run would pay for the words.
+- The email that waits on a plan reads an agent's gender through that same function instead of a copy of it.
+
+### Consequences
+
+`packages/i18n/test/lodi-gender.test.ts` fails when "Lodi" reads as feminine or when a Portuguese file (apps, help,
+legal, emails, push) writes "a/da/na/pela Lodi".
+
+## Amendment (2026-12-02): its "Computador" row picks where it works (§4, §13)
+
+The 2026-11-18 amendment kept its computer unchosen. Now, like any agent's, its "Computador" row picks where the
+viewer's own place is: the workspace's computer or a computer the viewer connected (ADR 0175, amendment of
+2026-12-02), on the web and the phone. The choice is each person's own and only for what they ask in their own DM.
+Its channels, routines and every other run keep the shared place on the workspace's computer. Where workspaces have a
+computer of their own and agents never live on a brought one (Cloud), the row has no choice, as for any agent there.
+
+## Amendment (2026-12-02): its instructions are any agent's, and its block holds in every run (§1, §3)
+
+### Context
+
+People who wanted the right hand to work a certain way had nowhere to say it: its instructions were the product's,
+its page had no Instruções tab, and an admin's change was refused. Its own block also loaded only when a person was
+behind the run (who typed, or whose DM it answered): a run another agent's message started, in a channel or an agents'
+room, read the generic agent block with no instructions. The owner decided it should differ from other agents only
+where it must.
+
+### Decision
+
+- **One plain text of instructions, as any agent's.** `instructions` joins `RIGHT_HAND_EDITABLE`. Whoever may edit it
+  writes them, by the same rule as its other settings (who manages agents; its owner, the workspace's owner), with the
+  same size cap and audit as any agent. The web page gets the agents' own Instruções tab; on the phone its profile has
+  an "O que o <nome> faz" row for who may change them, opening the same Editar screen and field other agents use.
+  `propose_instruction_change` on itself (`my_instructions`) now applies like any agent's.
+- **The product's prompt stays underneath and wins, invisibly.** The run reads its own block first, then
+  `# Your instructions` as any agent does. Nothing on screen shows layers, a product block or precedence. What it may
+  do is still decided in code (cards applied by whoever clicks, scopes, approvals), never by the text.
+- **Its block loads in every run.** The run is for: who wrote; else the person behind it (`rightHandPerson`: in a
+  person's own DM, that person; another agent's request; a routine); else nobody. With nobody, the block says so and
+  holds no one's permissions, view or setup nudges: a stand-in (say, its owner) would show an admin's view of the
+  team where others read it and frame another agent's text as a person's request, while its tools act for no one
+  (`personBehindCall`). What only a
+  person's own DM may hold (budgets, connected apps, its own features' blocks) stays in that DM: `inDm` now also needs
+  that person to be its only reader. In an agents' room its block leaves "Where you are" to the room's own line.
+- Its role, owner, built-in powers and permanence stay the product's, as does having no "Quem pode editar" list.
+
+### Consequences
+
+This replaces "its instructions are the product's" in §1, §3 and the 2026-11-12 amendment. A chat rule a person gives
+it still holds only by its giver (ADR 0120) and never opens a card another person must decide. Other agents still
+can't report to it (ADR 0148): `ask_agent` and `tell_agent` reach it, and those runs now read its block and
+instructions.
+
+## Addendum (2026-12-02): a webhook's run reads for nobody (§13)
+
+A routine's run reads for its creator only where they alone read what it says (`readByCreatorAlone`). That no longer holds when a plain webhook's calls feed the run (`fedByWebhook`, ADR 0106): anyone holding the address wrote its text, so `rightHandReader` returns null even when it reports in the creator's own DM.
+
+- **What follows.** No personal mailbox (`personalUseCheck`), no personal Vault item (`vaultPersonOfRun`), and `search_context` keeps the reach of a run nobody is behind. The creator's person-scoped memory isn't retrieved for it and their rules aren't applied (`ruleReaderOf`). Its prompt is the block of a run nobody is behind, not one built for the creator. The web asks first unless it never asks (ADR 0144 addendum of this date).
+- **What stays.** It still posts only where its creator can, and approvals still go to them. Scheduled, manual, email and connector routines read for their creator as before.
+
+## Addendum (2026-12-02): product answers come from the help pages (§3)
+
+Every agent, the right hand included, answers questions about agentes.chat itself from the help pages the server already
+ships (`@agenteschat/i18n/help`), not from facts copied into prompts.
+
+- **`product_help`** (`packages/engine/src/product-help.ts`, `context:read`, read-only): a word match over the pages in
+  the language of the person behind the run, with English beside it. Rarer words weigh more, a heading's twice. It
+  returns the best three sections at most, each with its public docs link. No network, no database. A miss lists the
+  pages and says not to guess. Only the pages of the server's edition (`HELP_PAGES`): a Cloud agent never
+  answers from the self-host install, a self-hosted one never from the Cloud's managed computer.
+- **One line in "What you can do"** for every run that has the tool: answer from it and link the page (or open the
+  screen with `offer_open_page` when the run has it), say you're not sure rather than guess, and a computer, a server or
+  a VPS is connected under Settings › Devices.
+- **`AI_PLAN_ANSWER` is a pointer now.** It keeps the vetted stance on a provider's terms. Which AIs, when one sign-in
+  thinks for several agents and how to switch come from the `ai-plans` page. Its old line "one sign-in thinks for every
+  agent" was false for Cursor, Devin and OpenCode where each agent is its own OS user.
+- The right hand's own lines point at Settings › Devices, where computers moved.

@@ -62,7 +62,8 @@ describe("an approval's preview: what will happen, drawn as an attachment's cove
       a.params = { repo: "agentes-chat/app", pull_number: 42 };
     });
     expect(card.querySelector(".rq__preview")).toBeNull();
-    expect(card.querySelector(".rq__well")).not.toBeNull();
+    // The action as the card's head (ADR 0273).
+    expect(card.querySelector(".rq__heading")).not.toBeNull();
   });
 
   test("nothing to draw: no preview, the action's line", async () => {
@@ -70,7 +71,8 @@ describe("an approval's preview: what will happen, drawn as an attachment's cove
       a.params = {};
     });
     expect(card.querySelector(".rq__preview")).toBeNull();
-    expect(card.querySelector(".rq__well")).not.toBeNull();
+    // The action as the card's head (ADR 0273).
+    expect(card.querySelector(".rq__heading")).not.toBeNull();
   });
 });
 

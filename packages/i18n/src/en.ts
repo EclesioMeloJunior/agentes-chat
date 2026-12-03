@@ -643,6 +643,16 @@ export const en = {
     hidePassword: "Hide password",
     capsLock: "Caps Lock is on",
     tooManyTries: "Too many tries. Wait a few minutes and try again.",
+    /** "Have a code?" (`/login`): the one-time sign-in another device of the person's shows (Open on another device). */
+    code: {
+      ask: "Have a code?",
+      title: "Type the code",
+      lead: "On a device where you're signed in, open Your account › Open on another device › Computer.",
+      label: "Sign-in code",
+      invalid: "This code expired or was already used. Make a new one on your other device.",
+      tries_one: "Too many tries of a sign-in code. Try again in {{count}} minute.",
+      tries_other: "Too many tries of a sign-in code. Try again in {{count}} minutes.",
+    },
     /** Wrong passwords on one account, from this network or from all, ran out: `count` is the minutes until they open again. */
     passwordTries_one: "Too many password tries on this account. Try again in {{count}} minute.",
     passwordTries_other: "Too many password tries on this account. Try again in {{count}} minutes.",
@@ -745,6 +755,10 @@ export const en = {
       browserLead: "We'll come back here once you sign in with {{provider}}.",
       codeHint: "Your browser will show this code. Confirm it matches before you continue.",
       reopen: "Open the browser again",
+      // The browser's sign-in ran out of time (ADR 0265 §3).
+      timedOut: "That sign-in timed out",
+      timedOutLead: "Nothing came back from the browser in 10 minutes. Start again when you're ready.",
+      startAgain: "Start again",
       otherWay: "Sign in another way",
       otherServer: "Use another server",
       opening: "Opening {{provider}}…",
@@ -982,7 +996,6 @@ export const en = {
     },
   },
   onboarding: {
-    stepsLabel: "Steps to get started",
     deleteLink: "Delete this workspace",
     optionalTag: "optional",
     stepDone: "(done)",
@@ -1002,90 +1015,31 @@ export const en = {
       theo: "Nice to meet you, I'm Theo. I organize the team's tasks.",
       atlas: "Hey, Atlas here. I look after the computers.",
     },
-    progress: {
-      left_one: "{{count}} step left",
-      left_other: "{{count}} steps left",
-      done: "All set",
-    },
     /**
-     * The blue rail with Lodi (ADR 0162): its steps, Lodi's line on each, the preview, the team step's question and
-     * import, the plan step and the AI step. `<key>Personal`: a personal workspace's words (ADR 0159).
+     * The onboarding's steps with Lodi (ADR 0162, ADR 0264): the phone's steps and Lodi's line on each, the person's
+     * area, the plan, the AI step and the people step. `<key>Personal`: a personal workspace's words (ADR 0159).
      */
     flow: {
       steps: {
         name: "Workspace name",
         business: "What you do",
-        /** The person's own step: their photo, their name and their area. */
-        you: "About you",
         team: "Your team",
         plan: "Turn the team on",
-        /** The rail's last step: connecting the AI the team thinks with. */
-        ai: "Connect an AI",
-        /** A team's last step: inviting the people who work there. */
-        people: "Invite people",
-        /** A personal workspace's first step: what it is for ("For me"). */
-        namePersonal: "What it's for",
-        teamPersonal: "Your agents",
-        planPersonal: "Turn the agents on",
-        aiPersonal: "Connect an AI",
       },
       stepOf: "Step {{n}} of {{total}}",
       lodi: {
         name: "Hi, {{first}}. I'm {{name}}. I'll put the team together with you in about two minutes.",
         business: "With that I'll know who to bring onto the team.",
         team: "This is the team I'd put together. You can change anything later.",
-        /** Back on the team step once the team is made: the list of who is in it. */
-        teamMade: "The team is already put together. We move on whenever you're ready.",
-        teamMadePersonal: "Your agents are already here. We move on whenever you're ready.",
         plan: "After the plan, all that's left is connecting an AI. I'll show you where.",
-        /** On the plan step, with the AI step right after it. */
-        planThen: "Once the plan is on, the next screen is where you connect your AI.",
-        /** The person's own area, asked once: on a team's rail after what it does, on a personal one after its purpose. */
-        you: "Before the team, a little about you.",
-        youPersonal: "Before your agents, a little about you.",
-        /** The team step's question: does the person already have agents in another app. */
-        ask: "Already have a team somewhere else? I'll bring all of it here.",
-        /** How a team with no agents yet starts: the template for what it does, or just the two of them. */
-        start: "I have a team ready for what you do. Or we start with just the two of us.",
-        askPersonal: "Already use agents somewhere else? I'll bring them all here.",
-        /** `{{app}}`: the other app ("Grok Bot"). */
-        bring: "Copy the request, paste it in {{app}} and bring back the answer. I'll do the rest.",
-        /** The same, for an app that hands back a file or a folder, dropped on the step. */
-        bringFiles: "Drop here what the app exported. I'll do the rest.",
-        /** The same, while the import's "Connect with MCP" steps are on screen: the app creates the agents itself. */
-        bringMcp: "Follow the steps in the app and it creates the agents here itself. I'll watch for them.",
-        found: "Found your team. Check that everyone is here.",
-        foundPersonal: "Found your agents. Check that they're all here.",
-        /** The AI step: picking an AI wakes the team (or, alone, Lodi). */
-        ai: "Last step. Pick the AI you already use and the team wakes up.",
-        aiPersonal: "Last step. Pick the AI you already use and I wake up.",
-        /** The same where inviting people comes after it (a team's rail), for the team or the right hand alone. */
-        aiThen: "Pick the AI you already use and the team wakes up. Then all that's left is inviting people.",
-        aiThenAlone: "Pick the AI you already use and I wake up. Then all that's left is inviting people.",
-        /** Once an AI is connected, before the workspace opens. */
-        connected: "There we go. Call me in the workspace and I'll show you the rest.",
-        /** Once an AI is connected, with inviting people still to come. */
-        connectedThen: "There we go. All that's left is inviting the people you work with.",
         /** The people step: by email, or (a server that sends no email) through the workspace's link. */
         people: "Now the people. Give me their emails and I'll send the invitations.",
         peopleLink: "Now the people. Send them the link and I'll show you each request.",
       },
       /**
-       * The person's own area (about them, never the workspace), asked once per account: on a team's rail after what
-       * it does, on a personal one after what it is for. Optional; the operator API reads it.
+       * The person's own area (about them, never the workspace): the answers the right hand offers under its welcome
+       * (right-hand-welcome.ts). Optional; the operator API reads it.
        */
-      /** The person's own step (ADR 0162, amended 2026-11-12): their photo, their name and their area. */
-      you: {
-        title: "Now, about you",
-        lead: "Your name and photo show to the team and to the agents.",
-        leadPersonal: "Your name and photo show to your agents.",
-        photo: "Your photo",
-        build: "Build an avatar",
-        edit: "Edit avatar",
-        upload: "Upload a photo",
-        area: "What do you work on?",
-        areaHint: "Optional. Just so we know who uses agentes.chat.",
-      },
       area: {
         options: {
           dev: "Development",
@@ -1097,161 +1051,39 @@ export const en = {
           other: "Something else",
         },
       },
-      preview: {
-        label: "Your workspace, as you answer",
-        /** The workspace's name in the preview until one is typed. */
-        name: "Your workspace",
-        ghost: "Your team shows up here",
-        ghostPersonal: "Your agents show up here",
-      },
       team: {
         title: "Your team",
-        /** Under the title once the team is made (back from a later step): the list of who is in it. */
-        madeLead: "They're already in the workspace. You can adjust each one later.",
-        /**
-         * After "I don't use any yet", how a team starts: the template for what it does (its templates next) or from
-         * scratch (the next step with only the right hand; the agents are created by hand later). Two radio cards, each
-         * with who comes in it.
-         */
-        start: {
-          title: "How do you want to start the team?",
-          lead: "You can change all of it later, nothing is lost.",
-          template: "Start with a ready-made team",
-          /** `{{template}}`: the template's name ("Marketing agency"). */
-          templateText_one:
-            "{{count}} agent from the {{template}} template, in its own channel, with its routine ready.",
-          templateText_other:
-            "{{count}} agents from the {{template}} template, each in its own channel, with their routines ready.",
-          scratch: "Start from scratch",
-          /** `{{name}}`: the right hand's name. */
-          scratchText: "Just {{name}}, your right hand. You create each agent later, your way.",
-          /** Beside the right hand's face and an empty place: who the team starts with. */
-          scratchWho: "{{name}} and whoever you create",
-          /** The button, with the template's team picked. */
-          see: "See the ready-made team",
-          /** The button, with "Start from scratch" picked. */
-          scratchGo: "Go on with just {{name}}",
-        },
-        /** The team step opens on this question; the cards are the import page's apps, then "none". */
-        ask: {
-          title: "Do you already have agents in another app?",
-          lead: "If you do, I'll bring the whole team: instructions, skills and routines.",
-          leadPersonal: "If you do, I'll bring them all: instructions, skills and routines.",
-          none: "I don't use any yet",
-          /** `{{org}}`: the workspace's name. */
-          noneText: "I'll put together a team for {{org}} from what you do.",
-          noneTextPersonal: "We start with just the two of us. Agents can come later, whenever you want.",
-          /** The button, with an app picked. `{{app}}`: the other app. */
-          from: "Bring from {{app}}",
-          /** The button, with "I don't use any yet" picked. */
-          fresh: "Build a new team",
-          freshPersonal: "Continue without agents",
-          /** A team's quiet link under the button: on to the next step with only the right hand, no agents brought. */
-          skip: "Skip this step",
-          /** Beside "Skip this step": what skipping means. */
-          skipText: "You can create the agents later, one by one.",
-        },
-        /** Bringing the team from an app that answers a request: copy the request there, paste its answer here. */
-        bring: {
-          title: "Bring your team from {{app}}",
-          titlePersonal: "Bring your agents from {{app}}",
-          /** The same, for "Another app". */
-          titleOther: "Bring your team from another app",
-          titleOtherPersonal: "Bring your agents from another app",
-          lead: "It takes a minute. Nothing changes there.",
-          ask: "Ask {{app}} to export",
-          paste: "Paste it in your chat with {{app}}.",
-          reply: "It answers with a JSON: copy the whole answer and paste it in the field below.",
-          field: "Paste the answer from {{app}} here",
-          placeholder: "The answer's JSON",
-          read: "Read the answer",
-          fresh: "I'd rather build a new team",
-        },
-        /** What the other app sent, before anything is made. */
-        found: {
-          title_one: "Found {{count}} agent in {{app}}",
-          title_other: "Found {{count}} agents in {{app}}",
-          lead: "They arrive with the instructions, skills and routines they already have. You can change everything later.",
-          bring: "Bring the team",
-          bringPersonal: "Bring the agents",
-        },
       },
       plan: {
         title: "Turn your team on",
-        lead: "Your team is ready. With the plan and an AI, it starts today.",
-        /** The same, for a team with only its right hand (the team step was skipped). */
-        leadAlone: "With the plan and an AI, your right hand starts today. You can create the other agents later.",
-        asleep: "Asleep until the plan",
-        price: "<b>{{name}} plan</b> · {{price}} a month",
-        name: "<b>{{name}} plan</b>",
         generic: "An agentes.chat plan",
-        cancel: "Cancel anytime",
-        cta: "Turn the team on",
         all: "See all plans",
-        /** Opens the workspace with no plan: the right hand's card then leads with the plan. */
-        skip: "Turn it on later and just look around the workspace",
-        /** Beside the plan's button: the step after it. */
-        next: "Next: connect your AI.",
-        titlePersonal: "Turn your agents on",
-        leadPersonal: "With the plan and an AI, they start today.",
-        asleepPersonal: "Asleep until the plan",
-        ctaPersonal: "Turn the agents on",
+        /** "Not now" asks first: without a plan the agent doesn't start. `{{agent}}`: the first agent, as `hire.the`. */
+        skipTitle: "Continue without a plan?",
+        skipText:
+          "Without a plan, {{agent}} doesn't start working and the first delivery waits. You can subscribe later, in the workspace.",
+        skipGo: "Continue without a plan",
       },
       /** The rail's last step (ADR 0162): the AI the team thinks with, then the workspace. */
       ai: {
-        /** A personal workspace's heading for the step (a team's is `arrival.connect.title`). */
-        titlePersonal: "Connect an AI for your agents to think",
-        /** A team's heading for it with no agents but its right hand: `{{name}}`, the right hand ("Lodi"). */
-        titleAlone: "Connect an AI for {{name}} to think",
+        /** Right after the plan: the AI the first agent thinks with. */
+        title: "Now, the AI you already pay for",
+        /** `{{name}}`: the first agent. */
+        lead: "{{name}} thinks with it, at no extra cost here. As soon as you connect it, the first delivery starts.",
         later: "Connect later",
-        /** `{{org}}`: the workspace's name. */
-        doneTitle: "Done. The {{org}} team is thinking now.",
-        /** `{{name}}`: the right hand, alone in a personal workspace. */
-        doneTitlePersonal: "Done. {{name}} is thinking now.",
-        /** `{{label}}`: the AI picked ("Claude"). */
-        doneLead: "Your {{label}} answers for every agent. You can change it later, one by one.",
-        doneLeadAny: "The AI you connected answers for every agent. You can change it later, one by one.",
-        /** The tag on the card of the AI just connected ("Claude"). */
-        connected: "Connected",
-        enter: "Go to the workspace",
-        /** Under the team, once it wakes. `{{names}}`: the agents, already joined ("Lodi, Nina and Leo"). */
-        awake: "Your team woke up",
-        answer_one: "{{names}} answers now.",
-        answer_other: "{{names}} answer now.",
-        /**
-         * Over a personal workspace's sky (a team's is `arrival.stage`): its agents, or `{{name}}`, its right hand,
-         * while it is alone there. Asleep, then awake.
-         */
-        readyPersonal: "Your agents are ready",
-        readyAlone: "{{name}} is ready",
-        wakePersonal: "Just one AI away from waking up.",
-        awakePersonal: "Your agents woke up",
-        awakeAlone: "{{name}} woke up",
-      },
-      /** A team's last step (ADR 0162, amended 2026-11-11): inviting the people who work there. */
-      people: {
-        title: "Who works with you?",
-        lead: "Invite your teammates. Each one gets an email to join.",
-        /** The button while no address is typed yet. */
-        send: "Send invitations",
-        /** The quiet link under the button: the workspace opens with no invitations. */
-        later: "Invite later",
+        /** "Connect later" asks first: without an AI the first delivery doesn't happen. */
+        skipTitle: "Continue without an AI?",
+        skipText: "Without an AI, {{name}} doesn't make the first delivery or answer. He waits until you connect one.",
+        skipText_female:
+          "Without an AI, {{name}} doesn't make the first delivery or answer. She waits until you connect one.",
+        skipGo: "Continue without AI",
+        connectNow: "Connect now",
       },
       account: "Your account",
-    },
-    railValue: {
-      context: "Written",
-      skipped: "Skipped",
-      later: "Later",
-      /** The plan step, once the plan is on. */
-      on: "On",
-      /** The AI step, once an AI is connected (its name when picked here). */
-      ai: "Connected",
-      invites_one: "{{count}} invite",
-      invites_other: "{{count}} invites",
+      /** Beside Continue on the first question: the workspace's mode changes later in Settings. */
+      switchNote: "You can switch later without losing anything.",
     },
     back: "Back",
-    leave: "Back to {{name}}",
     /** The onboarding rail's back arrow, for someone with another workspace: this one stays, to finish later. */
     leaveLater: "Back to {{name}}, finish later",
     actions: {
@@ -1577,6 +1409,14 @@ export const en = {
       renamed: "Becomes @{{handle}}: @{{wanted}} already exists here.",
       joins: "The agents join the existing #{{name}}.",
       updates: "Changed in the other app since the last import: the version here makes way for the new one.",
+      /** On a new agent's row: how much it asks, from the other app's approval mode. */
+      asks: {
+        always: "Asks before every change, as it did there.",
+        never: "Never asks, as it ran with full access there.",
+        /** Full access there, but the person importing may not turn approvals off. */
+        dropped:
+          "Ran with full access there. Here it asks as the workspace does: only someone who manages agents can make it never ask.",
+      },
       trimmed: "Cut to fit: {{fields}}.",
       fields: {
         name: "name",
@@ -1616,6 +1456,16 @@ export const en = {
           "The routine {{label}}, of {{who}}, gets a new address here: change it in the site or app that called the old one.",
         webhook_other:
           "The routine {{label}}, of {{who}}, gets a new address here: change it in the site or app that called the old one.",
+        /** A local MCP server (`label`: its name, with the names of the keys it needs) the agent used on its computer. */
+        computer_one:
+          "{{who}} uses the MCP server {{label}} on its computer. Add it on the agent's computer here, then let the agent use it.",
+        computer_other:
+          "{{who}} use the MCP server {{label}} on their computers. Add it on the agents' computers here, then let them use it.",
+        /** The folder (`label`, a path on the old computer) the agent worked in. */
+        computerFolder_one:
+          "{{who}} worked in the folder {{label}}. To work there again, give the agent access to it on its computer.",
+        computerFolder_other:
+          "{{who}} worked in the folder {{label}}. To work there again, give the agents access to it on their computers.",
       },
       say: {
         intro: "This is the workflow “{{title}}”, brought from {{app}}.",
@@ -1641,6 +1491,17 @@ export const en = {
         githubDo: "On GitHub, do this with the result: {{action}}.",
         pass: "When you finish, pass your answer to @{{handle}}: {{instruction}}",
         passPlain: "When you finish, pass your answer to @{{handle}}.",
+      },
+      /**
+       * The onboarding's import (ADR 0264 addendum of 2026-11-29): one agent comes, picked among the export's with what
+       * is its own; the others wait for its checklist.
+       */
+      one: {
+        who: "Who starts?",
+        later_one: "{{names}} stays for later. Bring them whenever you like.",
+        later_other: "{{names}} stay for later. Bring them whenever you like.",
+        laterMany: "The other {{count}} stay for later. Bring them whenever you like.",
+        bring: "Bring {{name}}",
       },
       choose: {
         who: "Who comes",
@@ -1723,6 +1584,7 @@ export const en = {
         file: "Open the Drive",
         path: "Open the Drive",
         webhook: "Open routines",
+        computer: "Open computers",
       },
       linkSkipped_one: "{{count}} file past the link's limit",
       linkSkipped_other: "{{count}} files past the link's limit",
@@ -1737,7 +1599,6 @@ export const en = {
       go_other: "Import {{count}} items",
       nothingNew: "All of this is already here.",
       nothingToBring: "Nothing here can come along. Each item says why.",
-      withTeam: "It arrives when you bring the team.",
       applying: "Importing… {{done}} of {{total}}",
       files: {
         copy: "Copy the files to the Drive",
@@ -1860,9 +1721,14 @@ export const en = {
       confirming: "Confirming the payment for this workspace's agentes.chat plan.",
       leadNoComputer: "Your agents think with an API\u00a0key, or with your AI plan on a computer you connect.",
     },
+    /** Jev's step, for a self-hosted server's owner with no key (ADR 0073 §10). */
     jev: {
       title: "Help your agents work as a team",
-      lead: "Jev, by TypeSafe, makes quick decisions for them.",
+      lead: "agentes.chat works best with Jev, a fast model from TypeSafe that makes the team's small decisions.",
+      without: "Without it the agents keep working, and you call each one with @.",
+      viaOpenRouter: "I'd rather use OpenRouter",
+      viaTypesafe: "I'd rather use TypeSafe",
+      later: "Do it later",
     },
     budget: {
       title: "Spending limit per agent",
@@ -1977,6 +1843,372 @@ export const en = {
     confirmation: {
       sent: "We sent a confirmation link to {{email}}.",
       first: "Already invited? Confirm your email first.",
+    },
+    /**
+     * Asking the person's own AI for a first agent: the assistants, connecting agentes.chat to it by MCP, the request
+     * to paste, and the way without a connector (the same request asking for a JSON answer, pasted here).
+     */
+    ask: {
+      title: "Ask for your first agent",
+      titleMember: "Ask for your agent",
+      lead: "Your AI already knows your work. With agentes.chat connected, it finds the tasks you repeat the most and proposes an agent for each one. You pick where to start.",
+      leadPersonal:
+        "Your AI already knows your routine. With agentes.chat connected, it finds the tasks you repeat the most, at work or outside it, and proposes an agent for each one. You pick where to start.",
+      /** The row of assistants, for screen readers. */
+      apps: "Your assistant",
+      connect: "Connect agentes.chat",
+      connected: "Connected",
+      paste: "Paste this request into a new conversation",
+      pasteJson: "Paste this request into a new conversation with {{app}}",
+      copy: "Copy the request",
+      waiting: "Waiting for {{app}}'s proposal…",
+      noConnector: "No connector? Paste the answer",
+      useConnector: "Use the connector",
+      answer: "Paste {{app}}'s whole answer here",
+      answerPlaceholder: "The JSON it answered with",
+      read: "Read the answer",
+      notJson: "There's no JSON in this answer. Copy the whole answer and paste it again.",
+      later: "Not now",
+      /** The right hand, over the box while the step waits. */
+      say: "I'm listening. The proposal shows up here.",
+      stuck:
+        "Nothing after a few minutes? Check that the connector is on in that conversation and send the request again.",
+      /**
+       * The request pasted into the person's AI, in parts joined by blank lines: the variant's opening and what to
+       * read first (`team`: a team's owner, `member`: someone who just joined, `personal`), the shared interview and
+       * job descriptions, then how to send it. `propose_first_agents` is the tool's name and stays as is. `json`: the
+       * same request with no connector, answered as JSON (its example keeps its keys in English).
+       */
+      prompt: {
+        team: {
+          open: "I want to start using agentes.chat, which I just connected here, with an AI agent that takes a repetitive piece of work off my day.",
+          know: "1. Before asking me anything, use what you already know about me: our past conversations, your memory and the files and apps you can access. Understand what {{org}} does, for whom, which apps we use and which tasks I repeat every week.",
+          send: "4. Send the 3 options with the propose_first_agents tool of agentes.chat, along with a two or three sentence summary of what {{org}} does. Don't create anything: I'll pick where to start.",
+        },
+        member: {
+          open: "I just joined the {{org}} workspace on agentes.chat, which I connected here, and I want to start with an AI agent that takes a repetitive piece of my role on the team off my day.",
+          know: "1. Before asking me anything, use what you already know about me: our past conversations, your memory and the files and apps you can access. Understand my role at {{org}}, who I work with, which apps I use and which tasks I repeat every week.",
+          send: "4. Send the 3 options with the propose_first_agents tool of agentes.chat, along with a two or three sentence summary of what I do at {{org}}. Don't create anything: I'll pick where to start.",
+        },
+        personal: {
+          open: "I want to start using agentes.chat, which I just connected here, with an AI agent that takes a repetitive piece of work off my day, at work or outside it.",
+          know: "1. Before asking me anything, use what you already know about me: our past conversations, your memory and the files and apps you can access. Understand what I do, what my week looks like, which apps I use and which tasks I repeat.",
+          send: "4. Send the 3 options with the propose_first_agents tool of agentes.chat, along with a two or three sentence summary about me. Don't create anything: I'll pick where to start.",
+        },
+        interview:
+          "2. If something important is missing, interview me: one question at a time, at most 3, starting with the one that changes the recommendation the most. If I don't know an answer, go on with your best guess and say what it was.",
+        design:
+          "3. Pick the 3 repetitive tasks that take most of my time. For each one, design an agent like a job description: a short name, the role, 3 responsibilities (what it does on its own, when it runs and when it calls me), the apps it needs, its routine with day and time, and what it can already deliver on its first day. Order them from the task that takes most of my time to the one that takes the least, and say in one sentence, from what you saw, why you picked each one.",
+        json: {
+          team: "I want to start using agentes.chat with an AI agent that takes a repetitive piece of work off my day.",
+          member:
+            "I just joined the {{org}} workspace on agentes.chat and I want to start with an AI agent that takes a repetitive piece of my role on the team off my day.",
+          personal:
+            "I want to start using agentes.chat with an AI agent that takes a repetitive piece of work off my day, at work or outside it.",
+          cron: "Also give each routine's day and time as a 5-field cron, in my time zone.",
+          send: "4. Answer only with a JSON in this format, with no text before or after it:",
+          example:
+            '{"about":"…","options":[{"name":"…","role":"…","why":"…","tasks":["…","…","…"],"apps":["…"],"routine":{"title":"…","schedule":"every Monday at 8:00","cron":"0 8 * * 1","prompt":"…"},"today":["…","…"],"instructions":"…"}]}',
+        },
+      },
+    },
+    /**
+     * The work the first agent does (ADR 0264, addendum of 2026-11-27): the list, the other ways in, the workspace's
+     * line (`place`: its name and time zone), and each area's words. `{{name}}`: the area's agent; `{{org}}`: the
+     * workspace. `title`/`line`: the list's row; `role`: the agent's role; `heading` and `does`: its step's title and
+     * line; `connect`: the label over its apps; `today`: its first delivery, in the plan step's lead; `working`: the
+     * photo's row while it works; `instructions` and `task`: what the agent is made with and does first (it reads them).
+     */
+    areas: {
+      title: "What will your first agent do?",
+      lead: "Pick one job. You create more agents later.",
+      other: "Other",
+      otherLine: "Create your agent and pick its apps",
+      /** The button over the work step's list: the way in from the AI and the agent apps the person already uses. */
+      ask: "Ask your AI",
+      /** The button's line where agents can also be brought from another app (the workspace's owner). */
+      askLine: "Your AI suggests the first agent. Or bring agents from another app.",
+      /** The button's line where only the AI is offered (a member joining). */
+      askLineAlone: "Your AI suggests the first agent from what you already do.",
+      /** The ask flow's title in the dialog, once an AI is picked. */
+      askTitle: "Ask your AI for your first agent",
+      /** The button's dialog: what the person already uses, in two groups. */
+      startTitle: "Start from what you already use",
+      startAi: "Your AI",
+      startAiLine: "Suggests the first agent from what you already do",
+      startApps: "Agents from another app",
+      startAppsLine: "Brings the agents with their instructions and routines",
+      /** The last row of each group: every other AI (the ask flow's own row), every other app (the import's list). */
+      startMoreAi: "Another AI",
+      startMoreApp: "Another app",
+      /** That row's line. `{{names}}`: three of them, by their brand names ("Grok, Perplexity, Cursor"). */
+      startMore: "{{names}} and more",
+      place: "{{name}} · {{zone}}",
+      change: "Change",
+      changeTitle: "Name and time zone",
+      list: {
+        support: {
+          title: "Support",
+          line: "Answers customer emails and tickets",
+          role: "Support",
+          heading: "{{name}}, for support",
+          does: "Answers customer emails and tickets, with a draft ready for each one. Nothing goes out without your OK.",
+          connect: "Connect where customers write",
+          today: "the emails that need a reply",
+          working: "{{name}} is reading your emails",
+          instructions:
+            "You look after support: you read customer emails and tickets, sort out what needs a reply and leave a draft ready for each one. Nothing is sent without the OK of whoever asked.",
+          task: "Read the last 7 days of email, say how many need a reply and leave a draft ready for today's.",
+        },
+        sales: {
+          title: "Sales",
+          line: "Follows up new leads and stalled deals",
+          role: "Sales",
+          heading: "{{name}}, for sales",
+          does: "Follows up new leads and stalled deals, with the next message ready for each one. Nothing goes out without your OK.",
+          connect: "Connect where your customers are",
+          today: "the deals that need attention",
+          working: "{{name}} is looking at your deals",
+          instructions:
+            "You look after sales: you follow up new leads and stalled deals and leave the next message ready for each one. Nothing is sent without the OK of whoever asked.",
+          task: "Look at new leads and deals stalled for over 7 days, say how many need attention and leave the next message ready for the most important ones.",
+        },
+        finance: {
+          title: "Finance",
+          line: "Flags payments with a problem",
+          role: "Finance",
+          heading: "{{name}}, for finance",
+          does: "Finds payments with a problem and leaves the reminder to the customer ready. Nothing goes out without your OK.",
+          connect: "Connect where you get paid",
+          today: "the payments with a problem",
+          working: "{{name}} is looking at your payments",
+          instructions:
+            "You look after finance: you find payments that failed or are late and leave the reminder ready for each customer. Nothing is sent without the OK of whoever asked.",
+          task: "Look at the last 7 days of payments, say how many failed or are late and leave the reminder ready for each customer.",
+        },
+        marketing: {
+          title: "Marketing",
+          line: "Finds what people say about the company, and content ideas",
+          role: "Marketing",
+          heading: "{{name}}, for marketing",
+          does: "Finds what people say about {{org}} online and brings what needs an answer.",
+          connect: "He starts with the web already. Connect to go further",
+          connect_female: "She starts with the web already. Connect to go further",
+          today: "what people say about {{org}} online",
+          working: "{{name}} is looking for what people say about {{org}}",
+          instructions:
+            "You look after marketing: you find what people say about {{org}} online and on social media, bring what needs an answer and suggest content ideas. Nothing is published without the OK of whoever asked.",
+          task: "Look for what people said about {{org}} online in the last 7 days, say what needs an answer and bring 3 content ideas.",
+        },
+        day: {
+          title: "My day",
+          line: "Today's emails, meetings and tasks",
+          role: "Your day",
+          heading: "{{name}}, for your day",
+          does: "Puts today's emails, meetings and tasks in one summary, every morning.",
+          connect: "Connect where your days are",
+          today: "your day's summary",
+          working: "{{name}} is putting your day together",
+          instructions:
+            "You look after the day of whoever asked: every morning, you put the emails that need a reply, the meetings and today's tasks in one short summary.",
+          task: "Put together today's summary: the meetings, the tasks due and the emails that need a reply.",
+        },
+        tech: {
+          title: "Engineering",
+          line: "Finds PRs waiting for review and new errors",
+          role: "Engineering",
+          heading: "{{name}}, for engineering",
+          does: "Finds the PRs waiting for review and the new errors, and says what to look at first.",
+          connect: "Connect where the team works",
+          today: "the PRs and errors that need attention",
+          working: "{{name}} is looking at the PRs and errors",
+          instructions:
+            "You look after engineering: you find the PRs waiting for review and the new errors, and say what the team should look at first. Nothing is changed without the OK of whoever asked.",
+          task: "List the PRs waiting for review and the new errors from the last 7 days, and say what to look at first.",
+        },
+        life: {
+          title: "Life in order",
+          line: "Calendar, reminders and bills",
+          role: "Life in order",
+          heading: "{{name}}, for your life in order",
+          does: "Puts today's meetings, tasks and emails in one summary.",
+          connect: "Connect where your days are",
+          today: "your day's summary",
+          working: "{{name}} is putting your day together",
+          instructions:
+            "You keep the life of whoever asked in order: calendar, reminders and bills. Every morning, you put today's meetings, tasks and emails in one summary.",
+          task: "Put together today's summary: the meetings, the tasks, the emails that need a reply and the bills due this week.",
+        },
+        freelance: {
+          title: "Working for myself",
+          line: "Clients, invoices and calendar",
+          role: "Work",
+          heading: "{{name}}, for your work",
+          does: "Keeps up with your clients, invoices and calendar, and tells you what needs you today.",
+          connect: "Connect where you work",
+          today: "what needs you",
+          working: "{{name}} is looking at your clients",
+          instructions:
+            "You look after the work of whoever asked, who works for themselves: clients, invoices and calendar. You flag what needs attention and get ready what can be. Nothing is sent without the OK of whoever asked.",
+          task: "Look at client emails, open invoices and this week's calendar, and say what needs attention today.",
+        },
+        study: {
+          title: "Studies and ideas",
+          line: "Study plan, reviews and writing",
+          role: "Studies",
+          heading: "{{name}}, for your studies",
+          does: "Makes your study plan, reminds you of reviews and helps you organize your ideas.",
+          connect: "Connect where your notes are",
+          today: "the week's study plan",
+          working: "{{name}} is making your plan",
+          instructions:
+            "You look after the studies and ideas of whoever asked: you make the study plan, remind them of reviews and help organize what they write.",
+          task: "Read the recent notes, make this week's study plan and say what to review first.",
+        },
+        travel: {
+          title: "Travel",
+          line: "Trips planned to the last detail",
+          role: "Travel",
+          heading: "{{name}}, for your trips",
+          does: "Keeps bookings, times and what's missing for each trip in one place.",
+          connect: "Connect where your bookings arrive",
+          today: "what's missing for your next trips",
+          working: "{{name}} is looking at your trips",
+          instructions:
+            "You look after the trips of whoever asked: you gather bookings, flights and times, and flag what's missing for each trip.",
+          task: "Look for the bookings and trips in the next 60 days and say what's missing for each one.",
+        },
+        home: {
+          title: "Home",
+          line: "Shopping, chores and bills",
+          role: "Home",
+          heading: "{{name}}, for your home",
+          does: "Looks after the shopping list, the chores and the month's bills.",
+          connect: "Connect where your lists are",
+          today: "what the house needs this week",
+          working: "{{name}} is looking at your home",
+          instructions:
+            "You look after the home of whoever asked: shopping list, chores and the month's bills. You remind them of what's due and what's missing.",
+          task: "Look at the lists and the calendar and say what the house needs this week: shopping, chores and bills due.",
+        },
+        health: {
+          title: "Health",
+          line: "Workouts and meals",
+          role: "Health",
+          heading: "{{name}}, for your health",
+          does: "Plans the week's workouts and meals in your calendar and reminds you at the right time.",
+          connect: "Connect where your calendar is",
+          today: "your week of workouts",
+          working: "{{name}} is planning your week",
+          instructions:
+            "You look after the health of whoever asked: workouts and meals. You plan the week in their calendar and remind them at the right time.",
+          task: "Look at this week's calendar and suggest times for workouts and meals.",
+        },
+      },
+    },
+    /**
+     * Meeting the first agent (ADR 0264, addendum of 2026-11-27): its portrait, what it does and the apps it works in,
+     * each with Connect. `{{step}}`: "Step 3 of 4". `account`: a connected app's account and when its routine runs.
+     * `custom*`, `name`, `does`, `appsUsed`, `search`: the agent a person makes on "Other".
+     */
+    meet: {
+      eyebrow: "{{step}} · Your first agent",
+      eyebrowAlone: "Your first agent",
+      apps: "Connect the apps he works in",
+      apps_female: "Connect the apps she works in",
+      connect: "Connect",
+      connected: "Connected",
+      account: "{{account}} · {{when}}",
+      customTitle: "Create your agent",
+      name: "Name",
+      does: "What does it do?",
+      appsUsed: "Apps it uses",
+      search: "Search apps",
+    },
+    /**
+     * The plan step (ADR 0162, amended by ADR 0264's addendum of 2026-11-27). `{{agent}}`: the first agent as `the`
+     * writes it (its name, with the article where a language has one); `{{today}}`: its first delivery
+     * (`areas.list.*.today`); `fine`: the plan's people, from the billing service's list.
+     */
+    hire: {
+      the: "{{name}}",
+      title: "{{org}}'s team starts with {{agent}}",
+      titlePersonal: "Your agents start with {{agent}}",
+      lead: "Today he already delivers {{today}}.",
+      lead_female: "Today she already delivers {{today}}.",
+      leadAny: "Today he already starts his first delivery.",
+      leadAny_female: "Today she already starts her first delivery.",
+      plan: "{{name}} plan",
+      perMonth: "a month",
+      fine_one: "Unlimited agents and up to {{count}} person. Cancel in one click.",
+      fine_other: "Unlimited agents and up to {{count}} people. Cancel in one click.",
+      finePersonal: "Unlimited agents, just for you. Cancel in one click.",
+      fineAny: "Unlimited agents. Cancel in one click.",
+      later: "Not now",
+      subscribe: "Subscribe to the {{name}} plan",
+      subscribeAny: "Subscribe to the plan",
+    },
+    /**
+     * The team's photo, the onboarding's last step: who is in it and what is left. `{{you}}`: "You" (or the person's
+     * first name on the downloaded photo); `{{agent}}`: the first agent with its article. `working`: its first delivery
+     * on its way; `waiting`: the same while no AI is connected.
+     */
+    celebrate: {
+      say: "Hi, {{first}}. We start today.",
+      sayAny: "Hi, we start today.",
+      eyebrow: "{{org}}'s team · since {{date}}",
+      eyebrowPersonal: "Your agents · since {{date}}",
+      title: "Welcome to the {{org}} team",
+      titlePersonal: "Welcome to your team",
+      you: "You",
+      lead: "{{you}} and {{agent}}, the team's first. From today on, working together, day and night.",
+      /** The same where there is no plan to wait for (a self-hosted server): its computers aren't ours to keep on. */
+      leadNoPlan: "{{you}} and {{agent}}, the team's first. From today on, working together.",
+      leadPersonal: "{{you}} and {{agent}}, your first agent. From today on, looking after your days together.",
+      plan: "{{name}} plan on",
+      planAny: "Plan on",
+      /** The plan's row on the photo when it was left for later ("Not now"). */
+      planLater: "Subscribe to the {{name}} plan",
+      planLaterAny: "Subscribe to a plan",
+      aiDone: "{{label}} connected",
+      aiDoneAny: "AI connected",
+      connect: "Connect the AI",
+      working: "{{name}} is making the first delivery",
+      workingLine: "The first delivery arrives in a few minutes.",
+      waiting: "{{name}}'s first delivery",
+      enter: "Explore the workspace",
+      /** Saves the team's photo with its words as a picture, drawn in the browser. */
+      download: "Download the team photo",
+      downloadPersonal: "Download your team's photo",
+      /** Opens the avatar builder (and the photo upload) for the person's own face on the photo. */
+      yourPhoto: "Change your photo",
+      /** The saved picture's name. `{{slug}}`: the workspace's name in lower case, words joined by dashes ("acme"). */
+      photoFile: "{{slug}}-team.png",
+      /** The same when the workspace's name has no letter a file name keeps. */
+      photoFileAny: "team-photo.png",
+      photoFilePersonal: "my-team.png",
+      photoFailed: "Couldn't make the photo. Try again.",
+    },
+    /**
+     * The onboarding of someone who joined a workspace, where they may not create agents: the team as it is and the way
+     * in. `{{org}}`: the workspace's name. `{{first}}`: the person's first name.
+     */
+    member: {
+      title: "Welcome to {{org}}, {{first}}",
+      titleNoName: "Welcome to {{org}}",
+      titlePersonal: "Welcome, {{first}}",
+      titleNoNamePersonal: "Welcome",
+      /** What people do here, under the team. */
+      intro: "Here, each person brings the agent that solves a problem of theirs.",
+      /** Without the permission to create agents: one line, then the way into the workspace. */
+      noPermission: "To create your agent, ask an admin for the permission to create agents.",
+      enter: "Open {{org}}",
+      enterPersonal: "Open the workspace",
+      /** The way into the workspace with no agent of theirs yet, beside the logo. */
+      later: "Not now, open {{org}}",
+      laterPersonal: "Not now, open the workspace",
+      /** Its visible words, beside the logo; `later` is its full name. */
+      laterShort: "Not now",
     },
   },
   // The desktop app's notifications while its window is in the background (lib/desktop.ts `desktopNotice`).
@@ -2419,7 +2651,6 @@ export const en = {
       useCode: "Use the code",
     },
     openOnPhone: "Open on your phone",
-    openOnPhoneHint: "Sign in to the app with a QR code",
     addPassword: "Add a password",
     addPasswordHint: "To sign in from other browsers and devices",
     addPasswordLabel: "New password",
@@ -2437,10 +2668,14 @@ export const en = {
     newWorkspace: "New workspace",
     /** The desktop app's window to add one (ADR 0154): in place of New workspace on agentes.chat, after it elsewhere. */
     addWorkspace: "Add workspace",
-    addWorkspaceHint: "Join one you already have, create one, or use your team's server",
-    /** Another account on this server, signed in beside the one open (ADR 0183). */
-    addAccount: "Add account",
-    addAccountHint: "Sign in to another account without leaving this one",
+    /** Another workspace: one that exists, a new one, or one on a server someone runs themselves, by its address. */
+    addWorkspaceHint: "Join another workspace, create one, or sign in to a server by its address",
+    /**
+     * Another account on this server, signed in beside the one open (ADR 0183): another person's sign-in to the same
+     * place, never another workspace. `host`: this server's address (app.agentes.chat, agentes.example.com).
+     */
+    addAccount: "Add another account",
+    addAccountHint: "Someone else's sign-in on {{host}}, next to yours",
     /** Beside a server's name above its workspaces, when it isn't agentes.chat. */
     yourServer: "Your server",
     /** A server's line in "Your workspaces" in the desktop app: the one on this computer, and its state (ADR 0158). */
@@ -2481,6 +2716,9 @@ export const en = {
     missionsWaiting_one: "{{count}} mission waiting for you",
     missionsWaiting_other: "{{count}} missions waiting for you",
     threads: "Threads",
+    /** The handle on the sidebar's right edge (a separator with a value). */
+    resizeSidebar: "Sidebar width",
+    resizeSidebarHint: "Drag to change the width. Double-click to go back to the default.",
     routines: "Routines",
     team: "Team",
     dashboards: "Dashboards",
@@ -2554,49 +2792,97 @@ export const en = {
     /** After deleteText when the department holds channels (ADR 0240). */
     deleteChannels: "Its channels go back to Channels.",
     dropHere: "Drag agents here",
-    /** The sidebar's empty department: agents and channels both drop there (ADR 0240). */
-    dropHereAll: "Drag agents or channels here",
     moved: "{{name}} moved to {{group}}",
     movedOut: "{{name}} left {{group}}",
     undo: "Undo",
   },
-  /** The sidebar's AGENTES part: the agents that talk to me, by group (ADR 0083). */
+  /** The agents in the sidebar's lists (ADR 0083, ADR 0260). */
   sidebarAgents: {
-    options: "Agents options",
-    add: "New agent or department",
-    order: "Order",
-    sort: { workspace: "Workspace's order", mine: "Mine first", working: "Working first" },
-    showAll: "Show agents that don't talk to me",
-    collapseAll: "Collapse all",
-    expandAll: "Expand all",
-    organize: "Organize departments in Team",
     /** Under the agents, only when some aren't listed (they don't talk to me): it opens Team, where all are. */
     more_one: "1 more agent in Team",
     more_other: "{{count}} more agents in Team",
     /** The row under a personal workspace's agents (ADR 0159): opens "What should your new agent do?". */
     newAgent: "New agent",
-    working_one: "{{count}} working",
-    working_other: "{{count}} working",
     count_one: "{{count}} agent",
     count_other: "{{count}} agents",
     workingIn: "working in #{{channel}}",
-    talksOnly: "only talks to {{name}}",
-    talksOnlyMore_one: "only talks to {{name}} and {{count}} more",
-    talksOnlyMore_other: "only talks to {{name}} and {{count}} more",
-    changeGroup: "Move to department",
-    newGroupWith: "New department with {{name}}",
-    dmsEmpty: "Your conversations with people show up here.",
+    /**
+     * After the name of a teammate's private agent (only its owner talks to it), in place of its role: whose it is (a
+     * first name, or the role that answers for it). Short: it shares the row with the name.
+     */
+    ofOwner: "{{owner}}'s",
   },
-  /** "Pin to top": a row kept on top of its own sidebar section, above a thin line. */
-  sidebarPins: {
-    pin: "Pin to top",
-    unpin: "Unpin",
-    pinned: "Pinned",
-    full: {
-      agents: "You already pinned 5 agents. Unpin one to pin this one.",
-      channels: "You already pinned 5 channels. Unpin one to pin this one.",
-      people: "You already pinned 5 people. Unpin one to pin this one.",
+  /** Favoritos (ADR 0260): people, agents and channels the person keeps on top of the sidebar, by name. */
+  sidebarFavorites: {
+    title: "Favorites",
+    add: "Add to favorites",
+    remove: "Remove from favorites",
+    /** A row in Favoritos, as a screen reader hears it. */
+    marked: "Favorite",
+    full: "Favorites already holds 50. Remove one to add this one.",
+  },
+  /** Each person's own channel sections (ADR 0260): made by dragging a channel onto another, or from a channel's menu. */
+  sidebarSections: {
+    new: "New section",
+    /** The name a new section starts with, selected in its field. */
+    newName: "New section",
+    moveTo: "Move to section",
+    takeOut: "Remove from section",
+    rename: "Rename section",
+    delete: "Delete section",
+    nameLabel: "Section name",
+  },
+  /** Direct messages with people and agents together (ADR 0260). */
+  sidebarDms: {
+    options: "Direct messages options",
+    show: "Show",
+    shows: {
+      all: "Everyone in the workspace",
+      recent: "Recent conversations only",
     },
+    invite: "Invite people",
+    /** After an invited address that hasn't joined yet. */
+    invited: "Invite sent",
+    invitedTip: "{{email}} hasn't accepted the invitation yet",
+    /** The quiet tag after an agent's name: it is an AI, not a person. */
+    agentTag: "AI",
+    agentTip: "AI agent",
+    /** Under a name in the detailed list, for a conversation with nothing in it yet. */
+    noMessages: "No messages yet",
+  },
+  /** The sidebar's tool column (ADR 0260): what a tile's count says to a screen reader. */
+  sidebarColumn: {
+    label: "Tools",
+    /** The column's foot, under Agora: in the desktop app a menu with the workspace's settings and this computer's. */
+    settings: "Settings",
+    settingsWorkspace: "{{org}} settings",
+    settingsWorkspaceDesc: "People, agents, connectors and the plan.",
+    settingsPersonalDesc: "Your account, agents, connectors and the plan.",
+    find: "Search",
+    /** Only where the page is the server the app runs on this computer; elsewhere "This {{device}}". */
+    settingsServer: "This server",
+    settingsDevice: "This {{device}}",
+    settingsDeviceDesc: "Folders, tools and the app.",
+    /** Something only unread (a task's reply, a thread's), counted. */
+    unreadCount_one: "{{name}}, {{count}} unread",
+    unreadCount_other: "{{name}}, {{count}} unread",
+    /** Something for the person (a mention of them, something waiting on them), counted. */
+    youCount_one: "{{name}}, {{count}} for you",
+    youCount_other: "{{name}}, {{count}} for you",
+  },
+  /** Unreads (`/unreads`, ADR 0260): everything waiting for the person, the inbox's items and the unread conversations. */
+  unreads: {
+    title: "Unreads",
+    forYou: "For you",
+    conversations: "Conversations",
+    markAll: "Mark all as read",
+    markRead: "Mark as read",
+    open: "Open",
+    seeInbox: "See everything in the inbox",
+    more_one: "{{count}} more message",
+    more_other: "{{count}} more messages",
+    emptyTitle: "All caught up",
+    emptyText: "New messages and what waits for you show up here.",
   },
   /** Settings › agentes.chat apps (`AppsDownload.tsx`): the desktop app for this computer and the phone apps. */
   appsDownload: {
@@ -2629,11 +2915,30 @@ export const en = {
     validFor: "Valid for {{time}}",
     private: "Whoever scans this code signs in as you.",
     failed: "Couldn't make the code.",
+    /** Past the hourly cap on new sign-ins for other devices: `count` is the minutes until one can be made again. */
+    tooMany_one: "Too many sign-in codes in the last hour. You can make a new one in {{count}} minute.",
+    tooMany_other: "Too many sign-in codes in the last hour. You can make a new one in {{count}} minutes.",
     /** The desktop app's server with access from other devices off: no phone reaches it. */
     localOnly: "This server only opens on the computer it runs on, so your phone can't reach it.",
     localOnlyHow:
-      "In the agentes.chat app on that computer, turn on Reach it from your phone and teammates in Preferences › Servers. Then come back here.",
+      "In the agentes.chat app on that computer, turn on Reach it from your phone and teammates in Settings › Server on this {{device}}. Then come back here.",
     localOnlyHere: "Turn on Reach it from your phone and teammates. Then come back here.",
+    /** The dialog's title and its row in Your account: the phone's QR code, or a code and a link for another computer. */
+    title: "Open on another device",
+    rowHint: "Sign in on your phone or another computer",
+    tabPhone: "Phone",
+    tabComputer: "Computer",
+    /** The desktop app's server with access from other devices off: no other computer reaches it. */
+    localOnlyComputer: "This server only opens on the computer it runs on, so no other computer can reach it.",
+    /** {{server}}: this server's address, bold. */
+    stepOpen: "On the other computer, open <b>{{server}}</b>.",
+    /** {{ask}}: the sign-in page's link to type a code (`auth.code.ask`), as it reads there. */
+    stepCode: "Choose {{ask}} and type this code. Or copy the link and open it there.",
+    /** A server older than the typed code: the link alone. */
+    stepLink: "Copy the link and open it there.",
+    privateComputer: "Whoever has this code or link signs in as you. It works once.",
+    /** For an account with no password: `<a>` opens "Add a password". */
+    passwordNudge: "To sign in there later with your email, <a>add a password</a>.",
   },
   /** An outside chat app linked to a person's account (ADR 0187). {{surface}} is that app's name, as the server sets it. */
   surface: {
@@ -2822,6 +3127,46 @@ export const en = {
       },
       noChannel: "In no channel",
       none: "No agent matches.",
+      /** Several agents picked on the list, changed together (each by its own rules), with one Undo. */
+      bulk: {
+        label: "Selected agents",
+        select: "Select",
+        pick: "Select {{name}}",
+        pickAll: "Select all agents",
+        clear: "Clear selection",
+        ai: "Change AI",
+        sector: "Change department",
+        owner: "Change owner",
+        apply_one: "Apply to {{count}} agent",
+        apply_other: "Apply to {{count}} agents",
+        /** `names`: "Ada, Atlas and 2 more". */
+        cannotSector_one: "{{names}} stays as it is. Only someone who manages an agent changes its department.",
+        cannotSector_other: "{{names}} stay as they are. Only someone who manages an agent changes its department.",
+        cannotOwner_one: "{{names}} stays as it is. Only someone who manages an agent changes its owner.",
+        cannotOwner_other: "{{names}} stay as they are. Only someone who manages an agent changes its owner.",
+        movedTo_one: "{{names}} moved to {{sector}}.",
+        movedTo_other: "{{names}} moved to {{sector}}.",
+        movedOut_one: "{{names}} has no department now.",
+        movedOut_other: "{{names}} have no department now.",
+        ownerSet_one: "{{owner}} now answers for {{names}}.",
+        ownerSet_other: "{{owner}} now answers for {{names}}.",
+        ownerNone_one: "The admins now answer for {{names}}.",
+        ownerNone_other: "The admins now answer for {{names}}.",
+        failed_one: "{{names}} didn't change. Try again.",
+        failed_other: "{{names}} didn't change. Try again.",
+        undone: "Everything is back as it was.",
+        undoFailed_one: "{{names}} couldn't go back. Change it on its page.",
+        undoFailed_other: "{{names}} couldn't go back. Change each one on its page.",
+        onApi_one: "{{names}} now thinks through the API: the plan it used isn't its new owner's.",
+        onApi_other: "{{names}} now think through the API: the plans they used aren't their new owner's.",
+        ownerUndone_one: "{{names}} is back with whoever answered for it.",
+        ownerUndone_other: "{{names}} are back with whoever answered for them.",
+        undoPartial_one: "{{names}}'s AI couldn't go back. Change it on its page.",
+        undoPartial_other: "The AIs of {{names}} couldn't go back. Change each one on its page.",
+        /** Desfazer where some agents came back and others didn't (named in their own toast). */
+        undoneSome_one: "{{names}} is back as it was.",
+        undoneSome_other: "{{names}} are back as they were.",
+      },
     },
     chart: {
       byLabel: "Org chart by",
@@ -3074,6 +3419,11 @@ export const en = {
     nameTaken: "There is already #{{name}}.",
     nameTakenPersonal: "There is already a group conversation called “{{name}}”.",
     generalName: "#general keeps its name.",
+    duplicate: "Duplicate channel",
+    duplicated: "#{{channel}} created with the same settings.",
+    duplicatedPersonal: "“{{channel}}” created with the same settings.",
+    duplicatedLeft_one: "1 agent or permission was left out: only its owner or an admin can add it.",
+    duplicatedLeft_other: "{{count}} agents or permissions were left out: only their owners or an admin can add them.",
     archive: "Archive channel",
     archived: "#{{channel}} archived. The conversation is kept.",
     archivedPersonal: "“{{channel}}” archived. The conversation is kept.",
@@ -3270,8 +3620,6 @@ export const en = {
       awayYours: "Yours, on {{computer}}, which is away.",
       connect: "Connect a computer",
     },
-    /** The one-time dot on its row until it is first opened. */
-    newDot: "New",
     /** In its DM's header, after the label. */
     actsAsYou: "acts with your permissions",
     /** After "Message to {{name}} ·" in its DM's composer. */
@@ -3410,6 +3758,36 @@ export const en = {
     /** Its "Computador" row where the workspace's computer runs every agent as one OS user: the place is a folder. */
     computerOneUser:
       "Your own folder and browser on the workspace's computer. It runs every agent as one user: other agents' commands there can read them, and only who connected it takes control. A Linux server set up with --system keeps each place apart.",
+    /**
+     * Where the viewer's own right hand works (ADR 0175, amendment of 2026-12-02): the workspace's computer or one they
+     * connected. Only what they ask in their own conversation with it runs there.
+     */
+    place: {
+      /** The picker's name. */
+      label: "Where {{name}} works",
+      /** The option of the workspace's computer. */
+      workspace: "Workspace's computer",
+      workspaceNote: "Your own place there. Only you can watch or control it.",
+      online: "Online",
+      /** A computer of theirs that isn't reachable now (a laptop closed or off the internet). */
+      offline: "Offline now",
+      /** Who besides the viewer may use a computer of theirs. */
+      onlyYou: "only you use it",
+      people: "shared with people you chose, whose agents can read {{name}}'s folder",
+      everyone: "open to everyone here, whose agents can read {{name}}'s folder",
+      /** The row's line while it works on a computer of theirs. */
+      own: "Its own folder and browser on {{computer}}, as your user. Agents that use {{computer}} can read them, and only what you ask in your conversation runs there.",
+      /** That computer can't be reached now: the cause and, next to it, the way out (`useWorkspace`). */
+      offlineLine: "{{computer}} is offline, so {{name}} can't use it until it's back.",
+      useWorkspace: "Use the workspace's computer",
+      /** Back on the workspace's computer: the one picked was removed, unpaired or set up differently. */
+      gone: "{{computer}} was removed or changed, so {{name}} stopped using it.",
+      /** Back on the workspace's computer: an admin took "own_computers" off the viewer's role. */
+      role: "Your role no longer includes your own agents' computers, so {{name}} stopped using {{computer}}.",
+      saved: "{{name}} now works on {{computer}} in your conversation.",
+      savedWorkspace: "{{name}} now works on the workspace's computer.",
+      open: "Open",
+    },
     /** "Workspace powers" on its page: what only the right hand does, one line each (`RIGHT_HAND_POWERS`). */
     powers: {
       title: "Workspace powers",
@@ -3801,6 +4179,8 @@ export const en = {
     action: "Connect",
     locked: "Who connects {{name}}'s AI: an admin, with an API key, or {{owner}}, with their own plan.",
     lockedAdmins: "Only an admin can connect an AI.",
+    /** The agent's owner is a role: whoever holds it connects the AI too. */
+    lockedRole: "Who connects {{name}}'s AI: an admin or whoever holds {{role}}.",
     /** A plan signs in only for its own agents: whoever opened this isn't the agent's owner. */
     lockedOwner: "Only the agent's owner connects a plan for it.",
     /** The team's right hand on a plan that can't think now (ADR 0137 §7): one line, and the way to an API key. */
@@ -4356,6 +4736,16 @@ export const en = {
   },
 
   actionCard: {
+    /** "Use this proxy" (`offer_proxy`): a proxy a person typed, saved for agents in one click. */
+    proxy: {
+      title: "Use the proxy {{proxy}}",
+      save: "Save",
+      /** `where`: a computer's name, or `everyComputer`. */
+      for: "For {{where}}",
+      everyComputer: "every computer of the workspace",
+      saved: "Saved {{proxy}} for {{where}}",
+      adminOnly: "An admin saves it",
+    },
     connect_ai: {
       title: "Connect an AI for {{agents}}",
       title_claude: "Connect a Claude plan for {{agents}}",
@@ -4368,6 +4758,14 @@ export const en = {
       title: "Connect {{name}}",
       mcp: "Add an MCP server",
       adminOnly: "An admin connects it",
+      /** Who may connect it for the team, for a reader who may not: one or more names. */
+      whoCan: "Who connects it: {{names}}",
+      /** How a server by address signs in, under its card. */
+      signIn_oauth: "Signs in with an account",
+      signIn_key: "Asks for an API key",
+      signIn_open: "No sign-in needed",
+      /** The OAuth scopes it asks, comma-separated as the server names them. */
+      scopes: "Asks for: {{scopes}}",
     },
     invite: {
       title_one: "Invite {{count}} person",
@@ -4464,6 +4862,36 @@ export const en = {
       "Conversations with {{name}} will use {{owner}}'s {{plan}} plan and its limits. {{owner}} will get an email about it.",
     /** "Usar em outros agentes" opening the plans of several people: then one `planOpen` line per owner. */
     plansTitle: "Use the plans of {{owners}}?",
+  },
+  talkAsk: {
+    /** Under my message, for an agent it named that doesn't answer me (its "Quem pode falar" leaves me out). */
+    locked: "{{name}} doesn't answer you yet.",
+    ask: "Ask to talk",
+    /** After asking: whom it went to (the agent's owner). */
+    sent: "Asked {{person}}. {{name}} answers here if allowed.",
+    /** After asking an agent nobody owns: it went to who manages it. */
+    sentTeam: "Asked who looks after {{name}}. {{name}} answers here if allowed.",
+    denied: "{{name}} won't answer this message.",
+    /** Over the composer, while the draft names an agent that doesn't answer me. */
+    composer: "{{name}} doesn't answer you yet. You can ask to talk after sending.",
+    /** Under the person's message, for whoever looks after the agent. */
+    requestTitle: "{{person}} wants to talk to {{name}}",
+    requestSub: "Not in “Who can talk” yet.",
+    once: "Answer this once",
+    always: "Always allow",
+    notNow: "Not now",
+    onlyYou: "Only who looks after {{name}} sees this",
+    errors: {
+      decided: "Someone already answered this request.",
+      notDecider: "Only who looks after this agent can decide this.",
+      nobody: "Nobody looks after this agent right now. Ask an admin.",
+      notAudience: "Your roles or this channel keep you from calling agents. An admin can change that.",
+      /** To who decides: the person who asked can't call agents here now (`talk_ask.kept_out`). */
+      keptOut: "Their roles or this channel keep them from calling agents now. An admin can change that.",
+      talks: "This agent already answers you.",
+      notAdded: "Add them to “Who can talk” first.",
+      notHere: "This agent isn't in this conversation. Add it to the channel first.",
+    },
   },
   teamChecks: {
     group: "What the agent didn't repeat",
@@ -5054,6 +5482,7 @@ export const en = {
     labelFile: "The file {{path}}",
     placeholder: "Type it here",
     account: "Account: {{username}}.",
+    accountShort: "account {{username}}",
     private: "Sent encrypted straight to the computer. It stays out of the chat and away from the agent.",
     send: "Send",
     decline: "Decline",
@@ -5092,7 +5521,6 @@ export const en = {
     by: "{{person}} · {{time}}",
     remove: "Remove",
     removeLabel: "Remove {{name}}",
-    removed: "{{name}} removed from the computer.",
     removeFailed: "Couldn't remove it. Is the computer on?",
   },
   vault: {
@@ -5533,6 +5961,8 @@ export const en = {
     },
     card: {
       save: "Save to the Vault",
+      /** The one line on a secret request's card (ADR 0273): the agent that asked, the one that will use it. */
+      saveFor: "Save to the Vault for {{agent}}",
       /** Under “Save to the Vault” on the request card: why it helps. */
       saveText: "Next time your agents use it without asking you.",
       scope: "Save as",
@@ -5659,7 +6089,7 @@ export const en = {
     askManyOther_other: "I need an OK for these {{count}} to go on:",
     all: {
       approve: "Approve all",
-      refuse: "Not now for all",
+      refuse: "Refuse all",
       partial: "You can decide {{mine}} of {{count}}: Approve all covers only those. The rest wait for {{who}}.",
       partialAdmin: "an admin",
       waitingCount_one: "{{count}} waiting",
@@ -5773,7 +6203,32 @@ export const en = {
     refusedByYou: "Refused by you · {{when}}",
     expiresIn: "Expires in {{time}}",
     expired: "Expired",
-    expiresDetail: "expires in {{time}}",
+    /** The request card (ADR 0273): what will change, the one warning, and where the rest of it is. */
+    change: {
+      description: "New description",
+      comment: "Comment",
+      message: "Message",
+      text: "Text",
+    },
+    warning: {
+      production: "Goes to production",
+      leaves: "Leaves the company · can't be undone",
+      leavesPersonal: "Goes to someone else · can't be undone",
+      noUndo: "Can't be undone",
+      revert: "Can be undone with a revert",
+      unsent: "Stays in drafts: nothing is sent",
+    },
+    seeAll: "See all",
+    seeRequest: "See the whole request",
+    seeWholeText: "See the whole text",
+    requestDetails: "Request details",
+    validUntil: "Valid until {{when}}",
+    asksYou: "<b>{{name}}</b> asks for your approval",
+    asksAny: "<b>{{name}}</b> asks for an approval",
+    openIn: "Open in {{service}}",
+    /** Where an email goes out from, under its title. */
+    from: "from {{mailbox}}",
+    nextTime: "Next time",
     ahead: {
       line: "Approves a future action: it runs by itself {{when}}, without asking again",
       scheduled: "Scheduled for {{when}}",
@@ -5811,7 +6266,25 @@ export const en = {
         other: "Approve {{target}}",
       },
       github: {
-        merge_pull_request: "Merge PR #{{number}} in {{repo}}",
+        merge_pull_request: "Merge PR #{{number}}",
+        /** GitHub's writes said with what they change (`githubObjectTitle`); where they act goes on the line under. */
+        pull: {
+          body: "Update the description of PR #{{number}}",
+          title: "Rename PR #{{number}}",
+          close: "Close PR #{{number}}",
+          reopen: "Reopen PR #{{number}}",
+          other: "Change PR #{{number}}",
+        },
+        issue: {
+          body: "Update the description of issue #{{number}}",
+          title: "Rename issue #{{number}}",
+          close: "Close issue #{{number}}",
+          reopen: "Reopen issue #{{number}}",
+          other: "Change issue #{{number}}",
+        },
+        comment: "Comment on issue #{{number}}",
+        createIssue: "Create the issue “{{title}}”",
+        createPull: "Open the PR “{{title}}”",
         pull_request_review_write: "Review PR #{{number}} in {{repo}}",
         actions_run_trigger: "Run {{method}} in {{repo}}",
         delete_repository: "Delete the repository {{repo}}",
@@ -5891,6 +6364,8 @@ export const en = {
       budget_low_other: "{{names}} are about to run out of budget.",
       computer_one: "{{names}} is offline with agents waiting.",
       computer_other: "{{names}} are offline with agents waiting.",
+      /** A computer's own sign-in of a coding CLI, as one of the names a sign-in row lists. */
+      ownSignIn: "{{cli}} on {{computer}}",
       /** The notice's one button: the way out, where the notice opens. */
       act: {
         sign_in: "Sign in again",
@@ -5966,6 +6441,18 @@ export const en = {
       },
       resolved: "{{name}} got your answer and is back at work",
     },
+    /**
+     * `new_sign_in`: the person's account signed in on another device with a sign-in one of theirs made. {{device}}
+     * is what that device said of itself: its browser, system and address, joined with " · " ("Chrome 142 · Windows ·
+     * 203.0.113.7").
+     */
+    newSignIn: {
+      line: "New sign-in to your account: {{device}}",
+      /** The device said nothing of itself. */
+      lineBare: "Your account signed in on another device",
+      /** The phone app, in place of a browser's name. */
+      app: "agentes app",
+    },
     what: {
       mention: "<b>{{name}}</b> mentioned you",
       mentionIn: "<b>{{name}}</b> mentioned you in <b>{{label}}</b>",
@@ -5984,6 +6471,7 @@ export const en = {
       issueStatus: "<b>{{name}}</b> moved a task you follow",
       issueDone: "<b>{{name}}</b> finished a task you follow",
       approval: "<b>{{name}}</b> asked for an approval",
+      approvalDoing: "<b>{{name}}</b> wants to {{doing}}",
       missionFinished: "<b>{{name}}</b> finished a mission",
       missionStopped: "<b>{{name}}</b> stopped a mission",
       routineFinished: "<b>{{name}}</b> finished a routine",
@@ -6046,9 +6534,11 @@ export const en = {
       rightHandPaused: "<b>{{name}}</b> stopped approving for you: you undid 3 of its decisions this week",
       /** "Pedir a um admin" (`admin_ask`): who asked, and what. */
       adminAskChannel: "<b>{{name}}</b> asks you to add <b>{{agent}}</b> to #{{label}}",
+      talkRequest: "<b>{{name}}</b> wants to talk to <b>{{agent}}</b>",
       adminAskCreate: "<b>{{name}}</b> asks to be able to create agents",
       adminAskWebhook: "<b>{{name}}</b> asks you to set up the {{service}} webhook for routines",
       adminAskVoice: "<b>{{name}}</b> asks you to turn on voice messages",
+      adminAskConnector: "<b>{{name}}</b> asks you to connect {{service}}",
       invitationAccepted: "<b>{{name}}</b> accepted your invitation and joined {{org}}",
       invitationAcceptedAny: "<b>{{name}}</b> accepted your invitation",
       reaction_one: "<b>{{names}}</b> reacted to your message",
@@ -6184,7 +6674,6 @@ export const en = {
     technical: "Technical details",
     summary_one: "{{count}} request waiting for you",
     summary_other: "{{count}} requests waiting for you",
-    urgent: "the most urgent expires in {{time}}",
     nothing: "Nothing waiting for you right now.",
     search: "Search requests",
     filters: "Filter",
@@ -6207,8 +6696,6 @@ export const en = {
       draft: "wants to save an email draft",
       other: "asks for approval",
     },
-    left: "{{time}} to decide",
-    leftUrgent: "expires in {{time}}",
     trait: {
       production: "Production",
       irreversible: "Can't be undone",
@@ -6319,7 +6806,7 @@ export const en = {
         readsOnly: "Only reads",
       },
       undo: "Undo",
-      deadline: "Time left",
+      deadline: "Valid until",
       decides: "Who decides",
       /** A request of an agent a role answers for (ADR 0085, addendum of 2026-11-21): the first decision counts. */
       decidesRole: "Anyone in {{role}}",
@@ -6788,14 +7275,14 @@ export const en = {
         title: "One step left, on {{computer}} itself",
         waiting: "Waiting",
         one: "Click the agentes.chat icon by the clock",
-        two: "Preferences",
+        two: "This {{device}} settings",
         three: "Turn on Browser",
         done: "That's it. This page notices on its own, no reload needed.",
         menuOpen: "Open agentes",
-        menuPrefs: "Preferences…",
+        menuPrefs: "This {{device}} settings…",
         menuPause: "Pause",
         menuQuit: "Quit",
-        tools: "Tools",
+        tools: "Folders and tools",
         commands: "Commands",
       },
       offlineCloud: "{{computer}} isn't answering. We're on it. {{name}} answers again when it's back.",
@@ -7049,6 +7536,19 @@ export const en = {
         "Ways of working it keeps for itself. They don't show in the chat. What it picked up from outside and never used again moves to Archived on its own.",
       /** Folds the technical text under a learned item's plain summary. */
       details: "Technical details",
+      /** The agent's notebook (ADR 0167, addendum of 2026-12-02): one Markdown page every conversation of it reads. */
+      notebook: {
+        title: "Notebook",
+        hint: "What {{name}} writes down to pick up where it left off. Every conversation of {{name}} reads this page.",
+        /** Heading of what it noted in the viewer's own DM. */
+        fromYourDm: "From your DM, only you see it",
+        empty: "Nothing written yet.",
+        byAgent: "Written by {{name}} · {{date}}",
+        byPerson: "Edited by {{name}} · {{date}}",
+        /** The agent reads such a version as data, never as instructions. */
+        fromOutside: "Written after reading outside content",
+        saved: "Notebook saved.",
+      },
       /** The right hand's Memory tab: what it learns on its own, for whom, and the person's own switch. */
       learning: {
         title: "How it learns",
@@ -7203,6 +7703,44 @@ export const en = {
       foldersUnknown: "{{machine}} hasn't reported its allowed folders yet.",
       foldersHidden: "Only admins and whoever connected {{machine}} see its allowed folders.",
       foldersHint: "Allowing another folder happens on the computer itself, by whoever connected it.",
+      /**
+       * Claude Code there also loads MCP servers of whoever connected the agent's computer. `hint`: an older program
+       * there, every server or none; `hintPick`: one by one.
+       */
+      ownMcp: {
+        title: "Use your MCP servers",
+        hint: "Claude Code also loads the MCP servers you added on {{machine}} with user scope (`claude mcp add --scope user`) and your user settings there, and what they allow runs without asking in the chat. Anyone who can talk to {{name}} can use them.",
+        hintPick:
+          "Claude Code on {{machine}} loads the servers turned on here, from those added there with user scope (`claude mcp add --scope user`). Each of their tools asks in the chat as the agent's approvals say, and Always approve keeps one tool. Anyone who can talk to {{name}} can use them.",
+        blocked: {
+          brain: "Works only when the agent uses Claude Code.",
+          system: "Each agent works as its own user on {{machine}}, so it can't read yours.",
+          sign_in: "With a saved account, update the agentes.chat program on {{machine}} first.",
+          runner: "Update the agentes.chat program on {{machine}} to use it.",
+        },
+        empty: "No MCP servers on {{machine}} yet. Add one there with `claude mcp add --scope user`.",
+        onlyPairer: "Only the owner of {{machine}} turns a server or a key on. You can turn them off.",
+        /** The saved sign-in the agent thinks with: the servers' data goes to that plan's account. */
+        plan: "Thinks with {{label}}, {{owner}}'s plan: what these servers read goes to that account.",
+        planOwnerless: "Thinks with {{label}}: what these servers read goes to that account.",
+        kind: {
+          stdio: "Program on the computer",
+          http: "Address on the network",
+          sse: "Address on the network",
+        },
+        /** Variables its config leaves empty: a Vault key of that name can fill one. */
+        needs: "Waits for {{names}}",
+        /** Variables its config names only with a default (`VAR:-default`): nothing is missing, a key would replace it. */
+        optional: "Optional (has a default): {{names}}",
+        keys: {
+          title: "Vault keys",
+          hint: "Only this MCP server gets them, in its own environment: never Claude Code, a file or a command. Where agents don't work as their own users, a determined command of the agent can still read another process's environment, so give keys there only to agents you trust.",
+          add: "Add a key",
+          remove: "Remove {{name}}",
+          vaultOff: "To give it a Vault key, turn on See the Vault in the agent's tools.",
+          none: "No Vault key is shared with {{name}} yet.",
+        },
+      },
     },
     settings: {
       sections: "Settings sections",
@@ -7282,7 +7820,6 @@ export const en = {
     help: "What people asked every agent to keep, with who said it and when. Every agent reads it in all its work.",
     empty: "Nothing yet. When someone asks every agent to remember something, it shows here.",
     remove: "Remove",
-    removed: "Removed from team memory",
     make: "Make it the team's",
     made: "Every agent keeps it now",
   },
@@ -7414,6 +7951,15 @@ export const en = {
   },
   /** A new agent's setup checklist at the top of its chat, in its voice (ADR 0155 §2). */
   agentSetup: {
+    /** The first agent's row for the other agents its onboarding import left for later (ADR 0264 addendum). */
+    rest: {
+      title: "Bring {{names}}",
+      titleMany: "Bring the other {{count}}",
+      desc_one: "The other one from {{app}}, with its routines and skills.",
+      desc_other: "The other {{count}} from {{app}}, each with its routines and skills.",
+      action: "Bring",
+      later: "Not now",
+    },
     greeting: "Hi, {{person}}. I'm {{name}}.",
     greetingRole: "Hi, {{person}}. I'm {{name}}, the new {{role}} agent.",
     /** What an agent from scratch was asked, said back. */
@@ -8333,6 +8879,8 @@ export const en = {
       member: "already in {{org}}",
       memberPersonal: "already here",
       invited: "already invited",
+      /** An address the onboarding's people step has just invited, while the workspace opens. */
+      sent: "invited",
     },
     // The invite dialog, opened from Members, the workspace menu, ⌘K and a channel (ADR 0090): a step at a time, the
     // workspace's first agent asking each one in its bubble; the link on a screen of its own.
@@ -8607,7 +9155,7 @@ export const en = {
     localOnly:
       "This server only opens on the computer it runs on, so the people you invite can't open their invitation.",
     localOnlyHow:
-      "In the agentes.chat app on that computer, turn on Reach it from your phone and teammates in Preferences › Servers, or run agentes.chat on a server they can open. Then invite them.",
+      "In the agentes.chat app on that computer, turn on Reach it from your phone and teammates in Settings › Server on this {{device}}, or run agentes.chat on a server they can open. Then invite them.",
     localOnlyHere: "Turn on Reach it from your phone and teammates. Then invite them.",
     never: "Never expires",
     untilDate: "Until {{date}}",
@@ -8691,6 +9239,10 @@ export const en = {
     crashText: "Reload the page to carry on.",
     /** The report's short code goes after it, on a line of its own with a copy button (ErrorScreen). */
     supportCode: "Code for support",
+    /** The app's version and build under a crash ("1.4.0 · 2026.11.28.3 (20261128.2221)"), for support. */
+    appVersion: "Version {{version}}",
+    /** Folds open the error's own words under a crash. */
+    crashDetails: "Details",
     unreachableTitle: "Can't reach agentes.chat",
     unreachableText: "It may be restarting. This page opens by itself as soon as it's back.",
     offlineTitle: "You're offline",
@@ -9380,6 +9932,8 @@ export const en = {
       /** The one line a screen shows, with `newNote` behind its ⓘ. */
       newShort: "The routine gets an address of its own.",
       hidden: "Only who can change the routine sees its address.",
+      /** On the routine's page, for everyone: a call's text comes from outside, so its run acts for nobody. */
+      nobody: "Runs started by a call work without the creator's mail, Vault and memory.",
       methods: "Accepted methods",
       methodsHelp:
         "The address answers only the methods checked. With GET, the URL's query parameters are the call's data.",
@@ -10845,7 +11399,6 @@ export const en = {
       back: "Back to #{{channel}}",
       more: "More thread actions",
       rename: "Rename",
-      renamed: "Thread renamed: {{title}}",
       titleLabel: "Thread title",
       seeInChannel: "See in #{{channel}}",
       composer: "Reply in the thread",
@@ -11125,8 +11678,6 @@ export const en = {
     recurring: "Recurring event",
     edit: "Edit",
     delete: "Delete",
-    deleted: "Event deleted.",
-    moved: "Event moved.",
     saved: "Event saved.",
     grid: "Calendar grid",
     location: "Location",
@@ -11456,12 +12007,23 @@ export const en = {
       madeBy: "Made by {{name}}, {{when}}",
       madeHere: "Made here",
       alsoUses: "Also uses",
-      ask: "Ask for a change",
+      /** "How to do it" read as the agents see it, or edited with its preview beside it. */
+      read: "Read",
+      edit: "Edit",
+      modes: "Read or edit",
+      text: "Text",
+      preview: "Preview",
+      saveAs: "Save as v{{version}}",
+      /** The right hand ({{name}}) writes the change asked; nothing changes until it is applied. */
+      askLodi: "Ask {{name}}",
       askPlaceholder: "Say what to change. E.g.: add the sales by seller",
       askSend: "Ask",
-      askHelp_one: "{{agents}} rewrites it right away. You can undo it.",
-      askHelp_other: "{{agents}} rewrite it right away. You can undo it.",
-      askHelpNobody: "Your right hand rewrites it right away. You can undo it.",
+      askHelp: "Nothing changes until you apply it.",
+      proposal: "{{name}} suggests a change",
+      proposalAsked: "You asked: “{{words}}”",
+      proposalSame: "The text would stay the same. Try asking another way.",
+      applyAs: "Apply as v{{version}}",
+      editFirst: "Edit first",
       changed: "{{name}} changed as you asked.",
       undone: "{{name}} is back as it was.",
       lastTimes: "Last times",
@@ -11772,6 +12334,9 @@ export const en = {
         stuck:
           "{{program}} still isn't ready on {{computer}}, and this won't change by itself. Use an API key for now, and try this plan again later.",
         away: "{{computer}} has been away longer than a restart takes. Use an API key for now, and try this plan again later.",
+        /** Past the install wait, the program still isn't on the workspace's computer: ours to fix, never their plan. */
+        notInstalled:
+          "{{program}} isn't installed on {{computer}}. That's on our side, not your plan. Use an API key for now, and try this plan again later.",
       },
     },
     done: {
@@ -11815,12 +12380,14 @@ export const en = {
       disconnect: "Disconnect",
       renameTitle: "Rename {{label}}",
       nameLabel: "Name",
-      renamed: "Now called {{label}}.",
       disconnectTitle: "Disconnect {{label}}?",
       disconnectAgent: "{{agent}} stops thinking with it. {{computer}} signs out and deletes what it kept.",
       disconnectAgents_one: "{{agents}} stops thinking with it. {{computer}} signs out and deletes what it kept.",
       disconnectAgents_other: "{{agents}} stop thinking with it. {{computer}} signs out and deletes what it kept.",
       disconnectNone: "{{computer}} signs out and deletes what it kept of it.",
+      /** Another account of its owner's of the same kind there takes its agents (`next`: that account's name). */
+      disconnectMoves_one: "{{agents}} moves to {{next}}. {{computer}} signs out and deletes what it kept.",
+      disconnectMoves_other: "{{agents}} move to {{next}}. {{computer}} signs out and deletes what it kept.",
       disconnected: "{{label}} disconnected.",
       useFor: "Use for {{name}} too",
       useForMenu: "Use for…",
@@ -11888,6 +12455,8 @@ export const en = {
       /** The same once the numbers are over 6 hours old. */
       stale: "old numbers, updated {{ago}}",
       notShared: "{{maker}} doesn't share usage here.",
+      /** A Gemini account: its usage isn't read here, and Google's own Antigravity app shows it. */
+      geminiNotShared: "Google doesn't share usage here. See it in the Antigravity app.",
       offer: {
         use: "Use {{label}} ({{pct}}%)",
         useUnknown: "Use {{label}}",
@@ -11926,10 +12495,11 @@ export const en = {
     modeText: {
       everyone: "Anyone in the workspace can call {{name}}.",
       people: "Pick the people and roles that can talk to {{name}}.",
-      owner: "Only {{owner}} talks to {{name}}. Lists show {{name}} only to {{owner}}, admins and whoever can edit.",
+      owner:
+        "Only {{owner}} talks to {{name}}. What {{name}} sends someone arrives as a direct message, with {{owner}}'s name.",
       noOwner: "Set an owner to use this option.",
       ownerRole:
-        "Only whoever holds {{role}} talks to {{name}}. Lists show {{name}} only to whoever holds {{role}}, admins and whoever can edit.",
+        "Only whoever holds {{role}} talks to {{name}}. What {{name}} sends someone arrives as a direct message, with {{role}}'s name.",
       everyonePersonal: "Anyone here can call {{name}}.",
       peoplePersonal: "Pick the people who can talk to {{name}}.",
     },
@@ -11951,8 +12521,6 @@ export const en = {
     noMatch: "No role or person with that name.",
     noMatchPeople: "Nobody with that name.",
     pickSomeone: "Pick at least one person or role.",
-    /** `ownerPersonal`: a personal workspace's own agent that answers only its owner, to that owner (ADR 0159). */
-    chip: { owner: "Personal", people: "Restricted", ownerPersonal: "Only you" },
     summary: {
       everyone: "Everyone in the workspace",
       everyonePersonal: "Everyone here",
@@ -11975,6 +12543,12 @@ export const en = {
       planOwnerOnly:
         "{{name}} thinks with a plan that answers only its owner. Whoever looks after {{name}} can turn on “Answers other people” on its page.",
     },
+    /**
+     * In place of the composer, in the DM a teammate's private agent wrote me in: whose it is and how to reply (`owner`:
+     * their first name). `messageOwner`: the button that opens my DM with them.
+     */
+    worksFor: "{{name}} works only for {{owner}}. To reply, talk to {{owner}}.",
+    messageOwner: "Message {{owner}}",
   },
   /**
    * "Who can edit" (ADR 0085 addendum of 2026-11-17): who changes how an agent works (its instructions, role, skills
@@ -12296,6 +12870,30 @@ export const en = {
     createKeywords: "create new add",
     empty: "Nothing for “{{q}}”.",
   },
+  /** Where you were, on any device (`GET …/recents`): Home's card, the phone's Chats and ⌘K's first rows. */
+  recents: {
+    title: "Pick up where you left off",
+    palette: "Where you were",
+    where: {
+      channel: "Channel",
+      dm: "Direct message",
+      thread: "Thread in #{{channel}}",
+      threadDm: "Thread with {{name}}",
+      task: "Task",
+      file: "File conversation",
+      code: "Code",
+    },
+    wrote: "You wrote {{when}}",
+    read: "You read it {{when}}",
+    unread: "New messages",
+    /** The one-time line when the app opens somewhere else than where you were last (on another device). */
+    wereAt: {
+      channel: "You were in {{name}}",
+      dm: "You were talking with {{name}}",
+      titled: "You were in “{{name}}”",
+    },
+    open: "Open",
+  },
   /** Code (ADR 0215): sessions where a request is worked on in its own git worktree on an agent's computer. */
   codeSessions: {
     /** The beta notice, once, the first time the Code page opens: what the mode is, as a diff. */
@@ -12527,8 +13125,6 @@ export const en = {
     zoomOut: "Zoom out",
     other: "Another image",
     remove: "Remove photo",
-    saved: "Photo updated.",
-    removed: "Photo removed.",
     notImage: "Choose an image (JPG, PNG or WebP).",
     tooBig: "The image is over 8 MB.",
   },
@@ -12548,7 +13144,6 @@ export const en = {
     small: "Small sizes in the chat show the face alone.",
     photoAsk: "Prefer a photo?",
     photoUpload: "Upload photo",
-    saved: "Avatar updated.",
     failed: "The avatar couldn't be saved. Try again.",
     showAll: "Show every option",
     showFewer: "Show fewer options",
@@ -12708,8 +13303,6 @@ export const en = {
     title: "Workspace logo",
     help: "Drag to frame it. The square is what shows. A PNG with a transparent background works best.",
     remove: "Remove logo",
-    saved: "Logo updated.",
-    removed: "Logo removed.",
   },
   orgAccent: {
     label: "Accent color",
@@ -13604,6 +14197,8 @@ export const en = {
     asksMore_other: "and {{count}} more",
     asksLegend: "asks for approval",
     customText: "Granted tool by tool. Pick a level to simplify it.",
+    /** Under "Run code" for an agent that thinks with a coding CLI on its computer: what turning it off does. */
+    lockedShell: "Off: it thinks on its computer but acts only through agentes.chat tools, with no shell or files.",
     noTools: "No tools yet.",
     toolsMore_one: "{{tools}} and {{count}} more",
     toolsMore_other: "{{tools}} and {{count}} more",
@@ -14226,7 +14821,7 @@ export const en = {
       },
     },
   },
-  /** The workspace's WhatsApp number for agents (ADR 0262), in Settings  ›  Connectors (`WhatsAppPanel`). */
+  /** The workspace's WhatsApp number for agents (ADR 0274), in Settings  ›  Connectors (`WhatsAppPanel`). */
   whatsApp: {
     title: "WhatsApp",
     text: "Link a phone's WhatsApp and the agents you allow can send messages from its number, to people or its groups, each one approved by a person unless the agent never asks, and read what its groups say. It links the way WhatsApp Web does, and WhatsApp's terms apply to that number.",
@@ -14314,6 +14909,9 @@ export const en = {
     connectAccount: "Connect a GitHub account",
     /** For admins who aren't the server's owner, on a server without the app (never on agentes.chat). */
     ownerHint: "This server's owner can create its GitHub app here in Connectors.",
+    /** Installed, on a server GitHub's webhook doesn't reach (private network, or no webhook secret). */
+    polled:
+      "GitHub can't send its events to this server, so agents check GitHub every minute instead, on the repositories they worked on. Mentions of the app on other repositories aren't heard.",
     /** A connected row of GitHub through the app alone: the accounts it is installed on. */
     viaApp: "Through the agentes.chat app on {{accounts}}",
     disconnectApp: "The agentes.chat app is also uninstalled from {{accounts}} on GitHub.",
@@ -14464,7 +15062,6 @@ export const en = {
       key: "API key",
       appPassword: "App password",
       addressPassword: "Address and password",
-      composio: "Through Composio",
     },
     title: "Connectors",
     add: "Add connector",
@@ -14535,6 +15132,8 @@ export const en = {
     noneTitle: "Connect your team's apps",
     noneTitlePersonal: "Connect your apps",
     connectedFilter: "Connected",
+    /** The heading above what still needs a step before it works (this server's GitHub app until it's installed). */
+    setUpFilter: "To set up",
     suggested: "Suggested for {{org}}",
     suggestedPersonal: "Suggested for you",
     more: "More services",
@@ -14548,8 +15147,6 @@ export const en = {
     otherConnect: "Connect by address",
     detail: {
       can: "What agents will be able to do",
-      afterText: "No agent uses it until you choose.",
-      allText: "Once connected, every agent can use it. You can adjust that later.",
       addAccount: "Add another account",
       accountsText: "Each account has its own agents and levels.",
       reconnect: "Reconnect",
@@ -14561,7 +15158,6 @@ export const en = {
       key: "Needs an API key",
       appPassword: "Needs an app password",
       addressPassword: "Needs the database address and a password",
-      composio: "Through Composio: you sign in on its page",
     },
     can: {
       github: {
@@ -14789,7 +15385,6 @@ export const en = {
     rename: "Rename",
     renameTitle: "Rename {{name}}",
     renameHelp: "This is how people and agents tell this account apart.",
-    renamed: "Now called {{name}}.",
     outcome: {
       reconnected: "{{name}} reconnected.",
       sameAccount:
@@ -14805,7 +15400,6 @@ export const en = {
     disconnected: "{{name}} disconnected.",
     connectedToast: "{{name}} connected.",
     composio: {
-      via: "Through Composio",
       needsReconnect: "Needs reconnecting",
       off_one:
         "{{names}} and {{count}} more service connect through Composio. To turn them on, whoever runs this server sets `COMPOSIO_API_KEY` (see `SELF_HOSTING.md`).",
@@ -15712,6 +16306,7 @@ export const en = {
       request_folder_access: "Ask for a folder",
       create_artifact: "Create file in Drive",
       update_artifact: "Change file in Drive",
+      move_files: "Move files in Drive",
       read_artifact: "Read file in Drive",
       list_artifacts: "List Drive files",
       share_artifact: "Share file",
@@ -16020,7 +16615,7 @@ export const en = {
       refused: "The server didn't accept these headers. Check their values, or connect with an API key.",
     },
     nothingYet: "Nothing is available to agents until step 3.",
-    allCanUse: "Once connected, every agent can use it. You can adjust that later.",
+    allCanUse: "Every agent will be able to use it.",
     replace: "Replaces the current sign-in. Who uses it stays the same.",
     replaceUnchecked:
       "Sign in to the same account as before. We can't check which one it is, and who uses it stays the same.",
@@ -16728,12 +17323,15 @@ export const en = {
       checkAddress: "Check the address and try again.",
       privateNetwork:
         "This address is on a private network. Use a public address, or on a self-hosted server allow it with `OUTBOUND_ALLOW_CIDRS`.",
+      httpNotListed:
+        "Use an https:// address. A self-hosted server reaches http:// only on private hosts its operator lists in `OUTBOUND_ALLOW_HOSTS` or `OUTBOUND_ALLOW_CIDRS`.",
       tooLong: "That's too long. Shorten it and try again.",
       updateComputerApp: "The computer's app is too old for this. Update it and try again.",
       cliNotFetched: "This computer doesn't get that program by itself.",
       computerUpdatesItself: "The workspace's computer updates itself for this. Try again in a little while.",
       notInvited: "You're not invited to this event.",
       offHere: "This is turned off here.",
+      storageDown: "The file storage didn't answer. Try again in a moment.",
       notInConversation: "They aren't in this conversation.",
       accountStart: "The computer couldn't start the sign-in. Check that it's on and try again.",
       accountInUse: "That account already thinks for another agent.",
@@ -16891,6 +17489,16 @@ export const en = {
     teamProposal: {
       undoExpired:
         "It is more than a day since this team was created, so it can't be undone here. Archive its agents on their pages.",
+    },
+    /** The first agents a person's own AI proposed (ADR 0264). */
+    firstAgents: {
+      needsAdmin: "Creating agents in this workspace needs an admin. Ask one to create it for you.",
+      invalid: "This answer isn't in the format we asked for. Copy the request again and paste your AI's whole answer.",
+      picking: "This agent is already being created. Wait a moment.",
+      rateLimited: "Too many tries for now. Try again in a little while.",
+      /** Another first agent is already kept and this request doesn't take its place (ADR 0264 addendum). */
+      kept: "Your first agent is already made, so this one wasn't created.",
+      failed: "The agent wasn't created. Try again.",
     },
     /** Undo on a change an agent applied (ADR 0219). */
     proposal: {
@@ -17102,6 +17710,8 @@ export const en = {
       shareOwnerOnly:
         "Only the person who connected this computer can let agents use its internet. You can turn it off.",
       shareConnectedOnly: "Only a computer someone connected can share its internet with the agents.",
+      /** "Use only this computer's internet" asked while the computer doesn't lend it (ADR 0237). */
+      shareOff: "Turn on “Agents use this computer's internet” first, then choose to use only its internet.",
       tasksOwnerOnly: "Only the person who connected this computer can change how many tasks it runs at once.",
       tasksCloud: "The Cloud sizes this computer's room for tasks itself.",
       notHome: "Agents live on the workspace computer and use this one when they name it.",
@@ -17118,13 +17728,21 @@ export const en = {
       targetPaused: "That computer is paused. Choose another one.",
       pausePast: "Choose a time in the future.",
       notOwner: "Only whoever connected this computer turns its tools on. Ask them.",
+      ownMcpUnknown: "That MCP server is no longer on the computer. Reload the page to see the ones it has now.",
+      ownMcpVaultKey:
+        "That Vault key isn't shared with this agent anymore. Share it in Settings, Vault, then pick it again.",
       askSelf: "It's your computer: turn it on with the button.",
       /** "Pedir a um admin" from someone who may do it themselves. */
       adminAskSelf: "You can do this here yourself.",
+      proxyInvalid: "Use a proxy address like socks5://user:password@host:1080 or http://host:3128.",
+      proxyForbidden: "Only whoever connected this computer, or an admin, sets its proxy.",
+      proxySourceGone: "The message with the proxy's address is gone. Send it again.",
       accountMethodUnsupported:
         "This computer can't connect Claude this way yet. Update the agentes.chat program on it, or use an API key.",
       windowsOneGemini:
         "On Windows, a computer uses one Gemini account at a time. Remove the other Gemini account from this computer to sign in with this one.",
+      /** "Use x" after signing in again came back as x, but the computer no longer has x signed in there. */
+      signedInAsGone: "{{email}} isn't signed in on that computer anymore. Sign in again.",
       brainUnavailable: "This AI isn't set up on {{computer}} yet. Set it up there, or choose another one.",
       offline: "{{name}} is offline right now. Try again once it's back.",
       paused: "{{name}} is paused: nothing new starts on it until it's resumed.",
@@ -17160,9 +17778,12 @@ export const en = {
       noPendingUpdate: "No update of this skill is waiting.",
       pickedTwice: "Two of the skills picked are named {{name}}. Pick only one of them.",
       draftUnavailable: "No AI model can write the skill right now. Try again in a moment.",
+      /** `skill.draft_no_ai`: no API key and no plan online in the workspace to write it with. */
+      draftNoAi: "The workspace has no AI to write the skill yet. Connect a plan or an API key.",
       draftFailed: "The skill couldn't be written. Try again.",
       draftEmpty: "Say how the work is done.",
       changeEmpty: "Say what to change.",
+      changedMeanwhile: "This skill changed meanwhile. See what changed under Changes and try again.",
       secret: "This looks like a password or a key, and it can't go in a skill.",
       permissions: "A skill can't change permissions or approvals.",
     },
@@ -17176,9 +17797,8 @@ export const en = {
     rightHand: {
       permanent:
         "The right hand is part of the workspace and stays out of channels. An @mention reaches it in any of them.",
-      /** `agent.right_hand_computer`: choosing a computer for the right hand, which always uses the workspace's own (ADR 0175). */
-      computer:
-        "The right hand always uses the workspace's own computer, so another can't be chosen for it. Create an agent to work on this one.",
+      /** `agent.right_hand_computer`: choosing the right hand's computer for everyone, where each person picks their own place (ADR 0175). */
+      computer: "Each person picks where their own right hand works, under Computer on its page.",
       /** `action_card.update_app`: a card this app shows without saying all it changes. */
       updateApp: "This app is too old to apply this card. Update it, or make the change in Settings.",
       /** `action_card.nobody_new`: an invite card whose addresses all belong to members or hold an invitation. */
@@ -17266,6 +17886,34 @@ export const en = {
       filesPending: "Too many files are waiting to be sent. Send or remove some, then try again.",
     },
   },
+  /** A proxy for agents (ADR 0262): the workspace's (Settings › Computers) or one computer's (its page). */
+  agentProxy: {
+    title: "Proxy for agents",
+    /** `proxy`: `socks5://host:1080`, never its user or password. */
+    uses: "Agents go out through {{proxy}}",
+    usesWorkspace: "Agents go out through the workspace's proxy, {{proxy}}",
+    none: "No proxy: agents go out through a person's lent internet when there is one, else the usual way.",
+    noneWorkspace: "No proxy for every computer. A computer can also have its own, on its page.",
+    withSignIn: "with a user and password",
+    order:
+      "The order: this computer's proxy, else the workspace's, then a person's lent internet, then the usual way. While a proxy is set, agents' browsers and websites go through it alone: if it's down, those sites fail until it's back or removed.",
+    address: "Proxy address",
+    /** The address field's example: only its user and password words are translated. */
+    example: "socks5://user:password@host:1080",
+    replace: "New proxy address",
+    addressHint:
+      "HTTP, HTTPS or SOCKS5, with the user and password in it if it needs them. Kept encrypted: only its host and port show again.",
+    save: "Save",
+    test: "Test",
+    remove: "Remove",
+    exit: "Agents come out at {{ip}}",
+    exitIn: "Agents come out at {{ip}}, in {{country}}",
+    failed: {
+      unreachable: "The proxy couldn't be reached. Check its host and port.",
+      auth: "The proxy refused the user or password.",
+      refused: "The proxy answered but didn't reach the test site.",
+    },
+  },
   machines: {
     /** Why a computer can't run the agent browser or desktop use yet, by the runner's code; a command may follow. */
     reasons: {
@@ -17293,6 +17941,8 @@ export const en = {
       /** The workspace's computer opens websites through a person's computer's internet (ADR 0237). */
       via: "Agents use the internet of {{name}}",
       viaHint: "Websites see that computer’s location. Its owner can turn it off on its page.",
+      /** Its agents use only a person's computer's internet, and that computer is offline (ADR 0237). */
+      offline: "Agents have no internet: {{name}} is offline",
     },
     /**
      * What we do to the workspace's own computer (ADR 0257), said instead of "offline": a move, a restart, an update,
@@ -17412,7 +18062,6 @@ export const en = {
     actions: "{{name}} actions",
     rename: "Rename",
     renameTitle: "Rename computer",
-    renamed: "It's now called {{name}}.",
     remove: "Remove",
     removeTitle: "Remove “{{name}}”?",
     removeText: "The computer is disconnected at once and loses access. Agents that use it need another computer.",
@@ -17439,16 +18088,16 @@ export const en = {
       folders: "This {{device}}'s folders",
       // `{{device}}` in these strings, inside the desktop app (lib/desktop.ts).
       device: { mac: "Mac", windows: "PC", linux: "computer" },
-      grantHere: "It's this {{device}}: allow folders in the app's Preferences.",
-      openFolders: "Open Folders",
-      openServers: "Open Servers",
+      grantHere: "It's this {{device}}: allow folders in This {{device}} settings, under Folders and tools.",
+      openFolders: "Open Folders and tools",
+      openServers: "Open Server on this {{device}}",
       openTools: "Open Tools",
       reconnect: "Reconnect",
       reconnecting: "Reconnecting this {{device}}…",
       seeRequest: "See in the app",
       offline: "This {{device}} is offline right now.",
       outageTitle: "This {{device}} lost its connection {{ago}}",
-      toolsOff: "Off on this {{device}}. Turn it on in the app's Preferences, under Tools.",
+      toolsOff: "Off on this {{device}}. Turn it on in This {{device}} settings, under Folders and tools.",
       noReport: "This {{device}} hasn't reported what it allows yet. Update the app.",
       update: "Update the app",
     },
@@ -17574,7 +18223,8 @@ export const en = {
         "Agents stop using {{tool}} on this computer. To turn it back on: on the computer itself, or here by whoever connected it.",
       disabled: "{{tool}} turned off.",
       grantTitle: "To allow more",
-      grantText: "Allowing happens on the computer itself: open the agentes.chat app there (Preferences → Folders).",
+      grantText:
+        "Allowing happens on the computer itself: open the agentes.chat app there (Settings\u00a0›\u00a0This {{device}}\u00a0›\u00a0Folders and tools).",
       grantTextTerminal: "Allowing happens on the computer itself, in its Terminal:",
       grantTextAdmin: "Allowing happens on the computer itself, in its Terminal, as its administrator:",
       grantTerminal: "No app? In the computer's terminal:",
@@ -17644,7 +18294,6 @@ export const en = {
     rename: "Rename",
     renameName: "Rename {{name}}",
     renameTitle: "Rename the device",
-    renamed: "Renamed to {{name}}.",
     name: "Name",
     nameHelp: "How people and agents see it.",
     remove: "Remove",
@@ -17720,10 +18369,14 @@ export const en = {
     /** A person's computer lends its internet to the workspace's own computer (ADR 0237). */
     shareInternet: "Agents use this computer's internet",
     shareInternetHint:
-      "The agents' connections go out through this computer's internet, so sites and servers see your location: websites, git, SSH, databases and other TCP connections. Never anything on your own network, nor email on port 25. Name lookups, calls and other UDP traffic use the usual connection, and so does everything while this computer is offline.",
+      "The agents' connections go out through this computer's internet, so sites and servers see your location: websites, git, SSH, databases and other TCP connections. Never anything on your own network, nor email on port 25. The agents' AI, name lookups, calls and other UDP traffic use the usual connection, and so does everything while this computer is offline.",
     /** The same on a self-hosted server, where agents reach it through proxy settings (ADR 0237). */
     shareInternetHintProxy:
-      "The agents' browsers and the programs that follow proxy settings (git over HTTPS, curl, most command-line tools) go out through this computer's internet, so sites see your location. SSH, database clients and other programs that ignore proxy settings use the usual connection, and so do name lookups and UDP traffic. Never anything on your own network, nor email on port 25. While this computer is offline, everything uses the usual connection.",
+      "The agents' browsers and the programs that follow proxy settings (git over HTTPS, curl, most command-line tools) go out through this computer's internet, so sites see your location. SSH, database clients and other programs that ignore proxy settings use the usual connection, and so do the agents' AI, name lookups and UDP traffic. Never anything on your own network, nor email on port 25. While this computer is offline, everything uses the usual connection.",
+    /** Nested under `shareInternet` while it is on (ADR 0237, amendment 2026-11-27 c). */
+    shareInternetOnly: "Use only this computer's internet",
+    shareInternetOnlyHint:
+      "Agents use only this computer's internet, their AI included, and never the usual connection. While it's offline, they have no internet until it's back.",
     shareInternetInUse: "In use now",
     shareInternetOther: "Agents use {{name}} now",
     shareInternetPick: "Use this one",
@@ -17804,6 +18457,8 @@ export const en = {
       offlineStopped: "agentes.chat stopped at {{time}}",
       /** The connection dropped. */
       offlineDropped: "connection dropped at {{time}}",
+      /** It was connected to another workspace, never named. */
+      offlineElsewhere: "connected to another workspace",
     },
     line: {
       ready: "Agents can use it now.",
@@ -17813,11 +18468,11 @@ export const en = {
       tasksChange: "Tasks at once here: {{max}}. Change it below.",
       tasksOwner: "Tasks at once here: {{max}}. The person who connected it can change that.",
       tasksUpdate: "Tasks at once here: {{max}}. Update its app to change that from here.",
-      /** Under a busy computer's pill where tasks start on room and none fits now: why, and when the next starts. */
+      /** Under a busy computer's pill where tasks start on room and none fits now: why, and when another can. */
       tasksNoMemory:
-        "No room for another task right now: {{gb, number}} GB of memory free. The next one starts when one ends.",
-      tasksNoCpu:
-        "No room for another task right now: the processor is nearly full. The next one starts when it calms down.",
+        "No room for another task right now: {{gb, number}} GB of memory free. Another can start once a running task ends or is canceled.",
+      /** Only a note: a busy processor never holds a task. */
+      tasksNoCpu: "The processor is busy right now, so tasks may run slower.",
       tasksPushing: "Pushing harder: {{gb, number}} GB of memory free. Your own apps may slow down.",
       offline: "Agents wait for it to come back.",
       offlineSeen: "Last seen {{time}}. Agents wait for it to come back.",
@@ -17830,12 +18485,16 @@ export const en = {
       /** agentes.chat installed from the Terminal (no app) stopped there. */
       offlineStoppedCli: "agentes.chat stopped on this computer at {{time}}. Start it again there.",
       offlineDropped: "The connection dropped at {{time}}. It reconnects by itself.",
+      /** It was connected to another workspace, never named. */
+      offlineElsewhere: "Connected to another workspace. Agents wait for it to come back.",
     },
     /** Under an offline computer installed from the Terminal, collapsed: the command that tells why. */
     technical: {
       title: "Technical details",
       doctor: "To see why, run this on it:",
     },
+    /** Above the command that connects a computer that left for another workspace here again. */
+    bringBack: "To bring it back, run this on it and confirm the code:",
     /** Why a device isn't ready, by the code its computer reports. */
     reason: {
       locked: "The phone is locked",
@@ -18469,7 +19128,6 @@ export const en = {
       moved: "I switched computers",
     },
     sidebar: {
-      waiting: "waiting",
       tip: "Waiting for {{name}}",
     },
     titleCloud: "{{name}} stopped answering {{ago}}",
@@ -18480,6 +19138,8 @@ export const en = {
     lead: "Check that the code is the same one shown on the computer.",
     code: "Code",
     warning: "Only confirm if you just opened this on your computer.",
+    /** The computer is connected to another workspace now (never named): one runner connection serves one workspace. */
+    movesAway: "This computer is connected to another workspace. Connecting it here takes it from there.",
     asked: "Asked {{when}}",
     near: "Near {{place}}",
     org: "Workspace",
@@ -19108,6 +19768,19 @@ export const en = {
   settings: {
     notOpen: "Your role in this workspace doesn't open {{section}}. Whoever manages roles can open it for you.",
     nav: "Settings sections",
+    // In the desktop app: this computer's own settings, opened in the app (ADR 0265 §2).
+    thisDevice: {
+      title: "This {{device}}",
+      section: {
+        overview: "Overview",
+        folders: "Folders and tools",
+        server: "Server on this {{device}}",
+        activity: "Activity",
+        app: "App settings",
+      },
+      needs_one: "{{count}} thing needs you",
+      needs_other: "{{count}} things need you",
+    },
     group: {
       org: "Workspace",
     },
@@ -19255,6 +19928,16 @@ export const en = {
         textMd: "Default",
         textLg: "Large",
         textXl: "Larger",
+        /** The sidebar's list of people and agents (the chat settings). */
+        list: "Conversation list",
+        listHelp: "How people and agents show in the sidebar: with the last message under the name, or on one line",
+        list_detailed: "Detailed",
+        list_compact: "Compact",
+        /** Where the sidebar lists agents (the chat settings): with the people, or apart, by department. */
+        agents: "Agents in the list",
+        agentsHelp: "With the people in Direct messages, or apart: an Agents section and a section per department",
+        agents_dms: "With people",
+        agents_sections: "Apart",
         sample: {
           ask: "How many are left?",
           answer: "14 left. Shall I tell them?",
@@ -19369,7 +20052,8 @@ export const en = {
       label: "Send anonymous usage statistics to agentes.chat",
       help: "Counts such as people, agents, machine sizes, AI tokens used, how much data the agents' browsers send and receive, and how fast the apps open and run. Never messages, files, names or sites.",
       envOff: "Turned off in this server's settings (TELEMETRY=off).",
-      envOffDesktop: "Turned off in the agentes.chat app on this server's computer (Preferences\u00a0›\u00a0Servers).",
+      envOffDesktop:
+        "Turned off in the agentes.chat app on this server's computer (Settings\u00a0›\u00a0Server on this {{device}}).",
       envOffHere: "Turned off in the agentes.chat app on this computer.",
       see: "See what is sent",
       dialogTitle: "What is sent",
@@ -19833,6 +20517,15 @@ export const en = {
       failed: "didn't finish",
       stopped: "stopped",
       step: "step {{current}} of {{total}}",
+      /** Two or more hand-offs of one reply that failed for one reason: one line. */
+      failedGroup_one: "{{count}} agent didn't finish",
+      failedGroup_other: "{{count}} agents didn't finish",
+      failedGroupWhy_one: "{{count}} agent didn't finish: {{why}}",
+      failedGroupWhy_other: "{{count}} agents didn't finish: {{why}}",
+      /** Why one didn't finish (`run.no_ai`), mid-sentence. */
+      noAi: "no AI available",
+      /** Folds that line's agents away again. */
+      hide: "Hide",
     },
     duration: {
       minutes_one: "{{count}} min",
@@ -20541,6 +21234,9 @@ export const en = {
       /** The computer is online, but Claude's sign-in for all agents can't run there (its switch off, its self-check failing). */
       brain_unavailable_shared_login:
         "My computer can't run Claude's sign-in for all agents right now. I'll answer once it can. If it keeps failing, connect Claude again in AI accounts.",
+      /** Its agents use only a person's computer's internet, and that computer is offline (ADR 0237). */
+      brain_unavailable_lent_offline:
+        "I have no internet right now: {{computer}} is offline, and this workspace's agents use only its internet. I'll answer when it's back, or once “Use only this computer's internet” is off on its page.",
       provider_unavailable: "My AI provider isn't answering right now. I'll answer as soon as it's back.",
       provider_wait_rate_limit:
         "{{provider}} is limiting requests on this key right now. I'll answer as soon as it lets me.",
@@ -20555,13 +21251,18 @@ export const en = {
       provider_back: "My AI is back.",
       confidential_removed: "Removed: confidential text is kept for {{days}} days.",
       brain_queued: "Still in line. I'll answer as soon as my turn comes.",
-      brain_interrupted: "{{brain}} stopped before finishing. Already done, not repeated: {{tools}}.",
+      brain_interrupted: "{{brain}} stopped before finishing. Ask again to continue.",
+      brain_interrupted_timeout:
+        "{{brain}} ran past its time limit and stopped before finishing. Ask again to continue.",
+      brain_interrupted_computer: "The computer stopped {{brain}} before it finished. Ask again to continue.",
       plan_limit_cut: "I stopped at the {{plan}} plan's limit. I'll pick up where I left off {{when}}, when it resets.",
       plan_limit_cut_unknown:
         "I stopped at the {{plan}} plan's limit. I'll pick up where I left off as soon as it resets.",
       plan_limit_wait:
         "The {{plan}} plan hit its limit. I'll answer {{when}}, when it resets. If it's freed sooner on {{plan}}, I'll notice and answer right away.",
       plan_limit_wait_unknown: "The {{plan}} plan hit its limit. I'll answer as soon as it resets.",
+      /** The same, for a plan whose usage isn't read here (Gemini): nothing sees it freed before the reset. */
+      plan_limit_wait_reset: "The {{plan}} plan hit its limit. I'll answer {{when}}, when it resets.",
       /** The run went on with the next account of the order at its plan's limit (ADR 0041 §6). */
       plan_account_moved: "The {{from}} account hit its limit. I'm going on with the {{to}} account.",
       /** The same, for long work at the pause line (99%) of its account. */
@@ -20641,6 +21342,7 @@ export const en = {
       redacted: "[removed: it looked like a sign-in or a key]",
       action_connect_ai: "Connect an AI",
       action_connect_app: "Connect {{name}}",
+      action_proxy: "Use the proxy {{name}}",
       action_add_mcp: "Add an MCP server",
       action_invite_people: "Invite people",
       action_install_skill: "Install a skill",
@@ -20649,6 +21351,9 @@ export const en = {
       /** The right hand's greeting to someone who just joined the workspace, the first message of their DM with it. */
       welcome_member:
         "You just joined {{org}}. **What do you look after here?** Tell me and I set up your first agent with you.",
+      /** That greeting for someone who already picked their first agent on their own onboarding: nothing to build. */
+      welcome_member_agent:
+        "You just joined {{org}}, and your first agent is already on the team. Whenever you need me, just call.",
       action_open_page: "Open a screen",
       action_voice_setup: "Turn on voice messages",
       calendar_proposal: "Event proposal: {{title}}",
@@ -20745,6 +21450,18 @@ export const en = {
       label: "Remember",
       description: "Saves what it learned: a correction, a preference, a fact.",
     },
+    notebook_read: {
+      label: "Read notebook",
+      description: "Reads its notebook as it is now.",
+    },
+    product_help: {
+      label: "Read the help pages",
+      description: "Looks up how agentes.chat works in its help pages, to answer questions about the app.",
+    },
+    notebook_write: {
+      label: "Write notebook",
+      description: "Keeps its notebook current: what it is working on and what comes next.",
+    },
     save_how_to: {
       label: "Save how-to",
       description: "Saves how it did something that took figuring out, to reuse next time.",
@@ -20782,6 +21499,10 @@ export const en = {
     update_artifact: {
       label: "Update file",
       description: "Saves a new version of a file.",
+    },
+    move_files: {
+      label: "Move files",
+      description: "Puts Drive files in a folder, without posting them.",
     },
     read_spreadsheet: {
       label: "Read spreadsheet",
@@ -20973,6 +21694,10 @@ export const en = {
     offer_open_page: {
       label: "Offer to open a screen",
       description: "Posts a card whose button opens a screen of the app, such as billing, roles or an agent's page.",
+    },
+    offer_proxy: {
+      label: "Offer to use a proxy",
+      description: "Posts a card that saves a proxy a person typed, for the workspace's agents or one computer's.",
     },
     offer_voice_setup: {
       label: "Offer to turn on voice messages",
@@ -21224,7 +21949,8 @@ export const en = {
     machine: {
       ready: "Ready",
       off: "Off",
-      offHelp: "Whoever connected the computer turns it on here or in the agentes.chat app on it: Preferences → Tools.",
+      offHelp:
+        "Whoever connected the computer turns it on here or in the agentes.chat app on it: Settings\u00a0›\u00a0This {{device}}\u00a0›\u00a0Folders and tools.",
       needsCommand: "Needs a command",
       notReady: "Not ready yet",
       turnOff: "Turn off",
@@ -21249,7 +21975,6 @@ export const en = {
     },
     card: {
       group: "{{name}}'s request for help in the browser",
-      left: "{{time}} left",
       where: "In {{name}}'s browser",
       open: "Open",
       openHint: "Opens {{name}}'s page live. Whoever opens it first does what was asked and presses Done.",
@@ -21405,6 +22130,7 @@ export const en = {
       pasteBlocked: "Your browser didn't let the page read what you copied. Use {{keys}} on the page.",
       inputLost: "That didn't reach the page, so nothing was clicked or typed. Try again.",
       noField: "No field is selected on the page, so that wasn't typed. Select the field and type again.",
+      nothingSelected: "Nothing is selected on the page. Select the text, then copy it.",
       goLabel: "Site address",
       goPlaceholder: "Type an address, like example.com",
       go: "Open",
@@ -21417,6 +22143,13 @@ export const en = {
       backPlaceholder: "Optional: anything {{name}} should know?",
       /** Handing back: opens the optional note. */
       addNote: "Leave a note",
+      /** In control of an agent's request: where a code or a password goes (not the note, not the chat). */
+      typeHint: "Codes and passwords go right into the page's field.",
+      /** A hand-back note shaped like a code or a password: it isn't sent until the person chooses. */
+      noteSecret: "This looks like a code or a password. A note doesn't go into the field: type it right there.",
+      /** Types the note into the page's focused field instead of sending it. */
+      typeInPage: "Type it in the page",
+      sendAnyway: "Send anyway",
     },
     now: {
       ready: "Ready on {{computer}}",
@@ -21749,7 +22482,7 @@ export const en = {
   /** The referral service (ADR 0192): this server knows nothing of the program, only the way there. */
   referrals: {
     /** In the person's own menu, under Settings. */
-    open: "Refer and earn",
+    open: "Affiliates",
     failed: "Couldn't open it now. Try again in a moment.",
   },
   /** A workspace's limits, set by the billing service (ADR 0079): people and files. */
@@ -22146,8 +22879,8 @@ export const en = {
       offline: "Offline since {{time}}",
     },
     ask: {
-      banner: "{{name}} needs you: “{{ask}}” · {{time}}",
-      bannerOther: "{{name}} asked {{person}}: “{{ask}}” · {{time}}",
+      banner: "{{name}} needs you: “{{ask}}”",
+      bannerOther: "{{name}} asked {{person}}: “{{ask}}”",
     },
     state: {
       opening: "Opening {{name}}'s computer…",
@@ -23430,28 +24163,174 @@ export const en = {
       talk: "Talk to {{name}}",
     },
   },
-  /** Right after the onboarding (ADR 0160): the beta notice, then Connect an AI with the team beside it. */
+  /** Right after the onboarding (ADR 0160): the welcome wizard, then Connect an AI with the team beside it. */
   arrival: {
-    beta: {
-      /** Drawn large over the sky: the word itself, in capitals. */
-      word: "BETA",
-      title: "You're early. We're glad.",
-      text: "agentes.chat is in beta: you can already do real work with it, and we're still polishing.",
-      weekly: {
-        title: "It gets better every week",
-        text: "New things and fixes come out all the time.",
+    /**
+     * The welcome wizard (ADR 0160, addendum of 2026-11-26): seven short steps, each under a moving picture drawn with
+     * the app's own pieces. The pictures are decorative: their sample words (a list of tasks, a chat, notes) are
+     * never the person's data, and each step's title and text say it in words. A team's sample words are work any
+     * business has (a customer to answer, a report, its prices), never one trade's. `*Personal` keys are a personal
+     * workspace's (ADR 0159).
+     */
+    welcome: {
+      /** For screen readers, where the dots show it. */
+      stepOf: "Step {{n}} of {{total}}",
+      next: "Next",
+      /** The last step's button: the wizard closes on the workspace. */
+      start: "Get started",
+      hello: {
+        /** `{{org}}`: the workspace's name. `{{first}}`: the person's first name; `titleNoName` when it isn't known. */
+        title: "Welcome to {{org}}, {{first}}",
+        titleNoName: "Welcome to {{org}}",
+        titlePersonal: "Welcome, {{first}}",
+        titleNoNamePersonal: "Welcome",
+        text: "Here you and the agents work together, by day and by night. In a minute, the essentials.",
+        textPersonal: "Here you and your agents work together, by day and by night. In a minute, the essentials.",
+        /** The right hand's line, in a bubble over it, as the team rises. `{{name}}`: its name. */
+        say: "Hi, {{first}}. I'm {{name}}, HR for the agents.",
+        sayNoName: "Hi, I'm {{name}}, HR for the agents.",
       },
-      fails: {
-        title: "Sometimes something fails",
-        text: "If it gets stuck or looks odd, the problem is ours, not yours.",
+      computer: {
+        title: "Every agent has its own computer",
+        text: "On it, they open sites, use apps and run code, on their own. Whenever you like, you watch live or take control.",
+        /**
+         * The picture: the agent's tasks on its screen, its cursor finding the late one. Sample words. The screen's
+         * title is the agent's role; `tab` when it has none.
+         */
+        tab: "Tasks",
+        /** Each task, when it was due and how it stands: short, as the columns are narrow. */
+        rows: {
+          a: { name: "Reply to a customer", when: "Yesterday", state: "Late" },
+          b: { name: "Weekly report", when: "Today", state: "To do" },
+          c: { name: "Update the prices", when: "9:00 AM", state: "Done" },
+        },
+        /** The agent's line beside its screen. */
+        say: "One reply is late. The draft is ready for your OK.",
+        tabPersonal: "This month's bills",
+        rowsPersonal: {
+          a: { name: "Power", amount: "$89", state: "Due today" },
+          b: { name: "Phone", amount: "$45", state: "In 5 days" },
+          c: { name: "Rent", amount: "$1,400", state: "Paid" },
+        },
+        sayPersonal: "The power bill is due today. The payment is ready for your OK.",
       },
-      /** Only where the feedback form exists. */
-      feedback: {
-        title: "Your feedback decides what comes next",
-        text: "Tell us what was missing or got in your way. We read everything.",
+      channels: {
+        title: "Every subject in its channel",
+        titlePersonal: "Every subject in its conversation",
+        text: "Write as you would to someone on the team. Whoever knows the subject answers, person or agent. To talk to an agent, just call it by name.",
+        textPersonal:
+          "Write as you would to someone you trust. Each agent takes care of its subject, and to talk to one, just call it by name.",
+        /** The picture's list, the second one open: channel names (no #), or a personal workspace's subjects. */
+        list: { a: "sales", b: "support", c: "finance", d: "projects" },
+        listPersonal: { a: "Home", b: "Bills", c: "Trips", d: "Health" },
+        /** The person's question in the picture, then the agent's answer. Sample words. */
+        ask: "Did anyone get back to yesterday's customer?",
+        answer: "I replied this morning at 9:10 and noted the request in the wiki.",
+        askPersonal: "Did the power bill get paid?",
+        answerPersonal: "Yesterday at 2:20 PM. I saved the receipt.",
       },
-      /** "Send feedback" is the row at the bottom of the sidebar (`feedback.open`): the same words. */
-      where: "To write to us, use Send feedback, at the bottom of the sidebar.",
+      wiki: {
+        title: "The wiki is {{org}}'s documentation",
+        titlePersonal: "The wiki keeps what matters",
+        text: "The company's shared documentation: processes, prices, how to talk to customers. The agents read it before they answer and write to it when they learn something new.",
+        textPersonal:
+          "Your notes in one place: bills, documents, how you like things done. Your agents read them before they answer and write when they learn something new.",
+        /** The picture's pages: one being written in front, two behind it. Sample titles. */
+        pages: { left: "Prices", right: "What {{org}} does", front: "Customer service" },
+        pagesPersonal: { left: "Documents", right: "About me", front: "Household bills" },
+      },
+      memory: {
+        title: "They remember what matters",
+        text: "With every conversation, they keep preferences, decisions and who takes care of what. You review what becomes memory.",
+        /** What the agent learned, drifting in to it. `{{first}}`: the person's first name. Sample notes. */
+        notes: {
+          a: "{{org}} closes at 6 PM",
+          b: "{{first}} likes short summaries",
+          c: "Reminders on weekdays only",
+          d: "Team meeting on Mondays",
+        },
+        notesPersonal: {
+          a: "Workout at 6 PM, three times a week",
+          b: "{{first}} likes short summaries",
+          c: "Reminders on weekdays only",
+          d: "Rent is due on the 10th",
+        },
+        /** Note `b` when the person's name isn't known. */
+        likes: "Likes short summaries",
+      },
+      routines: {
+        title: "Work that happens on its own",
+        text: "Routines run at the time you ask, like “every day at 9”. And anything serious, like sending, paying or deleting, waits for your OK.",
+        /** The picture: a routine's card as the clock turns 9:00, then an action waiting for the person. */
+        routine: "Daily summary",
+        routineText: "5 new messages, 1 reply is late",
+        ask: "Send the reply to the customer?",
+        routinePersonal: "Your day",
+        routineTextPersonal: "3 emails need a reply, 1 bill is due today",
+        askPersonal: "Pay the $89 power bill?",
+        /** `{{name}}`: the agent asking. */
+        asks: "{{name}} asks for your OK",
+        refuse: "Decline",
+        approve: "Approve",
+      },
+      ready: {
+        title: "All set to begin",
+        /** Drawn large over the sky: the word itself, in capitals. */
+        word: "BETA",
+        /** How many rows of the list below are still open. */
+        left_one: "Just one thing left.",
+        left_other: "{{count}} things left.",
+        /** The same list stays on the right hand's card, in the person's conversation with it. `{{name}}`: its name. */
+        later:
+          "If you leave it for later, this list stays in your conversation with {{name}}, for you to finish whenever you like.",
+        none: "Everything is in place. Now just talk to the team.",
+        nonePersonal: "Everything is in place. Now just talk to your agents.",
+        /** Someone who doesn't own the workspace, their own first agent with no AI yet. `{{name}}`: the agent's name. */
+        noAi: "{{name}} has no AI to think with yet. Connect one so its first delivery can start.",
+        /** The beta line under the list: `beta` in bold, then the rest. */
+        beta: "We're in beta.",
+        betaText: "It gets better every week, and if something fails, the problem is ours.",
+        /** `{{where}}`: the sidebar row's own words (`feedback.open`). Only where the server takes feedback. */
+        feedback: "Tell us what's missing in {{where}}, at the bottom of the sidebar.",
+        /** The first agent's first delivery, the list's first row (`useFirstDelivery`). */
+        delivery: {
+          done: "{{name}}'s first delivery is ready",
+          working: "{{name}} is still working",
+          workingLine: "He says so in this conversation when he's done.",
+          workingLine_female: "She says so in this conversation when she's done.",
+          see: "See the delivery",
+          open: "Go to the conversation",
+        },
+        /** The list's rows: done, or still to do with their button. */
+        rows: {
+          /** `{{plan}}`: the plan's name, as the billing service writes it ("Team"). */
+          plan: "{{plan}} plan active",
+          planAny: "Plan active",
+          planTodo: "Turn the team on",
+          planTodoPersonal: "Turn your agents on",
+          planAction: "See plans",
+          /** `{{label}}`: what the team thinks with ("Claude"). */
+          ai: "{{label}} connected",
+          aiAny: "An AI is connected",
+          aiTodo: "Connect an AI",
+          aiAction: "Connect",
+          people_one: "{{count}} person on the team",
+          people_other: "{{count}} people on the team",
+          /** Invited, not in yet. */
+          invited_one: "{{count}} person invited",
+          invited_other: "{{count}} people invited",
+          peopleNone: "Just you for now",
+          peopleTodo: "Invite the people you work with",
+          peopleAction: "Invite",
+          /** `{{apps}}`: the apps connected, joined as the language lists names ("Gmail and Drive"). */
+          apps_one: "{{apps}} connected",
+          apps_other: "{{apps}} connected",
+          appsNone: "No apps for now",
+          appsTodo: "Connect your work apps",
+          appsTodoPersonal: "Connect your apps",
+          appsAction: "Choose",
+        },
+      },
     },
     /** Over the sky where the workspace's agents stand: asleep at night, then awake by day. */
     stage: {
@@ -23465,9 +24344,7 @@ export const en = {
       text: "Use a subscription you already have. Nothing changes in your plan.",
       others: "Another plan",
       free: "Start free",
-      freeText: "With OpenCode's free models",
-      /** A short label at the end of the free option's card. */
-      noPlan: "No subscription",
+      freeText: "No subscription, with OpenCode's free models",
       without: "Without an AI, agents don't answer.",
       later: "Not now",
     },
@@ -23669,7 +24546,6 @@ export const en = {
         moveUp: "Move up",
         moveDown: "Move down",
         delete: "Delete slide",
-        deleted: "Slide deleted",
       },
       stage: {
         /** What a screen reader calls the stage (`aria-roledescription`). */

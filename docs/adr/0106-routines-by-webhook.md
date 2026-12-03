@@ -52,3 +52,7 @@ A service that posts one call per event of a conversation (a chat inbox sending 
 4. **No guessing.** A path is never picked from the calls by itself: one event type may carry `conversation.id` and another only `contact.id`, and guessing would split one conversation into two lines answering at once. Its managers set it on the routine's page (web and phone, under the methods), and agents through `create_routine`/`update_routine` (`trigger.group_by`, `""` to clear), told to set it only from what the calls really carry. Undo restores it with the methods.
 
 Consequences: a routine that groups its calls can run up to 3 runs at once within the agent's budget and the computer's own queue. Calls retried after a failure may reach the agent twice; the model is told so. A routine whose bodies are large now gets more runs of 20 calls instead of fewer runs that dropped most of them.
+
+## Addendum: a call's run acts for nobody (2026-12-02)
+
+Anyone holding the address writes what a call's run reads, and the address is a bearer secret. So such a run, and one its report or work woke, acts for nobody (`fedByWebhook`): not the creator's mailboxes, Vault items, memory or rules, and the web asks a person first unless its agent never asks. It still posts where the creator can and asks them for approvals. The routine's page says so under Webhook. Details in ADR 0144 and ADR 0137 §13, addenda of this date.

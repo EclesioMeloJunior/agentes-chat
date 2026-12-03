@@ -412,6 +412,7 @@ const AgentDetail = z
     audience: AgentAudience,
     audienceMode: z.enum(["everyone", "people", "owner"]),
     canTalk: z.boolean(),
+    owns: z.boolean().openapi({ description: "Whether the current person answers for it (as on the agent)." }),
     canManage: z.boolean().openapi({ description: "Whether the current person manages it (as on the agent)." }),
     canEdit: z.boolean().openapi({ description: "Whether the current person edits how it works (as on the agent)." }),
     canManageRoutines: z.boolean().openapi({ description: "Whether the current person sets up its routines." }),
@@ -1245,9 +1246,6 @@ export function managementRoutes(deps: AppDeps) {
     .object({
       agentSort: z.enum(AGENT_SORTS).openapi({
         description: "How AGENTES orders each group: the workspace's order, your agents first, or working first.",
-      }),
-      showAllAgents: z.boolean().openapi({
-        description: "Who manages agents also lists the ones that don't talk to them (each says who it talks to).",
       }),
       pins: z
         .object({ agents: PinIds, channels: PinIds, people: PinIds })

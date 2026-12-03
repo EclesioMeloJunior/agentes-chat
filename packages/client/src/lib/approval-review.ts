@@ -1,6 +1,6 @@
 import type { Approval, RunStep } from "../api/types";
 import { approvalAction, approvalTraits } from "./approval-kind";
-import { approvalReadsOnly } from "./approval-words";
+import { approvalLetter, approvalReadsOnly } from "./approval-words";
 
 /**
  * A request as the review on the Approvals page reads it: where it acts, the text it will publish, what it does
@@ -94,4 +94,64 @@ export function stepsAround(
     before: steps.filter((s) => at(s) <= asked && !held(s)),
     after: [...steps.filter((s) => at(s) < (decided ?? 0) && held(s)), ...later],
   };
+}
+
+/**
+ * Where a request acts, for the line under its title: the repository ("acme/loja"), the channel ("#infra") or the
+ * path, without the number the title already says; null when its values don't say.
+ */
+export function approvalPlace(a: Pick<Approval, "params">): string | null {
+  const p = a.params ?? {};
+  const owner = str(p.owner) ?? str(p.org);
+  const repo = str(p.repo) ?? str(p.repository);
+  if (repo) return owner && !repo.includes("/") ? `${owner}/${repo}` : repo;
+  const channel = str(p.channel);
+  if (channel) return channel.startsWith("#") ? channel : `#${channel}`;
+  return str(p.path) ?? str(p.project) ?? null;
+}
+
+/** What the text a request writes is, for its label (`approval.change.*`). */
+export type ApprovalChangeKind = "description" | "comment" | "message" | "text";
+
+/**
+ * The text a request will write, shown before anyone decides (ADR 0273): a pull request's or an issue's new
+ * description, a comment, a message; an email and a letter show as themselves instead. Null when it writes no text.
+ */
+export function approvalChange(
+  a: Pick<Approval, "tool" | "params" | "email"> & Partial<Pick<Approval, "connector">>,
+): { kind: ApprovalChangeKind; key: string; text: string } | null {
+  if (a.email || approvalLetter(a)) return null;
+  const found = approvalText(a);
+  if (!found) return null;
+  const tool = a.tool.toLowerCase();
+  const key = found.key.toLowerCase();
+  const kind: ApprovalChangeKind = /comment|review/.test(tool)
+    ? "comment"
+    : /pull_request|issue/.test(tool) && (key === "body" || key === "description")
+      ? "description"
+      : /message|post|send|chat/.test(tool)
+        ? "message"
+        : "text";
+  return { kind, key: found.key, text: found.text };
+}
+
+/** The one warning a request carries, when it has one worth saying: production, leaving the company, no way back. */
+export type ApprovalWarning = "production" | "leaves" | "noUndo" | "revert" | "unsent";
+
+/**
+ * Its warning line (ADR 0273): what approving does that can't be taken back or reaches outside, from what the request
+ * says (`approvalTraits`), never guessed. A merge says it can be reverted; a request with nothing to warn of says
+ * nothing. `tone`: "warn" for what can't be taken back or goes to production.
+ */
+export function approvalWarning(
+  a: Pick<Approval, "tool" | "scope" | "params">,
+): { warning: ApprovalWarning; tone: "warn" | "quiet" } | null {
+  const traits = approvalTraits(a);
+  const action = approvalAction(a);
+  if (traits.includes("production")) return { warning: "production", tone: "warn" };
+  if (traits.includes("external")) return { warning: "leaves", tone: "warn" };
+  if (traits.includes("irreversible")) return { warning: "noUndo", tone: "warn" };
+  if (action === "merge") return { warning: "revert", tone: "quiet" };
+  if (traits.includes("unsent")) return { warning: "unsent", tone: "quiet" };
+  return null;
 }

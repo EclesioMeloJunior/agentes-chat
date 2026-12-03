@@ -30,6 +30,7 @@ import {
   applyNotificationEvent,
   applyReactions,
   applyReceiptEvent,
+  applyTalkAskEvent,
   applyTypingEvent,
   applyUnreadEvent,
   applyWorkspaceEvent,
@@ -104,6 +105,7 @@ import { newerBlockState } from "@agenteschat/client/lib/blocks";
 import { deviceWaitEventOf } from "@agenteschat/client/lib/devices";
 import { knownErrorText } from "@agenteschat/client/lib/errors";
 import { formatPercent } from "@agenteschat/client/lib/format";
+import { type CopySlot, nextCopy } from "@agenteschat/client/lib/next-copy";
 import { isReturnLine } from "@agenteschat/client/lib/notices";
 import { nextMonthIso, usageWhen } from "@agenteschat/client/lib/plan-usage";
 import { useSeat } from "@agenteschat/client/lib/seat-context";
@@ -504,6 +506,8 @@ export function RealtimeProvider({
         void qc.invalidateQueries({ queryKey: keys.overview(orgId) });
       }
       if (isAgentUnavailable(event)) streams.unavailable(event);
+      // "Pedir para falar": an ask of mine, or one I may decide, changed in that conversation.
+      applyTalkAskEvent(qc, orgId, event);
       // A change was applied, left out or put back, by someone else or by an agent's review (ADR 0137, ADR 0219): how
       // it ended on its card.
       if (event.type === "proposal.decided") {
@@ -512,6 +516,8 @@ export function RealtimeProvider({
       }
       // A proposal was made: Agent improvements and its cards.
       if (event.type === "proposal.created") void refreshProposals(qc, orgId);
+      // My own AI sent first agents (ADR 0264): the onboarding reads them at once (it also polls while it waits).
+      if (event.type === "first_agents.received") void qc.invalidateQueries({ queryKey: keys.firstAgents(orgId) });
       // A code session I'm in changed (ADR 0215): its worktree, name or pull request.
       applyCodeSessionEvent(qc, orgId, event);
       // Unread marks: a message where I am, and my reads and mutes from any device.
@@ -1054,12 +1060,19 @@ export function useTypingSender(channelId: string, threadId?: string) {
   };
 }
 
-/** A DM or a thread open on screen (`on`): the agent that answers there gets ready before anything is typed. */
-export function useOpenedConversation(channelId: string, threadId: string | undefined, on: boolean) {
+/** The composer focused, or an agent picked after `@`, in a channel or one of its threads (`sendIntent`). */
+export function useIntentSender(channelId: string, threadId?: string) {
+  const { connection } = useRealtime();
+  return (signal: "focus" | "mention", agentId?: string) =>
+    connection?.sendIntent(channelId, threadId, signal, agentId);
+}
+
+/** A conversation open on screen: the agent that answers there gets ready before anything is typed. */
+export function useOpenedConversation(channelId: string, threadId: string | undefined) {
   const { connection } = useRealtime();
   useEffect(() => {
-    if (on) connection?.sendOpen(channelId, threadId);
-  }, [connection, channelId, threadId, on]);
+    connection?.sendOpen(channelId, threadId);
+  }, [connection, channelId, threadId]);
 }
 
 export function useDismissRun() {
@@ -1105,6 +1118,8 @@ export function useBrowserLive(agentId: string, enabled = true, maxFps?: number)
   const { connection } = useRealtime();
   const [state, setState] = useState<BrowserLiveState>(EMPTY_LIVE);
   const liveRef = useRef<ReturnType<typeof createBrowserLiveConnection> | null>(null);
+  // Where the page's selection goes after the person's copy keys (`nextCopy`).
+  const copies = useRef<CopySlot["current"]>(null);
   // The rate when the watch starts; a change later goes through `setMaxFps`.
   const fps = useRef(maxFps);
   fps.current = maxFps;
@@ -1133,6 +1148,7 @@ export function useBrowserLive(agentId: string, enabled = true, maxFps?: number)
           endedBy: reason === "stopped" || s.endedBy?.reason !== "stopped" ? { reason, ...by } : s.endedBy,
         })),
       onError: (code) => setState((s) => ({ ...s, error: code, errors: s.errors + 1 })),
+      onCopied: (text) => copies.current?.(text),
     });
     liveRef.current = live;
     const off = connection.onBrowserFrame((frame) => live.handleMessage(frame));
@@ -1157,7 +1173,9 @@ export function useBrowserLive(agentId: string, enabled = true, maxFps?: number)
   }, [maxFps]);
   const sendInput = useCallback((events: BrowserInputEvent[]) => liveRef.current?.sendInput(events) ?? false, []);
   const retry = useCallback(() => liveRef.current?.retry(), []);
-  return { ...state, sendInput, retry };
+  /** The page's selection the next copy or cut keys sent bring back. */
+  const nextCopied = useCallback(() => nextCopy(copies), []);
+  return { ...state, sendInput, retry, nextCopied };
 }
 
 /**

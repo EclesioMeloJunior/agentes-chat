@@ -262,6 +262,12 @@ export function ConnectPage({ code }: { code: string }) {
             </span>
           </div>
           <Alert tone="neutral">{t("connect.warning")}</Alert>
+          {/* One runner connection serves one workspace: confirming it in another takes it from the one it is in. */}
+          {request.connected && request.connected.orgId !== (reconnect?.orgId ?? orgId) && (
+            <Alert tone="neutral" icon="computer">
+              {t("connect.movesAway")}
+            </Alert>
+          )}
           {reconnect ? (
             <p className="small muted" style={{ margin: 0 }}>
               {t("connect.reconnectIn", { org: reconnect.orgName })}

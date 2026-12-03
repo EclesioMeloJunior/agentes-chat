@@ -2282,10 +2282,10 @@ const fireSpread = sql`case
  * slot fire as a ramp instead of all at once. Its slot stays what it shows and records (`next_run_at`, the run's
  * `at`).
  */
-const firesAt = sql`${routines.nextRunAt} + ((hashtext(${routines.id}::text) & 2147483647) % ${fireSpread}) * interval '1 second'`;
+export const routineFiresAt = sql`${routines.nextRunAt} + ((hashtext(${routines.id}::text) & 2147483647) % ${fireSpread}) * interval '1 second'`;
 
 /**
- * Worker tick: fires every scheduled routine whose slot has come (`firesAt`). Each
+ * Worker tick: fires every scheduled routine whose slot has come (`routineFiresAt`). Each
  * routine is taken with `FOR UPDATE SKIP LOCKED` and a transaction-level
  * advisory lock, and `(routine_id, at)` is unique, so two replicas never
  * fire the same slot. The next slot is computed from now: a routine that
@@ -2302,10 +2302,10 @@ export async function fireDueRoutines(deps: RoutineDeps, now = new Date()) {
           inArray(routines.triggerType, ["schedule", "once"]),
           isNotNull(routines.nextRunAt),
           lte(routines.nextRunAt, now),
-          sql`${firesAt} <= ${now.toISOString()}::timestamptz`,
+          sql`${routineFiresAt} <= ${now.toISOString()}::timestamptz`,
         ),
       )
-      .orderBy(firesAt)
+      .orderBy(routineFiresAt)
       .limit(100)
       .for("update", { skipLocked: true });
     let fired = 0;
@@ -2565,6 +2565,14 @@ async function fireClaimedRun(deps: RoutineDeps, run: RunRow) {
     await publishRoutineRuns(deps.pubsub, routine.orgId, routine.id);
     return;
   }
+  // A connector's event comes through a hook too (`routine_hooks.source`): only a plain webhook's calls act for nobody.
+  const [hook] =
+    run.event?.type === WEBHOOK_EVENT
+      ? await db
+          .select({ source: schema.routineHooks.source })
+          .from(schema.routineHooks)
+          .where(eq(schema.routineHooks.routineId, routine.id))
+      : [];
   const brief: RoutineBrief = {
     routineId: routine.id,
     routineRunId: run.id,
@@ -2575,6 +2583,7 @@ async function fireClaimedRun(deps: RoutineDeps, run: RunRow) {
     access: routineAccessOf(routine.access),
     report: routineReportOf(routine.report),
     trigger: run.trigger,
+    ...(run.event?.type === WEBHOOK_EVENT && !hook?.source ? { webhook: true as const } : {}),
     dueAt: run.at.toISOString(),
     ...(widget ? { widget } : {}),
     ...(aiUserId !== undefined ? { aiUserId } : {}),

@@ -32,8 +32,10 @@ describe("what looks unread", () => {
     expect(unreadTotal(channels, [dm("d1", 3), dm("d2", 0)])).toBe(6);
   });
 
-  test("DMs with agents my lists hide add nothing (the web title and the phone icon agree)", () => {
-    expect(unreadTotal([], [dm("d1", 4), dm("d2", 1)], new Set(["a-d1"]))).toBe(1);
+  test("a DM with an agent my lists hide counts once it holds something (the web title and the phone icon agree)", () => {
+    // What it sent me lists and counts whoever it answers (ADR 0085 addendum of 2026-11-29).
+    expect(unreadTotal([], [dm("d1", 4), dm("d2", 1)], new Set(["a-d1"]))).toBe(5);
+    expect(unreadTotal([], [dm("d1", 0), dm("d2", 1)], new Set(["a-d1"]))).toBe(1);
   });
 
   test("the tab title carries the total in front, replaced, gone at zero, 99+ past 99", () => {
@@ -326,5 +328,25 @@ describe("a message's line patches its row instead of reading the list again", (
     readConversationListsNow(qc, ORG, "m-unheard");
     expect(stale(qc, keys.channels(ORG))).toBe(true);
     expect(stale(qc, keys.dms(ORG))).toBe(true);
+  });
+});
+
+describe("place.visited (on my own topic)", () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => {
+    jest.runAllTimers();
+    jest.useRealTimers();
+  });
+
+  test("my recents read again once per burst, wherever I read or wrote", () => {
+    const qc = new QueryClient();
+    qc.setQueryData(keys.recents("org-r"), []);
+    const visited = (channelId: string) =>
+      applyUnreadEvent(qc, "org-r", { type: "place.visited", channelId, threadId: null, at: "x" } as never);
+    visited("c1");
+    visited("c2");
+    expect(qc.getQueryState(keys.recents("org-r"))?.isInvalidated).toBe(false);
+    jest.advanceTimersByTime(UNREAD_REFRESH_MS + UNREAD_SPREAD_MS);
+    expect(qc.getQueryState(keys.recents("org-r"))?.isInvalidated).toBe(true);
   });
 });

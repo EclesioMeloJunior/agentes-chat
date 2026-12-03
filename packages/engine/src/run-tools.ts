@@ -32,7 +32,7 @@ import {
 } from "./questions";
 import { PASS_TOOL } from "./reply-policy";
 import { routineBriefOf } from "./routine-brief";
-import { heldHereIds } from "./run-inbox";
+import { BOUNDARY_IN_FLIGHT, heldHereIds } from "./run-inbox";
 import { type RunRow, runColumns } from "./run-state";
 import type { BridgeIdentity } from "./run-tool-tokens";
 import { type AgentRun, replyThreadOf } from "./runs";
@@ -229,16 +229,41 @@ export type ArtifactLink = {
   height?: number;
 };
 
-/** Adds files to the reply's cards: one per file, its newest version in the first one's place. */
+/**
+ * Most files one reply carries as cards. A run that saves more (a hundred uploads, a batch of pictures) leaves the rest
+ * in the Drive, and the call's result says so (`filesLeftOff`): a message with a hundred tiles is unreadable and heavy.
+ */
+export const REPLY_FILES_MAX = 10;
+
+/** Adds files to the reply's cards: one per file, its newest version in the first one's place, up to `REPLY_FILES_MAX`. */
 function withArtifacts(list: ArtifactLink[] | undefined, more: ArtifactLink[]): ArtifactLink[] {
   const out = [...(list ?? [])];
   for (const a of more) {
     const i = out.findIndex((x) => x.id === a.id);
-    if (i < 0) out.push(a);
-    else if (a.version >= (out[i] as ArtifactLink).version) out[i] = a;
+    if (i < 0) {
+      if (out.length < REPLY_FILES_MAX) out.push(a);
+    } else if (a.version >= (out[i] as ArtifactLink).version) out[i] = a;
   }
   return out;
 }
+
+/** The files a tool's result puts on the reply: `data.artifact`, and several at once in `data.artifacts` (ADR 0197). */
+function linksOf(data: Record<string, unknown>): ArtifactLink[] {
+  const one = data.artifact as ArtifactLink | undefined;
+  const several = Array.isArray(data.artifacts) ? (data.artifacts as ArtifactLink[]) : [];
+  return one ? [one, ...several] : several;
+}
+
+/** How many of the files a call returned found no room on the reply (`REPLY_FILES_MAX`), once absorbed into `t`. */
+export function filesLeftOff(t: ToolSideEffects, data: Record<string, unknown> | undefined): number {
+  if (!data) return 0;
+  const on = new Set((t.artifacts ?? []).map((a) => a.id));
+  return new Set(linksOf(data).flatMap((a) => (on.has(a.id) ? [] : [a.id]))).size;
+}
+
+/** The line a call's result gets when some of its files found no room on the reply. */
+export const filesLeftOffNote = (count: number) =>
+  `${count === 1 ? "1 file is" : `${count} files are`} saved in the Drive but not attached to your reply: it already carries ${REPLY_FILES_MAX}. Say where they are (their folder) instead of attaching more.`;
 
 /**
  * Moves what a tool returned (`output.data`) onto `t`. Returns the memory
@@ -246,11 +271,9 @@ function withArtifacts(list: ArtifactLink[] | undefined, more: ArtifactLink[]): 
  */
 export function absorbToolData(t: ToolSideEffects, data: Record<string, unknown> | undefined): MemoryUpdate | null {
   if (!data) return null;
-  const artifact = data.artifact as ArtifactLink | undefined;
-  if (artifact) t.artifacts = withArtifacts(t.artifacts, [artifact]);
   // Several files from one call (pictures made in a conversation, ADR 0197): each a card on the reply.
-  const several = Array.isArray(data.artifacts) ? (data.artifacts as ArtifactLink[]) : [];
-  if (several.length > 0) t.artifacts = withArtifacts(t.artifacts, several);
+  const links = linksOf(data);
+  if (links.length > 0) t.artifacts = withArtifacts(t.artifacts, links);
   const link = data.missionLink as { missionId: string; threadId: string } | undefined;
   if (link?.missionId && link.threadId) t.missionLink = link;
   // A code session it suggested (ADR 0215 §11): the newest one rides on the reply.
@@ -406,14 +429,21 @@ async function recordBridgeEffects(
  * computer brain's side effects on the row (`bridgeEffects`) while the engine
  * holds that copy, so a save never writes the key from memory: a stale copy
  * would bring files it already took back (the same file twice on the reply) or
- * drop ones kept since. The row's value stays as it is.
+ * drop ones kept since. The row's value stays as it is, as for the messages a
+ * tool boundary handed the turn (`BOUNDARY_IN_FLIGHT`).
  */
 export function storedTranscript(t: object): SQL {
-  const { [BRIDGE_EFFECTS]: _kept, [BRIDGE_CALLS]: _calls, ...rest } = t as Record<string, unknown>;
+  const {
+    [BRIDGE_EFFECTS]: _kept,
+    [BRIDGE_CALLS]: _calls,
+    [BOUNDARY_IN_FLIGHT]: _inFlight,
+    ...rest
+  } = t as Record<string, unknown>;
   return sql`(${pgSafeStringify(rest)}::jsonb || jsonb_strip_nulls(jsonb_build_object(
     ${BRIDGE_EFFECTS}::text, ${agentRuns.transcript} -> ${BRIDGE_EFFECTS}::text,
     ${BRIDGE_CALLS}::text, ${agentRuns.transcript} -> ${BRIDGE_CALLS}::text,
-    ${USAGE_GRANT}::text, ${agentRuns.transcript} -> ${USAGE_GRANT}::text
+    ${USAGE_GRANT}::text, ${agentRuns.transcript} -> ${USAGE_GRANT}::text,
+    ${BOUNDARY_IN_FLIGHT}::text, ${agentRuns.transcript} -> ${BOUNDARY_IN_FLIGHT}::text
   )))`;
 }
 

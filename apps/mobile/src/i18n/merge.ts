@@ -1,19 +1,22 @@
 import { type AppLocale, appLocale, DEFAULT_LOCALE, isAppLocale } from "@agenteschat/i18n/locale";
-import { fillPluralGaps, type LocaleStrings } from "@agenteschat/i18n/plurals";
+import type { LocaleStrings } from "@agenteschat/i18n/plurals";
 import { deepMerge } from "@agenteschat/i18n/tree";
-import { mobileEn } from "./keys.en";
-import { mobilePtBR } from "./keys.pt-BR";
+import { withPluralGaps } from "./plurals";
 
 export type { AppLocale };
 export { DEFAULT_LOCALE, deepMerge };
 
 /**
- * The app's own strings per language (English is the source; a missing key falls back to it). The other languages are
- * getters, parsed on first use: the phone reads only the one it shows (`FEATURES` does the same).
+ * The app's own strings per language (English is the source; a missing key falls back to it). Every language is a
+ * getter, run on first use: the phone reads only the one it shows (`FEATURES` does the same), English included.
  */
 export const MOBILE: Record<AppLocale, LocaleStrings> = {
-  en: mobileEn,
-  "pt-BR": mobilePtBR,
+  get en() {
+    return (require("./keys.en") as typeof import("./keys.en")).mobileEn;
+  },
+  get "pt-BR"() {
+    return (require("./keys.pt-BR") as typeof import("./keys.pt-BR")).mobilePtBR;
+  },
   get es() {
     return require("./locales/es.json");
   },
@@ -69,7 +72,9 @@ export function withMobileKeys(
   for (const [locale, namespaces] of Object.entries(resources)) {
     const code = isAppLocale(locale) ? locale : DEFAULT_LOCALE;
     const more = extra[code];
-    const mobile = fillPluralGaps(code, more ? deepMerge(MOBILE[code], more) : MOBILE[code]);
+    // Merged without copying what only one side has (`deepMerge` copies only where both have a branch), and the plural
+    // forms filled in without copying the branches that need none (`withPluralGaps`).
+    const mobile = withPluralGaps(code, more ? deepMerge(MOBILE[code], more) : MOBILE[code]);
     const merged: Record<string, Strings> = {};
     for (const [ns, strings] of Object.entries(namespaces)) merged[ns] = { ...(strings as Strings), mobile };
     out[locale] = merged;

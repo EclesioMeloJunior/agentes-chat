@@ -27,6 +27,14 @@ describe("the phone's start", () => {
     expect(startHref(last, null, "org-1", mine)).toBeNull();
   });
 
+  test("where I left off on any device comes first: a new phone lands there too; the channel chosen still wins", () => {
+    const last = { page: "last" as const, channelId: null };
+    expect(startHref(last, places, "org-1", mine, "/issues/7")).toBe("/issues/7");
+    expect(startHref(last, null, "org-3", mine, "/chat/c-new?thread=t-9")).toBe("/chat/c-new?thread=t-9");
+    expect(startHref({ page: "channel", channelId: "c-eng" }, places, "org-1", mine, "/issues/7")).toBe("/chat/c-eng");
+    expect(startHref({ page: "home", channelId: null }, places, "org-1", mine, "/issues/7")).toBeNull();
+  });
+
   test("the places kept: one per workspace, the newest wins, anything unreadable is none", () => {
     expect(placesOf(withPlace(places, "org-1", "/chat/c-eng"))).toEqual({
       "org-1": "/chat/c-eng",

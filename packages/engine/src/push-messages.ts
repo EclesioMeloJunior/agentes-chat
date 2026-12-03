@@ -39,6 +39,10 @@ export interface PushTextInput {
   suggestedBy?: string | null;
   /** Snippet of what was said. */
   text?: string | null;
+  /** No words of its own (`pushStandIn`): a reply cut before it wrote any (`cut`), work moved on its own (`moved`). */
+  standIn?: "cut" | "moved" | null;
+  /** A body the server wrote, in English: the snippet on an English device, where `text` is null. */
+  serverText?: string | null;
   /** A GIF or a sticker with no words (ADR 0091), or a voice message (ADR 0100): the push says so in place of the snippet. */
   media?: "gif" | "sticker" | "voice" | null;
   /** An approval of a production, irreversible or external action. */
@@ -80,7 +84,8 @@ function renderOne(locale: PushLocale, input: PushTextInput): { title: string; b
   const actor = input.actorName?.trim() || (input.actorType === "agent" ? s.anAgent : s.someone);
   // A GIF or a sticker alone (ADR 0091) says what it was where its words would go.
   const sent = input.media ? { gif: s.sentGif, sticker: s.sentSticker, voice: s.sentVoice }[input.media] : "";
-  const text = input.text?.trim() || sent;
+  const stood = input.standIn ? { cut: s.cutBody, moved: s.movedBody }[input.standIn] : "";
+  const text = input.text?.trim() || sent || stood || (locale === "en" ? input.serverText?.trim() : "") || "";
   const what = input.title?.trim() || input.label?.trim() || "";
   const out = (title: string, body: string) => ({
     title: clip(title, PUSH_TITLE_MAX),
@@ -205,6 +210,9 @@ function renderOne(locale: PushLocale, input: PushTextInput): { title: string; b
     case "device.folder_request":
       // The folder (`title`) and the computer (`label`): it is allowed there, never from the notification.
       return out(s.deviceFolderTitle(actor, input.title?.trim() ?? "", input.label?.trim() ?? ""), s.deviceFolderBody);
+    // The person (`actor`) and the agent's name (`label`): decided in the app, where the message is in view.
+    case "talk_request":
+      return out(s.talkRequestTitle(actor, input.label?.trim() || s.anAgent), s.talkRequestBody);
     case "admin_ask":
       return out(
         s.adminAskTitle(
@@ -234,7 +242,8 @@ function renderOne(locale: PushLocale, input: PushTextInput): { title: string; b
       }
     case "team_watch":
       // The right hand's name, then its whole sentence: what is wrong and the one way out, in the person's language.
-      return out(actor, text || s.openBody);
+      // A computer's own sign-in is told with no right hand too: then nobody's name heads it.
+      return out(input.actorName?.trim() ? actor : s.waitingTitle, text || s.openBody);
     case "budget_paused":
       // The agent's name, then its pause line in the person's language.
       return out(actor, text || s.openBody);

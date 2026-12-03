@@ -230,11 +230,12 @@ export async function undoSkillUpdate(deps: SkillDeps, actorId: string, orgId: s
   if (!s.lastUpdate || s.lastUpdate.version !== s.version)
     throw new ValidationError("There is no update from its link to undo", "skill.nothing_to_undo");
   const row = await restoreSkillSnapshot(deps.db, s, s.lastUpdate.from);
-  const { waited: back, prior, agentId } = s.lastUpdate;
+  const { waited: back, prior, agentId, source } = s.lastUpdate;
   const [cleared] = await deps.db
     .update(skills)
     .set({
       lastUpdate: null,
+      ...(source ? { source } : {}),
       ...(back
         ? {
             pendingUpdate: back.pending,

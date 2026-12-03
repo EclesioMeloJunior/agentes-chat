@@ -5,6 +5,8 @@
  * - `PATCH  …/machines/{id}` `{ name }`, `DELETE …/machines/{id}`
  * - `GET    …/machines/host` → `{ machineId, on }` (404 = `null`: no computer of the server's own here);
  * - `GET    …/computer-setup` → `{ mode, state, step, reason, … }` (`pair` unless a test calls `setSetup()`);
+ * - `GET|PUT …/me/right-hand-place` `{ machineId }` → where the viewer's right hand works (`setRightHandPlace()`;
+ *   none and nothing to pick by default)
  *   `POST …/machines/host` → `{ machineId, on: true }`
  * - `GET    /api/app/machines/device/{userCode}` → the computer that made the code (404 once gone)
  * - `POST   …/organizations/{orgId}/machines/device/{userCode}/confirm` `{ name? }` → 201, the machine
@@ -44,6 +46,7 @@ import type {
   MachineAccountKind,
   MachineOutages,
   MoveAgentsResult,
+  RightHandPlace,
   SecretBox,
 } from "@agenteschat/client";
 import { ApiError } from "@agenteschat/client";
@@ -135,6 +138,8 @@ export interface FakeMachines {
   setHost(state: HostComputer | null): void;
   /** How far the workspace's own computer is (ADR 0056 §10); the default is `pair` (people connect theirs). */
   setSetup(setup: Partial<ComputerSetup>): void;
+  /** Where the viewer's right hand works and may move (ADR 0175); default: none, nothing to pick. */
+  setRightHandPlace(place: Partial<RightHandPlace>): void;
   /** The newest sign-in started (ADR 0041), with the code box sent for it, if any. */
   lastLogin(): { loginId: string; kind: MachineAccountKind; box: SecretBox | null; cancelled: boolean } | undefined;
   /** Every sign-in started, oldest first. */
@@ -173,6 +178,7 @@ export function createFakeMachines(ctx: MockContext, log: (method: string, ...ar
     machineId: null,
   };
   let setup: ComputerSetup = PAIR;
+  let place: RightHandPlace = { current: null, fallback: null, workspace: null, canPick: true, computers: [] };
   type Login = { loginId: string; kind: MachineAccountKind; box: SecretBox | null; cancelled: boolean };
   let ai: AiAccounts = { accounts: [], computers: [] };
   let keyFallback = false;
@@ -235,6 +241,15 @@ export function createFakeMachines(ctx: MockContext, log: (method: string, ...ar
       },
       host: async () => clone(host),
       computerSetup: async () => clone(setup),
+      rightHandPlace: async () => clone(place),
+      setRightHandPlace: async (orgId, machineId) => {
+        log("machines.setRightHandPlace", orgId, machineId);
+        const own = machineId ? place.computers.find((m) => m.machineId === machineId) : null;
+        if (machineId && !own) throw new MockNotFoundError("Computador não encontrado.");
+        const home = place.workspace ? { machineId: place.workspace.machineId, own: false } : null;
+        place = { ...place, fallback: null, current: own ? { machineId: own.machineId, own: true } : home };
+        return clone(place);
+      },
       hostOn: async (orgId) => {
         log("machines.hostOn", orgId);
         if (!host) throw new MockNotFoundError("Sem computador deste servidor.");
@@ -458,6 +473,14 @@ export function createFakeMachines(ctx: MockContext, log: (method: string, ...ar
         log("machines.removeAccount", orgId, machineId, accountId);
         ai = { ...ai, accounts: ai.accounts.filter((x) => x.id !== accountId) };
       },
+      keepSignedInAccount: async (orgId, machineId, accountId, email) => {
+        log("machines.keepSignedInAccount", orgId, machineId, accountId, email);
+        const a = ai.accounts.find((x) => x.id === accountId);
+        if (!a) throw new MockNotFoundError("Conta não encontrada.");
+        a.email = email;
+        a.status = "active";
+        return clone(a);
+      },
     },
     pair,
     peek: (id) => machines.find((m) => m.id === id),
@@ -481,6 +504,9 @@ export function createFakeMachines(ctx: MockContext, log: (method: string, ...ar
     },
     setMoveResult: (next) => {
       moveResult = next;
+    },
+    setRightHandPlace: (next) => {
+      place = { ...place, ...clone(next) };
     },
     setSetup: (next) => {
       setup = { ...PAIR, mode: "external", state: "preparing", ...next };

@@ -8,11 +8,12 @@ const last = (sheet: string, selector: string, property: string) =>
 
 test("the rail keeps no room for the row's buttons it hides: a mark stays centred on its plate, hovered or chosen", async () => {
   const shipped = topLevel(await builtCss());
-  // Each rule that makes that room, and the one hiding what the buttons replace, is for the full list alone.
+  // Each rule that makes that room, the one hiding what the buttons replace, and the two keeping a list row's width
+  // (its end hidden under the buttons) are for the full list alone.
   const rules = [...shipped.matchAll(/([^{}]*\.sidebar__row\[data-acts\][^{}]*)\{([^{}]*)\}/g)].filter(
     ([, , body]) => body?.includes("padding-right") || body?.includes("visibility"),
   );
-  expect(rules.length).toBe(3);
+  expect(rules.length).toBe(5);
   for (const [, selector] of rules) expect(selector?.replace(/"/g, "")).toContain(".sidebar:not([data-rail=true])");
   expect(last(shipped, ".sidebar[data-rail=true] .sidebar__row-acts", "display")).toBe("none");
   // The plate is a centring box of the rail's own size, its face (--sidebar-rail-face, 28px: sidebar-css.test.ts)

@@ -1,4 +1,12 @@
-import { type ChartSpec, chartShares, chartTable, formatChartValue, parseChart } from "@agenteschat/client/lib/chart";
+import {
+  barPointText,
+  barSegments,
+  type ChartSpec,
+  chartShares,
+  chartTable,
+  formatChartValue,
+  parseChart,
+} from "@agenteschat/client/lib/chart";
 import {
   type AgentColor,
   Button,
@@ -17,13 +25,24 @@ import {
   chartInk,
   chartRamp,
   chartSlices,
-  linePoints,
   nearestPoint,
   ringCells,
+  seriesLinePoints,
+  seriesTone,
   smoothPath,
 } from "@agenteschat/ui/sky/chart";
 import { chartBlockToWidgetSpec } from "@agenteschat/ui/widgets/spec";
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  createContext,
+  type PointerEvent,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { CodeBlock } from "@/components/CodeBlock";
 import { useOrg } from "@/components/org-context";
@@ -157,7 +176,11 @@ function ChartPin(props: { messageId: string; agentId: string; block: string; on
 export function ChartView({ spec, big = false }: { spec: ChartSpec; big?: boolean }) {
   switch (spec.type) {
     case "bar":
-      return <BarChart spec={spec} big={big} />;
+      return spec.vertical || spec.series.length > 1 ? (
+        <SeriesBars spec={spec} big={big} />
+      ) : (
+        <BarChart spec={spec} big={big} />
+      );
     case "line":
       return <LineChart spec={spec} big={big} />;
     case "pie":
@@ -290,6 +313,126 @@ function BarFill({ width, height, color, lead }: { width: number; height: number
   return <canvas ref={canvas} className="chart-cells" style={{ width, height }} />;
 }
 
+/**
+ * Bars of several series (side by side, or stacked as parts of each label's total) or going up as columns: plain
+ * fills, one tone of the agent's per series, so each series reads apart; a legend names them. One series going right
+ * keeps the dithered bars above.
+ */
+function SeriesBars({ spec, big }: { spec: ChartSpec; big: boolean }) {
+  const { i18n } = useTranslation();
+  const color = useContext(ChartAccent);
+  const dark = useDarkTheme();
+  const shown = useShown();
+  const [tip, setTip] = useState<ChartTipAt>(null);
+  const [hot, setHot] = useState<number | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const bars = useMemo(() => barSegments(spec), [spec]);
+  const slices = chartSlices(color, dark);
+  const one = spec.series.length === 1;
+  const tone = (k: number) => (one ? chartInk(color, dark) : seriesTone(slices, k, spec.series.length));
+  const vertical = spec.vertical === true;
+  const stacked = spec.stacked === true;
+  const total = (i: number) => spec.series.reduce((a, s) => a + (s.values[i] ?? 0), 0);
+  // Side by side, each series keeps its own lane across the track; stacked, they share the whole track.
+  const lanes = stacked ? 1 : spec.series.length;
+  const lane = (k: number) => {
+    const at = `${((stacked ? 0 : k) / lanes) * 100}%`;
+    const size = `calc(${100 / lanes}% - ${lanes > 1 ? 1 : 0}px)`;
+    return vertical ? { left: at, width: size } : { top: at, height: size };
+  };
+  const point = (e: PointerEvent<HTMLElement>, i: number) => {
+    const b = box.current?.getBoundingClientRect();
+    const r = e.currentTarget.querySelector(".chart-col__track")?.getBoundingClientRect();
+    setHot(i);
+    if (!b || !r) return;
+    const end = Math.max(0, ...(bars[i] ?? []).map((x) => x.to));
+    const text = barPointText(spec, i, i18n.language);
+    setTip(
+      vertical
+        ? { x: r.left - b.left + r.width / 2, y: r.top - b.top + r.height * (1 - end), text }
+        : { x: r.left - b.left + r.width * end, y: r.top - b.top, text },
+    );
+  };
+  return (
+    <div
+      className="chart-series"
+      data-vertical={vertical}
+      data-big={big}
+      ref={box}
+      onPointerLeave={() => {
+        setTip(null);
+        setHot(null);
+      }}
+    >
+      <div className="chart-series__plot" style={vertical ? { height: big ? 260 : 150 } : undefined}>
+        {spec.labels.map((label, i) => (
+          <div
+            // biome-ignore lint/suspicious/noArrayIndexKey: the labels of one chart, in order
+            key={i}
+            className="chart-col"
+            data-dim={hot !== null && hot !== i}
+            onPointerEnter={(e) => point(e, i)}
+          >
+            {!vertical && <span className="chart-bar__label">{label}</span>}
+            <span className="chart-col__track" data-stacked={stacked} style={{ "--lanes": lanes } as CSSProperties}>
+              {vertical && stacked && (
+                // On its own stack, however short, so it reads as that column's total.
+                <span
+                  className="chart-col__total"
+                  style={{ bottom: `${shown ? Math.max(0, ...(bars[i] ?? []).map((b) => b.to)) * 100 : 0}%` }}
+                >
+                  {formatChartValue(total(i), spec.unit, i18n.language)}
+                </span>
+              )}
+              {(bars[i] ?? []).map((b) => (
+                <span
+                  key={b.series}
+                  className="chart-col__bar"
+                  data-end={b.end}
+                  style={{
+                    background: tone(b.series),
+                    ...lane(b.series),
+                    ...(vertical
+                      ? { height: shown ? `${(b.to - b.from) * 100}%` : 0, bottom: `${b.from * 100}%` }
+                      : { width: shown ? `${(b.to - b.from) * 100}%` : 0, left: `${b.from * 100}%` }),
+                  }}
+                />
+              ))}
+            </span>
+            {!vertical && (
+              <span className="chart-bar__value">
+                {stacked
+                  ? formatChartValue(total(i), spec.unit, i18n.language)
+                  : spec.series.map((s) => formatChartValue(s.values[i] ?? 0, spec.unit, i18n.language)).join(" · ")}
+              </span>
+            )}
+          </div>
+        ))}
+      </div>
+      {vertical && (
+        <div className="chart-col__labels">
+          {spec.labels.map((l, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: the labels, in order
+            <span key={i}>{l}</span>
+          ))}
+        </div>
+      )}
+      {!one && (
+        <div className="chart-legend">
+          {spec.series.map((s, k) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: the series, in order
+            <span key={k}>
+              <i style={{ background: tone(k) }} />
+              {s.name}
+            </span>
+          ))}
+        </div>
+      )}
+      <ChartTip tip={tip} />
+    </div>
+  );
+}
+
 /* ---------- line ---------- */
 
 function LineChart({
@@ -313,21 +456,18 @@ function LineChart({
   const [plot, width] = useElementWidth<HTMLDivElement>();
   const h = height ?? (big ? 260 : 150);
   const main = spec.series[0]?.values ?? [];
-  const all = useMemo(() => spec.series.flatMap((s) => s.values), [spec.series]);
-  const points = useMemo(() => {
-    if (width < 10 || all.length === 0) return [];
-    // One scale for every series: map all values, then split back per series.
-    const flat = linePoints(all, width, h);
-    return spec.series.map((s, k) => {
-      const offset = spec.series.slice(0, k).reduce((n, x) => n + x.values.length, 0);
-      const inset = bleed ? 0 : 8;
-      return s.values.map((_, i): [number, number] => {
-        const [, y] = flat[offset + i] ?? [0, 0];
-        const x = inset + (i * (width - 2 * inset)) / Math.max(1, s.values.length - 1);
-        return [x, y];
-      });
-    });
-  }, [width, h, spec.series, all, bleed]);
+  const points = useMemo(
+    () =>
+      width < 10 || main.length === 0
+        ? []
+        : seriesLinePoints(
+            spec.series.map((s) => s.values),
+            width,
+            h,
+            bleed ? 0 : 8,
+          ),
+    [width, h, spec.series, main, bleed],
+  );
   const ink = chartInk(color, dark);
   const slices = chartSlices(color, dark);
   const path = useRef<SVGPathElement>(null);
@@ -391,7 +531,7 @@ function LineChart({
                 key={k}
                 d={smoothPath(pts)}
                 fill="none"
-                stroke={slices[k * 2 + 2] ?? ink}
+                stroke={seriesTone(slices, k + 1, spec.series.length)}
                 strokeWidth={1.8}
                 strokeDasharray="4 4"
               />
@@ -438,7 +578,7 @@ function LineChart({
           {spec.series.map((s, k) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: the series, in order
             <span key={k}>
-              <i style={{ background: k === 0 ? ink : slices[k * 2] }} />
+              <i style={{ background: k === 0 ? ink : seriesTone(slices, k, spec.series.length) }} />
               {s.name}
             </span>
           ))}

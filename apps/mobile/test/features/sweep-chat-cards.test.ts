@@ -91,6 +91,21 @@ describe("code and charts in a message", () => {
     );
     expect(bar).toContain("<Group clip={clip}>");
   });
+
+  test("charts of several series draw every one, each in its own tone, as the web does", () => {
+    const chart = src("chat/ChartCard.tsx");
+    const line = fn(chart, "Line");
+    // Every line on one shared scale, named in a legend: none dropped after the first.
+    expect(line).toContain("seriesLinePoints(");
+    expect(line).toContain("<SeriesLegend");
+    expect(line).not.toContain("linePoints(values");
+    const bars = fn(chart, "SeriesBars");
+    expect(bars).toContain("seriesTone(slices, k, spec.series.length)");
+    expect(bars).not.toContain("(k * 2) % slices.length");
+    // A stack's total sits on its stack, and only its free end is rounded.
+    expect(bars).toContain("corners(b.end)");
+    expect(style(chart, "columnTotal")).toContain('position: "absolute"');
+  });
 });
 
 describe("the kit's press, not one of its own", () => {

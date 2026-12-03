@@ -2053,13 +2053,14 @@ const LEVELS_SAID =
 
 /**
  * When agents ask comes from the person's own words alone (ADR 0250): never from text the run read, a colleague's
- * message or a relayed one, which could make every agent act unasked. Null when it may be proposed.
+ * message or a relayed one, which could make every agent act unasked. The conversation before their message doesn't
+ * count (`ownWords` with `conversation: false`): the card waits for their click. Null when it may be proposed.
  */
 async function levelRefusal(ctx: ToolContext, person: string) {
   if (await relayedRequest(ctx)) return relayedRefusal().content;
-  return (await ownWords(ctx)) === person
+  return (await ownWords(ctx, false)) === person
     ? null
-    : "Nothing was proposed: when agents ask before acting changes only on the person's own message, typed here, and this run read or answered other words. Ask them to say it in a new message of their own.";
+    : "Nothing was proposed: when agents ask before acting changes only on the person's own message, and this run read content from outside or someone else wrote into it. Their next message works when you offer it before reading anything: tell them so in one line.";
 }
 
 /** The agents with a level of their own, as Undo of "every agent" puts them back. */

@@ -16,7 +16,7 @@
  * - Team: that person is in its audience, or nobody is behind the run and it is shared with everyone.
  */
 import { and, type Executor, eq, inArray, isNull, schema } from "@agenteschat/db";
-import { runAuthorityById, UUID } from "../authority";
+import { fedByWebhook, runAuthorityById, UUID } from "../authority";
 import { ValidationError } from "../errors";
 import { can, getMembership } from "../organizations";
 import { routineCreatorOf } from "../requester";
@@ -108,13 +108,13 @@ export interface VaultRunPerson {
 
 /**
  * The person a run uses the Vault for (ADR 0144): who asked (`authority.ts`), else the creator of the routine behind
- * it (`routineCreatorOf`), else nobody. A person counts only while an active member (a blocked account or one who
+ * it (`routineCreatorOf`) unless a webhook's calls feed it (`fedByWebhook`), else nobody. A person counts only while an active member (a blocked account or one who
  * left counts as nobody).
  */
 export async function vaultPersonOfRun(db: Executor, run: VaultRun): Promise<VaultRunPerson> {
   const authority = await runAuthorityById(db, run.orgId, run.runId);
   const routineId = authority.kind === "person" ? null : (authority.brief?.routineId ?? null);
-  const candidate = authority.personId ?? routineCreatorOf(authority);
+  const candidate = authority.personId ?? (fedByWebhook(authority) ? null : routineCreatorOf(authority));
   const nobody = { personId: null, roleIds: [], manages: false, routineId };
   if (!candidate) return nobody;
   // One right hand answers everyone, and others read its reply in a channel: a person's own things and the team

@@ -132,6 +132,65 @@ describe("an account out of password tries", () => {
   });
 });
 
+describe("Tem um código? (a sign-in another device of the person's shows)", () => {
+  test("typed as read off the other screen, it signs in and lands where the page was going", async () => {
+    const state = seedState({ me: null });
+    const signedIn = seedState().me;
+    const { auth, calls } = createFakeAuth({ code: { ok: true } });
+    const signInCode = auth.signInCode;
+    auth.signInCode = async (code) => {
+      state.me = signedIn;
+      return signInCode(code);
+    };
+    const { api } = authApi(ACCOUNT, { state });
+    const { router } = await renderApp(`/login?redirect=/org/${ORG_ID}/drive`, { api, auth });
+    await press("Tem um código?");
+    expect(heading()).toBe("Digite o código");
+    expect(lead()).toBe(
+      "Num dispositivo em que você já entrou, abra Sua conta\u00a0›\u00a0Abrir em outro dispositivo\u00a0›\u00a0Computador.",
+    );
+    const send = () => screen().getByRole("button", { name: /^Entrar/ });
+    await type("Código de entrada", "abcd-efg");
+    expect(send().hasAttribute("disabled")).toBe(true);
+    await type("Código de entrada", "abcd-efgh");
+    expect((screen().getByLabelText("Código de entrada") as HTMLInputElement).value).toBe("ABCD-EFGH");
+    await press(/^Entrar/);
+    expect(calls.filter((c) => c.method === "signInCode").map((c) => c.args)).toEqual([["ABCD-EFGH"]]);
+    expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/drive`);
+  });
+
+  test("a spent code and too many tries each say what happened and the way on", async () => {
+    const real = globalThis.fetch;
+    let answer = Response.json(
+      { code: "SIGN_IN_CODE_INVALID", message: "This code expired or was already used" },
+      { status: 401 },
+    );
+    globalThis.fetch = (async () => answer.clone()) as unknown as typeof fetch;
+    try {
+      const { api } = authApi(ACCOUNT);
+      await renderApp("/login", { api, auth: createBetterAuthClient("http://localhost:3000") });
+      await press("Tem um código?");
+      await type("Código de entrada", "ABCD-EFGH");
+      await press(/^Entrar/);
+      expect(screen().getByRole("alert").textContent).toBe(
+        "Este código expirou ou já foi usado. Gere outro no seu outro dispositivo.",
+      );
+      answer = Response.json(
+        { code: "TOO_MANY_CODE_TRIES", message: "Too many tries of a sign-in code.", retryIn: 600 },
+        { status: 429, headers: { "retry-after": "600" } },
+      );
+      await press(/^Entrar/);
+      expect(screen().getByRole("alert").textContent).toBe(
+        "Muitas tentativas de código de entrada. Tente de novo em 10 minutos.",
+      );
+      await press("Voltar");
+      expect(heading()).toBe("Oi. Qual é o seu e-mail?");
+    } finally {
+      globalThis.fetch = real;
+    }
+  });
+});
+
 describe("Entrar (e-mail primeiro)", () => {
   test("the e-mail has a password: a wrong one frowns and offers a link; the right one enters", async () => {
     const state = seedState({ me: null });
@@ -602,6 +661,24 @@ describe("Criar conta (e-mail novo)", () => {
       "https://example.com/privacy",
     );
   });
+
+  test("this app's own Terms open in place, and Back finds the e-mail as it was typed", async () => {
+    const here = window.location.origin;
+    const authConfig = { termsUrl: `${here}/terms`, privacyUrl: `${here}/privacy` };
+    const { router } = await renderApp("/login", { api: createFakeApi(seedState({ me: null, authConfig })) });
+    await type("E-mail", "ana@example.com");
+    const terms = screen().getByRole("link", { name: "Termos" });
+    expect(terms.getAttribute("href")).toBe("/terms");
+    await act(async () => fireEvent.click(terms));
+    await settle(4);
+    expect(router.state.location.pathname).toBe("/terms");
+    await act(async () => router.history.back());
+    await settle(4);
+    expect(router.state.location.pathname).toBe("/login");
+    expect((screen().getByLabelText("E-mail") as HTMLInputElement).value).toBe("ana@example.com");
+    // Read once: signing out later in this tab opens an empty sign-in.
+    expect(sessionStorage.getItem("agentes.signIn.email")).toBeNull();
+  });
 });
 
 describe("Acesso antecipado (o link do convite)", () => {
@@ -936,7 +1013,8 @@ describe("Aceitar convite", () => {
     expect(state.calls.filter((c) => c.method === "orgs.acceptInvitation").map((c) => c.args)).toEqual([
       ["inv", proof],
     ]);
-    expect(router.state.location.pathname.startsWith(`/org/${ORG_ID}`)).toBe(true);
+    // Someone who may create agents there and has none of their own opens their own onboarding first (ADR 0264).
+    expect(router.state.location.pathname).toBe(`/welcome/${ORG_ID}`);
   });
 
   test("a new address whose password is the name typed: back on the name, no account", async () => {
@@ -1016,7 +1094,7 @@ describe("Aceitar convite", () => {
       { email: "rafael@acme.com.br", password: "senha-certa" },
     ]);
     expect(state.calls.filter((c) => c.method === "orgs.acceptInvitation")).toHaveLength(1);
-    expect(router.state.location.pathname.startsWith(`/org/${ORG_ID}`)).toBe(true);
+    expect(router.state.location.pathname).toBe(`/welcome/${ORG_ID}`);
   });
 
   test("a provider signs in or up and comes back here to accept; an account with no password gets only its own", async () => {
@@ -1049,13 +1127,43 @@ describe("Aceitar convite", () => {
     expect(screen().getByRole("button", { name: "Não é você? Sair" })).toBeTruthy();
     await press("Entrar na Acme", 10);
     expect(state.calls.filter((c) => c.method === "orgs.acceptInvitation").map((c) => c.args)).toEqual([["inv"]]);
-    expect(router.state.location.pathname.startsWith(`/org/${ORG_ID}`)).toBe(true);
+    expect(router.state.location.pathname).toBe(`/welcome/${ORG_ID}`);
     cleanup();
 
     const back = await openInvite(mine, { seed: { me: seedState().me }, path: "/invite/inv?join=1" });
     await settle(10);
     expect(back.state.calls.filter((c) => c.method === "orgs.acceptInvitation")).toHaveLength(1);
-    expect(back.router.state.location.pathname.startsWith(`/org/${ORG_ID}`)).toBe(true);
+    expect(back.router.state.location.pathname).toBe(`/welcome/${ORG_ID}`);
+  });
+
+  test("joined, their own onboarding only where they may create agents and have none yet, else the workspace (ADR 0264)", async () => {
+    const mine = { email: "walter@acme.com.br" };
+    // An agent of their own there already: the workspace, as before.
+    const owner = seedState();
+    for (const a of owner.agents) a.ownerUserId = "u-walter";
+    const owns = await openInvite(mine, { seed: { me: owner.me, agents: owner.agents } });
+    await press("Entrar na Acme", 10);
+    expect(owns.router.state.location.pathname.startsWith(`/org/${ORG_ID}`)).toBe(true);
+    cleanup();
+
+    // No permission to create agents: the workspace too.
+    const member = seedState().me;
+    if (member) member.organizations = [{ id: ORG_ID, name: "Acme", role: "member", permissions: ["read", "post"] }];
+    const reads = await openInvite(mine, { seed: { me: member } });
+    await press("Entrar na Acme", 10);
+    expect(reads.router.state.location.pathname.startsWith(`/org/${ORG_ID}`)).toBe(true);
+    cleanup();
+
+    // A read that fails on the way never holds the joining: the workspace.
+    const state = seedState({ me: seedState().me, previews: { inv: { ...INVITED, ...mine } } });
+    const api = createFakeApi(state);
+    api.agents.list = async () => {
+      throw new ApiError(500, "internal", "Something broke");
+    };
+    const { router } = await renderApp("/invite/inv", { api });
+    await settle(4);
+    await press("Entrar na Acme", 10);
+    expect(router.state.location.pathname.startsWith(`/org/${ORG_ID}`)).toBe(true);
   });
 
   test("signed in as someone else: whose invitation it is, and signing in as that address happens right here", async () => {
@@ -1094,12 +1202,14 @@ describe("Aceitar convite", () => {
       "Seu convite continua valendo. Peça a quem convidou você para abrir uma vaga, e você entra por este mesmo link.",
     );
     expect(document.querySelector(".invite button, .invite input")).toBeNull();
+    expect(screen().getByRole("link", { name: "Entrar" }).getAttribute("href")).toBe("/login");
     cleanup();
 
     await openInvite({ closed: true, invitedBy: null, agents: [] });
     expect(heading()).toBe("Este link não funciona mais");
     expect(lead()).toBe("Peça um novo a quem mandou.");
     expect(document.querySelector(".invite button, .invite input")).toBeNull();
+    expect(screen().getByRole("link", { name: "Entrar" }).getAttribute("href")).toBe("/login");
   });
 
   test("an invitation that no longer opens says what happened: used (open the workspace), or nothing to go on", async () => {
@@ -1141,6 +1251,15 @@ describe("Aceitar convite", () => {
     expect(heading()).toBe("Este convite não vale mais.");
     expect(lead()).toBe("Pode ter sido cancelado. Fale com quem te convidou.");
     expect(document.querySelector(".invite button")).toBeNull();
+    // Never a dead end: the sign-in, or the app for who is already signed in.
+    await act(async () => fireEvent.click(screen().getByRole("link", { name: "Entrar" })));
+    await settle(4);
+    expect(heading()).toBe("Oi. Qual é o seu e-mail?");
+    cleanup();
+
+    await renderApp("/invite/nope", { api: createFakeApi(seedState()) });
+    await settle(4);
+    expect(screen().getByRole("link", { name: "Abrir o agentes.chat" }).getAttribute("href")).toBe("/");
   });
 
   test("expired: asks whoever invited for a new one, by name, where email goes out", async () => {
@@ -1185,6 +1304,7 @@ describe("Aceitar convite", () => {
     expect(heading()).toBe("Este convite expirou em 24 out.");
     expect(lead()).toBe("Peça um novo a Ana.");
     expect(screen().queryByRole("button", { name: "Pedir um novo convite" })).toBeNull();
+    expect(screen().getByRole("link", { name: "Entrar" }).getAttribute("href")).toBe("/login");
     expect(state.calls.some((c) => c.method === "invites.requestNew")).toBe(false);
   });
 });
@@ -1384,7 +1504,7 @@ describe("A verificação contra robôs (agentes.chat Cloud)", () => {
   });
 });
 
-describe("Onboarding: the workspace's name", () => {
+describe("Onboarding: the first question, then a team's name, which make the workspace (ADR 0159, ADR 0162 amended 2026-11-27)", () => {
   /** `billingUrl`: the Cloud's billing service, as `/api/auth/config` says it. */
   const start = async (
     patch: Partial<ReturnType<typeof seedState>> = {},
@@ -1396,68 +1516,65 @@ describe("Onboarding: the workspace's name", () => {
     state.authConfig = { workspaceComputer: false, billingUrl, ...patch.authConfig };
     const api = createFakeApi(state);
     const r = await renderApp("/onboarding", { api });
-    // First what it is for (ADR 0159): a company or team names it next. Where no workspace may be made, no question.
+    await settle(4);
+    // For a company or team: named from the work e-mail when Continuar makes it.
     const team = screen().queryByRole("radio", { name: /Para meu time/ });
-    if (team) {
-      await click(team, 8);
-      await click(button("Continuar"), 8);
-    }
+    if (team) await click(team, 8);
     return { ...r, api, state };
   };
   const button = (name: string | RegExp) => screen().getByRole("button", { name });
-  /** What it is for: a company or team, then its name (ADR 0159). */
-  const toName = async () => {
-    await click(screen().getByRole("radio", { name: /Para meu time/ }), 8);
-    await click(button("Continuar"), 8);
-  };
+  const PURPOSE = "Para que você vai usar o agentes.chat?";
+  const NAME = "Como se chama o seu workspace?";
   async function click(el: HTMLElement, rounds = 4) {
     await act(async () => fireEvent.click(el));
     await settle(rounds);
   }
   const next = () => click(button("Continuar"), 8);
+  /** For my team: Continue to its name step, then Continue there makes the workspace. */
+  const make = async () => {
+    await next();
+    expect(screen().getByRole("heading", { name: NAME })).toBeTruthy();
+    await next();
+  };
   const calls = (state: ReturnType<typeof seedState>, method: string) => state.calls.filter((c) => c.method === method);
 
-  test("the name, step 1 on the rail, Lodi's line on its horizon, never a guide among the presets", async () => {
+  test("what it is for, step 1 of its count, the right hand alone on the box, never a guide among the presets", async () => {
     await start();
-    expect(screen().getByRole("heading", { name: "Como se chama o seu workspace?" })).toBeTruthy();
-    expect(screen().getByRole("navigation", { name: "Passos para começar" })).toBeTruthy();
-    expect(document.querySelector(".onb__say")?.textContent).toContain("Eu sou o Lodi.");
+    expect(screen().getByRole("heading", { name: PURPOSE })).toBeTruthy();
+    // It, a team's name, the work and its agent: no plan step where nothing bills (ADR 0162).
+    expect(document.querySelector(".onbx__eyebrow")?.textContent).toBe("Passo 1 de 4");
+    // The right hand stands on the box's edge, the one host; none of the presets.
+    expect(document.querySelectorAll(".onbw__agent")).toHaveLength(1);
+    expect(document.querySelector(".onbw__agent .ac-avatar")?.getAttribute("data-accessory")).toBe("headset");
     expect(document.body.textContent).not.toContain("Oi, eu sou a Ada");
-    // A name is no misspelling.
-    expect(screen().getByLabelText("Nome").getAttribute("spellcheck")).toBe("false");
-    expect(button("Continuar").hasAttribute("disabled")).toBe(true);
+    // No name to type here: a team's comes on the next step, the work e-mail's to start with.
+    expect(screen().queryByLabelText("Nome")).toBeNull();
+    expect(button(/^Continuar/).hasAttribute("disabled")).toBe(false);
   });
 
-  test("the step's actions: a bar always in view, its notes above it", async () => {
+  test("the step's actions: the box's footer, its notes above it in the step", async () => {
     sessionStorage.setItem("agentes.confirmation.sent", "walter@acme.com.br");
     await start();
-    const bar = document.querySelector(".onb__actions") as HTMLElement;
-    // Where the link went is the step's last line, above the bar.
+    const box = document.querySelector(".onbx") as HTMLElement;
+    const foot = box.querySelector(".ac-dialog__foot") as HTMLElement;
+    // Where the link went is the step's last line, above the footer.
     const note = screen()
       .getByText(/Mandamos um link de confirmação/)
       .closest(".onb__note") as HTMLElement;
-    expect(bar.contains(note)).toBe(false);
-    expect(note.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect([...bar.children].map((b) => b.textContent)).toEqual([expect.stringMatching(/^Continuar/)]);
-    // Right under the step, it holds the screen's bottom only while the step is taller than the screen, clear of a
-    // phone's home bar, and a field being typed in scrolls clear of it.
-    const css = readFileSync(join(import.meta.dir, "../src/pages/onboarding.css"), "utf8");
-    const rule = (selector: string, from = 0) => css.slice(css.indexOf(`${selector} {`, from)).split("}")[0] ?? "";
-    expect(rule("\n.onb__actions")).toContain("position: sticky");
-    expect(rule("\n.onb__actions")).toContain("bottom: 0");
-    expect(rule("\n.onb__body")).not.toMatch(/(^|\n)\s*margin:/);
-    expect(rule("\n.onb__actions")).toContain("margin: 0 calc(-1 * var(--onb-gutter))");
-    expect(rule("\n.onb__cols")).toContain("--onb-gutter: clamp(16px, 4vw, 32px)");
-    expect(rule("\n.onb__actions")).toContain(
-      "padding: var(--space-1) var(--onb-gutter) calc(env(safe-area-inset-bottom, 0px) + var(--space-6))",
-    );
-    expect(rule("\n.onb__actions")).toContain("background: var(--pane)");
-    // The onboarding scrolls itself, never the document (the Linux app doesn't wheel-scroll the document there).
-    const layout = readFileSync(join(import.meta.dir, "../src/layout.css"), "utf8");
-    const onb = layout.slice(layout.indexOf("\n.onb {")).split("}")[0] ?? "";
-    expect(onb).toContain("height: var(--onb-h, 100dvh)");
-    expect(onb).toContain("overflow-y: auto");
-    expect(onb).toContain("scroll-padding-bottom: 104px");
+    expect(box.querySelector(".onbx__body")?.contains(note)).toBe(true);
+    expect(foot.contains(note)).toBe(false);
+    expect(note.compareDocumentPosition(foot) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Its quiet note on the footer's start, the step's one button on its end.
+    expect(foot.querySelector(".ac-dialog__foot-note")?.textContent).toBe("Dá para trocar depois, sem perder nada.");
+    expect([...(foot.querySelector(".ac-dialog__foot-acts")?.children ?? [])].map((b) => b.textContent)).toEqual([
+      expect.stringMatching(/^Continuar/),
+    ]);
+    // The page grows with its step and scrolls as a document, clear of a phone's notch, never sideways.
+    const css = readFileSync(join(import.meta.dir, "../src/pages/onboarding/shell.css"), "utf8");
+    const rule = (selector: string) => css.slice(css.indexOf(`${selector} {`)).split("}")[0] ?? "";
+    expect(rule("\n.onbw")).toContain("min-height: 100dvh");
+    expect(rule("\n.onbw")).toContain("overflow-x: clip");
+    expect(rule("\n.onbw")).toContain("padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px)");
     expect(css).not.toContain("100vw - 100%");
   });
 
@@ -1504,8 +1621,7 @@ describe("Onboarding: the workspace's name", () => {
         .getByRole("radio", { name: /Para meu time/ })
         .getAttribute("aria-checked"),
     ).toBe("true");
-    expect(button("Continuar").hasAttribute("disabled")).toBe(true);
-    expect(screen().queryByLabelText("Nome")).toBeNull();
+    expect(button(/^Continuar/).hasAttribute("disabled")).toBe(true);
     expect(calls(state, "orgs.create")).toEqual([]);
   });
 
@@ -1541,50 +1657,30 @@ describe("Onboarding: the workspace's name", () => {
           ...(cloud ? { cloud } : {}),
         });
       };
-      await type("Nome", "Acme Saúde");
-      await next();
+      await make();
       expect(document.querySelector(".ac-toast")?.textContent).toContain(says);
-      expect(screen().getByRole("heading", { name: "Como se chama o seu workspace?" })).toBeTruthy();
+      // Refused where it was asked: on the name step.
+      expect(screen().getByRole("heading", { name: NAME })).toBeTruthy();
       cleanup();
     }
   });
 
-  test("every step starts at one top: Back on the rail wordmark's line, clear of the desktop app's drag strip", () => {
+  test("the onboarding clears the desktop app's title bar: its top bar under the Mac's buttons, no strip elsewhere", () => {
     const sheet = (path: string) => readFileSync(join(import.meta.dir, "../src", path), "utf8");
-    const css = sheet("pages/onboarding.css");
+    const css = sheet("pages/onboarding/shell.css");
     const desktop = sheet("desktop.css");
     const rule = (from: string, selector: string) => from.slice(from.indexOf(`${selector} {`)).split("}")[0] ?? "";
-    const tokens = readFileSync(join(import.meta.dir, "../../../packages/ui/src/styles/tokens.css"), "utf8");
-    // A length in px, through the kit's token where the rule names one (`var(--control-h-sm)`).
-    const px = (decls: string, prop: string) => {
-      const value = decls.match(new RegExp(`\\n\\s*${prop}: ([^;\\s]+)`))?.[1] ?? "";
-      const token = value.match(/^var\((--[\w-]+)\)$/)?.[1];
-      const raw = token ? tokens.match(new RegExp(`${token}: (-?[\\d.]+)px`))?.[1] : value.match(/^(-?[\d.]+)px/)?.[1];
-      return Number(raw);
-    };
-    // No room above the step that follows what's in it, centring it or pinned as it opens.
-    const rows = css.match(/\.onb__body[^{]*::before \{[^}]*\}/g) ?? [];
-    expect(rows.filter((r) => /auto|--onb-lead/.test(r))).toEqual([]);
-    // Back's middle (the column's top padding, its top margin and half its height) on the middle of the 22px logo's
-    // lowercase letters, 16px under its top (the rail's padding), where the label reads on the wordmark's line.
-    const railTop = px(rule(sheet("layout.css"), "\n.onb__rail"), "padding");
-    const top = px(rule(css, "\n.onb__body"), "padding");
-    const back = rule(css, "\n.onb__back");
-    expect(top + px(back, "margin") + px(back, "height") / 2).toBe(railTop + 16);
-    // The first step has no Back: a row of its height and margins keeps its room. A phone keeps its first step under
-    // the step bar.
-    const row = rule(css, "@media (min-width: 761px) {\n  .onb__body:not(:has(> .onb__back))::before");
-    expect(row).toContain('content: ""');
-    expect(px(row, "height")).toBe(px(back, "height"));
-    expect(back).toContain(`margin: ${row.match(/\n\s*margin: ([^;]+);/)?.[1]}`);
-    // Under the Mac's buttons the column moves down with the rail; a window narrow enough for the step bar doesn't.
+    // The logo and the account in a bar of their own, 56px tall.
+    expect(rule(css, "\n.onbw__top")).toContain("height: 56px");
+    // Under the Mac's buttons the bar grows by the title bar's height and keeps its 56px under it; a new agent's rail
+    // moves down too.
     const mac = 'html[data-desktop="mac"]:not([data-fullscreen])';
+    const top = rule(desktop, `\n${mac} .onbw__top`);
+    expect(top).toContain("height: calc(56px + var(--titlebar-h))");
+    expect(top).toContain("padding-top: var(--titlebar-h)");
     expect(rule(desktop, `\n${mac} .onb__rail`)).toContain("padding-top: calc(var(--titlebar-h) + 8px)");
-    expect(rule(desktop, `@media (min-width: 761px) {\n  ${mac} .onb__body`)).toContain(
-      `padding-top: calc(var(--titlebar-h) + 8px + ${top - railTop}px)`,
-    );
     // Where the window isn't dragged from the page (full screen, Windows' and Linux's own title bars), no drag strip
-    // lies over Back.
+    // lies over the bar.
     expect(
       rule(desktop, '\nhtml:is([data-fullscreen], [data-desktop="windows"], [data-desktop="linux"]) .titlebar-strip'),
     ).toContain("display: none");
@@ -1599,9 +1695,8 @@ describe("Onboarding: the workspace's name", () => {
         orgId: "org-unpaid",
       });
     };
-    await type("Nome", "Beta");
-    await next();
-    expect(screen().getByRole("heading", { name: "Como se chama o seu workspace?" })).toBeTruthy();
+    await make();
+    expect(screen().getByRole("heading", { name: NAME })).toBeTruthy();
     const said =
       "Você já tem um workspace esperando um plano do agentes.chat. Escolha o plano dele antes de criar outro.";
     expect(screen().getByRole("alert").textContent).toBe(said);
@@ -1644,11 +1739,8 @@ describe("Onboarding: the workspace's name", () => {
       await settle(4);
       const note = () => document.querySelector(".onb__note")?.textContent;
       expect(note()).toBe("Mandamos um link de confirmação para walter@acme.com.br.Mandar outro link");
-      // Nothing waits for it.
-      expect(button("Continuar").hasAttribute("disabled")).toBe(true);
-      await toName();
-      await type("Nome", "Acme");
-      expect(button("Continuar").hasAttribute("disabled")).toBe(false);
+      // Nothing waits for it: the question, its answer picked, goes on.
+      expect(button(/^Continuar/).hasAttribute("disabled")).toBe(false);
 
       // Didn't get it, or it ran out: a new one, once.
       await click(button("Mandar outro link"), 4);
@@ -1674,19 +1766,18 @@ describe("Onboarding: the workspace's name", () => {
     state.me.user.emailVerified = false;
     await renderApp("/onboarding", { api: createFakeApi(state) });
     await settle(4);
-    expect(document.querySelector(".onb__note")).toBeNull();
-    await toName();
-    expect(screen().getByRole("heading", { name: "Como se chama o seu workspace?" })).toBeTruthy();
+    expect(screen().getByRole("heading", { name: PURPOSE })).toBeTruthy();
     expect(document.querySelector(".onb__note")).toBeNull();
   });
 
-  test("workspace: the time zone in words, its reason behind its ⓘ, with no line under the field", async () => {
+  test("workspace: the time zone in words beside its name, its reason behind its ⓘ, with no line under the field", async () => {
     await start();
-    // Its name as people say it (the IANA id goes to the API only).
-    const zone = [...document.querySelectorAll(".onb__help")].find((p) => p.textContent?.startsWith("Fuso horário"));
-    expect(zone?.textContent).toMatch(/^Fuso horário: .+ · trocar$/);
-    expect(zone?.textContent).not.toMatch(/\w\/\w/);
-    await click(button("trocar"), 2);
+    await make();
+    // On the work step's footer, its name as people say it (the IANA id goes to the API only).
+    const place = document.querySelector(".onb-place-line")?.textContent;
+    expect(place).toMatch(/^Acme · .+ · Trocar$/);
+    expect(place).not.toMatch(/\w\/\w/);
+    await click(button("Trocar"), 4);
     const about = button("Sobre Fuso horário");
     const why = document.getElementById(about.getAttribute("aria-describedby") ?? "");
     expect(why?.textContent).toBe("Para rotinas e lembretes. Detectado pelo seu navegador.");

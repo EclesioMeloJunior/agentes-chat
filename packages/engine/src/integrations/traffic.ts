@@ -3,6 +3,7 @@ import { retryInSeconds } from "@agenteschat/adapters";
 import { and, asc, type Database, eq, gt, inArray, isNull, schema, sql } from "@agenteschat/db";
 import { ForbiddenError, NotFoundError, TooManyError, ValidationError } from "../errors";
 import { publishChannelEvent, publishMessageCreated } from "../events";
+import { wakeForRuns } from "../machine-wake";
 import { insertMessageWithRuns, messageView } from "../messages";
 import { standingRefusal } from "../standing";
 import { cleanName, INTEGRATION_LIMITS, type IntegrationPrincipal } from "./apps";
@@ -165,6 +166,11 @@ export async function postAsApp(deps: TrafficDeps, p: IntegrationPrincipal, inpu
       },
     },
     { startRuns: true },
+  );
+  void wakeForRuns(
+    deps.db,
+    p.orgId,
+    runs.map((r) => r.agentId),
   );
   const view = messageView(message);
   await publishMessageCreated(deps.pubsub, view);

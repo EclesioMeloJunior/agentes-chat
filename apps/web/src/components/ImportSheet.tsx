@@ -1,4 +1,4 @@
-import { useApps, useMe } from "@agenteschat/client";
+import { type FirstAgentRest, useApps, useMe } from "@agenteschat/client";
 import { aiAppImport } from "@agenteschat/client/lib/apps";
 import { errorText } from "@agenteschat/client/lib/errors";
 import {
@@ -54,11 +54,29 @@ import {
   type RequestCard,
 } from "@/lib/import-flow";
 import { hasFiles } from "@/lib/obsidian";
+import { publicOrigin } from "@/lib/public-origin";
 import "./hosting.css";
 import "./import-sheet.css";
 
 /** What a sheet opens for: an app's card, or a file or link from any app. */
 export type ImportSheetKind = ImportCard | "file";
+
+/**
+ * The onboarding's import (ADR 0264 addendum of 2026-11-29): one agent comes, picked in the first step with what is
+ * its own, and none of the ways where the app makes the agents itself (MCP), which would make them all.
+ */
+export interface OneAgentImport {
+  /** Once it came: the export's other agents for later, null when it had only that one (or is too large to keep). */
+  onBrought: (rest: FirstAgentRest | null) => void;
+  /**
+   * The sheet closed once the export was read, nothing brought: the import is left (the page under the sheet would
+   * let several come).
+   */
+  onLeave: () => void;
+}
+
+/** The most of an export kept for later (`FIRST_AGENT_REST_LIMITS.bundleBytes`): a larger one isn't offered again. */
+const REST_BYTES = 4 * 1024 * 1024;
 
 /** Where the flow sends the focus next, once what had it is replaced. */
 export type ImportFocus = "preview" | "report" | "drop" | null;
@@ -82,6 +100,26 @@ export function useFocusOn<T extends HTMLElement>(
   return el;
 }
 
+/**
+ * The export's other agents once the onboarding's one came (`OneAgentImport`): the app's name as the sheet said it
+ * (the export's own name for a file), their names, and the export as read. Null with no others, or past `REST_BYTES`.
+ */
+function restOf(
+  flow: ImportFlowState,
+  picked: { chosen: string; others: string[] } | null,
+  app: string,
+): FirstAgentRest | null {
+  const bundle = flow.planned?.bundle;
+  if (!bundle || !picked || picked.others.length === 0) return null;
+  if (new Blob([JSON.stringify(bundle)]).size > REST_BYTES) return null;
+  const nameOf = new Map(bundle.agents.map((a) => [a.key, a.name]));
+  return {
+    app: (app || bundle.source.name).slice(0, 60),
+    names: picked.others.map((key) => (nameOf.get(key) ?? key).slice(0, 80)),
+    bundle,
+  };
+}
+
 /** How long the MCP steps wait before they say what to check when nothing came. */
 const STUCK_MS = 2 * 60_000;
 
@@ -92,13 +130,19 @@ const STUCK_MS = 2 * 60_000;
  * agent through MCP, its agent writing the export) and has none until the person picks one, unless the command is its
  * only one (ADR 0055, addenda 2026-11-16). Null while it loads, so the default never changes under the person.
  */
-export function useImportMethod(flow: ImportFlowState, orgId: string, of: ImportCard | null = flow.card) {
+export function useImportMethod(
+  flow: ImportFlowState,
+  orgId: string,
+  of: ImportCard | null = flow.card,
+  /** The onboarding's one agent: the ways that read first and make nothing until asked, never MCP. */
+  noMcp = false,
+) {
   const { t } = useTranslation();
   const apps = useApps(orgId);
   const standing = useMe().data?.organizations.find((o) => o.id === orgId)?.standing;
   const mcp = aiAppImport(t, apps.data, standing);
   // Whether apps on the internet reach this server: unknown while it loads, no when that read failed.
-  const reachable = mcp ? mcp.available : apps.isError ? false : null;
+  const reachable = noMcp ? false : mcp ? mcp.available : apps.isError ? false : null;
   if (isComputerCard(of)) {
     const paths = reachable === null && mcpClient(of) ? null : computerPaths(of, reachable === true);
     const picked = flow.methods[of];
@@ -137,27 +181,39 @@ export function ImportSheet({
   onClose,
   standalone,
   todos,
+  one,
 }: {
   flow: ImportFlowState;
   /** What the sheet is open for; null keeps it closed. */
   sheet: ImportSheetKind | null;
   orgId: string;
   onClose: () => void;
-  /** On the workspace's own pages: the sheet applies, and links to what came. */
+  /** On the workspace's own pages: the sheet links to what came (it applies wherever it runs). */
   standalone: boolean;
   /** What to set up afterwards, as the preview lists it. */
   todos: ReactNode;
+  one?: OneAgentImport;
 }) {
   const { t, i18n } = useTranslation();
   // What was last open stays on the sheet while it closes.
   const last = useRef<ImportSheetKind>("file");
   if (sheet) last.current = sheet;
   const shown = sheet ?? last.current;
-  const apply = useMutation({ mutationFn: () => flow.apply(), meta: { silent: true } });
+  // The onboarding's agent and the others, as the first step picks them: what `onBrought` hands on once it came.
+  const picked = useRef<{ chosen: string; others: string[] } | null>(null);
+  const apply = useMutation({
+    mutationFn: () => flow.apply(),
+    meta: { silent: true },
+    onSuccess: (items) => {
+      if (!one || items.length === 0) return;
+      one.onBrought(restOf(flow, picked.current, app));
+    },
+  });
   // Choosing what comes, a step at a time, once there is a plan.
-  const choice = useChoiceSheet({ flow, standalone, todos, apply, onClose });
+  const choice = useChoiceSheet({ flow, todos, apply, onClose, one: Boolean(one) });
+  picked.current = choice?.one ?? null;
   const card = shown === "file" ? null : shown;
-  const { mcp, method, paths } = useImportMethod(flow, orgId, card);
+  const { mcp, method, paths } = useImportMethod(flow, orgId, card, Boolean(one));
   const client = card ? mcpClient(card) : undefined;
 
   const planned = flow.planned;
@@ -289,7 +345,7 @@ export function ImportSheet({
         body = (
           <RequestAsk flow={flow} card={shown} app={app} note={client && mcp && !mcp.available ? mcp.note : null} />
         );
-        if (client && mcp?.available) {
+        if (client && mcp?.available && !one) {
           foot = (
             <DialogFooter>
               <p className="imp-sheet__alt">
@@ -918,9 +974,7 @@ function ComputerAsk({ flow, card, app }: { flow: ImportFlowState; card: Compute
   );
   const [byHand, setByHand] = useState(false);
   const [copied, setCopied] = useState<"ok" | "failed" | null>(null);
-  const text = byHand
-    ? migrateCommand(window.location.origin, card, os)
-    : migratePrompt(window.location.origin, card, os);
+  const text = byHand ? migrateCommand(publicOrigin(), card, os) : migratePrompt(publicOrigin(), card, os);
   // The mark goes back to "Copiar" on its own, and at once when what there is to copy changes.
   // biome-ignore lint/correctness/useExhaustiveDependencies: `text` is what resets it
   useEffect(() => setCopied(null), [text]);

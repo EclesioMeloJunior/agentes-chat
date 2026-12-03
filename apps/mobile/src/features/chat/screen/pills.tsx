@@ -4,6 +4,7 @@ import { capitalize } from "@agenteschat/client/lib/format";
 import { type ComponentProps, memo, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
+import { markChatOpening, PERF_BENCH } from "@/lib/perf-bench";
 import { Icon, type IconName } from "@/ui";
 import { AgentFace, Face } from "../../shared/Face";
 import { GroupFace } from "../../shared/GroupFace";
@@ -46,6 +47,7 @@ export const ThreadPill = memo(function ThreadPill({
   /** Its mark: a thread's reply, a code session's code (ADR 0215), whose pill opens its code. */
   icon?: IconName;
 }) {
+  if (PERF_BENCH) markChatOpening("pill");
   const c = useColors();
   const lead = useMemo(() => <Icon name={icon} size={18} color={c.muted} />, [c.muted, icon]);
   return <HeaderPill lead={lead} title={title} subtitle={subtitle} label={label} {...hands} />;
@@ -92,6 +94,8 @@ export const DmPill = memo(function DmPill({
   extraActions: number;
   inView: boolean;
 }) {
+  // Measuring builds only: the bar draws the pill in its own pass, right after the screen's commit (`perf-bench`).
+  if (PERF_BENCH) markChatOpening("pill");
   const { t, i18n } = useTranslation();
   const c = useColors();
   const dir = useDirectory();
@@ -171,6 +175,7 @@ export const ChannelPill = memo(function ChannelPill({
   /** Its screen shows: the sky in it moves only then. */
   inView: boolean;
 }) {
+  if (PERF_BENCH) markChatOpening("pill");
   const c = useColors();
   const lead = useMemo(
     () =>

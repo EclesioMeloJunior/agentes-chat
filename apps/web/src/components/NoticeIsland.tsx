@@ -268,14 +268,7 @@ export function NoticeIsland() {
 /** Whoever called; nobody behind it (the workspace telling), what it is about, else a bell. */
 function Who({ n, dir, className }: { n: AppNotification; dir: Dir; className?: string }) {
   if (n.actors[0]) return <Face actor={n.actors[0]} dir={dir} size="sm" className={className} />;
-  // SystemFace is plain markup (no hooks): null for kinds it has no face for.
-  return (
-    SystemFace({ n, className: cx("ni__sys", className) }) ?? (
-      <span className={cx("ni__sys", className)} aria-hidden="true">
-        <Icon name="bell" size={16} />
-      </span>
-    )
-  );
+  return <SystemFace n={n} className={cx("ni__sys", className)} />;
 }
 
 function Line({ n, className }: { n: AppNotification; className?: string }) {

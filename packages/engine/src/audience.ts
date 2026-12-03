@@ -381,6 +381,7 @@ export const seesAgentDetails = (a: AgentAccessFields, userId: string, membershi
 
 /** What a person may do with an agent, as the apps read it beside `canTalk`. */
 export const agentRights = (a: AgentAccessFields, userId: string, membership: Viewer) => ({
+  owns: ownsAgent(a, userId, membership?.roleIds ?? []),
   canManage: managesAgent(a, userId, membership),
   canEdit: editsAgent(a, userId, membership),
   canManageRoutines: managesRoutinesOf(a, userId, membership),
@@ -515,6 +516,7 @@ async function refusalOf(
   db: Executor,
   a: Pick<Agent, "orgId" | "id">,
   ask: { userId: string; channelId?: string },
+  besidesAudience = false,
 ): Promise<"audience" | "talk" | "plan"> {
   const u = sql`${ask.userId}::text`;
   const [row] = await db
@@ -525,9 +527,22 @@ async function refusalOf(
     })
     .from(agents)
     .where(and(eq(agents.orgId, a.orgId), eq(agents.id, a.id)));
-  if (!row?.takes) return "audience";
+  if (!row || (!besidesAudience && !row.takes)) return "audience";
   if (!row.talks) return "talk";
   return row.replies ? "audience" : "plan";
+}
+
+/**
+ * What would still turn this person down once the agent's audience took them: their `talk_to_agents` here (`talk`,
+ * the channel's exceptions included) or its plan (`plan`). Null: its audience alone.
+ */
+export async function refusalBesidesAudience(
+  db: Executor,
+  a: Pick<Agent, "orgId" | "id">,
+  ask: { userId: string; channelId: string },
+): Promise<"talk" | "plan" | null> {
+  const why = await refusalOf(db, a, ask, true);
+  return why === "audience" ? null : why;
 }
 
 /** `audienceSql` for one agent and person: who may start its runs, its plan's "Atender todos" included. */
@@ -926,7 +941,7 @@ export const editorsOf = (a: Pick<Agent, "editorUserIds" | "editorRoleIds">): Ag
  * Changes who edits the agent's instructions, role, skills and routines ("Quem pode editar", ADR 0085, addendum of
  * 2026-11-17): its owner or who manages it, as who talks to it. Its owner always edits, so naming them adds nothing;
  * someone no longer in the workspace drops out, and every role must be one of the workspace's own. The team's right
- * hand is the product's (ADR 0137): nobody edits how it works. `checked`: the caller already decided who may
+ * hand has no list (ADR 0137): who manages agents edits it. `checked`: the caller already decided who may
  * (`audienceEditable`). Audited as `agent.editors_changed`.
  */
 export async function setAgentEditors(

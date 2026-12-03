@@ -2,7 +2,7 @@ import { logoPlate } from "@agenteschat/ui/org-logo";
 import { workspaceSky } from "@agenteschat/ui/sky/accent";
 import { Image } from "expo-image";
 import { useMemo } from "react";
-import { appHeaders, lastCookie } from "@/lib/auth";
+import { appHeaders, useSessionCookie } from "@/lib/auth";
 import { photoSource } from "@/lib/photo";
 import { placeKey } from "@/lib/server";
 import { serverOf } from "@/lib/server-choice";
@@ -29,10 +29,13 @@ export function OrgAvatar({
 }) {
   const { scheme } = useTheme();
   // Stable per logo, so the image isn't fetched again on every render.
+  const on = server ?? placeKey();
+  const cookie = useSessionCookie(on);
+  // Ours waits for that place's cookie (a launch can draw from the saved copy before it is read).
   const source = useMemo(() => {
-    const on = server ?? placeKey();
-    return photoSource(logo, serverOf(on), appHeaders(lastCookie(on)));
-  }, [logo, server]);
+    const found = photoSource(logo, serverOf(on), appHeaders(cookie ?? ""));
+    return found?.headers && cookie === undefined ? null : found;
+  }, [logo, on, cookie]);
   if (!source) return <LogoMark size={size} {...(accent !== undefined ? { sky: workspaceSky(accent) } : {})} />;
   const round = size * 0.3;
   return (

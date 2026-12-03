@@ -5,7 +5,7 @@ import { getMembership } from "./organizations";
 import { type RoutineBrief, routineBriefOf } from "./routine-brief";
 import { RUN_STATE_KEYS, runState } from "./run-state";
 
-const { agentRuns, messages, routineRuns } = schema;
+const { agentRuns, agentWorks, messages, routineRuns } = schema;
 
 /**
  * Who is behind a run (ADR 0053, addendum of 2026-10-31): the one gate every "who asked?" check goes
@@ -16,7 +16,8 @@ const { agentRuns, messages, routineRuns } = schema;
  *   person behind the run that wrote it), or work came back to a run of theirs (an answer, a note's
  *   reply, the end of a wait or of a background task, a decision on a folder or on a proposed agent, a
  *   follow-up), or they wrote on GitHub with their linked account, or a background work ended after taking on what
- *   they passed on to it (a `github_event` or `work_follow_up` notice's server-set `refs.personId`). Tools act on
+ *   they passed on to it, or they asked for an agent's first delivery on the onboarding (a `github_event`,
+ *   `work_follow_up` or `first_delivery` notice's server-set `refs.personId`). Tools act on
  *   their behalf, within their permissions and the agent's scopes.
  * - `routine`: a routine's background run. Nobody is behind it: its creator set it up and stays
  *   accountable (notifications, approvals), but the run never acts as them. What it may do comes only
@@ -159,15 +160,20 @@ async function walkRoot(db: Executor, orgId: string, messageId: string, walked: 
     }
     // What happened on GitHub (`git/github-events.ts`): the member whose linked account wrote it, or who asked the
     // agent to answer it; nobody for anyone else. What a person passed on to a work that ended (`followUpWork`): that
-    // person, not who asked for the work.
-    if (notice?.kind === "github_event" || notice?.kind === "work_follow_up") {
+    // person, not who asked for the work. A first delivery (`first-delivery.ts`, ADR 0264 addendum): the person who
+    // asked for it as they set the agent up on the onboarding.
+    if (notice?.kind === "github_event" || notice?.kind === "work_follow_up" || notice?.kind === "first_delivery") {
       const personId = notice.refs?.personId;
       if (typeof personId !== "string" || !personId) return { kind: "agent" };
       return notice.refs?.relayed === "1" ? { kind: "person", personId, relayed: true } : { kind: "person", personId };
     }
     // Work that comes back to the agent continues the run it came back to, for whoever is behind that run; a
     // routine's own message roots in the routine's run that posted it.
-    const runId = returnsTo(m.meta) ?? m.agentRunId ?? (await routinePostRun(db, { orgId, ...m }));
+    const runId =
+      returnsTo(m.meta) ??
+      m.agentRunId ??
+      (await workRunOf(db, orgId, m.meta)) ??
+      (await routinePostRun(db, { orgId, ...m }));
     if (!runId) return { kind: "agent" };
     const [run] = await db
       .select({ triggerMessageId: agentRuns.triggerMessageId, background: agentRuns.background })
@@ -178,6 +184,22 @@ async function walkRoot(db: Executor, orgId: string, messageId: string, walked: 
     id = run.triggerMessageId;
   }
   return null;
+}
+
+/**
+ * The run behind the work a work's own notice names (a check-in, its move note: `refs.workId`, no run): the one that
+ * wrote its anchor (the run that moved into it, or the one that handed it over), so a turn that notice starts is for
+ * whoever asked the work.
+ */
+async function workRunOf(db: Executor, orgId: string, meta: Record<string, unknown>) {
+  const workId = noticeOf(meta)?.refs?.workId;
+  if (typeof workId !== "string" || !UUID.test(workId)) return null;
+  const [row] = await db
+    .select({ runId: messages.agentRunId })
+    .from(agentWorks)
+    .innerJoin(messages, and(eq(messages.orgId, agentWorks.orgId), eq(messages.id, agentWorks.anchorMessageId)))
+    .where(and(eq(agentWorks.orgId, orgId), eq(agentWorks.id, workId)));
+  return row?.runId ?? null;
 }
 
 /** The routine's background run behind a routine's own message (`hand_off`, `meta.routine`, posted with no run). */
@@ -233,7 +255,11 @@ export async function runChain(
     if (!m) return null;
     if (m.authorType === "person") return { agentIds: [...seen], runIds, rootMessageId: run.triggerMessageId };
     if (m.authorAgentId) seen.add(m.authorAgentId);
-    id = returnsTo(m.meta) ?? m.agentRunId ?? (await routinePostRun(db, { orgId, ...m }));
+    id =
+      returnsTo(m.meta) ??
+      m.agentRunId ??
+      (await workRunOf(db, orgId, m.meta)) ??
+      (await routinePostRun(db, { orgId, ...m }));
   }
   return id ? null : { agentIds: [...seen], runIds, rootMessageId: null };
 }
@@ -400,6 +426,14 @@ export async function feedingBrief(
  */
 export const fedByRoutine = (authority: RunAuthority | null): boolean =>
   authority?.kind === "routine" || (authority?.kind === "unattended" && authority.reason !== "agent");
+
+/**
+ * Whether a plain webhook's calls feed this run (`RoutineBrief.webhook`): the routine's own run, or one its report or
+ * work woke. Anyone holding the address wrote what it reads, so it acts for nobody (ADR 0144, 0137 §13 addenda): not
+ * its creator's mail, Vault, memory or rules, and it asks before reaching the web.
+ */
+export const fedByWebhook = (authority: RunAuthority | null): boolean =>
+  !!authority && authority.kind !== "person" && fedByRoutine(authority) && authority.brief?.webhook === true;
 
 /**
  * A run an integration app's message started (ADR 0251): someone outside wrote what feeds it and reads its reply, so

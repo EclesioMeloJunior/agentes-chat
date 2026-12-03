@@ -9,7 +9,9 @@ import {
   parseTrueType,
   type TrueTypeFont,
 } from "../src";
+import { pdfImage, pdfPicture } from "../src/office/pdf-images";
 import { type Fixture, setup } from "./fixtures";
+import { DOC_PICTURE } from "./office-fixtures";
 
 let f: Fixture;
 afterEach(async () => {
@@ -70,6 +72,35 @@ test("a valid PDF with Portuguese text, standard fonts (the fallback), and pages
   const pages = Number(/\/Count (\d+)/.exec(many)?.[1]);
   expect(pages).toBeGreaterThan(2);
   checkXref(many);
+});
+
+test("pictures on their own line are drawn as images; one not given shows its alt text", () => {
+  const image = pdfImage(DOC_PICTURE);
+  if (!image) throw new Error("fixture picture not decoded");
+  const asset = "0193a7c2-1111-7000-8000-000000000001";
+  const missing = "0193a7c2-1111-7000-8000-000000000002";
+  const pdf = latin1(
+    markdownToPdf(
+      `Antes\n\n![Gráfico](asset:${asset})\n\n![Logo da \\[marca\\]](asset:${missing})\n\nTexto ![ícone](asset:${asset}) no meio`,
+      {
+        fonts: "standard",
+        images: new Map([[asset, { image, width: 0.5 }]]),
+      },
+    ),
+  );
+  expect(pdf.match(/\/Subtype \/Image/g)?.length).toBe(1);
+  expect(pdf).toContain("/XObject << /Im1 ");
+  expect(pdf).toContain("/Im1 Do");
+  expect(pdf).toContain("(Logo da [marca])");
+  expect(pdf).toContain("(ícone ");
+  expect(pdf).not.toContain("asset:");
+  checkXref(pdf);
+});
+
+test("a WebP picture is drawn too (through a PNG)", async () => {
+  const webp = await new Bun.Image(DOC_PICTURE).webp({ lossless: true }).bytes();
+  expect(pdfImage(webp)).toBeNull();
+  expect(await pdfPicture(webp)).toMatchObject({ width: 4, height: 4 });
 });
 
 test("a table wider than the page goes on in tables below it: 61 and 100 columns, every cell drawn", () => {

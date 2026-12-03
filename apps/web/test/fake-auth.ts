@@ -13,6 +13,8 @@ export function createFakeAuth(
     open?: { requestId: string; code: string } | null;
     requestCode?: string | null;
     oneTime?: AuthResult;
+    /** What `signInCode` answers ("Have a code?"). */
+    code?: AuthResult;
     claim?: AuthResult;
     verification?: AuthResult;
     updateName?: AuthResult;
@@ -83,6 +85,10 @@ export function createFakeAuth(
     signInOneTime: async (token) => {
       calls.push({ method: "signInOneTime", args: [token] });
       return options.oneTime ?? { ok: true };
+    },
+    signInCode: async (code) => {
+      calls.push({ method: "signInCode", args: [code] });
+      return options.code ?? { ok: true };
     },
     ownerClaim: async (input) => {
       calls.push({ method: "ownerClaim", args: [input] });

@@ -15,6 +15,7 @@ import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
+import { markChatOpening, PERF_BENCH } from "@/lib/perf-bench";
 import { useOrg } from "@/providers/org";
 import type { HeaderAction } from "@/ui";
 import { router } from "@/ui/navigation";
@@ -213,6 +214,8 @@ export function ChatHeader({
     onHoldPill: () => void;
     leavePlace: () => void;
   }) {
+  // Measuring builds only: where the bar's part of the screen's first render starts (`perf-bench`).
+  if (PERF_BENCH) markChatOpening("header");
   const { t } = useTranslation();
   const dir = useDirectory();
   const orgId = useOrgId();

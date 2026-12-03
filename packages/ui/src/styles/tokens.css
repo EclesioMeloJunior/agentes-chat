@@ -48,7 +48,7 @@
   --raised: #1c1c1b;
   --raised-2: #242423;
   --sunken: #0a0a09;
-  /* Three columns, two steps: both sidebars a step under the chat (Discord's split). */
+  /* Three columns, two steps: both sidebars a step under the chat, so the conversation reads as the surface on top. */
   --side: #0b0d11;
   --pane: #181817;
   --side-hover: color-mix(in srgb, var(--ink) 6%, var(--side));

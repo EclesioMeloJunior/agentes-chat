@@ -81,8 +81,7 @@ export function useWidgetAiWay(
   if (!agent || !connect || held) return null;
   if (maySetAgentAi(agent, me.user.id, org))
     return { connect: () => connect.open({ agentId: agent.id, ...planKeyIntent(agent, reason) }) };
-  const owner = agent.ownerUserId ? dir.memberById.get(agent.ownerUserId)?.name : null;
-  return { locked: noAiLockedLine(t, agent.name, owner) };
+  return { locked: noAiLockedLine(t, agent, dir.ownerName(agent)) };
 }
 
 /** After the reason of a widget waiting for an AI: Connect, or who can connect it (`useWidgetAiWay`). */

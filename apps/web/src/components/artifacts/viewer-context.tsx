@@ -5,7 +5,7 @@ import { filePath } from "@agenteschat/client/lib/message-links";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { createContext, type ReactNode, Suspense, useCallback, useContext, useMemo, useState } from "react";
-import { knownLive, openLivePage } from "@/components/live/open";
+import { FilePanelContext, knownLive, openLivePage } from "@/components/live/open";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
 import { lazyDialog } from "@/lib/lazy-dialog";
@@ -111,14 +111,19 @@ export function ImageSet({ refs, children }: { refs: ArtifactRef[]; children: Re
 export function useArtifactViewer() {
   const value = useContext(ViewerContext);
   const setOf = useContext(ImageSetContext);
+  // In a conversation, a live file opens in the panel beside it rather than on its own page.
+  const beside = useContext(FilePanelContext);
+  const qc = useQueryClient();
+  const { org } = useOrg();
   if (!value) throw new Error("useArtifactViewer must be used inside ArtifactViewerProvider");
-  return setOf
-    ? {
-        ...value,
-        open: (id: string, version?: number, _set?: ViewerItem[], comments?: ViewerCommentsAt) =>
-          value.open(id, version, setOf(id), comments),
-      }
-    : value;
+  if (!setOf && !beside) return value;
+  return {
+    ...value,
+    open: (id: string, version?: number, set?: ViewerItem[], comments?: ViewerCommentsAt) => {
+      if (beside && knownLive(qc, org.id, id)) beside(id, version);
+      else value.open(id, version, setOf ? setOf(id) : set, comments);
+    },
+  };
 }
 
 /** The viewer where there is one; a text with no viewer around it (a page of its own) opens the Drive instead. */

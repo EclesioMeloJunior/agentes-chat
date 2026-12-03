@@ -4,10 +4,13 @@ import {
   barCells,
   cellPaths,
   chartRamp,
+  chartSlices,
   linePoints,
   lineTops,
   nearestPoint,
   ringCells,
+  seriesLinePoints,
+  seriesTone,
   smoothPath,
 } from "../src/sky/chart";
 
@@ -76,5 +79,32 @@ describe("the point under a pointer", () => {
     expect(nearestPoint(points, 26)).toBe(1);
     expect(nearestPoint(points, 400)).toBe(2);
     expect(nearestPoint([], 10)).toBe(-1);
+  });
+});
+
+describe("charts of several series", () => {
+  test("each series gets its own tone, up to every slice there is", () => {
+    const slices = chartSlices("sky");
+    const tones = (n: number) => Array.from({ length: n }, (_, k) => seriesTone(slices, k, n));
+    // Three fit with a slice between each, so neighbours read apart.
+    expect(tones(3)).toEqual([0, 2, 4].map((i) => slices[i] as string));
+    for (const n of [4, 5, 6]) expect(new Set(tones(n)).size).toBe(n);
+  });
+
+  test("lines share one scale: the same value sits at the same height in every series", () => {
+    const [a, b] = seriesLinePoints(
+      [
+        [1, 5],
+        [5, 1, 3],
+      ],
+      100,
+      50,
+    );
+    expect(a?.[1]?.[1]).toBe(b?.[0]?.[1] as number);
+    expect(a?.[0]?.[1]).toBe(b?.[1]?.[1] as number);
+    // Each series spans the width on its own.
+    expect(a?.map(([x]) => x)).toEqual([8, 92]);
+    expect(b?.map(([x]) => x)).toEqual([8, 50, 92]);
+    expect(seriesLinePoints([[1, 2]], 100, 50, 0)[0]?.map(([x]) => x)).toEqual([0, 100]);
   });
 });

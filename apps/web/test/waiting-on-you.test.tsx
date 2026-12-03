@@ -55,8 +55,8 @@ function inbox(): AppNotification[] {
 }
 
 const nav = () => document.getElementById("app-nav") as HTMLElement;
-/** The inbox's entry in the sidebar: what was "Esperando você" (ADR 0218). */
-const entry = () => within(nav()).getByRole("link", { name: /Caixa de entrada/ });
+/** The sidebar's entry for what waits: the inbox, the list's first row (ADR 0218). */
+const entry = () => within(nav()).getByRole("link", { name: /^Caixa de entrada/ });
 const rowIds = () => [...document.querySelectorAll<HTMLElement>(".ib-list [data-n]")].map((r) => r.dataset.n);
 
 describe("Esperando você", () => {

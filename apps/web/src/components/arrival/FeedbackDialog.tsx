@@ -19,7 +19,7 @@ import {
 } from "@agenteschat/ui";
 import { useMutation } from "@tanstack/react-query";
 import { useRouterState } from "@tanstack/react-router";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
@@ -487,16 +487,21 @@ export function FeedbackHost() {
  * The way to the feedback form: a quiet row at the bottom of the sidebar, marked Beta. Only where the server takes
  * feedback (`FEEDBACK_EMAIL`): elsewhere there is no row.
  */
-export function FeedbackMark() {
+export function FeedbackMark({ lead }: { lead?: ReactNode }) {
   const { t } = useTranslation();
-  if (useAuthConfig().data?.feedback !== true) return null;
+  const on = useAuthConfig().data?.feedback === true;
+  // `lead` (a personal workspace's Settings gear) keeps the line where this server takes no feedback.
+  if (!on && !lead) return null;
   return (
     <div className="sidebar__feedback">
-      <button type="button" className="sidebar__item" aria-label={t("feedback.open")} onClick={() => openFeedback()}>
-        <Icon name="message" />
-        <span className="sidebar__item-label">{t("feedback.open")}</span>
-        <Chip>{t("feedback.mark")}</Chip>
-      </button>
+      {lead}
+      {on && (
+        <button type="button" className="sidebar__item" aria-label={t("feedback.open")} onClick={() => openFeedback()}>
+          <Icon name="message" />
+          <span className="sidebar__item-label">{t("feedback.open")}</span>
+          <Chip>{t("feedback.mark")}</Chip>
+        </button>
+      )}
     </div>
   );
 }

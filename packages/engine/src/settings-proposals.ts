@@ -14,7 +14,7 @@ import {
   ownsAgent,
   setAgentAudience,
 } from "./audience";
-import { isBrainEffortSetting, normalizeBrainModel, setAgentBrain } from "./brain-settings";
+import { brainOfMaker, isBrainEffortSetting, normalizeBrainModel, setAgentBrain } from "./brain-settings";
 import { isComputerBrain } from "./brains/types";
 import { invalidateOrg } from "./cache";
 import { addChannelMember, removeChannelMember, setChannelAgentAutoReply } from "./channels";
@@ -461,7 +461,12 @@ export async function settingLines(
   const lines: SettingLine[] = [];
   const skipped: string[] = [];
   const seen = new Set<string>();
-  for (let w of wanted) {
+  // In the order they apply: a model goes on the AI account the same row moves the agent to, once that line holds.
+  const rows = (await withAccountForModel(db, agent, wanted)).sort(
+    (a, b) => ORDER.indexOf(a.field) - ORDER.indexOf(b.field),
+  );
+  let onAccount: AccountValue | undefined;
+  for (let w of rows) {
     const key = `${w.field}:${w.channelId ?? w.skillId ?? ""}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -476,7 +481,11 @@ export async function settingLines(
       (await personalBrain(db, orgId, requesterId))
     )
       w = { ...w, person: requesterId };
-    const thinking = (await thinkingAgent(db, agent, w)) ?? agent;
+    const own = (await thinkingAgent(db, agent, w)) ?? agent;
+    const thinking =
+      w.field === "model" && !w.person && onAccount?.accountId && isComputerBrain(onAccount.brain)
+        ? { ...own, brain: onAccount.brain as Agent["brain"], brainModel: null }
+        : own;
     const why = await refusal(db, orgId, requesterId, thinking, w);
     if (why) {
       skipped.push(`${who}: ${why}`);
@@ -508,8 +517,43 @@ export async function settingLines(
     const { pausesNow: _, ...asked } = w;
     const pausesNow = w.field === "budget" && (await spentPast(db, agent, to)) !== null;
     lines.push({ ...asked, to, from, ...(label ? { label } : {}), ...(pausesNow ? { pausesNow } : {}) });
+    if (w.field === "ai_account") onAccount = to as AccountValue;
   }
   return { lines, skipped };
+}
+
+/**
+ * A model of another maker than the agent's plan runs ("put them on Claude"), with no AI account named: the row moves
+ * the agent onto its owner's sign-in of that maker too, the one on its own computer first, as the agent's page does
+ * when the model is picked there. One sign-in thinks for every agent it is given to (`SHARED_SIGN_INS`).
+ */
+async function withAccountForModel(db: Database, agent: Agent, wanted: WantedLine[]): Promise<WantedLine[]> {
+  const model = wanted.find((l) => l.field === "model");
+  if (!model || wanted.some((l) => l.field === "ai_account") || isRightHand(agent) || !agent.ownerUserId) return wanted;
+  if (!isComputerBrain(agent.brain)) return wanted;
+  let maker: unknown = null;
+  try {
+    normalizeBrainModel(agent.brain, model.to, agent.brainModel);
+    return wanted;
+  } catch (error) {
+    maker = error instanceof ValidationError ? error.params?.maker : null;
+  }
+  const kind = typeof maker === "string" ? brainOfMaker(maker) : null;
+  if (!kind) return wanted;
+  const accounts = await db
+    .select({ id: machineAccounts.id, label: machineAccounts.label, machineId: machineAccounts.machineId })
+    .from(machineAccounts)
+    .where(
+      and(
+        eq(machineAccounts.orgId, agent.orgId),
+        eq(machineAccounts.kind, kind),
+        eq(machineAccounts.status, "active"),
+        eq(machineAccounts.createdBy, agent.ownerUserId),
+      ),
+    );
+  const account = accounts.find((a) => a.machineId === agent.machineId) ?? accounts[0];
+  if (!account) return wanted;
+  return [{ field: "ai_account", to: { brain: kind, accountId: account.id }, label: { to: account.label } }, ...wanted];
 }
 
 /** Why a line can't be proposed (null: it can). */

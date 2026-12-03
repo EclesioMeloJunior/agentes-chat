@@ -1,4 +1,4 @@
-import { type BrowserHandoff, handoffWantsWords, useBrowserHandoffActions } from "@agenteschat/client";
+import { type BrowserHandoff, noteLooksSecret, useBrowserHandoffActions } from "@agenteschat/client";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
@@ -12,16 +12,18 @@ import { FAILED_REASONS, NOTE_LIMIT } from "./logic";
 
 /**
  * Ending a person's turn on an agent's browser or screen. Pronto or Devolver hands back at once, and `leaveNote` is the
- * same with a sheet for what the person wants the agent to know, which it reads as their own words. Where the request
- * asked the person something (`handoffWantsWords`) Pronto opens that sheet, or the answer would be lost. "Não consegui"
- * is a sheet too. `doneLabel`: the word the turn ends with. `finishing`: from the answer until `after` (the screen's
- * status read again) settles, so a switch cover never sees the old mode in between.
+ * same with a sheet for what the person wants the agent to know, which it reads as their own words. A note shaped like
+ * a code or a password (`noteLooksSecret`) waits: the sheet says it doesn't go into the field and offers to type it
+ * in the page (`typeInPage`), or to send it anyway. "Não consegui" is a sheet too. `doneLabel`: the word the turn ends
+ * with. `finishing`: from the answer until `after` (the screen's status read again) settles, so a switch cover never
+ * sees the old mode in between.
  */
 export function useFinishHandoff(
   handoff: BrowserHandoff | null | undefined,
   name: string,
   doneLabel: string,
   after?: () => Promise<unknown>,
+  typeInPage?: (text: string) => void,
 ) {
   const { t } = useTranslation();
   const orgId = useOrgId();
@@ -60,12 +62,27 @@ export function useFinishHandoff(
           sheet.close();
           await finish(true, text);
         }}
+        confirm={{
+          when: noteLooksSecret,
+          message: t("browser.inCard.noteSecret"),
+          sendLabel: t("browser.inCard.sendAnyway"),
+          ...(typeInPage
+            ? {
+                instead: {
+                  label: t("browser.inCard.typeInPage"),
+                  onPress: (text: string) => {
+                    sheet.close();
+                    typeInPage(text);
+                  },
+                },
+              }
+            : {}),
+        }}
       />,
     );
   };
   const handBack = () => {
     if (finishing) return;
-    if (handoffWantsWords(handoff)) return leaveNote();
     void finish(true);
   };
   const couldnt = () => {

@@ -1,20 +1,24 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { ROUTE_PROTOCOL } from "@agenteschat/adapters";
 import { eq, schema } from "@agenteschat/db";
 import { systemText } from "@agenteschat/providers";
 import {
   agentSkillList,
   agentSkillSuggestions,
+  ConflictError,
   describeSkill,
   draftSkill,
   ForbiddenError,
   insertMessage,
   listSkills,
+  proposeSkillRewrite,
   queueSkillDescribe,
   recordSkillUse,
   rewriteSkill,
   SKILL_DESCRIBE_JOB,
   saveDraftedSkill,
   saveSkill,
+  saveSkillText,
   setAgentLearnsSkills,
   setSkillTitle,
   skillHistory,
@@ -23,8 +27,10 @@ import {
   type ToolContext,
   undoSkillUpdate,
 } from "../src";
+import type { MachineCaller } from "../src/machine-hub";
 import { listZip } from "../src/zip";
 import { addMember, type Fixture, setup } from "./fixtures";
+import { pairMachine } from "./machine-fixtures";
 
 let f: Fixture;
 afterEach(async () => {
@@ -170,6 +176,81 @@ describe("the skill library as people read it (ADR 0020, amendment of 2026-11-25
     ).rejects.toBeInstanceOf(ForbiddenError);
   });
 
+  test("taught in words with no key: a plan writes it, the person's own; with none at all, says to connect one", async () => {
+    f = await setup();
+    await f.db.update(schema.providerCredentials).set({ revokedAt: new Date() });
+    const draft = {
+      name: "weekly-refunds",
+      title: "Weekly refunds",
+      summary: "Every Monday, the week's refund requests",
+      description: "Refund requests, every Monday.",
+      body: "1. Find the week's requests.\n2. Answer each one.",
+      icon: "wallet",
+      apps: [],
+    };
+    const calls: { machineId: string; request: { op: string; system?: string } }[] = [];
+    const hub = {
+      async status(id: string) {
+        return {
+          id,
+          orgId: f.org.id,
+          name: "MacBook",
+          online: true,
+          execAllowed: true,
+          os: "darwin",
+          protocol: ROUTE_PROTOCOL,
+          executors: { claude: { version: "2.1.311", loggedIn: true, authMethod: "claude.ai" } },
+        };
+      },
+      async call(machineId: string, request: { op: string; system?: string }) {
+        calls.push({ machineId, request });
+        return {
+          json: draft,
+          model: "claude-haiku-5-5",
+          usage: { input: 900, output: 300, cacheRead: 0, cacheWrite: 0 },
+        };
+      },
+    } as unknown as Pick<MachineCaller, "call" | "status">;
+    const words = { words: "Every Monday, answer the week's refund requests.", agentIds: [f.agent.id] };
+    await expect(draftSkill(f.context, f.owner.id, f.org.id, words, hub)).rejects.toMatchObject({
+      code: "skill.draft_no_ai",
+    });
+
+    const { machineId } = await pairMachine({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, { name: "MacBook" });
+    const accountId = crypto.randomUUID();
+    await f.db.insert(schema.machineAccounts).values({
+      id: accountId,
+      orgId: f.org.id,
+      machineId,
+      kind: "claude_code",
+      label: "Trabalho",
+      status: "active",
+      createdBy: f.owner.id,
+    });
+    await f.db
+      .update(schema.agents)
+      .set({ brain: "claude_code", machineId, brainAccountId: accountId })
+      .where(eq(schema.agents.id, f.agent.id));
+    const written = await draftSkill(f.context, f.owner.id, f.org.id, words, hub);
+    expect(written).toMatchObject({ name: "weekly-refunds", title: "Weekly refunds", icon: "wallet" });
+    expect(calls.map((c) => [c.machineId, c.request.op])).toEqual([[machineId, "brain.route"]]);
+    expect(calls[0]?.request.system).toStartWith("You write a skill");
+    const [usage] = await f.db.select().from(schema.usageRecords).where(eq(schema.usageRecords.agentId, f.agent.id));
+    expect(usage).toMatchObject({ kind: "summary", outputTokens: 300 });
+
+    // Someone else's plan writes only for whom it answers ("Atender todos"): by default nobody but its owner.
+    const bia = await addMember(f.db, f.org.id, "member", "bia");
+    const hers = { ...words, personal: true };
+    await expect(draftSkill(f.context, bia.id, f.org.id, hers, hub)).rejects.toMatchObject({
+      code: "skill.draft_no_ai",
+    });
+    await f.db
+      .update(schema.machineAccounts)
+      .set({ replyMode: "everyone" })
+      .where(eq(schema.machineAccounts.id, accountId));
+    expect(await draftSkill(f.context, bia.id, f.org.id, hers, hub)).toMatchObject({ name: "weekly-refunds" });
+  });
+
   test("quotes and dashes around a name are read in linear time", async () => {
     f = await setup();
     const started = performance.now();
@@ -206,6 +287,90 @@ describe("the skill library as people read it (ADR 0020, amendment of 2026-11-25
 
     const back = await undoSkillUpdate(deps(f), f.owner.id, f.org.id, skill.id);
     expect(back.body).not.toContain("returns");
+  });
+
+  test("Lodi's proposal saves nothing; applied on its version it is a new one with Undo, on an older one refused", async () => {
+    f = await setup({
+      reply: library({
+        rewrite: {
+          description: "Every Friday, the week's sales.",
+          body: "1. Pull the week's sales.\n2. Take out the returns.\n3. Compare with last week.\n4. Post in #sales.",
+        },
+      }),
+    });
+    const skill = await weekly(f);
+    const proposal = await proposeSkillRewrite(
+      f.context,
+      deps(f),
+      f.owner.id,
+      f.org.id,
+      skill.id,
+      "Take out the returns",
+    );
+    expect(proposal).toMatchObject({ version: 1, description: skill.description });
+    expect(proposal.body).toContain("Take out the returns");
+    const [still] = await f.db.select().from(schema.skills).where(eq(schema.skills.id, skill.id));
+    expect(still?.version).toBe(1);
+    expect(still?.body).not.toContain("returns");
+
+    const applied = await saveSkillText(deps(f), f.owner.id, f.org.id, skill.id, {
+      ...proposal,
+      words: "Take out the returns",
+    });
+    expect(applied.version).toBe(2);
+    expect((await skillHistory(f.db, applied, f.org.id))[0]).toMatchObject({
+      kind: "rewritten",
+      words: "Take out the returns",
+      undoable: true,
+    });
+    await expect(saveSkillText(deps(f), f.owner.id, f.org.id, skill.id, proposal)).rejects.toThrow(ConflictError);
+
+    // A person's own text: "edited" in the history, with its diff and Undo.
+    const typed = await saveSkillText(deps(f), f.owner.id, f.org.id, skill.id, {
+      description: applied.description,
+      body: "1. Pull the week's sales.\n2. Post in #sales.",
+      version: 2,
+    });
+    expect(typed.version).toBe(3);
+    const line = (await skillHistory(f.db, typed, f.org.id))[0];
+    expect(line).toMatchObject({ kind: "edited", words: null, undoable: true });
+    expect(line?.before).toContain("returns");
+    const back = await undoSkillUpdate(deps(f), f.owner.id, f.org.id, skill.id);
+    expect(back.body).toContain("returns");
+  });
+
+  test("two saves begun on one version: one lands, the other is refused, never both", async () => {
+    f = await setup({ reply: library({}) });
+    const skill = await weekly(f);
+    const save = (body: string) =>
+      saveSkillText(deps(f), f.owner.id, f.org.id, skill.id, { description: skill.description, body, version: 1 });
+    const results = await Promise.allSettled([save("1. Mine."), save("1. Theirs.")]);
+    expect(results.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+    expect((results.find((r) => r.status === "rejected") as PromiseRejectedResult).reason).toBeInstanceOf(
+      ConflictError,
+    );
+    const [row] = await f.db.select().from(schema.skills).where(eq(schema.skills.id, skill.id));
+    expect(row?.version).toBe(2);
+  });
+
+  test("text typed by hand on a skill from its link stops its daily update, as an edit always did", async () => {
+    f = await setup({ reply: library({}) });
+    const skill = await weekly(f);
+    await f.db
+      .update(schema.skills)
+      .set({ source: "url", sourceUrl: "https://github.com/example/skills/tree/main/weekly-report", autoUpdate: true })
+      .where(eq(schema.skills.id, skill.id));
+    await saveSkillText(deps(f), f.owner.id, f.org.id, skill.id, {
+      description: skill.description,
+      body: "1. Pull the week's sales.\n2. Post in #sales.",
+      version: 1,
+    });
+    const [row] = await f.db.select().from(schema.skills).where(eq(schema.skills.id, skill.id));
+    expect(row?.source).toBe("manual");
+    // Undo gives the link back: "Atualizar sozinha" works again.
+    await undoSkillUpdate(deps(f), f.owner.id, f.org.id, skill.id);
+    const [undone] = await f.db.select().from(schema.skills).where(eq(schema.skills.id, skill.id));
+    expect(undone?.source).toBe("url");
   });
 
   test("what an agent could learn: the summary model's picks from its week, kept for a day", async () => {

@@ -17,6 +17,7 @@ export type TextVariant =
   | "display"
   | "display2"
   | "title2"
+  | "title3"
   | "title"
   | "body"
   | "callout"
@@ -39,6 +40,7 @@ const DEFAULT_TONE: Record<TextVariant, TextTone> = {
   display: "ink",
   display2: "ink",
   title2: "ink",
+  title3: "ink",
   title: "ink",
   body: "ink",
   callout: "ink",
@@ -52,6 +54,13 @@ const DEFAULT_TONE: Record<TextVariant, TextTone> = {
 };
 
 export const os: OS = Platform.OS === "android" ? "android" : "ios";
+
+/**
+ * Android puts the font's own padding above and below every line by default, so words sat a point or two under the
+ * middle of a row whose icon was centred, and every line was a little taller than its set height. Off, the line is
+ * the height the scale sets and the letters sit in its middle, as on iOS. A style that wants it back still can.
+ */
+const LINE_BOX: TextStyle | null = os === "android" ? { includeFontPadding: false } : null;
 
 /** A system-font style from the native scale (for raw `RNText`/`TextInput` in the design system). */
 export function systemText(style: TypeStyle, fontWeight?: Weight): TextStyle {
@@ -91,6 +100,7 @@ const VARIANT_STYLE: Record<TextVariant, [TypeStyle, Weight?]> = {
   display: ["largeTitle", TITLE_WEIGHT],
   display2: ["title1", TITLE_WEIGHT],
   title2: ["title2", weights.semibold],
+  title3: ["title3", weights.semibold],
   title: ["headline"],
   body: ["body"],
   callout: ["callout"],
@@ -105,7 +115,8 @@ const VARIANT_STYLE: Record<TextVariant, [TypeStyle, Weight?]> = {
 
 /**
  * Variants: display 34 bold (the large titles), display2 28 bold (a question or a heading inside a screen:
- * "O que você precisa?", an empty state), title2 22 semibold, title 17 semibold (headline), body 17/22,
+ * "O que você precisa?", an empty state), title2 22 semibold, title3 20 semibold (a list's section, a day's heading),
+ * title 17 semibold (headline), body 17/22,
  * callout 16/21, subhead/small 15/20, footnote 13/18, label 13 semibold, caption 12/16 (iOS HIG sizes;
  * Material 3 on Android). All in the system font, so titles sit with the rest of the OS.
  *
@@ -168,7 +179,7 @@ export function Text({ variant = "body", tone, style, maxFontSizeMultiplier, ...
     <RNText
       {...rest}
       maxFontSizeMultiplier={k !== 1 && cap != null && cap > 0 ? Math.max(1, cap / k) : cap}
-      style={[sized, { color }, style, line]}
+      style={[LINE_BOX, sized, { color }, style, line]}
     />
   );
 }

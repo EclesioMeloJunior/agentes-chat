@@ -2,6 +2,7 @@ import {
   type Agent,
   keys,
   type Memory,
+  type NotebookPage,
   useAgentAccess,
   useAgentBrain,
   useAgentDetail,
@@ -16,8 +17,10 @@ import {
   useMemoryAction,
   useModelLabel,
   useModels,
+  useNotebook,
   useRemoveApprovalRule,
   useRoles,
+  useSaveNotebook,
   useTakeConnectionOffAgent,
   useUsage,
 } from "@agenteschat/client";
@@ -36,9 +39,10 @@ import { effortLevel } from "@agenteschat/client/lib/brain-advanced";
 import { personalOfText } from "@agenteschat/client/lib/connected";
 import { modelUnpriced } from "@agenteschat/client/lib/endpoints";
 import { FIELD_LIMITS } from "@agenteschat/client/lib/field-limits";
-import { formatPercent, timeLeft } from "@agenteschat/client/lib/format";
+import { formatPercent } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { agentPlan, aiStateOf, planLabel, planOfAccount } from "@agenteschat/client/lib/no-ai";
+import { notebookPages } from "@agenteschat/client/lib/notebook";
 import { can } from "@agenteschat/client/lib/permissions";
 import { planMeterText, usageShown } from "@agenteschat/client/lib/plan-usage";
 import { memoryLine } from "@agenteschat/client/lib/proposals";
@@ -47,7 +51,18 @@ import { isRightHand, tellsNameStory } from "@agenteschat/client/lib/right-hand"
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import { planLine } from "@agenteschat/ui/plan-state";
 import { useQueryClient } from "@tanstack/react-query";
-import { Children, Fragment, isValidElement, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { HeaderHeightContext } from "expo-router/react-navigation";
+import {
+  Children,
+  Fragment,
+  isValidElement,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, Pressable, StyleSheet, View } from "react-native";
 import Animated, {
@@ -87,6 +102,7 @@ import {
   SwipeRow,
   Text,
   useFirstLoad,
+  useRevealCount,
   useTheme,
   useToast,
   WithPresence,
@@ -159,6 +175,7 @@ import { useMemoryOriginText } from "./useMemoryOriginText";
 import { agoShort, workTitle, workWhere } from "./work";
 
 const MEMORY_LIMIT = { max: FIELD_LIMITS.memory };
+const NOTEBOOK_LIMIT = { max: FIELD_LIMITS.notebook };
 
 /** Built-in areas in "Can use": their tile. */
 const AREA_ICON: Record<string, IconName> = {
@@ -238,7 +255,10 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
   const now = useNow();
   // The cover's sky lags behind the scroll and stretches on pull; the agent fades as it nears the bar.
   const { y, onScroll } = useCoverScroll();
-  const underBar = AVATAR_TOP - (insets.top + BAR_HEIGHT);
+  // Where the bar ends: the stack's own measure (Android's toolbar is taller than iOS's bar, a pane's bar is its own),
+  // read without `useHeaderHeight`, which throws where no stack's header is (iOS's peek): there the iPhone's bar.
+  const barBottom = useContext(HeaderHeightContext) || insets.top + PEEK_BAR;
+  const underBar = AVATAR_TOP - barBottom;
   // On a large screen the card keeps to the readable column under its sky, which runs edge to edge (ADR 0212).
   const side = useReadableSide();
   const sides = side > 0 ? { paddingHorizontal: SCREEN_X + side } : null;
@@ -265,6 +285,8 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
   const personal = isPersonal(org);
   // The cover's sky and the face come alive once the push has ended: the slide has the threads to itself.
   const arrived = usePushEnded();
+  // A part's long list on its own screen (`view`): a screenful of rows while it slides in, the rest once it is in.
+  const reveal = useRevealCount();
   // A hello when its profile opens (a rare, small moment): it smiles once, unless it is at work.
   const hello = useHello(arrived);
   const modelLabel = useModelLabel();
@@ -505,7 +527,6 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
 
   // What it is on now, each thing said once: the request waiting on you as its card (it leaves "What it did for
   // you"), its status card only where no job row or request says it, then the jobs themselves.
-  const left = waitingNow ? timeLeft(t, waitingNow.expiresAt, new Date(now)) : null;
   const review = () => {
     if (waitingNow) router.push(`/approval/${waitingNow.id}`);
   };
@@ -533,7 +554,7 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
             // Its name is right above the card: the kind line says what it asks, not who.
             kind={{ icon: "shield", label: t("mobile.intentAgents.asksApproval") }}
             title={approvalTitle(t, waitingNow)}
-            expires={left ? { createdAt: waitingNow.createdAt, expiresAt: waitingNow.expiresAt } : null}
+            // No deadline counts down on an approval (ADR 0273).
             action={{ label: t("mobile.chats.wait.review"), onPress: review }}
             onPress={review}
             accessibilityLabel={[t("ask.kind.approval"), approvalTitle(t, waitingNow)].join(", ")}
@@ -623,7 +644,7 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
       {forYou.data ? (
         <>
           <GroupedList>
-            {did.map((l) => (
+            {did.slice(0, reveal).map((l) => (
               <GroupedRow
                 key={l.key}
                 icon={l.icon}
@@ -832,7 +853,7 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
   const memoryKnows = (
     <>
       <GroupedHeader>{t("mobile.intentAgents.knows.title", agentGrammar(name))}</GroupedHeader>
-      <GroupedList>{learned.people.map(memoryRow)}</GroupedList>
+      <GroupedList>{learned.people.slice(0, reveal).map(memoryRow)}</GroupedList>
       <GroupedFooter>
         {learned.people.length > 0 ? editFoot : t(`mobile.intentAgents.knows.empty${g}`, { name })}
       </GroupedFooter>
@@ -846,7 +867,7 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
           >
             {t("agentPage.memory.playbook", agentGrammar(name))}
           </GroupedHeader>
-          <GroupedList>{learned.playbook.map(memoryRow)}</GroupedList>
+          <GroupedList>{learned.playbook.slice(0, reveal).map(memoryRow)}</GroupedList>
           {learned.people.length === 0 ? <GroupedFooter>{editFoot}</GroupedFooter> : null}
         </>
       ) : null}
@@ -861,6 +882,7 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
   );
   const memoryView = (
     <TabPage loading={knows.isLoading} bones={2}>
+      <Notebook agentId={id} name={name} />
       {knows.data ? memoryKnows : knows.isError ? memoryFailed : null}
       {/* What people told it to always do, under what it learned, as the web's Memória. */}
       <GivenRules agentId={id} name={name} rightHand={rightHand} />
@@ -962,6 +984,15 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
             <RightHandMine agent={agent} />
             <GroupedHeader>{t("rightHand.profile.how")}</GroupedHeader>
             <GroupedList>
+              {/* Its instructions, as any agent's: on "Editar", for whoever may change them. */}
+              {decides || editsAgent(agent) ? (
+                <GroupedRow
+                  icon="doc"
+                  label={t("agentPage.overview.does", agentGrammar(name))}
+                  chevron
+                  onPress={() => openAgentEdit(id)}
+                />
+              ) : null}
               <GroupedRow icon="shield" label={t("rightHand.profile.permissions")} labelLines={2} />
               <GroupedRow icon="lock" label={t("rightHand.profile.private")} labelLines={2} />
               <GroupedRow icon="hash" label={t("rightHand.profile.channels")} labelLines={2} />
@@ -1055,13 +1086,7 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
         />
       ) : null}
       {/* What the clear bar becomes behind the name once the cover is under it (the system draws it on iOS 26). */}
-      <CoverBarBackdrop
-        y={y}
-        from={underBar - 30}
-        to={underBar + 70}
-        height={insets.top + BAR_HEIGHT}
-        tone={c.grouped}
-      />
+      <CoverBarBackdrop y={y} from={underBar - 30} to={underBar + 70} height={barBottom} tone={c.grouped} />
       {/* Its person changes its look; who edits it, its role and instructions; who manages it, everything ("Editar",
           as the web's Configurações). The right hand's settings open for everyone: each person has their own there. */}
       <PushedHeader
@@ -1345,6 +1370,115 @@ function GivenRules({ agentId, name, rightHand }: { agentId: string; name: strin
   );
 }
 
+/**
+ * Caderno (ADR 0167, addendum of 2026-12-02), as the web's Memória: the page every conversation of the agent reads, for
+ * who edits it, and what it noted in the viewer's own DM. A tap edits a page in a sheet. Nothing to show: nothing.
+ */
+function Notebook({ agentId, name }: { agentId: string; name: string }) {
+  const { t } = useTranslation();
+  const orgId = useOrgId();
+  const sheet = useSheet();
+  const when = useWhen();
+  const notebook = useNotebook(orgId, agentId);
+  const g = agentGrammar(name);
+  const title = t("agentPage.memory.notebook.title");
+  if (notebook.isError && !notebook.data)
+    return (
+      <>
+        <GroupedHeader>{title}</GroupedHeader>
+        <LoadFailed onRetry={() => void notebook.refetch()} />
+      </>
+    );
+  const pages = notebookPages(notebook.data);
+  if (pages.length === 0) return null;
+  const byLine = (page: NotebookPage) => {
+    const date = page.updatedAt ? when.short(page.updatedAt) : "";
+    if (!page.by) return "";
+    return page.by.kind === "person"
+      ? t("agentPage.memory.notebook.byPerson", { name: page.by.name, date })
+      : t("agentPage.memory.notebook.byAgent", { ...g, date });
+  };
+  return (
+    <>
+      <GroupedHeader hint={{ name: t("common.about", { label: title }), text: t("agentPage.memory.notebook.hint", g) }}>
+        {title}
+      </GroupedHeader>
+      <GroupedList>
+        {pages.map(({ which, page }) => (
+          <GroupedRow
+            key={which}
+            icon="note"
+            media
+            label={page.content || t("agentPage.memory.notebook.empty")}
+            labelLines={4}
+            faint={!page.content}
+            sub={[which === "mine" ? t("agentPage.memory.notebook.fromYourDm") : "", byLine(page)]
+              .filter(Boolean)
+              .join(" · ")}
+            subLines={2}
+            belowText={page.fromOutside ? t("agentPage.memory.notebook.fromOutside") : undefined}
+            onPress={() =>
+              sheet.open(
+                <NotebookEdit agentId={agentId} which={which} page={page} title={title} onDone={() => sheet.close()} />,
+              )
+            }
+          />
+        ))}
+      </GroupedList>
+    </>
+  );
+}
+
+/** A notebook page's text in a sheet: Salvar keeps it as a new version (the agent reads it next run). */
+function NotebookEdit({
+  agentId,
+  which,
+  page,
+  title,
+  onDone,
+}: {
+  agentId: string;
+  which: "shared" | "mine";
+  page: NotebookPage;
+  title: string;
+  onDone: () => void;
+}) {
+  const { t } = useTranslation();
+  const orgId = useOrgId();
+  const toast = useToast();
+  const failed = useErrorToast();
+  const save = useSaveNotebook(orgId, agentId);
+  const [text, setText] = useState(page.content);
+  const changed = text.trim() !== page.content.trim() && !overLimit(text, NOTEBOOK_LIMIT);
+  return (
+    <>
+      <SheetTitle title={title} />
+      <Locked when={save.isPending}>
+        <TextArea value={text} onChangeText={setText} autoFocus limit={NOTEBOOK_LIMIT} />
+      </Locked>
+      <Button
+        variant="primary"
+        wide
+        icon="check"
+        label={t("agentPage.memory.save")}
+        disabled={!changed || save.isPending}
+        onPress={() =>
+          save.mutate(
+            { page: which, content: text },
+            {
+              onSuccess: () => {
+                toast({ title: t("agentPage.memory.notebook.saved"), agentId });
+                onDone();
+              },
+              onError: failed,
+            },
+          )
+        }
+      />
+    </>
+  );
+}
+
 /** "Corrigir uma memória": edit the text (the old one stays in the history) or forget it (archived). */
 export function MemoryFix({
   memory: m,
@@ -1385,16 +1519,29 @@ export function MemoryFix({
         onError: failed,
       },
     );
+  // Asked first, as the profile's swipe asks: the agent stops using it at once.
   const forget = () =>
-    action.mutate(
-      { type: "archive", id: m.id, archived: true },
-      {
-        onSuccess: () => {
-          toast({ title: t("mobile.intentAgents.fix.forgotten"), agentId });
-          onDone();
+    Alert.alert(
+      t("mobile.intentAgents.knows.forgetTitle"),
+      t("mobile.intentAgents.knows.forgetBody", agentGrammar(agentName)),
+      [
+        { text: t("common.cancel"), style: "cancel" },
+        {
+          text: t("mobile.intentAgents.knows.forget"),
+          style: "destructive",
+          onPress: () =>
+            action.mutate(
+              { type: "archive", id: m.id, archived: true },
+              {
+                onSuccess: () => {
+                  toast({ title: t("mobile.intentAgents.fix.forgotten"), agentId });
+                  onDone();
+                },
+                onError: failed,
+              },
+            ),
         },
-        onError: failed,
-      },
+      ],
     );
   return (
     <>
@@ -1580,9 +1727,10 @@ const COVER_HEIGHT = 250;
 /** The agent's face, unframed, and the room under it at the cover's foot. */
 const FACE = 96;
 const COVER_FOOT = 14;
-/** Where the agent's top sits in the cover, and the bar's height. */
+/** Where the agent's top sits in the cover. */
 const AVATAR_TOP = COVER_HEIGHT - COVER_FOOT - FACE;
-const BAR_HEIGHT = 44;
+/** The bar's height where no stack measures one (a peek, which has no bar): the iPhone's. */
+const PEEK_BAR = 44;
 /** The face beside the name in the bar. */
 /** How far the name scrolls past the bar's foot before the bar takes it as its title. */
 const NAME_UNDER_BAR = 70;

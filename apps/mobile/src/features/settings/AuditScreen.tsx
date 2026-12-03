@@ -48,6 +48,7 @@ import {
   SCREEN_X,
   SkeletonList,
   Text,
+  useRevealCount,
   useToast,
 } from "@/ui";
 import { router } from "@/ui/navigation";
@@ -91,7 +92,9 @@ export function AuditScreen({ agentId: first = null }: { agentId?: string | null
   const [agentId, setAgentId] = useState<string | null>(first);
   const audit = useAudit(orgId, auditQueryOf(show, agentId), admin);
   const rows = useMemo(() => audit.data?.pages.flatMap((p) => p.rows) ?? [], [audit.data]);
-  const days = useMemo(() => byDay(rows, when.day), [rows, when.day]);
+  // A screenful of rows while the page slides in, the rest once it is in (each row has a face to draw).
+  const reveal = useRevealCount();
+  const days = useMemo(() => byDay(rows.slice(0, reveal), when.day), [rows, reveal, when.day]);
   const agent = agentId ? dir.agentById.get(agentId) : undefined;
   // Every agent of the workspace (the log has those no one talks to), on the picker's own screen; the pick comes
   // back here at once. The pick's state goes when the log closes.

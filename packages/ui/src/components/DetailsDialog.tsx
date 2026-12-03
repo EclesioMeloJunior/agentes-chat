@@ -5,6 +5,7 @@ import { Icon } from "../icons/Icon";
 import { Button } from "./Button";
 import { CountChip } from "./Chip";
 import { UnsavedContext, useUnsavedForms } from "./Dialog";
+import { ScrollArea } from "./ScrollArea";
 
 export interface DetailsDialogPageLink {
   /** "Abrir em página própria". */
@@ -204,7 +205,7 @@ export function DetailsDialog({
           </>
         )}
       </div>
-      <div className="ac-details__body">{children}</div>
+      <ScrollArea className="ac-details__body">{children}</ScrollArea>
       {footer && <div className="ac-details__foot">{footer}</div>}
     </>
   );

@@ -102,3 +102,77 @@ test("an app sends its numbers with its session; nobody signed in, or a malforme
     linux: { reports: 1, webviewBytes: { n: 1, p50: 250_000_000, p95: 250_000_000, max: 250_000_000 } },
   });
 });
+
+test("an app's start, step by step, sums up per platform, build and cold or warm start; older reports still count", () => {
+  const vitals = createClientVitals();
+  expect(vitals.takeStartups()).toEqual([]);
+  vitals.add({
+    platform: "ios",
+    coldStartMs: 900,
+    startup: { build: "0.1.15 (172)", readyMs: 800, firstRowsMs: 950, snapshotHit: true, requestsFirst5s: 4 },
+  });
+  vitals.add({ platform: "ios", startup: { build: "0.1.15 (172)", readyMs: 1200, snapshotHit: false } });
+  vitals.add({ platform: "ios", startup: { build: "0.1.15 (172)", warm: true, readyMs: 120 } });
+  vitals.add({ platform: "ios", startup: { build: "0.1.14 (170)", readyMs: 2400, requestsFirst5s: 31 } });
+  // A report from before `startup`: counted as before, no start.
+  vitals.add({ platform: "android", coldStartMs: 1500 });
+  expect(vitals.takeStartups()).toEqual([
+    {
+      platform: "ios",
+      build: "0.1.15 (172)",
+      warm: false,
+      starts: 2,
+      snapshotHits: 1,
+      measures: {
+        readyMs: { n: 2, p50: 1200, p95: 1200, max: 1200 },
+        firstRowsMs: { n: 1, p50: 950, p95: 950, max: 950 },
+        requestsFirst5s: { n: 1, p50: 4, p95: 4, max: 4 },
+      },
+    },
+    {
+      platform: "ios",
+      build: "0.1.15 (172)",
+      warm: true,
+      starts: 1,
+      snapshotHits: 0,
+      measures: { readyMs: { n: 1, p50: 120, p95: 120, max: 120 } },
+    },
+    {
+      platform: "ios",
+      build: "0.1.14 (170)",
+      warm: false,
+      starts: 1,
+      snapshotHits: 0,
+      measures: {
+        readyMs: { n: 1, p50: 2400, p95: 2400, max: 2400 },
+        requestsFirst5s: { n: 1, p50: 31, p95: 31, max: 31 },
+      },
+    },
+  ]);
+  expect(vitals.take()).toEqual({
+    ios: { reports: 4, coldStartMs: { n: 1, p50: 900, p95: 900, max: 900 } },
+    android: { reports: 1, coldStartMs: { n: 1, p50: 1500, p95: 1500, max: 1500 } },
+  });
+  expect(vitals.takeStartups()).toEqual([]);
+});
+
+test("a start's report is checked like the rest: bounded numbers, a build named in plain characters", async () => {
+  // The account the test above made: the server opens sign-up to its first person only.
+  const b = browser(t);
+  const signedIn = await b("/api/auth/sign-in/email", {
+    json: { email: "vitals@example.com", password: "correct horse battery" },
+  });
+  expect(signedIn.status).toBe(200);
+  clientVitals.takeStartups();
+  const send = (json: unknown) => b("/api/app/client-vitals", { json });
+  const startup = { build: "0.1.15 (172)", bundleStartMs: 210, readyMs: 640, snapshotHit: true, snapshotBytes: 52_000 };
+  expect((await send({ platform: "android", startup })).status).toBe(204);
+  expect((await send({ platform: "android", startup: { readyMs: -1 } })).status).toBe(400);
+  expect((await send({ platform: "android", startup: { snapshotHit: "yes" } })).status).toBe(400);
+  expect((await send({ platform: "android", startup: { build: "<script>" } })).status).toBe(400);
+  // What a newer app adds that this server doesn't know is left out, not refused.
+  expect((await send({ platform: "android", startup: { readyMs: 700, someday: 1 } })).status).toBe(204);
+  const [line] = clientVitals.takeStartups();
+  expect(line).toMatchObject({ platform: "android", build: "0.1.15 (172)", starts: 1, snapshotHits: 1 });
+  expect(line?.measures.snapshotBytes).toEqual({ n: 1, p50: 52_000, p95: 52_000, max: 52_000 });
+});

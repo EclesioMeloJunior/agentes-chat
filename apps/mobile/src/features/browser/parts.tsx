@@ -16,20 +16,14 @@ import {
   pasteEvents,
 } from "@agenteschat/client";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
+import { type CopySlot, nextCopy } from "@agenteschat/client/lib/next-copy";
 import { openRefusalKey } from "@agenteschat/client/lib/sites";
 import { type AgentColorName, gradientOf, mixHex } from "@agenteschat/ui/agent/engine";
 import * as Clipboard from "expo-clipboard";
+import { Image } from "expo-image";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  Image,
-  type LayoutChangeEvent,
-  type StyleProp,
-  StyleSheet,
-  TextInput,
-  View,
-  type ViewStyle,
-} from "react-native";
+import { type LayoutChangeEvent, type StyleProp, StyleSheet, TextInput, View, type ViewStyle } from "react-native";
 import { GestureDetector, GestureStateManager, type TouchData, useManualGesture } from "react-native-gesture-handler";
 import { useDerivedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
@@ -127,14 +121,19 @@ export function FrameView({
   });
   const onLayout = (e: LayoutChangeEvent) =>
     setView({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height });
+  const picture = browserFrameDataUrl(frame);
   return (
     <GestureDetector gesture={gesture}>
       <View style={styles.frame} onLayout={onLayout} accessible accessibilityLabel={t("mobile.browser.live.page")}>
+        {/* Each frame is shown once and replaced by the next: no cache, no fade, and no recycling key, so the last
+            frame stays up until the next one is decoded (a new picture per frame blanked between them on Android). */}
         <Image
-          source={{ uri: browserFrameDataUrl(frame) ?? undefined }}
+          source={picture ? { uri: picture } : null}
+          cachePolicy="none"
+          contentFit="contain"
+          transition={0}
+          accessible={false}
           style={StyleSheet.absoluteFill}
-          resizeMode="contain"
-          fadeDuration={0}
         />
         {edge === undefined ? null : <PictureEdge radius={edge} />}
         {cursor ? <AgentPointer {...cursor} view={pointerView} /> : null}
@@ -163,11 +162,14 @@ const KEYCAP: Record<LiveKey, string> = { Tab: "⇥", Enter: "↵", Backspace: "
 export function TypeBar({
   onText,
   onKey,
+  onCopy,
   autoFocus,
   secret: startSecret = false,
 }: {
   onText: (text: string) => void;
   onKey: (key: LiveKey) => void;
+  /** Copiar: what the page has selected, into the person's clipboard. */
+  onCopy?: () => void;
   autoFocus?: boolean;
   /** Opens in its password mode. */
   secret?: boolean;
@@ -235,6 +237,22 @@ export function TypeBar({
               {t("mobile.browser.live.paste")}
             </Text>
           </PressScale>
+          {onCopy ? (
+            <PressScale
+              to={0.92}
+              fill={false}
+              onPress={onCopy}
+              accessibilityRole="button"
+              accessibilityLabel={t("desktop.clipboard.copy")}
+              hitSlop={KEY_SLOP}
+              style={cap}
+              contentStyle={styles.keyCapIn}
+            >
+              <Text variant="footnote" tone="ink2" style={styles.medium}>
+                {t("desktop.clipboard.copy")}
+              </Text>
+            </PressScale>
+          ) : null}
         </View>
       ) : null}
       <View style={[styles.field, { backgroundColor: c.raised, borderColor: c.line }]}>
@@ -429,6 +447,8 @@ export interface LiveState {
   /** Someone else is in control: no page reaches this view until they hand it back. */
   hidden: boolean;
   sendInput: (events: BrowserInputEvent[]) => void;
+  /** The page's selection the next copy keys sent bring back (rejects when nothing is selected). */
+  nextCopied: () => Promise<string>;
   /** Watches again now (Try again for someone who only watches). */
   retry: () => void;
   /** The app's own socket is open: only then can a page come (its "reconnecting" isn't the computer's). */
@@ -461,6 +481,7 @@ export function useLiveConnection(agentId: string, enabled: boolean, maxFps?: nu
   const [pointer, setPointer] = useState<CountedPointer | null>(null);
   const [endedBy, setEndedBy] = useState<LiveState["endedBy"]>(null);
   const liveRef = useRef<ReturnType<typeof createBrowserLiveConnection> | null>(null);
+  const copies = useRef<CopySlot["current"]>(null);
   // The rate when the watch starts; a change later goes through `setMaxFps` (never a new watch).
   const fps = useRef(maxFps);
   fps.current = maxFps;
@@ -506,6 +527,7 @@ export function useLiveConnection(agentId: string, enabled: boolean, maxFps?: nu
           if (words) setLost({ words });
         }
       },
+      onCopied: (text) => copies.current?.(text),
     });
     liveRef.current = live;
     const offFrames = connection.onBrowserFrame((m) => live.handleMessage(m));
@@ -543,6 +565,7 @@ export function useLiveConnection(agentId: string, enabled: boolean, maxFps?: nu
     liveRef.current?.sendInput(events);
   }, []);
   const retry = useCallback(() => liveRef.current?.retry(), []);
+  const nextCopied = useCallback(() => nextCopy(copies), []);
   return {
     frame,
     unavailable,
@@ -551,6 +574,7 @@ export function useLiveConnection(agentId: string, enabled: boolean, maxFps?: nu
     handoff,
     hidden,
     sendInput,
+    nextCopied,
     retry,
     online,
     lost,

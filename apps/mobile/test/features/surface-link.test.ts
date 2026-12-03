@@ -266,9 +266,7 @@ describe("the surface's logo beside the line icons", () => {
     // The row hands the logo to its tile, which draws it where the symbol goes: same box, same color.
     expect(read("ui/Grouped.tsx")).toContain("<IconTile icon={icon} danger={danger} mark={mark ?? null} />");
     const tile = read("ui/IconTile.tsx");
-    expect(tile).toContain(
-      "<MarkIcon uri={mark} fallback={icon} size={Math.round(size * glyphShare(icon))} color={ON_TILE} />",
-    );
+    expect(tile).toContain("<MarkIcon uri={mark} fallback={icon} size={glyph} color={ink} own />");
     expect(read("features/me/SurfaceLink.tsx")).toMatch(
       /icon="chat"\s+mark=\{iconUri\(serverUrl\(\), surfaceMarkUrl\(row\.surface\)\)\}/,
     );
@@ -276,7 +274,7 @@ describe("the surface's logo beside the line icons", () => {
     // The box is the icon's own size; the logo sits where the icons' strokes do on their 24 grid.
     expect(mark).toContain("style={{ width: size, height: size,");
     expect(mark).toContain("Math.round((size * 16) / 24)");
-    expect(mark).toContain("<Icon name={fallback} size={size}");
+    expect(mark).toContain("<Icon name={fallback} size={size} own={own}");
   });
 });
 

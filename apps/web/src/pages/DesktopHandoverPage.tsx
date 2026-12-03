@@ -12,7 +12,7 @@ import { notedSignInOnThisMac, takeReturnOnThisMac } from "@/lib/this-mac-proof"
  * In the app's window: the one-time sign-in a connect link carried, taken out of the address and the history
  * at once, then traded for a session of the window's own (`POST /api/auth/sign-in/one-time-token`), which goes to
  * `to`, else to the page the app was asked to sign in again from (`saveReturnOnThisMac`). Refused (expired, already
- * used): the way to sign in by hand.
+ * used): the way to sign in by hand, which still goes on to `to`.
  */
 export function DesktopHandoverPage({ to }: { to?: string }) {
   const { t } = useTranslation();
@@ -50,7 +50,10 @@ export function DesktopHandoverPage({ to }: { to?: string }) {
           </div>
         </header>
         {failed && (
-          <Button variant="primary" onClick={() => window.location.assign("/login")}>
+          <Button
+            variant="primary"
+            onClick={() => window.location.assign(to ? `/login?${new URLSearchParams({ redirect: to })}` : "/login")}
+          >
             {t("common.continue")}
           </Button>
         )}

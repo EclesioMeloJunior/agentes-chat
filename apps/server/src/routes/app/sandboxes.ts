@@ -6,6 +6,7 @@ import {
   requirePermission,
   SANDBOX_LIMITS,
   setAgentBrowserDomains,
+  setAgentOwnMcp,
   updateSandboxSettings,
 } from "@agenteschat/engine";
 import { createRoute, z } from "@hono/zod-openapi";
@@ -13,11 +14,54 @@ import { ComputerTarget } from "../machines";
 import { type AppDeps, body, createAppRouter, errors, json, OrgParams, requireSession, security } from "./context";
 
 const tags = ["Agent computer"];
+const OwnMcp = z
+  .object({
+    on: z.boolean(),
+    blocked: z.enum(["brain", "system", "sign_in", "runner"]).nullable().openapi({
+      description:
+        "Why it can't work now: not Claude Code, agents work as their own OS users there, a saved sign-in on an older agentes.chat program, or an agentes.chat program there too old for it.",
+    }),
+    servers: z
+      .array(
+        z.object({
+          name: z.string(),
+          type: z.enum(["stdio", "http", "sse"]),
+          needs: z.array(z.string()).optional(),
+          optional: z.array(z.string()).optional().openapi({
+            description:
+              "Variables it names only with a default value (`VAR:-default`): nothing is missing, a Vault key only replaces the default.",
+          }),
+          on: z.boolean(),
+          keys: z.array(z.string()),
+        }),
+      )
+      .optional()
+      .openapi({
+        description:
+          "Each MCP server the computer reports (runner protocol 100), picked or not, with the Vault keys it starts with. Absent on an older runner: `on` is every server or none.",
+      }),
+    canAdd: z.boolean().openapi({
+      description:
+        "The computer is the viewer's (they connected it, or are the recorded pairer of the server's own computer): only they add a server or a key; anyone who manages the agent removes.",
+    }),
+    vaultKeys: z.array(z.string()).nullable().openapi({
+      description: "Vault keys shared with the agent the viewer may pick; null when the agent may not see the Vault.",
+    }),
+    plan: z.object({ label: z.string(), owner: z.string().nullable() }).nullable().openapi({
+      description:
+        "The saved sign-in the agent thinks with, whose plan these servers' data reaches; null: the computer's own.",
+    }),
+  })
+  .openapi("AgentOwnMcp");
 const Computer = z
   .object({
     target: ComputerTarget.openapi({
       description:
         "Which computer the agent uses (ADR 0025): a connected computer, or none. Set with `PUT …/computer/target`.",
+    }),
+    ownMcp: OwnMcp.nullable().openapi({
+      description:
+        "Claude Code also loads MCP servers of the person whose computer it uses (ADR 0032). For whoever owns or manages the agent on one they connected, or on the server's own computer in single mode (its recorded pairer's); null elsewhere.",
     }),
   })
   .openapi("AgentComputer");
@@ -83,6 +127,40 @@ export function sandboxRoutes(deps: AppDeps) {
     async (c) => {
       const { orgId, agentId } = c.req.valid("param");
       return c.json(await getAgentComputer(db, c.get("user").id, orgId, agentId), 200);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "put",
+      path: "/organizations/{orgId}/agents/{agentId}/computer/own-mcp",
+      tags,
+      security,
+      summary:
+        "Which MCP servers of whoever connected its computer the agent's Claude Code loads, and their Vault keys (only that person adds; anyone who manages the agent removes)",
+      request: {
+        params: AgentParams,
+        body: body(
+          z.union([
+            z.object({ on: z.boolean() }),
+            z.object({
+              servers: z
+                .array(
+                  z.object({
+                    name: z.string().min(1).max(64),
+                    keys: z.array(z.string().min(1).max(64)).max(10).optional(),
+                  }),
+                )
+                .max(40),
+            }),
+          ]),
+        ),
+      },
+      responses: { 200: json(OwnMcp), ...errors },
+    }),
+    async (c) => {
+      const { orgId, agentId } = c.req.valid("param");
+      return c.json(await setAgentOwnMcp(db, c.get("user").id, orgId, agentId, c.req.valid("json")), 200);
     },
   );
 

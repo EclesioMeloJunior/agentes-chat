@@ -397,6 +397,22 @@ describe("IA e uso › Contas: the quota per model", () => {
     expect(row.textContent).toContain("MiniMax não mostra o uso por aqui.");
     expect(row.textContent).not.toContain("%");
   });
+
+  test("a Gemini account says Google doesn't share its usage and where to see it, never a number", async () => {
+    const gemini: AiAccounts["accounts"][number] = {
+      ...TEAM,
+      id: "acct_gemini",
+      kind: "antigravity",
+      label: "Gemini",
+      email: "ana@example.com",
+      plan: null,
+      usage: null,
+    };
+    await go("settings/usage", onPlans(), [gemini], "Uso");
+    const row = await openRow("ana@example.com");
+    expect(row.textContent).toContain("O Google não mostra o uso por aqui. Veja no app do Antigravity.");
+    expect(row.textContent).not.toContain("%");
+  });
 });
 
 describe("IA e uso › Contas: the order of use at a limit (ADR 0041 §6)", () => {

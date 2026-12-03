@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { NotConnectedError, QueueFullError } from "./http.ts";
 import { type Clock, createOutbox, LIMITS, type OutboxLimits } from "./outbox.ts";
 
-// The send queue (ADR 0262, addendum on pacing): sends leave one at a time, a pause apart, slower while the app asks
+// The send queue (ADR 0274, addendum on pacing): sends leave one at a time, a pause apart, slower while the app asks
 // fast, held for a while past what reads as spam, and WhatsApp's own refusal holds them the same way.
 
 const GROUP = "120363025246125486@g.us";

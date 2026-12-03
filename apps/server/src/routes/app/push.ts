@@ -121,6 +121,10 @@ const LiveActivityDevice = z.object({
     .optional()
     .openapi({ description: "The app's bundle id.", example: "chat.agentes.app" }),
   sandbox: z.boolean().optional().openapi({ description: "A development build, whose tokens are Apple's sandbox's." }),
+  broadcast: z.boolean().optional().openapi({
+    description:
+      "The phone takes a start on a broadcast channel (iOS 18 or later): the server then updates and ends its activity with nothing back from the app. Absent: unchanged.",
+  }),
   locale: Locale.optional(),
 });
 
@@ -142,7 +146,7 @@ export function pushRoutes(deps: AppDeps) {
       security,
       summary: "Show your agents at work on this iPhone",
       description:
-        "Registers this app install for the Live Activity of your agents at work (ADR 0210): its push-to-start token, the activity running now with its push token, the widgets directory its faces are in, its app and whether it is a development build. Upsert by `installId`: an activity it hadn't told replaces the one before. Call when the app comes to the foreground and whenever an activity's token changes; the server then sends what it should show.",
+        "Registers this app install for the Live Activity of your agents at work (ADR 0210): its push-to-start token, the activity running now with its push token, the widgets directory its faces are in, its app, whether it is a development build and whether it takes a start on a broadcast channel. Upsert by `installId`: an activity it hadn't told replaces the one before. Call when the app comes to the foreground and whenever an activity's token changes; the server then sends what it should show.",
       request: { body: body(LiveActivityDevice) },
       responses: { 204: noContent[204], 429: errorResponse("Too many registrations"), ...errors },
     }),

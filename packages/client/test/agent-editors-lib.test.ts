@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { resources } from "@agenteschat/i18n";
 import i18next, { type TFunction } from "i18next";
-import type { Agent, OrgSummary } from "../src/api/types";
+import type { Agent, DirectMessage, OrgSummary } from "../src/api/types";
 import { ADVANCED_SECTIONS, AGENT_SECTIONS, sameEditors } from "../src/lib/agent-edit";
 import {
+  agentListTag,
   canEditAudience,
   createsRoutinesFor,
   editorsMode,
@@ -13,13 +14,16 @@ import {
   editorsValueOf,
   editsAgent,
   hiddenAgentIds,
+  hiddenDm,
   listsAgent,
   managesAgent,
   managesRoutinesOf,
   opensDm,
 } from "../src/lib/audience";
+import { recentDms } from "../src/lib/recent";
 import { managesTeamAgents } from "../src/lib/team-plan";
 import { mayUndoLines } from "../src/lib/team-views";
+import { unreadTotal } from "../src/lib/unread";
 
 // "Who can edit" (ADR 0085, addendum of 2026-11-17): who changes how an agent works (its instructions, role, skills and
 // routines) besides its owner and who manages it.
@@ -198,6 +202,37 @@ describe("Who can edit: what each person may do, from the server's flags", () =>
     const ada = iara({ id: "a-ada", name: "Ada", canTalk: true });
     expect(hiddenAgentIds(member, [locked, nina, leo, ada])).toEqual(new Set(["a-iara", "a-nina"]));
     expect(hiddenAgentIds(keyHolder, [locked, nina, leo, ada])).toEqual(new Set(["a-iara", "a-nina"]));
+  });
+
+  test("a DM that holds something lists and counts whoever its agent answers; only an empty one stays out", () => {
+    const hidden = hiddenAgentIds(member, [iara({ canTalk: false })]);
+    const dm = (over: Partial<DirectMessage> = {}): DirectMessage => ({
+      channelId: "c-dm",
+      with: { type: "agent", id: "a-iara", name: "Iara", handle: "iara" },
+      lastMessage: null,
+      unread: 0,
+      openedAt: "2026-11-01T00:00:00Z",
+      ...over,
+    });
+    const said = { id: "m", body: "Oi", createdAt: "2026-11-01T00:00:00Z", authorType: "agent" };
+    const wrote = dm({ lastMessage: said, unread: 2 });
+    expect(hiddenDm(dm(), hidden)).toBe(true);
+    expect(hiddenDm(wrote, hidden)).toBe(false);
+    expect(hiddenDm(dm({ unread: 1 }), hidden)).toBe(false);
+    expect(recentDms([dm(), wrote], hidden)).toEqual([wrote]);
+    expect(unreadTotal([], [wrote], hidden)).toBe(2);
+  });
+
+  test("its tag in the lists: its role, or whose it is for a teammate's private agent", () => {
+    const named = { person: nameOf, role: roleName };
+    const theirs = (over: Partial<Agent> = {}) =>
+      iara({ role: "Dev", canTalk: false, audience: { mode: "owner", userIds: [] }, ...over });
+    expect(agentListTag(t, iara({ role: " Dev " }), named)).toBe("Dev");
+    expect(agentListTag(t, theirs(), named)).toBe("Ana's");
+    expect(agentListTag(t, theirs({ ownerUserId: null, ownerRoleId: "r-support" }), named)).toBe("Support's");
+    expect(agentListTag(t, theirs({ ownerUserId: "u-gone" }), named)).toBe("Dev");
+    // Kept to some people I'm not among: not private, its role.
+    expect(agentListTag(t, theirs({ audience: { mode: "people", userIds: ["u-bruno"] } }), named)).toBe("Dev");
   });
 
   test("making or copying a routine for it: setting up its routines and it answers me", () => {

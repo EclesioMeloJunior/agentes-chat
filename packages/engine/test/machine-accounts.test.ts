@@ -10,6 +10,7 @@ import {
   CLI_COPIES_PROTOCOL,
   GROK_WINDOWS_PROTOCOL,
   generateSecretKeyPair,
+  MACHINE_PROTOCOL_VERSION,
   type MachineRequest,
   OPENCODE_KEY_PROVIDER,
   OPENCODE_PROTOCOL,
@@ -43,6 +44,7 @@ import {
   ForbiddenError,
   getAgentBrain,
   getMachineAccounts,
+  keepSignedInAccount,
   listAiAccounts,
   listMachineAccounts,
   type MachineHub,
@@ -86,6 +88,7 @@ afterEach(async () => {
 
 const CLAUDE_ID = "0193dddd-0000-4000-8000-000000000001";
 const CODEX_ID = "0193dddd-0000-4000-8000-000000000002";
+const GEMINI_ID = "0193dddd-0000-4000-8000-000000000007";
 const RUNNER = { hostname: "mac", os: "darwin", arch: "arm64", version: "0.9.0", workspace: "/Users/a/agentes" };
 
 /** A computer the fixture's owner connected, on a runner that knows accounts (Claude Code and Codex on it). */
@@ -1124,6 +1127,124 @@ test("signing in again as another account: it stays signed out with its agents, 
   expect((await agentRow()).brainAccountId).toBe(CLAUDE_ID);
 });
 
+test("signing in again as another account: Usar keeps that one for the account's agents, or moves them to the copy its owner has for all agents", async () => {
+  f = await setup();
+  const { machineId } = await ownedMachine();
+  const OTHER_ID = "0193dddd-0000-4000-8000-000000000003";
+  await addAccount(machineId, CLAUDE_ID, "claude_code", { status: "signed_out", plan: "max", shared: true });
+  await f.db
+    .update(schema.agents)
+    .set({ machineId, brain: "claude_code", brainAccountId: CLAUDE_ID })
+    .where(eq(schema.agents.id, f.agent.id));
+  let listed = [
+    { id: CLAUDE_ID, kind: "claude_code", loggedIn: true, email: "bob@example.com", plan: "pro", shared: true },
+  ];
+  const runner = fakeHub(machineId, (req) => (req.action === "list" ? { accounts: listed } : {}));
+  const use = (email: unknown, id = CLAUDE_ID) =>
+    keepSignedInAccount(runner.deps, f.owner.id, f.org.id, machineId, id, email);
+
+  // Not the address the person was shown, or no longer signed in there: refused, nothing changes.
+  await expect(use("carol@example.com")).rejects.toMatchObject({ code: "account.signed_in_as_gone" });
+  await expect(use("not an email")).rejects.toBeInstanceOf(ValidationError);
+  const member = await addMember(f.db, f.org.id, "member");
+  await expect(
+    keepSignedInAccount(runner.deps, member.id, f.org.id, machineId, CLAUDE_ID, "bob@example.com"),
+  ).rejects.toBeInstanceOf(ForbiddenError);
+  expect(await accountRow(CLAUDE_ID)).toMatchObject({ status: "signed_out", email: "ana@example.com" });
+
+  // The account that came back: this one becomes it, its agent keeps thinking with it.
+  expect(await use("BOB@example.com")).toMatchObject({ id: CLAUDE_ID, status: "active", email: "bob@example.com" });
+  expect(await accountRow(CLAUDE_ID)).toMatchObject({ status: "active", email: "bob@example.com", plan: "pro" });
+  expect((await agentRow()).brainAccountId).toBe(CLAUDE_ID);
+  // The next report reads it as itself.
+  await syncMachineAccounts({ db: f.db, pubsub: f.pubsub }, f.org.id, machineId, listed as never);
+  expect(await accountRow(CLAUDE_ID)).toMatchObject({ status: "active", email: "bob@example.com" });
+
+  // Signed in again there as an account its owner already has for all agents: the agent moves there, this one goes.
+  // The copy is only for its owner's agents: a member's agent on this one doesn't follow, it is released.
+  await addAccount(machineId, OTHER_ID, "claude_code", {
+    email: "walt@example.com",
+    plan: "max",
+    shared: true,
+    useMode: "owner",
+  });
+  const [theirs] = await f.db
+    .insert(schema.agents)
+    .values({
+      orgId: f.org.id,
+      name: "Theo",
+      handle: "theo",
+      model: "claude-sonnet-5-5",
+      ownerUserId: member.id,
+      machineId,
+      brain: "claude_code",
+      brainAccountId: CLAUDE_ID,
+      brainAccountLentBy: member.id,
+    })
+    .returning();
+  await f.db
+    .update(schema.machineAccounts)
+    .set({ status: "signed_out" })
+    .where(eq(schema.machineAccounts.id, CLAUDE_ID));
+  listed = [
+    { id: CLAUDE_ID, kind: "claude_code", loggedIn: true, email: "walt@example.com", plan: "max", shared: true },
+    { id: OTHER_ID, kind: "claude_code", loggedIn: true, email: "walt@example.com", plan: "max", shared: true },
+  ];
+  expect(await use("walt@example.com")).toMatchObject({ id: OTHER_ID });
+  expect((await agentRow()).brainAccountId).toBe(OTHER_ID);
+  const [theo] = await f.db
+    .select()
+    .from(schema.agents)
+    .where(eq(schema.agents.id, theirs?.id ?? ""));
+  expect(theo).toMatchObject({ brainAccountId: null, brain: "model" });
+  expect((await accountRow(CLAUDE_ID))?.status ?? "gone").not.toBe("signed_out");
+  expect(runner.calls.filter((c) => c.action === "remove").map((c) => (c as { accountId: string }).accountId)).toEqual([
+    CLAUDE_ID,
+  ]);
+});
+
+test("removing an account moves its agents to another of its owner's of its kind there, signed in and for all agents", async () => {
+  f = await setup();
+  const { machineId } = await ownedMachine();
+  const [B, C, D, E] = [
+    "0193dddd-0000-4000-8000-000000000013",
+    "0193dddd-0000-4000-8000-000000000014",
+    "0193dddd-0000-4000-8000-000000000015",
+    "0193dddd-0000-4000-8000-000000000016",
+  ] as const;
+  const member = await addMember(f.db, f.org.id, "member");
+  const gemini = (id: string, over = {}) =>
+    addAccount(machineId, id, "antigravity", { label: "Gemini", shared: true, ...over });
+  await gemini(GEMINI_ID, { email: "ana@example.com" });
+  // Not the one: signed out, for one agent only, someone else's, or of another kind.
+  await gemini(B, { email: "b@example.com", status: "signed_out" });
+  await gemini(C, { email: "c@example.com", shared: false });
+  await gemini(D, { email: "d@example.com", createdBy: member.id });
+  await addAccount(machineId, E, "claude_code", { shared: true });
+  await f.db
+    .update(schema.agents)
+    .set({ machineId, brain: "antigravity", brainAccountId: GEMINI_ID })
+    .where(eq(schema.agents.id, f.agent.id));
+  const runner = fakeHub(machineId, () => ({}));
+
+  // None takes it: back to the API (Gemini never thinks with the computer's own sign-in).
+  await removeMachineAccount(runner.deps, f.owner.id, f.org.id, machineId, GEMINI_ID);
+  expect(await agentRow()).toMatchObject({ brain: "model", brainAccountId: null });
+
+  // A second one of the owner's, signed in for all their agents: the agents go there, still on Gemini.
+  const [F, G] = ["0193dddd-0000-4000-8000-000000000021", "0193dddd-0000-4000-8000-000000000022"];
+  await gemini(F, { email: "f@example.com" });
+  await gemini(G, { email: "g@example.com" });
+  await f.db
+    .update(schema.agents)
+    .set({ brain: "antigravity", brainAccountId: F })
+    .where(eq(schema.agents.id, f.agent.id));
+  // G comes first in the order of use.
+  await f.db.update(schema.machineAccounts).set({ useOrder: 0 }).where(eq(schema.machineAccounts.id, G));
+  await removeMachineAccount(runner.deps, f.owner.id, f.org.id, machineId, F);
+  expect(await agentRow()).toMatchObject({ brain: "antigravity", brainAccountId: G });
+});
+
 /** A runner where ChatGPT signs in with a device code at once, as `email`. */
 function codexRunner(machineId: string, email: string) {
   return fakeHub(machineId, (req) => {
@@ -1744,6 +1865,21 @@ test("an OpenCode Go reading keeps the models at their own limits, and a refusal
   expect((await accountRow(CLAUDE_ID))?.usage?.limited).toBe(true);
 });
 
+test("a Gemini plan's usage an older runner still reports is never stored: Google's guidance keeps it unread", async () => {
+  f = await setup();
+  const hub = createMachineHub({ db: f.db, pubsub: f.pubsub, replicaId: "replica-a" });
+  hubs.push(hub);
+  const { machineId, token } = await ownedMachine(MACHINE_PROTOCOL_VERSION);
+  await addAccount(machineId, GEMINI_ID, "antigravity", { label: "Gemini" });
+  const runner = connectedRunner(hub, token);
+  const gemini: RunnerAccountInfo = { id: GEMINI_ID, kind: "antigravity", loggedIn: true, usage: usage(100) };
+  await runner.hello([gemini], MACHINE_PROTOCOL_VERSION);
+  await runner.changed([{ ...gemini, usage: usage(100, "2030-01-01T10:05:00.000Z") }]);
+  const row = await accountRow(GEMINI_ID);
+  expect(row?.status).toBe("active");
+  expect(row?.usage).toBeNull();
+});
+
 test("the computer's own sign-ins' usage: by brain, kept across hello, in the agent's brain view", async () => {
   f = await setup();
   const hub = createMachineHub({ db: f.db, pubsub: f.pubsub, replicaId: "replica-a" });
@@ -1774,9 +1910,11 @@ test("refreshing usage: the caller's own accounts, and their computers' own sign
   const member = await addMember(f.db, f.org.id, "member", "bea");
   await addAccount(machineId, CLAUDE_ID, "claude_code");
   await addAccount(machineId, CODEX_ID, "codex", { createdBy: member.id });
+  await addAccount(machineId, GEMINI_ID, "antigravity", { label: "Gemini" });
   const live = fakeHub(machineId, () => ({ accounts: [] }), { protocol: PLAN_USAGE_PROTOCOL });
   await refreshAiAccounts(live.deps, f.owner.id, f.org.id);
-  // The person who connected it: their account and the computer's own sign-ins.
+  // The person who connected it: their account and the computer's own sign-ins. Never a Gemini plan's, whose usage
+  // isn't read.
   expect(live.calls).toEqual([{ op: "account", action: "list", fresh: [CLAUDE_ID, "own:claude_code", "own:codex"] }]);
   await refreshAiAccounts(live.deps, member.id, f.org.id);
   expect(live.calls.at(-1)).toEqual({ op: "account", action: "list", fresh: [CODEX_ID] });

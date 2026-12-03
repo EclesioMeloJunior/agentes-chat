@@ -8,9 +8,13 @@ import {
 } from "../src/push";
 import {
   APNS_ACTIVITY_TOKEN,
+  APNS_CHANNEL_ID,
+  APNS_CHANNELS_ORIGIN,
+  APNS_CHANNELS_SANDBOX_ORIGIN,
   APNS_ORIGIN,
   APNS_SANDBOX_ORIGIN,
   type ApnsKey,
+  apnsLiveActivityPath,
   apnsLiveActivityRequest,
   createApnsPushSender,
   type Http2Client,
@@ -67,16 +71,22 @@ async function testKey(): Promise<ApnsKey> {
   return { key: pem, keyId: "ABC123DEFG", teamId: "XYZ987WVUT" };
 }
 
-type Call = { origin: string; path: string; headers: Record<string, string>; body: unknown };
+type Call = { origin: string; method: string; path: string; headers: Record<string, string>; body: unknown };
+type Answer = { status: number; body?: unknown; headers?: Record<string, string> };
 
-function fakeApns(answer: (call: Call) => { status: number; body?: unknown } = () => ({ status: 200 })) {
+function fakeApns(answer: (call: Call) => Answer = () => ({ status: 200 })) {
   const calls: Call[] = [];
   const http2: Http2Client = {
     async request(origin, request) {
-      const call = { origin, path: request.path, headers: request.headers, body: JSON.parse(request.body) };
+      const body = request.body === undefined ? undefined : JSON.parse(request.body);
+      const call = { origin, method: request.method ?? "POST", path: request.path, headers: request.headers, body };
       calls.push(call);
       const got = answer(call);
-      return { status: got.status, body: got.body === undefined ? "" : JSON.stringify(got.body) };
+      return {
+        status: got.status,
+        body: got.body === undefined ? "" : JSON.stringify(got.body),
+        ...(got.headers ? { headers: got.headers } : {}),
+      };
     },
     close() {},
   };
@@ -181,6 +191,117 @@ describe("APNs sender, Live Activities", () => {
   });
 });
 
+/** A broadcast channel's id, as Apple makes them: base64. */
+const CHANNEL = "dHN0LXNyY2gtY2hubA==";
+
+describe("Live Activities on broadcast channels (ADR 0210 addendum of 2026-12-01)", () => {
+  test("a broadcast names its channel instead of the topic and goes to the app's broadcasts", () => {
+    const broadcast = update(1, { to: CHANNEL, channel: true });
+    const { headers, body } = apnsLiveActivityRequest(broadcast, APP, NOW);
+    expect(headers).toEqual({
+      "apns-channel-id": CHANNEL,
+      "apns-push-type": "liveactivity",
+      "apns-priority": "5",
+      "apns-expiration": String(NOW / 1000 + 3600),
+      "content-type": "application/json",
+    });
+    expect(body.aps.event).toBe("update");
+    expect(apnsLiveActivityPath(broadcast, APP)).toBe(`/4/broadcasts/apps/${APP}`);
+    expect(apnsLiveActivityPath(update(1), APP)).toBe(`/3/device/${token(1)}`);
+  });
+
+  test("a start names the channel it listens on instead of asking for a token", () => {
+    const listening = { ...start(1), inputPushToken: undefined, inputPushChannel: CHANNEL };
+    const { body } = apnsLiveActivityRequest(listening, APP);
+    expect(body.aps["input-push-channel"]).toBe(CHANNEL);
+    expect(body.aps["input-push-token"]).toBeUndefined();
+    expect(APNS_CHANNEL_ID.test(CHANNEL)).toBe(true);
+    expect(APNS_CHANNEL_ID.test(token(1).slice(0, 7))).toBe(false);
+    expect(APNS_CHANNEL_ID.test("not base64!")).toBe(false);
+  });
+
+  test("a channel opens and closes on Apple's channel hosts, in the phone's environment, with the provider token", async () => {
+    const apns = fakeApns((call) =>
+      call.method === "POST" ? { status: 201, headers: { "apns-channel-id": CHANNEL } } : { status: 204 },
+    );
+    const sender = createApnsPushSender({ key: await testKey(), appIds: [APP], http2: apns.http2, now: () => NOW });
+    expect(await sender.openLiveActivityChannel({ topic: APP, sandbox: true })).toEqual({ ok: true, channel: CHANNEL });
+    expect(await sender.closeLiveActivityChannel(CHANNEL, { topic: APP })).toEqual({
+      token: CHANNEL,
+      ok: true,
+      unregistered: false,
+    });
+    expect(apns.calls.map((c) => [c.origin, c.method, c.path, c.headers["apns-channel-id"] ?? null, c.body])).toEqual([
+      [
+        APNS_CHANNELS_SANDBOX_ORIGIN,
+        "POST",
+        `/1/apps/${APP}/channels`,
+        null,
+        { "message-storage-policy": 1, "push-type": "LiveActivity" },
+      ],
+      [APNS_CHANNELS_ORIGIN, "DELETE", `/1/apps/${APP}/channels`, CHANNEL, undefined],
+    ]);
+    expect(apns.calls[0]?.headers.authorization).toStartWith("bearer ");
+  });
+
+  test("Apple refusing a channel is final, a failure that may pass isn't; one it doesn't know is closed already", async () => {
+    let status = 403;
+    const apns = fakeApns(() => ({ status, body: { reason: status === 404 ? "BadChannelId" : "Forbidden" } }));
+    const sender = createApnsPushSender({ key: await testKey(), appIds: [APP], http2: apns.http2 });
+    expect(await sender.openLiveActivityChannel()).toEqual({
+      ok: false,
+      retryable: false,
+      error: "APNs answered 403 Forbidden to a new channel",
+    });
+    status = 503;
+    expect(await sender.openLiveActivityChannel()).toMatchObject({ ok: false, retryable: true });
+    status = 404;
+    expect(await sender.closeLiveActivityChannel(CHANNEL)).toMatchObject({ ok: false, unregistered: true });
+    expect(await sender.openLiveActivityChannel({ topic: "com.example.other" })).toMatchObject({
+      ok: false,
+      retryable: false,
+    });
+  });
+
+  test("a broadcast goes to the app's broadcasts with its channel; a channel Apple doesn't know is gone", async () => {
+    const apns = fakeApns((call) =>
+      call.headers["apns-channel-id"] === CHANNEL ? { status: 200 } : { status: 400, body: { reason: "BadChannelId" } },
+    );
+    const sender = createApnsPushSender({ key: await testKey(), appIds: [APP], http2: apns.http2, now: () => NOW });
+    const other = "b3RoZXItY2hhbm5lbA==";
+    const results = await sender.sendLiveActivity([
+      update(1, { to: CHANNEL, channel: true, apns: { topic: APP, sandbox: true } }),
+      update(2, { to: other, channel: true }),
+      update(3, { to: "not base64!", channel: true }),
+    ]);
+    expect(results).toEqual([
+      { token: CHANNEL, ok: true, unregistered: false },
+      { token: other, ok: false, unregistered: true, error: "APNs answered 400 BadChannelId" },
+      { token: "not base64!", ok: false, unregistered: true, error: "not an APNs channel id" },
+    ]);
+    expect(apns.calls.map((c) => [c.origin, c.path, c.headers["apns-topic"] ?? null])).toEqual([
+      [APNS_SANDBOX_ORIGIN, `/4/broadcasts/apps/${APP}`, null],
+      [APNS_ORIGIN, `/4/broadcasts/apps/${APP}`, null],
+    ]);
+  });
+
+  test("the phones' sender opens and closes them through the iPhones' sender, and none where it has none", async () => {
+    const ios = createFakePushSender();
+    const phones = createPhonePushSender({ ios });
+    const opened = await phones.openLiveActivityChannel?.();
+    expect(opened).toEqual({ ok: true, channel: btoa("channel-1") });
+    expect(await phones.closeLiveActivityChannel?.(btoa("channel-1"))).toMatchObject({ ok: true });
+    expect(ios.closed).toEqual([btoa("channel-1")]);
+    const none = createPhonePushSender({ android: createFakePushSender() });
+    expect(await none.openLiveActivityChannel?.()).toEqual({
+      ok: false,
+      retryable: false,
+      error: "this server opens no Live Activity channel",
+    });
+    expect(await none.closeLiveActivityChannel?.(CHANNEL)).toMatchObject({ ok: false, skipped: true });
+  });
+});
+
 describe("phones' sender, Live Activities", () => {
   test("the iPhones' sender sends them; with none, they come back skipped; the fake records them", async () => {
     const ios = createFakePushSender({ unregistered: [token(2)] });
@@ -218,8 +339,11 @@ function memoryCredentials(): RelayCredentials {
   };
 }
 
-/** A relay in memory that knows Live Activities (`known`), or one from before them. */
-function fakeRelay(options: { known?: boolean; gone?: string[] } = {}) {
+/**
+ * A relay in memory that knows Live Activities (`known`), or one from before them; with `channels`, it opens and closes
+ * their broadcast channels too.
+ */
+function fakeRelay(options: { known?: boolean; gone?: string[]; channels?: boolean } = {}) {
   const calls: { path: string; body: Record<string, unknown> }[] = [];
   const handler = (async (url: string, init: RequestInit) => {
     const path = url.slice(RELAY_URL.length);
@@ -240,6 +364,10 @@ function fakeRelay(options: { known?: boolean; gone?: string[] } = {}) {
       const list = body.messages as PushMessage[];
       return Response.json({ results: list.map((m) => ({ token: m.to, ok: true, unregistered: false })) });
     }
+    if (path === "/live-activities/channels" && options.channels)
+      return Response.json({ ok: true, channel: "dHN0LXNyY2gtY2hubA==" });
+    if (path === "/live-activities/channels/close" && options.channels)
+      return Response.json({ result: { token: body.channel, ok: true, unregistered: false } });
     return Response.json({ error: { code: "not_found", message: "Route not found" } }, { status: 404 });
   }) as unknown as typeof fetch;
   return { fetch: handler, calls };
@@ -265,6 +393,36 @@ describe("push relay client, Live Activities", () => {
     expect(await sender.sendLiveActivity?.([update(1)])).toEqual([
       { token: token(1), ok: false, unregistered: false, skipped: true, error: "the push relay sends none" },
     ]);
+  });
+
+  test("broadcast channels open and close at the relay; a relay from before them opens none", async () => {
+    const relay = fakeRelay({ channels: true });
+    const sender = createRelayPushSender({ url: RELAY_URL, credentials: memoryCredentials(), fetch: relay.fetch });
+    const opened = await sender.openLiveActivityChannel?.({ topic: APP, sandbox: true });
+    expect(opened).toEqual({ ok: true, channel: CHANNEL });
+    expect(await sender.closeLiveActivityChannel?.(CHANNEL, { topic: APP })).toEqual({
+      token: CHANNEL,
+      ok: true,
+      unregistered: false,
+    });
+    const broadcast = update(1, { to: CHANNEL, channel: true });
+    const listening = { ...start(2), inputPushToken: undefined, inputPushChannel: CHANNEL };
+    expect(await sender.sendLiveActivity?.([broadcast, listening])).toMatchObject([{ ok: true }, { ok: true }]);
+    expect(relay.calls.map((c) => [c.path, c.body])).toEqual([
+      ["/instances", {}],
+      ["/live-activities/channels", { apns: { topic: APP, sandbox: true } }],
+      ["/live-activities/channels/close", { channel: CHANNEL, apns: { topic: APP } }],
+      ["/live-activities", { activities: [broadcast, listening] }],
+    ]);
+
+    const old = fakeRelay();
+    const before = createRelayPushSender({ url: RELAY_URL, credentials: memoryCredentials(), fetch: old.fetch });
+    expect(await before.openLiveActivityChannel?.()).toEqual({
+      ok: false,
+      retryable: false,
+      error: "the push relay opens no channel",
+    });
+    expect(await before.closeLiveActivityChannel?.(CHANNEL)).toMatchObject({ ok: false, unregistered: true });
   });
 
   test("a relay failing is the outbox's to retry", async () => {

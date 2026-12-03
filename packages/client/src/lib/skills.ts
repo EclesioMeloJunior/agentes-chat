@@ -13,6 +13,10 @@ import { errorText } from "./errors";
 import { joinNames, relativeTime } from "./format";
 import { ownerSplit, ownerTabsShown } from "./owner-split";
 
+/** A save refused because the skill moved past the version it was begun on (`saveSkillText`). */
+export const skillChangedMeanwhile = (error: unknown) =>
+  error instanceof ApiError && error.code === "skill.changed_meanwhile";
+
 /**
  * What a GitHub link holds when `skills.import` answers with skills to pick from, else null. `via`: which of the
  * workspace's GitHub connections read it (null: none was needed).
@@ -171,6 +175,13 @@ export interface SkillText {
   body: string;
   description: string;
 }
+
+/** A skill's text and the version it is on (a draft, Lodi's proposal, the skill read again), and nothing else. */
+export const skillTextOn = (x: SkillText & { version: number }) => ({
+  description: x.description,
+  body: x.body,
+  version: x.version,
+});
 
 /**
  * One way to read a waiting update on the skill's page (`skills.diff.{id}`): what the agents changed since its link

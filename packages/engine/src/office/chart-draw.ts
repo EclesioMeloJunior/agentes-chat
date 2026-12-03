@@ -165,7 +165,10 @@ export function chartMarks(
   }
 
   // Bars and lines: a value axis on the left, categories along the bottom.
-  const all = chart.series.flatMap((s) => s.values);
+  // Stacked, the scale runs to the tallest stack.
+  const all = chart.stacked
+    ? chart.labels.map((_, i) => chart.series.reduce((a, s) => a + Math.max(0, s.values[i] ?? 0), 0))
+    : chart.series.flatMap((s) => s.values);
   const high = niceMax(Math.max(0, ...all));
   const low = Math.min(0, ...all) < 0 ? -niceMax(-Math.min(0, ...all)) : 0;
   const axisW = base * 3.2;
@@ -218,13 +221,16 @@ export function chartMarks(
     });
   });
   if (chart.type === "bar") {
-    const groups = Math.max(1, chart.series.length);
+    const groups = chart.stacked ? 1 : Math.max(1, chart.series.length);
     const barW = (slot * 0.7) / groups;
+    const stackTop = chart.labels.map(() => 0);
     chart.series.forEach((s, si) => {
       s.values.forEach((v, i) => {
-        const x = plot.x + i * slot + slot * 0.15 + si * barW;
-        const y0 = yOf(0);
-        const y1 = yOf(v);
+        const x = plot.x + i * slot + slot * 0.15 + (chart.stacked ? 0 : si * barW);
+        const from = chart.stacked ? (stackTop[i] ?? 0) : 0;
+        if (chart.stacked) stackTop[i] = from + Math.max(0, v);
+        const y0 = yOf(from);
+        const y1 = yOf(chart.stacked ? from + Math.max(0, v) : v);
         marks.push({
           kind: "rect",
           x,

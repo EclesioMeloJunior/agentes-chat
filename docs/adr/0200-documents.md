@@ -75,8 +75,10 @@ An uploaded `.docx` opened to edit (ADR 0198's "Edit as document") becomes a liv
 reader as its preview (`readDocx`): headings, paragraphs and their marks, lists by level, tables laid flat, links,
 and its pictures stored as the document's own. A document downloads as `.docx` by default (its own writer: headings,
 paragraphs with their alignment, numbered and bullet lists by level, quotes, code, rules, tables with a repeating
-header row, pictures at the document's width, links and every mark), as `.md` (its title first) or as a PDF (the
-Drive's Markdown PDF, without pictures), at its head or at a version.
+header row, pictures at the document's width, links and every mark), as `.md` (its title first, its pictures inside it
+as `data:` addresses, since a downloaded file is read where the app's sign-in doesn't reach) or as a PDF (the Drive's
+Markdown PDF, its pictures drawn at the document's width; one in a quote shows as its alt text), at its head or at a
+version. Every download puts the title first, so a first heading that only repeats it is left out.
 
 ### 5. The apps meanwhile
 

@@ -133,7 +133,8 @@ describe("an action approved ahead, in the inbox", () => {
   const review = async (state: ReturnType<typeof seedState>) => {
     await renderApp(`/org/${ORG_ID}/approvals?open=ap-merge`, { api: createFakeApi(state) });
     await settle(8);
-    const card = document.querySelector(".ib-read .rq") as HTMLElement;
+    // The inbox reads one request on its own layout (ADR 0273).
+    const card = document.querySelector(".ib-read .rqp") as HTMLElement;
     expect(card.textContent).toContain(SHOWN);
     return card;
   };
@@ -152,7 +153,7 @@ describe("an action approved ahead, in the inbox", () => {
 
   test("the open request says it approves a future action, with its decision", async () => {
     const card = await review(withAhead("pending", waiting()));
-    expect(card.querySelector(".ap-ask__ahead")?.textContent).toBe(
+    expect(card.querySelector(".rqp__ahead")?.textContent).toBe(
       `Aprova uma ação futura: roda sozinha ${WHEN}, sem pedir de novo`,
     );
     expect(card.querySelector("[data-approve]")?.getAttribute("data-approve")).toBe("ap-merge");
@@ -172,7 +173,7 @@ describe("an action approved ahead, in the inbox", () => {
 
   test("approved but not done by its run in time, it says so under how it ended", async () => {
     const card = await review(withAhead("lapsed"));
-    expect(card.getAttribute("aria-label")).toBe("Pedido expirado");
+    expect(card.querySelector(".rqp__outcome > span")?.textContent).toBe("Expirou");
     expect(card.textContent).toContain("Aprovada, mas não rodou a tempo. Nada foi feito.");
   });
 });

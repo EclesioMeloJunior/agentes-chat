@@ -106,18 +106,15 @@ function Connection({ id }: { id: string }) {
   const acts = connectionActs(item ?? {}, me, can(org, "manage_connectors"));
   const admin = Boolean(item) && acts.change;
   const name = item ? itemName(t, item) : "";
-  // The account when it says something the name doesn't (a server's host often is its name), else how it connects
-  // through Composio (its address means nothing to people), else the category.
+  // The account when it says something the name doesn't (a server's host often is its name), else the category.
   const sub =
     item?.viaGithubApp && item.account
       ? appAccountsText(t, item.account)
       : item?.account && item.account !== name
         ? item.account
-        : item?.viaComposio
-          ? t("connectors.composio.via")
-          : item?.def
-            ? t(`connectors.category.${item.def.category}`)
-            : "";
+        : item?.def
+          ? t(`connectors.category.${item.def.category}`)
+          : "";
   const waiting = admin && item ? item.pending : 0;
   const actions = item ? accountActions(item) : [];
   const sent = item?.server?.headerNames ?? [];
@@ -370,7 +367,6 @@ function Connection({ id }: { id: string }) {
  */
 export function RenameConnectionScreen({ id }: { id: string }) {
   const { t } = useTranslation();
-  const toast = useToast();
   const orgId = useOrgId();
   const catalog = useCatalog();
   const connections = useConnections(orgId);
@@ -392,9 +388,8 @@ export function RenameConnectionScreen({ id }: { id: string }) {
     rename.mutate(
       { id: item.id, label: wanted },
       {
-        onSuccess: (saved) => {
+        onSuccess: () => {
           successHaptic();
-          toast({ title: t("connectors.renamed", { name: saved.label }) });
           leave();
           goBack();
         },

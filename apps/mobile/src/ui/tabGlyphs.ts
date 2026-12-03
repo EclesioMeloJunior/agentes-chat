@@ -3,16 +3,17 @@ import { ICONS } from "./icons.data";
 import { MATERIAL_VIEWBOX, materialTabPathOf } from "./icons.material";
 
 /**
- * The tab bar's own glyphs (Conversas, Threads, Agentes, Atividade, Buscar) as SVG documents, in two states:
+ * The tab bar's own glyphs (Conversas, Drive, Agentes, Caixa, Buscar) as SVG documents, in two states:
  * outline (unselected) and filled (selected). They are template images: one opaque color, and the
  * native tab bar tints them by state. 24×24 viewBox, stroke 1.7 with round caps, the line icons'
- * geometry; Threads is a message with a reply branching off it; Agentes is our agent (the engine's body with
- * the cut bottom-left corner and two pill eyes); Buscar is the line icons' magnifier, bolder when selected
- * (a filled lens reads as a dot, so it never fills, like the system's search tab).
+ * geometry; Drive is the line icons' folder (`drive`), solid when selected; Agentes is our agent (the engine's body
+ * with the cut bottom-left corner and two pill eyes); Buscar is the line icons' magnifier, bolder when selected
+ * (a filled lens reads as a dot, so it never fills, like the system's search tab). Android draws Google's symbol
+ * where it has one (`TAB_MATERIAL`), iOS the system's (`TABS[].sf`); these stay for Agentes and wherever neither is.
  * Pure: `tabIcons.ts` rasterizes them with Skia.
  */
 
-export const TAB_GLYPHS = ["chats", "threads", "agents", "activity", "search"] as const;
+export const TAB_GLYPHS = ["chats", "drive", "agents", "activity", "search"] as const;
 export type TabGlyph = (typeof TAB_GLYPHS)[number];
 
 /** A glyph and its state, as one name (the icon "family" of the tab bar takes a single name). */
@@ -31,7 +32,7 @@ export function parseTabGlyphKey(key: string): { glyph: TabGlyph; selected: bool
 const STROKE = 1.7;
 const f = (n: number) => Number(n.toFixed(3));
 
-function pathD(name: "chat" | "bell", index = 0): string {
+function pathD(name: "chat" | "bell" | "drive", index = 0): string {
   const shape = ICONS[name][index];
   if (shape?.t !== "path") throw new Error(`icon ${name} has no path ${index}`);
   return shape.d;
@@ -42,21 +43,6 @@ const line = (d: string, color: string) =>
 /** Filled and stroked with the same color: the solid shape keeps the outline's outer edge. */
 const solid = (d: string, color: string) =>
   `<path d="${d}" fill="${color}" stroke="${color}" stroke-width="${STROKE}" stroke-linecap="round" stroke-linejoin="round"/>`;
-
-/**
- * Threads: a message (top left), a line branching down from it, and the reply it leads to (bottom right).
- * The two bubbles fill when selected; the branch stays a line.
- */
-const THREAD_MESSAGE =
-  "M6 3.5h7A2.5 2.5 0 0 1 15.5 6v2A2.5 2.5 0 0 1 13 10.5H6A2.5 2.5 0 0 1 3.5 8V6A2.5 2.5 0 0 1 6 3.5Z";
-const THREAD_BRANCH = "M7 10.5v4.25a2.5 2.5 0 0 0 2.5 2.5";
-const THREAD_REPLY =
-  "M12 14h6a2.5 2.5 0 0 1 2.5 2.5V18a2.5 2.5 0 0 1-2.5 2.5h-6A2.5 2.5 0 0 1 9.5 18v-1.5A2.5 2.5 0 0 1 12 14Z";
-
-function threadsGlyph(selected: boolean, color: string): string {
-  const bubble = selected ? solid : line;
-  return `${bubble(THREAD_MESSAGE, color)}${line(THREAD_BRANCH, color)}${bubble(THREAD_REPLY, color)}`;
-}
 
 /** A vertical pill (an eye) as a closed path. */
 function pill(cx: number, cy: number, w: number, h: number): string {
@@ -122,8 +108,9 @@ export function tabGlyphSvg(glyph: TabGlyph, selected: boolean, color = "#000000
     case "activity":
       body = `${selected ? solid(pathD("bell"), color) : line(pathD("bell"), color)}${line(pathD("bell", 1), color)}`;
       break;
-    case "threads":
-      body = threadsGlyph(selected, color);
+    case "drive":
+      // The line icons' folder, its tab on the back: solid out to the outline's edge when selected.
+      body = selected ? solid(pathD("drive"), color) : line(pathD("drive"), color);
       break;
     case "agents":
       body = agentGlyph(selected, color);

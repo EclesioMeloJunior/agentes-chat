@@ -41,14 +41,11 @@ test("what ships keeps the bar above the composer one low width, the composer's:
   expect(last(".ac-typing__step", "max-width")).toBeUndefined();
   expect(last(".ac-typing__step", "min-width")).toBe("0");
   expect(last(".ac-typing__step", "flex")).toBe("0 1000 auto");
-  // One agent: its name, step, time and who types beside it are the bar's own pieces; the name wraps, never cut, and
-  // what is typed beside it wraps ahead of Ver (no box that lets it run on under it).
+  // One agent: its name, step and time are the bar's own pieces; the name wraps, never cut.
   expect(
     last('.ac-typing[data-active="true"] .ac-typing__text:has(>.ac-typing__agents>.ac-typing__step)', "display"),
   ).toBe("contents");
   expect(last(".ac-typing__agents:has(>.ac-typing__step)>b", "white-space")).toBe("normal");
-  expect(last(".ac-typing__also", "white-space")).toBeUndefined();
-  expect(last(".ac-typing__also", "min-width")).toBeUndefined();
   // The time right after the words ("Ada pensando… · 14 s"), quiet as they are; the globe or the rule before Ver
   // takes the room left, after the time or else after the words, so Ver is at the end from the first frame.
   expect(last(".ac-typing__text+.ac-typing__elapsed", "margin-left")).toBeUndefined();
@@ -89,8 +86,10 @@ test("what ships draws who records a voice message: three still bars at every wi
   expect(last(".ac-typing__group>.ac-typing__people", "min-width")).toBe("0");
   // Beside who types, a line of their own when one is short: both verbs whole.
   expect(
-    last('.ac-typing[data-active="true"] .ac-typing__text:has(>.ac-typing__group+.ac-typing__group)', "flex-wrap"),
+    last('.ac-typing[data-typing="true"] .ac-typing__text:has(>.ac-typing__group+.ac-typing__group)', "flex-wrap"),
   ).toBe("wrap");
+  // People typing get the same words box as the working line.
+  expect(last('.ac-typing[data-typing="true"] .ac-typing__text', "white-space")).toBe("nowrap");
 });
 
 test("what ships draws the working row's rings with transforms only, still with reduced motion, paused off screen", async () => {
@@ -133,14 +132,25 @@ test("what ships draws the working row's rings with transforms only, still with 
   const line = ".working-tail>.working-tail__body>.working-tail__line.ac-typing[data-active]";
   expect(last(line, "max-height")).toBe("none");
   expect(last(line, "font-size")).toBe("var(--msg-text)");
-  // Its pieces wrap whole inside the line; its globe and "Ver" stay outside them, at its end.
-  expect(last(".working-tail__words", "flex-wrap")).toBe("wrap");
-  // Its words, and what it did so far, wrap: never cut.
+  // One line whatever it says: no piece wraps to a second (it came and went as the step turned, moving the
+  // conversation and the composer), the step gives way first, and the name keeps its width up to half the line.
+  expect(last(".working-tail__words", "flex-wrap")).toBeUndefined();
+  expect(last(".working-tail__words", "white-space")).toBe("nowrap");
   expect(
     last(
       ".working-tail>.working-tail__body>.working-tail__line.ac-typing[data-active] .ac-typing__text",
       "white-space",
     ),
-  ).toBe("normal");
+  ).toBeUndefined();
+  const name = ".working-tail .ac-typing__agents:has(>.ac-typing__step)>b";
+  expect(last(name, "flex")).toBe("none");
+  expect(last(name, "max-width")).toBe("50%");
+  expect(last(name, "white-space")).toBe("nowrap");
+  // What it did so far wraps: never cut.
   expect(last(".working-tail__trail>li", "overflow-wrap")).toBe("anywhere");
+  // Where the words may wrap, " está digitando…" and " · " keep their leading space: a flex box under `normal` drops
+  // it and the verb runs into the name.
+  expect(
+    last(".working-tail__words:not(:has(.ac-typing__step)) :is(.ac-typing__and,.ac-typing__people)", "white-space"),
+  ).toBe("pre-wrap");
 });

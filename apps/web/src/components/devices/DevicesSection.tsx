@@ -37,6 +37,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentComputersCard } from "@/components/AgentComputer";
+import { AgentProxyCard } from "@/components/computer/AgentProxy";
 import { HelpLink } from "@/components/HelpLink";
 import { ErrorState, LoadingList } from "@/components/Loading";
 import { HostComputerCard } from "@/components/Machines";
@@ -196,6 +197,8 @@ export function DevicesSection({ start }: { start?: ConnectStart | null }) {
           </div>
         </Card>
       )}
+      {/* A proxy for every computer's agents (ADR 0262): who configures the workspace sets it. */}
+      {admin && devices.isSuccess && <AgentProxyCard machineId={null} />}
       {edition === "selfhost" && (
         <>
           <HostComputerCard onlyOff />
@@ -476,9 +479,7 @@ function StatusTip({ status, detail, onFix }: { status: PhoneDevice["status"]; d
 
 /** Rename from a row's menu or a device's page. */
 export function DeviceRenameDialog({ target, onClose }: { target: Target | null; onClose: () => void }) {
-  const { t } = useTranslation();
   const { org } = useOrg();
-  const toast = useToast();
   const computer = useUpdateComputer(org.id);
   const phone = useUpdatePhone(org.id);
   const save = target?.kind === "phone" ? phone : computer;
@@ -492,7 +493,6 @@ export function DeviceRenameDialog({ target, onClose }: { target: Target | null;
         if (!target) return;
         if (target.kind === "phone") await phone.mutateAsync({ id: target.device.id, name });
         else await computer.mutateAsync({ id: target.device.id, name });
-        toast.show(t("devices.renamed", { name }));
       }}
     />
   );

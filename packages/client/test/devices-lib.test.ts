@@ -173,10 +173,14 @@ describe("tasks at once", () => {
     const full = { ...busy, taskRoom: { ...room, more: 0, freeGb: 1.4 } };
     expect(tasksAutoText(t, full)).toBe("Automatic · 3 running · full for now");
     expect(taskLimitLine(t, full, true)).toBe(
-      "No room for another task right now: 1.4 GB of memory free. The next one starts when one ends.",
+      "No room for another task right now: 1.4 GB of memory free. Another can start once a running task ends or is canceled.",
+    );
+    // A busy processor holds no task: only a note while there is room; memory says why none fits.
+    expect(taskLimitLine(t, { ...busy, taskRoom: { ...room, cpuBusy: true } }, true)).toBe(
+      "The processor is busy right now, so tasks may run slower.",
     );
     expect(taskLimitLine(t, { ...full, taskRoom: { ...full.taskRoom, cpuBusy: true } }, true)).toContain(
-      "the processor is nearly full",
+      "1.4 GB of memory free",
     );
     expect(taskLimitLine(t, { ...full, taskRoom: { ...full.taskRoom, freeGb: 0.6, pushHarder: true } }, false)).toBe(
       "Pushing harder: 0.6 GB of memory free. Your own apps may slow down.",
@@ -251,6 +255,13 @@ describe("status words", () => {
     expect(doctorShown(off("stopped"), { kind: "connected" })).toBe(false);
     expect(doctorShown({ kind: "offline", lastSeenAt: at(14, 2) }, terminal)).toBe(false);
     expect(doctorShown({ kind: "ready" }, terminal)).toBe(false);
+    // Connected to another workspace: said so (never which), in place of its last close; its page shows the way back.
+    const elsewhere = { ...off("dropped"), elsewhere: true } as const;
+    expect(statusDetail(t, "en-US", elsewhere, { now: NOW })).toBe("connected to another workspace");
+    expect(statusSentence(t, "en-US", elsewhere, { now: NOW, cli: true })).toBe(
+      "Connected to another workspace. Agents wait for it to come back.",
+    );
+    expect(doctorShown(elsewhere, terminal)).toBe(false);
   });
 });
 

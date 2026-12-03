@@ -143,6 +143,22 @@ describe("chart blocks", () => {
     expect(odd?.spec.kind === "kpi" && odd.spec.sparkLabels).toBeUndefined();
   });
 
+  test("a stacked bar chart pins each label's total; side by side, its first series", () => {
+    const chart = {
+      type: "bar",
+      title: "Orders",
+      labels: ["Mon", "Tue"],
+      series: [
+        { name: "Online", values: [6, 3] },
+        { name: "In store", values: [2, 1] },
+      ],
+    };
+    const stacked = chartBlockToWidgetSpec({ ...chart, stacked: true });
+    expect(stacked?.spec.kind === "bars" && stacked.spec.values).toEqual([8, 4]);
+    const grouped = chartBlockToWidgetSpec(chart);
+    expect(grouped?.spec.kind === "bars" && grouped.spec.values).toEqual([6, 3]);
+  });
+
   test("a percent stays after the number; a minus reads as down", () => {
     const out = chartBlockToWidgetSpec({ type: "kpi", title: "Conversion", unit: "%", value: 6.7, delta: "−0,8 pp" });
     expect(out?.spec).toEqual({ kind: "kpi", value: 6.7, suffix: "%", delta: { text: "−0,8 pp", up: false } });

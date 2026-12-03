@@ -72,3 +72,16 @@ test("threads API: sign-in and same-origin; from a range, list, move, close, arc
   expect(((await back.json()) as Thread).state).toBe("closed");
   expect(((await (await api(`/threads/${thread.id}`)).json()) as Thread).state).toBe("closed");
 });
+
+test("Marcar tudo como lido on Threads: signed in, same origin, how many it read", async () => {
+  const owner = browser(t);
+  await signUp(owner, "owner@example.com");
+  const { orgId } = await seedOrg(owner);
+  const path = `/api/app/organizations/${orgId}/unread-threads/read`;
+  expect((await browser(t)(path, { json: {} })).status).toBe(401);
+  expect((await owner(path, { json: {}, origin: "https://evil.example" })).status).toBe(403);
+  const res = await owner(path, { json: {} });
+  expect(res.status).toBe(200);
+  expect(await res.json()).toEqual({ count: 0 });
+  expect(await (await owner(`/api/app/organizations/${orgId}/unread-threads`)).json()).toEqual({ count: 0 });
+});

@@ -95,6 +95,7 @@ import {
   setScreenJudgments,
   setServerLending,
   setSurface,
+  setWakeAtRunStart,
   setWorkspaceComputers,
   shareCacheInvalidations,
   surfaceFromConfig,
@@ -113,6 +114,8 @@ import { watchEventLoopLag } from "./event-loop-lag";
 import { startFreezeWatch } from "./freeze-watch";
 import { trustPeer } from "./http/client-ip";
 import { checkHumanCheckAtBoot, createHumanCheck } from "./http/human-check";
+import { loopbackCookies, withLoopbackCookies } from "./http/loopback-cookies";
+import { nativeHostGuard } from "./http/native-hosts";
 import { watchLoad } from "./load-shed";
 import { createLogger, type Logger } from "./logger";
 import { OPERATOR_API_PREFIX, serveOperatorApi } from "./operator/app";
@@ -145,9 +148,12 @@ export interface StartOptions {
   edition: Edition;
   modules?: AgentesModule[];
   /**
-   * Answer only requests addressed to this server's own names (`127.0.0.1:<PORT>`, `localhost:<PORT>`
-   * and `PUBLIC_URL`'s host), with a 421 for any other: native mode listens on loopback, where a web
-   * page that points a name of its own at 127.0.0.1 (DNS rebinding) would otherwise reach it.
+   * Native mode (`http/native-hosts.ts`, ADR 0265 §5): answer only requests addressed to this server's own names
+   * (`127.0.0.1:<PORT>`, `localhost:<PORT>` and `PUBLIC_URL`'s host), with a 421 for any other: it listens on
+   * loopback, where a web page that points a name of its own at 127.0.0.1 (DNS rebinding) would otherwise reach it.
+   * `127.0.0.1:<PORT>` is served as its own origin, its sign-in cookies named per port (`http/loopback-cookies.ts`).
+   * The one exemption: `GET`/`HEAD` `/api/native/here-id`, this process's id for any Host, so the app can check that
+   * an address of the person's own leads here before it becomes `PUBLIC_URL` (ADR 0265 §4).
    */
   ownHostsOnly?: boolean;
 }
@@ -166,6 +172,7 @@ export function applyBootSwitches(config: Config, log?: Logger) {
   setSurface(surfaceFromConfig(config));
   // Where each workspace gets its own computer, the computers people bring are targets, never agents' homes.
   setWorkspaceComputers(config.MACHINE_PROVISIONING === "external");
+  setWakeAtRunStart(config.WAKE_AT_RUN_START);
   setScreenJudgments(config.SCREEN_JUDGMENTS, config.SCREEN_JUDGMENTS_ORGS, log);
 }
 
@@ -338,7 +345,7 @@ async function boot(
         source,
       ]),
     ),
-    // WhatsApp for agents (ADR 0262): only with the `whatsapp` service's address; each workspace links its own phone.
+    // WhatsApp for agents (ADR 0274): only with the `whatsapp` service's address; each workspace links its own phone.
     whatsapp: config.WHATSAPP_URL
       ? createHttpWhatsApp({ url: config.WHATSAPP_URL, apiKey: config.WHATSAPP_API_KEY })
       : null,
@@ -634,6 +641,7 @@ async function boot(
     approvalDigest: { publicUrl: config.PUBLIC_URL, afterHours: config.APPROVAL_REMINDER_HOURS },
     mail: { deps: engine.mail, pollSeconds: config.MAIL_POLL_SECONDS },
     connectors: engine.connectorDeps,
+    github: { db: database.db, github: engine.githubAccess, publicUrl: config.PUBLIC_URL },
     browserLive: engine.browserLive,
     desktops: engine.desktops,
     machines: engine.machineHub,
@@ -645,6 +653,8 @@ async function boot(
     role: config.SERVER_ROLE,
     bootTasks,
     errors,
+    // The channels its push relay opened are its own sender's to close (ADR 0210 addendum of 2026-12-01).
+    liveActivityChannels: { push: adapters.push, relay: relayServeSender(direct) },
     log,
   });
   const telemetry = worker ? null : startTelemetry({ db: database.db, config, log });
@@ -739,23 +749,14 @@ async function boot(
     streams: createStreamSockets({ db: database.db, auth, config, broker: engine.streams }),
     live: liveSockets,
     onTyping: engine.warmWhileTyping,
+    onIntent: engine.noteWakeIntent,
   });
-  const publicUrl = new URL(config.PUBLIC_URL);
-  const ownHosts = ownHostsOnly
-    ? new Set([`127.0.0.1:${config.PORT}`, `localhost:${config.PORT}`, publicUrl.host])
-    : null;
-  /**
-   * A 421 for a name not its own; and a page opened at another of its own names goes to `PUBLIC_URL`,
-   * the only origin that sign-in and saving accept. Temporary: `PUBLIC_URL` changes with Tailscale.
-   */
-  const ownHostAnswer = (req: Request) => {
-    const host = req.headers.get("host") ?? "";
-    if (!ownHosts || host === publicUrl.host) return null;
-    if (!ownHosts.has(host)) return new Response("This server answers only at its own address.\n", { status: 421 });
-    if (req.method !== "GET" || !req.headers.get("accept")?.includes("text/html")) return null;
-    const { pathname, search } = new URL(req.url);
-    return Response.redirect(new URL(pathname + search, publicUrl).href, 302);
-  };
+  // Native mode (ADR 0265 §5): its own names only, the loopback origin served as itself, and that origin's sign-in
+  // cookies named per port, for WebSocket upgrades and data sockets too.
+  const addresses = { port: config.PORT, publicUrl: config.PUBLIC_URL };
+  const ownHostAnswer = ownHostsOnly ? nativeHostGuard(addresses) : () => null;
+  const serveApp = (req: Request, srv: Bun.Server<SocketData>) => realtime.fetch(req, srv, (r) => app.fetch(r));
+  const serveHere = ownHostsOnly ? withLoopbackCookies(loopbackCookies(addresses), serveApp) : serveApp;
   // A worker answers its health check alone: the image's check reads it, and a deploy waits for it.
   const server = worker
     ? Bun.serve({
@@ -777,7 +778,7 @@ async function boot(
         idleTimeout: 120,
         fetch: (req, srv) => {
           trustPeer(req.headers, srv.requestIP(req)?.address, config.TRUSTED_PROXIES);
-          return ownHostAnswer(req) ?? realtime.fetch(req, srv, (r) => app.fetch(r));
+          return ownHostAnswer(req) ?? serveHere(req, srv);
         },
         websocket: realtime.websocket,
         // What the HTTP app doesn't answer itself: a WebSocket upgrade that failed before the socket opened.
@@ -796,7 +797,11 @@ async function boot(
     role: config.SERVER_ROLE,
     version: release,
     eventLoopLag,
-    clientVitals: () => clientVitals.take(),
+    clientVitals: () => {
+      // The apps' starts, step by step and by build, in the log: what two builds of an app did at start, side by side.
+      for (const line of clientVitals.takeStartups()) log.info("client startups", { ...line });
+      return clientVitals.take();
+    },
     heapSnapshotMb: config.HEAP_SNAPSHOT_MB,
     heapSnapshotDir: config.HEAP_SNAPSHOT_DIR,
     ...(worker ? {} : { routeTimes: takeRouteTimes }),

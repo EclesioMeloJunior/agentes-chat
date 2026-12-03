@@ -454,7 +454,7 @@ test("its turn goes to the runner as the locked-down chat profile, with no check
     pubsub: { publish: async () => {}, subscribe: () => () => {} } as never,
     agentScope: async () => ({ id: "a", handle: "lodi" }),
     permissions: () => RIGHT_HAND_TURN,
-    personalMcp: () => true,
+    ownMcp: async () => ({ personalMcp: true }),
     prepare: async () => {
       prepared++;
       return { cwd: "repos/acme/app", prompt: "# Your code", start: "" } as never;

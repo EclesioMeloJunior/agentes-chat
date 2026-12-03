@@ -19,8 +19,11 @@ test("photos and workspace marks load through expo-image, cached, with no fade",
       rn: false,
     });
   }
-  // The backend's photos still go with the session's headers.
-  expect(src("features/shared/OrgAvatar.tsx")).toContain("photoSource(logo, serverOf(on), appHeaders(lastCookie(on)))");
+  // The backend's photos still go with the session's headers, asked once the session's cookie is known (a launch reads
+  // it a moment after its first screen).
+  const avatar = src("features/shared/OrgAvatar.tsx");
+  expect(avatar).toContain("const cookie = useSessionCookie(on);");
+  expect(avatar).toContain('photoSource(logo, serverOf(on), appHeaders(cookie ?? ""))');
 });
 
 test("a workspace logo shows whole, on the plate its ink needs in this theme (a wordmark arrives uncropped)", () => {
@@ -32,10 +35,14 @@ test("a workspace logo shows whole, on the plate its ink needs in this theme (a 
 
 test("the lists' times are written with formats made once per language", () => {
   const hooks = src("features/shared/hooks.ts");
-  const when = hooks.slice(hooks.indexOf("export function useWhen()"), hooks.indexOf("export function useNow("));
+  const when = hooks.slice(hooks.indexOf("export function whenOf("), hooks.indexOf("export function useNow("));
   expect(when).not.toContain("new Intl.DateTimeFormat");
   expect(when).toContain("const formats = whenFormatsOf(locale);");
+  expect(when).toContain("return useMemo(() => whenOf(t, locale), [t, locale]);");
   expect(hooks).toContain("const whenFormats = new Map<string, WhenFormats>();");
+  // A message's clock time is written once (a row drawn again reads it back), bounded.
+  expect(when).toContain("const kept = formats.times.get(iso);");
+  expect(hooks).toContain("if (formats.times.size >= TIMES_KEPT) {");
 });
 
 test("a section's title reads as every section header: Section draws a SectionHeader", () => {

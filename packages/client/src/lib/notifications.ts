@@ -416,6 +416,7 @@ export type OpenTarget =
       to: "/org/$orgId/settings/$section";
       params: {
         section:
+          | "account"
           | "computers"
           | "members"
           | "invites"
@@ -463,6 +464,8 @@ export function openTarget(n: AppNotification): OpenTarget | null {
   if (n.kind === "change_request") return null;
   // What agents applied themselves (ADR 0219) is in their history, with Undo.
   if (n.kind === "proposal_waiting" || n.kind === "proposal_applied") return { to: "/org/$orgId/proposals" };
+  // A sign-in on another device: Your account, where a new password ends every other session.
+  if (n.kind === "new_sign_in") return { to: "/org/$orgId/settings/$section", params: { section: "account" } };
   // Who approves for whom (ADR 0139) is set, seen and declined in Configurações › Sua conta › Aprovações.
   if (n.kind === "approval_cover") return { to: "/org/$orgId/settings/$section", params: { section: "approvals" } };
   // What the right hand does without asking is on its own page, which its old settings address opens.
@@ -491,6 +494,8 @@ export function openTarget(n: AppNotification): OpenTarget | null {
   if (n.kind === "admin_ask" && n.latest.reason === "create_agents")
     return { to: "/org/$orgId/settings/$section", params: { section: "members" } };
   if (n.kind === "admin_ask" && n.latest.reason === "webhook") return { to: "/org/$orgId/routines" };
+  if (n.kind === "admin_ask" && n.latest.reason === "connector")
+    return { to: "/org/$orgId/settings/$section", params: { section: "connectors" } };
   if (n.kind === "admin_ask" && n.latest.reason === "voice")
     return { to: "/org/$orgId/settings/$section", params: { section: "voice" } };
   // Someone accepted an invitation (ADR 0090): a conversation with them, to say hi.

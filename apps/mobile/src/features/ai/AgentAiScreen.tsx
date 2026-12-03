@@ -1,6 +1,7 @@
 import type { AgentBrain, BrainScope, MachineAccount } from "@agenteschat/client";
 import { keys, useAgentBrain, useAiAccounts, useApi, useMachines, useModels } from "@agenteschat/client";
 import { CLI_OF_BRAIN } from "@agenteschat/client/lib/activity";
+import { ownsAgentMe } from "@agenteschat/client/lib/agent-owner";
 import {
   accountChoices,
   accountInLine,
@@ -151,7 +152,7 @@ export function AgentAiScreen({ agentId }: { agentId: string }) {
   const g = agentGrammar(name);
   const ownerFirst = agent?.ownerUserId ? dir.memberById.get(agent.ownerUserId)?.name.split(" ")[0] : undefined;
   // As on the web: its owner and who manages it (the server's `canManage`) load it, members don't.
-  const allowed = (meId !== null && agent?.ownerUserId === meId) || managesAgent(agent);
+  const allowed = ownsAgentMe(agent, meId) || managesAgent(agent);
   const brain = useAgentBrain(orgId, agentId, allowed);
   const { pending, save } = useSaveBrain(agentId);
   const qc = useQueryClient();

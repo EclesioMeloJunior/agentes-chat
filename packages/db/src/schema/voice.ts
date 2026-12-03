@@ -1,4 +1,15 @@
-import { bigint, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import {
+  bigint,
+  boolean,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
 import { users } from "./auth";
 import { channels } from "./chat";
 import { organizations } from "./tenancy";
@@ -40,6 +51,13 @@ export const voiceClips = pgTable(
     text: text(),
     /** Files (artifact ids) sent with the take, checked as a typed message's when it arrived. */
     attachments: jsonb().$type<string[]>(),
+    /**
+     * In a live file's conversation (ADR 0199): what the person had selected in the file, checked when the take
+     * arrived and posted as the message's `meta.liveRef`, as a typed message's.
+     */
+    liveRef: jsonb().$type<{ artifactId: string; selection?: unknown }>(),
+    /** Sent from the thread panel ("Responder"): the message opens its thread by reply, as a typed one does. */
+    openThread: boolean().notNull().default(false),
     /** Where the take came from when not an app (an outside chat surface, ADR 0187): the message's `meta.via`. */
     via: jsonb().$type<Record<string, unknown>>(),
     status: text().$type<"pending" | "sent" | "dropped">().notNull().default("pending"),

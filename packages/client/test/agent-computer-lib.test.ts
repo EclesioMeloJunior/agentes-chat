@@ -6,7 +6,6 @@ import type { BrowserHandoff, ComputerSetup } from "../src/api/types";
 import { screenSteps, usesScreen } from "../src/browser";
 import {
   type AgentComputerFacts,
-  askLine,
   cantShowLine,
   type EntryWords,
   entryButton,
@@ -388,8 +387,9 @@ describe("the entry's status line, first match wins", () => {
     expect(line({ kind: "paused", until: null }, { edition: "selfhost", computer: "Mac mini" })).toBe(
       'agentComputer.status.pausedPlain {"computer":"Mac mini"}',
     );
+    // What it asks, never the time it has left (ADR 0273).
     expect(line({ kind: "needsYou", handoff: request() })).toBe(
-      `agentComputer.status.needsYou {"ask":"Sign in to gov.br · format.inMinutes {\\"count\\":4}"}`,
+      'agentComputer.status.needsYou {"ask":"Sign in to gov.br"}',
     );
     expect(line({ kind: "needsOther", handoff: request(), userId: "ana" })).toContain(
       'agentComputer.status.needsOther {"person":"Ana"',
@@ -426,8 +426,6 @@ describe("the entry's status line, first match wins", () => {
     expect(line({ kind: "noBrowser" })).toBe("agentComputer.status.noBrowser");
     expect(line({ kind: "noComputer" })).toBe("agentComputer.status.noComputer");
     expect(line({ kind: "available" })).toBe("agentComputer.status.available");
-    // A request with no deadline says only what it asks.
-    expect(askLine(t, request({ expiresAt: null }), NOW)).toBe("Sign in to gov.br");
   });
 
   test("its portrait: the workspace's computer drawn as a server, its light by the state", () => {

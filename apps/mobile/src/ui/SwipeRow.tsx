@@ -11,6 +11,7 @@ import Animated, {
   useAnimatedStyle,
   useSharedValue,
 } from "react-native-reanimated";
+import { scheduleOnRN } from "react-native-worklets";
 import { haptics } from "./haptics";
 import { Icon, type IconName } from "./Icon";
 import { Text } from "./Text";
@@ -43,7 +44,8 @@ const actionsOf = (side: Side): readonly SwipeAction[] => (side ? ("label" in si
  * A list row that swipes to an action, as the system's lists do: the row follows the finger (on the UI thread),
  * revealing the action's color under all of it and its pane with the icon and the word, always whole. As the system's
  * lists: letting go past half the pane leaves the row open on its panes (a light tap as it catches) and a tap on a pane
- * does it; pulling all the way (`FULL`) with one action on that side is the action itself. A short swipe never acts on
+ * does it; pulling all the way (`FULL`) with one action on that side is the action itself, felt as the finger first
+ * crosses that line, so letting go needs no second tap. A short swipe never acts on
  * its own (it used to, past 46 points: a look at the pane pinned the row and closed it). `left` is revealed by swiping right, `right` by swiping left. The row's content must be opaque (it covers
  * the panes).
  */
@@ -53,19 +55,20 @@ export function SwipeRow({ left, right, children }: { left?: Side; right?: Side;
   const reach = useSharedValue(0);
   const lefts = actionsOf(left);
   const rights = actionsOf(right);
-  const run = (action: SwipeAction | undefined) => {
+  const run = (action: SwipeAction | undefined, felt = false) => {
     ref.current?.close();
     if (!action) return;
-    haptics.light();
+    if (!felt) haptics.light();
     action.onAction();
   };
-  const panes = (actions: readonly SwipeAction[]) => {
+  // `toward`: the way the row moves to show this side (right for `left`'s panes).
+  const panes = (actions: readonly SwipeAction[], toward: 1 | -1) => {
     const [only, ...more] = actions;
     if (!only) return undefined;
     if (more.length === 0)
       return (progress: SharedValue<number>, drag: SharedValue<number>) => (
         <>
-          <Reach drag={drag} reach={reach} />
+          <Reach drag={drag} reach={reach} toward={toward} />
           <Pane action={only} progress={progress} onPress={() => run(only)} />
         </>
       );
@@ -82,8 +85,8 @@ export function SwipeRow({ left, right, children }: { left?: Side; right?: Side;
       </>
     );
   };
-  const renderLeft = panes(lefts);
-  const renderRight = panes(rights);
+  const renderLeft = panes(lefts, 1);
+  const renderRight = panes(rights, -1);
   return (
     <ReanimatedSwipeable
       ref={ref}
@@ -102,7 +105,8 @@ export function SwipeRow({ left, right, children }: { left?: Side; right?: Side;
         const side = direction === SwipeDirection.RIGHT ? lefts : rights;
         const full = reach.value >= FULL;
         reach.value = 0;
-        if (full && side.length === 1) run(side[0]);
+        // Its tap came as the finger crossed `FULL` (`Reach`).
+        if (full && side.length === 1) run(side[0], true);
         else haptics.light();
       }}
       onSwipeableClose={() => {
@@ -114,12 +118,27 @@ export function SwipeRow({ left, right, children }: { left?: Side; right?: Side;
   );
 }
 
-/** Keeps the farthest the row was pulled (`drag` is its offset, negative when it moves left). */
-function Reach({ drag, reach }: { drag: SharedValue<number>; reach: SharedValue<number> }) {
+/**
+ * Keeps the farthest the row was pulled (`drag` is its offset, negative when it moves left), and taps the first time
+ * in a swipe the finger crosses `FULL` toward this side's lone action: from then on letting go does it (the farthest
+ * pull decides), felt as it comes, as the system's full swipe. Only a side with one action has a full swipe, so only
+ * its panes mount this.
+ */
+function Reach({ drag, reach, toward }: { drag: SharedValue<number>; reach: SharedValue<number>; toward: 1 | -1 }) {
+  const armed = useSharedValue(false);
   useAnimatedReaction(
     () => Math.abs(drag.value),
     (now) => {
       if (now > reach.value) reach.value = now;
+    },
+  );
+  useAnimatedReaction(
+    () => drag.value * toward,
+    (pulled) => {
+      if (pulled >= FULL && !armed.value) {
+        armed.value = true;
+        scheduleOnRN(haptics.light);
+      } else if (pulled <= 0) armed.value = false;
     },
   );
   return null;

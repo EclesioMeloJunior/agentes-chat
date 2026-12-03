@@ -49,8 +49,8 @@ export const pushDevices = pgTable(
 /**
  * iPhones that show their person's agents at work in a Live Activity (ADR 0210). Per person, not per organization,
  * as `push_devices`: one activity shows their work in every workspace. One row per app install (`installId`): the
- * token that starts an activity with the app closed (push-to-start), the running activity's id and its own token,
- * and what was last sent to it. Tokens Apple reports as gone are cleared.
+ * token that starts an activity with the app closed (push-to-start), the running activity's id and its own token or
+ * the broadcast channel it listens on, and what was last sent to it. Tokens Apple reports as gone are cleared.
  */
 export const liveActivityDevices = pgTable(
   "live_activity_devices",
@@ -68,6 +68,13 @@ export const liveActivityDevices = pgTable(
     /** The running activity's id and its push token (hex): what updates and ends it. Null: none known. */
     activityId: text(),
     activityToken: text(),
+    /**
+     * The broadcast channel the running activity listens on (iOS 18+, ADR 0210 addendum of 2026-12-01), when the
+     * server started it on one: what updates and ends it instead of a token. Null: none.
+     */
+    channelId: text(),
+    /** The phone takes a start on a broadcast channel (iOS 18 or later), as the app says when it registers. */
+    broadcast: boolean().notNull().default(false),
     /** The app group's widgets directory, where the app writes the agents' faces (`faces/<agentId>.png`). */
     widgetsDir: text().notNull(),
     /** The app's bundle id (its APNs topic is `<appId>.push-type.liveactivity`). Null: the sender's first app. */
@@ -76,7 +83,10 @@ export const liveActivityDevices = pgTable(
     apnsSandbox: boolean().notNull().default(false),
     /** The device's language (`pt-BR`, `en`…), for a person who has none of their own. */
     locale: text().notNull(),
-    /** When a push-to-start went and no activity token came back yet: no second start for a while. */
+    /**
+     * When a push-to-start went: with no activity token back yet, no second start for a while; with a channel, when
+     * its activity started (the system ends it 8 hours on).
+     */
     startedAt: timestamp({ withTimezone: true }),
     /** The props last sent (the JSON string the activity shows); null when it shows nothing of ours. */
     lastSent: text(),
@@ -86,6 +96,31 @@ export const liveActivityDevices = pgTable(
     updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [unique().on(t.userId, t.installId)],
+);
+
+/**
+ * The broadcast channels of Live Activities (ADR 0210 addendum of 2026-12-01), one per activity: the ones this server
+ * opened, at Apple or at the push relay it sends through, and, on the push relay, the ones it opened at Apple for an
+ * installation (`relayInstanceId`). Apple keeps 10,000 per app, so each is closed (deleted where it was opened) at
+ * `closeAt`: a while after its activity's end, or once no activity can still listen on it. Not a tenant's, so no
+ * `org_id`.
+ */
+export const liveActivityChannels = pgTable(
+  "live_activity_channels",
+  {
+    /** Apple's id for the channel (base64). */
+    id: text().primaryKey(),
+    /** The app's bundle id it was opened for. Null: the sender's first app. */
+    appId: text(),
+    /** Opened in Apple's sandbox, as a development build's activities are. */
+    apnsSandbox: boolean().notNull().default(false),
+    /** On the push relay: the installation it was opened for, the only one that may use or close it. */
+    relayInstanceId: uuid(),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    /** When it is closed (`sweepLiveActivityChannels`): until then an activity may still listen on it. */
+    closeAt: timestamp({ withTimezone: true }).notNull(),
+  },
+  (t) => [index().on(t.closeAt), index().on(t.relayInstanceId)],
 );
 
 /**

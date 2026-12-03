@@ -136,6 +136,10 @@ export interface ComposerProps {
   onLongAsFile?: (text: string) => void;
   /** Each change that leaves text in the field ("está digitando…" for the others; the screen throttles it). */
   onType?: (text: string) => void;
+  /** The words on opening (a draft put back) and every change of them after (what the draft names, over the field). */
+  onText?: (text: string) => void;
+  /** The field took the focus. */
+  onFocusField?: () => void;
   /**
    * Where the words wait when the person leaves before sending (a conversation, a thread): they are back in the field
    * when the person returns, until sent or erased. Kept while the app runs.
@@ -321,6 +325,8 @@ export function Composer({
   sendEmpty = false,
   onLongAsFile,
   onType,
+  onText,
+  onFocusField,
   draftKey,
   media,
   voice,
@@ -342,6 +348,8 @@ export function Composer({
     if (text.trim()) DRAFTS.set(draftKey, text);
     else DRAFTS.delete(draftKey);
   }, [text]);
+  // A draft put back on opening counts too, and so does the screen's own reading changing (agents loaded later).
+  useEffect(() => onText?.(text), [text, onText]);
   // The words as the keys left them, and where the caret and the selection are: read by what the next key, a pick or
   // a format does, never drawn themselves. The field's own events keep them current, in whichever order they come.
   const textRef = useRef(text);
@@ -656,7 +664,10 @@ export function Composer({
                 if (selection) setSelection(undefined);
               }}
               multiline
-              onFocus={() => setFocused(true)}
+              onFocus={() => {
+                setFocused(true);
+                onFocusField?.();
+              }}
               onBlur={() => setFocused(false)}
               accessibilityLabel={placeholder}
               style={[inputText, styles.inputFill, { color: colors.ink }, text ? null : emptyCap]}
@@ -945,9 +956,10 @@ const styles = StyleSheet.create({
   // Over the empty field's one line, centered on it.
   placeholder: { position: "absolute", left: 0, right: 0, bottom: 0, height: SEND, justifyContent: "center" },
   // To the screen edges (past the composer's own inset), so on a narrow phone the last buttons scroll in instead of
-  // being cut at the padding.
-  formatBleed: { marginHorizontal: -10 },
-  formatRow: { paddingHorizontal: 10, paddingBottom: 8 },
+  // being cut at the padding. Two points over the top too: the bar's outline is drawn outside it, and the scroll view
+  // clips what overflows its content, so the ring was cut along the bar's top edge; the bar itself stays put.
+  formatBleed: { marginHorizontal: -10, marginTop: -2 },
+  formatRow: { paddingHorizontal: 10, paddingTop: 2, paddingBottom: 8 },
   format: { flexDirection: "row", height: 44, padding: 4, gap: 2, borderRadius: 22 },
   formatButton: { width: SEND, height: SEND, borderRadius: SEND / 2 },
   row: { flexDirection: "row", alignItems: "flex-end", gap: 8 },

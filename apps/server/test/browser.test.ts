@@ -827,6 +827,13 @@ describe("live view socket", () => {
       t.engine.browserLive.input = async () => ({ accepted: 1, refused: false, nowhere: true });
       ws.send(JSON.stringify({ type: "browser.input", agentId: org.agentId, events: [{ kind: "text", text: "a" }] }));
       expect(await until((f) => f.code === "no_field")).toMatchObject({ agentId: org.agentId });
+      // Copy keys: the page's selection goes back to the person's view.
+      t.engine.browserLive.input = async () => ({ accepted: 1, refused: false, copied: "Order 1234" });
+      ws.send(JSON.stringify({ type: "browser.input", agentId: org.agentId, events: [{ kind: "text", text: "a" }] }));
+      expect(await until((f) => f.type === "browser.copied")).toMatchObject({
+        agentId: org.agentId,
+        text: "Order 1234",
+      });
       t.engine.browserLive.input = realInput;
       ws.close();
     } finally {

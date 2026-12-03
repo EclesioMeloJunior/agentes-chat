@@ -1,6 +1,5 @@
 import type { AppNotification, Approval, Mission } from "@agenteschat/client";
 import { type AppHref, chatHref, notificationHref } from "../links/logic";
-import { minutesLeft } from "../shared/logic";
 import { missionWaitingItems } from "./logic";
 
 /**
@@ -25,7 +24,7 @@ export interface WaitingItem {
   weight: number;
   /** Where "Revisar" opens: the request, the conversation of the question, the mission's thread. */
   href: AppHref | null;
-  /** Its thread and mission (the Threads tab shows only those from threads and missions). */
+  /** Its thread and mission (the Threads list shows only those from threads and missions). */
   threadId: string | null;
   missionId: string | null;
 }
@@ -83,7 +82,7 @@ export function waitingItems(input: {
 /** The count on the strip: requests, mission items and questions. */
 export const waitingCount = (items: Pick<WaitingItem, "weight">[]) => items.reduce((n, i) => n + i.weight, 0);
 
-/** The Threads tab's own: what waits in a mission or in one of its threads. */
+/** The Threads list's own: what waits in a mission or in one of its threads. */
 export const waitingInThreads = (items: WaitingItem[], threadIds: ReadonlySet<string>) =>
   items.filter((i) => i.kind === "mission" || i.missionId || (i.threadId !== null && threadIds.has(i.threadId)));
 
@@ -105,10 +104,6 @@ export function waitingStack(items: WaitingItem[]) {
   }
   return { first, count, rest, stacked: rest > 0, faces };
 }
-
-/** Minutes until a request expires ("· expira em 46 min"); null when it has no deadline. */
-export const waitingMinutes = (i: Pick<WaitingItem, "expiresAt">, now = Date.now()) =>
-  i.expiresAt ? minutesLeft(i.expiresAt, now) : null;
 
 /** The i18n keys of an item's verb ("precisa do seu ok") and its chip ("Aprovar", "Pergunta", "Missão"). */
 export const waitingVerbKey = (kind: WaitingKind) => `mobile.chats.wait.verb.${kind}` as const;

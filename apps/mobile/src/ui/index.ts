@@ -72,7 +72,7 @@ export {
   useHeaderActionOptions,
 } from "./headerActions";
 export { Icon, type IconName, type IconProps, type IconWeight } from "./Icon";
-export { ICON_BUTTON_SIZE, IconButton, type IconButtonProps, usePlateEdge } from "./IconButton";
+export { ICON_BUTTON_SIZE, IconButton, type IconButtonProps, PLATE_EDGE_ROOM, usePlateEdge } from "./IconButton";
 export { IconTile } from "./IconTile";
 export { InfoHint, type InfoHintOptions } from "./InfoHint";
 export { ICON_NAMES } from "./icons.data";
@@ -177,4 +177,11 @@ export {
   weights,
 } from "./theme";
 export { BAR_TITLE_FROM, BAR_TITLE_TO, TITLE_GONE, titleSnap } from "./title-snap";
+export {
+  AfterTransition,
+  TRANSITION_MAX_MS,
+  useRevealCount,
+  useScreenRows,
+  useTransitionDone,
+} from "./transition";
 export { CHROME_MAX_SCALE, countStyle, type TypeStyle, typeScale } from "./type-scale";

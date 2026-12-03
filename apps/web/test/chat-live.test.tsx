@@ -4,7 +4,7 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 setupDom();
 
 import { ApiError } from "@agenteschat/client";
-import { act, cleanup, fireEvent, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 import { ADA_ID, ATLAS_ID, comfortable, createFakeApi, ENG_ID, GENERAL_ID, ORG_ID, seedState } from "./fake-api";
 import { renderApp, screen, settle } from "./render";
 
@@ -151,6 +151,10 @@ const typingBar = () => document.querySelector(".ac-typing") as HTMLElement;
 const bar = () => ({ textContent: typingBar().querySelector(".ac-typing__text")?.textContent ?? "" });
 const lastPerson = (state: ReturnType<typeof seedState>) => state.messages[state.messages.length - 1];
 
+/** The line above the composer: people typing or recording. */
+const typers = () => document.querySelector(".channel__composer > .ac-typing") as HTMLElement;
+const typersText = () => typers().querySelector(".ac-typing__text")?.textContent ?? "";
+
 /** The face's column of the conversation's last row while someone works here. */
 const tailFace = () => document.querySelector(".working-tail__face");
 
@@ -182,20 +186,20 @@ describe("the working row at the conversation's end (the bar above the composer 
     expect(bar().textContent).toBe("");
   });
 
-  test("an agent out of view and people: 'Atlas pensando… · João digitando…'; our typing frames are throttled", async () => {
+  test("an agent at work and someone typing: the agent's row stays its own, who types is above the composer; our typing frames are throttled", async () => {
     const { socket } = await open();
     await sendText("@atlas tudo certo?");
     await settle(2);
     await push(socket, { type: "user.typing", userId: "u-joao", threadId: null, ttlMs: 6000 });
     await settle();
     expect(bar().textContent).toBe("Atlas pensando…");
-    // Who is typing comes after the agent's own words and time, on the pill as wide as the composer.
-    expect(typingBar().querySelector(".ac-typing__also")?.textContent).toBe("João digitando…");
+    expect(document.querySelector(".working-tail")?.textContent).not.toContain("João");
+    expect(typersText()).toBe("João está digitando…");
     await push(socket, { type: "agent.typing", threadId: null, runId: "r-g", agentId: ATLAS_ID });
     await settle();
-    // Atlas writes now; it stays on the card while it works.
+    // Atlas writes now; it stays on its row while it works, and who types stays above the composer.
     expect(bar().textContent).toBe("Atlas escrevendo…");
-    expect(typingBar().querySelector(".ac-typing__also")?.textContent).toBe("João digitando…");
+    expect(typersText()).toBe("João está digitando…");
     for (const v of ["o", "oi", "oi ", "oi j"])
       await act(async () => fireEvent.change(composer(), { target: { value: v } }));
     // One frame per new message (the first one's, then this one's first keystroke), its next keystrokes throttled.
@@ -205,20 +209,19 @@ describe("the working row at the conversation's end (the bar above the composer 
     ]);
   });
 
-  test("someone typing alone: the dots, their face and 'João está digitando…', gone once their message comes", async () => {
+  test("someone typing alone: the dots and 'João está digitando…' above the composer, no face, gone once their message comes", async () => {
     const { socket } = await open();
-    expect(typingBar().dataset.active).toBe("false");
+    expect(typers().dataset.typing).toBeUndefined();
     await push(socket, { type: "user.typing", userId: "u-joao", threadId: null, ttlMs: 6000 });
     await settle();
-    expect(typingBar().dataset.active).toBe("true");
-    expect(bar().textContent).toBe("João está digitando…");
-    // People only: the typing dots lead in the face's column (the rings are for agents), their face in the stack, no
-    // clock and no stop.
-    expect(tailFace()?.querySelector(".ac-typing__dots")).not.toBeNull();
-    expect(tailFace()?.querySelector(".ac-orbit")).toBeNull();
-    expect(typingBar().querySelector(".ac-pixspin")).toBeNull();
-    expect(typingBar().querySelectorAll(".ac-typing__tok .ac-avatar")).toHaveLength(1);
-    expect(typingBar().querySelector(".ac-typing__elapsed, .stop-run")).toBeNull();
+    expect(typers().dataset.typing).toBe("true");
+    expect(typersText()).toBe("João está digitando…");
+    // People only: no working row in the conversation (that is the agents'), the dots lead the line, no face, no clock
+    // and no stop.
+    expect(document.querySelector(".working-tail")).toBeNull();
+    expect(typers().querySelector(":scope > .ac-typing__dots")).not.toBeNull();
+    expect(typers().querySelector(".ac-typing__tok, .ac-avatar")).toBeNull();
+    expect(typers().querySelector(".ac-typing__elapsed, .stop-run")).toBeNull();
     await push(socket, {
       type: "message.created",
       messageId: "m-joao",
@@ -234,7 +237,21 @@ describe("the working row at the conversation's end (the bar above the composer 
       },
     });
     await settle();
-    expect(typingBar().dataset.active).toBe("false");
+    // Their message ends it at once: the linger is only for a frame running out.
+    expect(typers().dataset.typing).toBeUndefined();
+  });
+
+  test("a frame running out lingers a moment before the line goes, so a pause doesn't make it blink", async () => {
+    const { socket } = await open();
+    await push(socket, { type: "user.typing", userId: "u-joao", threadId: null, ttlMs: 300 });
+    await settle();
+    expect(typersText()).toBe("João está digitando…");
+    await act(() => new Promise((r) => setTimeout(r, 1100)));
+    await settle();
+    expect(typersText()).toBe("João está digitando…");
+    await act(() => new Promise((r) => setTimeout(r, 1900)));
+    await settle();
+    expect(typers().dataset.typing).toBeUndefined();
   });
 
   test("my own typing never shows, and someone typing in a thread shows in that thread, not here", async () => {
@@ -242,7 +259,8 @@ describe("the working row at the conversation's end (the bar above the composer 
     await push(socket, { type: "user.typing", userId: "u-walter", threadId: null, ttlMs: 6000 });
     await push(socket, { type: "user.typing", userId: "u-joao", threadId: "m-1", ttlMs: 6000 });
     await settle();
-    expect(typingBar().dataset.active).toBe("false");
+    expect(typers().dataset.typing).toBeUndefined();
+    expect(document.querySelector(".working-tail")).toBeNull();
   });
 
   test("in a thread: who types there shows (not who types in the channel), and my typing frames name the thread", async () => {
@@ -256,24 +274,25 @@ describe("the working row at the conversation's end (the bar above the composer 
       title: "Login com 401",
     } as Parameters<typeof api.threads.create>[1]);
     const { sockets } = await renderApp(`/org/${ORG_ID}/threads/m-1`, { api });
-    await settle(8);
+    // Its link opens it beside its channel: the thread is the panel.
+    const panel = await waitFor(() => screen().getByRole("complementary", { name: "Thread" }));
     const socket = sockets.last();
     await act(async () => socket.open());
     await settle(2);
     await push(socket, { type: "user.typing", userId: "u-joao", threadId: null, ttlMs: 6000 });
     await settle();
-    expect(typingBar().dataset.active).toBe("false");
+    expect((panel.querySelector(".ac-typing") as HTMLElement).dataset.typing).toBeUndefined();
     await push(socket, { type: "user.typing", userId: "u-joao", threadId: "m-1", ttlMs: 6000 });
     await settle();
-    expect(bar().textContent).toBe("João está digitando…");
-    const reply = screen().getByRole("combobox", { name: /Responder na thread/ });
+    expect(panel.querySelector(".ac-typing .ac-typing__text")?.textContent).toBe("João está digitando…");
+    const reply = within(panel).getByRole("combobox", { name: /Responder na thread/ });
     await act(async () => fireEvent.change(reply, { target: { value: "vou olhar" } }));
     expect(socket.sent.filter((f) => (f as { type: string }).type === "typing")).toEqual([
       { type: "typing", channelId: ENG_ID, threadId: "m-1" },
     ]);
   });
 
-  test("several agents and people: one short line, three small faces at most, no clock or stop", async () => {
+  test("several agents and people: the agents' row, one short line, faces of agents only; who types above the composer", async () => {
     const { socket } = await open();
     const a = { threadId: null, runId: "r-a", agentId: ADA_ID };
     await push(socket, {
@@ -286,30 +305,30 @@ describe("the working row at the conversation's end (the bar above the composer 
     await push(socket, { type: "agent.run", threadId: null, runId: "r-b", agentId: ATLAS_ID, status: "running" });
     await push(socket, { type: "user.typing", userId: "u-joao", threadId: null, ttlMs: 6000 });
     await settle();
-    expect(bar().textContent).toBe("Ada e Atlas estão trabalhando · João está digitando…");
-    // Who is typing is a piece of its own, after the agents' words and their " · " (which give way first on a short
-    // bar), then the names, never what they do.
-    expect(typingBar().querySelector(".ac-typing__agents")?.textContent).toBe("Ada e Atlas estão trabalhando · ");
-    const people = typingBar().querySelector(".ac-typing__people");
+    expect(bar().textContent).toBe("Ada e Atlas estão trabalhando…");
+    expect(typingBar().querySelector(".ac-typing__people")).toBeNull();
+    // Who is typing is the line above the composer, its names giving way first, never what they do.
+    const people = typers().querySelector(".ac-typing__people");
     expect(people?.textContent).toBe("João está digitando…");
     expect(people?.querySelector(".ac-typing__typers")?.textContent).toBe("João");
-    // Three faces: the first agent's with its rings, leading the row, and two small ones on the line.
+    // Two agents, two faces: the first's with its rings leading the row, the other small on the line; never a person's.
     expect(tailFace()?.querySelector(".ac-orbit")).not.toBeNull();
-    expect(typingBar().querySelectorAll(".ac-typing__tok")).toHaveLength(2);
+    expect(typingBar().querySelectorAll(".ac-typing__tok")).toHaveLength(1);
+    expect(typingBar().querySelector(".ac-avatar--person")).toBeNull();
     expect(typingBar().querySelector(".ac-pixspin")).toBeNull();
     // The time, "Ver" and the stop are one agent's: with two at work the line shows none (the composer still stops).
     expect(typingBar().querySelector(".run-tail")).toBeNull();
     expect(within(typingBar()).queryByRole("button", { name: "Ver" })).toBeNull();
     expect(within(typingBar()).queryByRole("button", { name: "Parar" })).toBeNull();
-    // One leaves: the other gets its own line back, with its time.
+    // One leaves: the other gets its own line back, with its time, and nobody else's words.
     await push(socket, { type: "agent.idle", threadId: null, runId: "r-b", agentId: ATLAS_ID });
     await push(socket, { type: "run.finished", threadId: null, runId: "r-b", agentId: ATLAS_ID, status: "done" });
     await settle();
     expect(bar().textContent).toStartWith("Ada consultando o GitHub");
     const took = typingBar().querySelector(".run-tail__clock") as HTMLElement;
     expect(took.textContent).toBe("1 min");
-    // Who is typing after its time and its stop; the time and the stop stay the agent's.
-    expect(took.closest(".run-tail")?.nextElementSibling?.textContent).toBe("João digitando…");
+    expect(typingBar().textContent).not.toContain("João");
+    expect(typersText()).toBe("João está digitando…");
     // Tabular figures: the minutes turn without nudging what is beside them.
     expect(took.classList.contains("ac-num")).toBe(true);
   });
@@ -1370,7 +1389,8 @@ describe("caught up once the server confirms the channel's subscription", () => 
       title: "Login com 401",
     } as Parameters<typeof api.threads.create>[1]);
     const { sockets } = await renderApp(`/org/${ORG_ID}/threads/m-1`, { api });
-    await settle(8);
+    // Its link opens it beside its channel: the thread is the panel.
+    const panel = await waitFor(() => screen().getByRole("complementary", { name: "Thread" }));
     const socket = sockets.last();
     await act(async () => socket.open());
     await settle(2);
@@ -1384,10 +1404,18 @@ describe("caught up once the server confirms the channel's subscription", () => 
       agentRunId: "r-reply",
       createdAt: new Date().toISOString(),
     });
-    expect(rowsWith("Corrigido: o refresh usa segundos agora.")).toHaveLength(0);
+    expect(
+      within(panel)
+        .queryAllByRole("article")
+        .filter((a) => a.textContent?.includes("Corrigido: o refresh usa segundos agora.")),
+    ).toHaveLength(0);
     await act(async () => socket.push({ type: "subscribed", channelId: ENG_ID }));
     await settle(4);
-    expect(rowsWith("Corrigido: o refresh usa segundos agora.")).toHaveLength(1);
+    expect(
+      within(panel)
+        .queryAllByRole("article")
+        .filter((a) => a.textContent?.includes("Corrigido: o refresh usa segundos agora.")),
+    ).toHaveLength(1);
   });
 
   /** João's message to Ada, read while her run was at `status`. */

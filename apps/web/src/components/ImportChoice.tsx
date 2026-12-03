@@ -1,16 +1,27 @@
 import type { BundleRoutine, ImportItemKind, ImportItemResult, ImportSkipReason } from "@agenteschat/client";
 import { formatBytes } from "@agenteschat/client/lib/files";
 import { joinNames, toYmd } from "@agenteschat/client/lib/format";
+import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { cronRule } from "@agenteschat/client/lib/routine-view";
-import { Alert, Button, Checkbox, DialogFooter, Icon, type IconName, normalizeAppearance } from "@agenteschat/ui";
+import {
+  Alert,
+  Button,
+  Checkbox,
+  DialogFooter,
+  Icon,
+  type IconName,
+  normalizeAppearance,
+  Radio,
+  RadioGroup,
+} from "@agenteschat/ui";
 import type { TFunction } from "i18next";
-import { type ReactNode, useId, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { failedOffline } from "@/chat/offline";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import type { ImportFlowState } from "@/components/ImportFlow";
 import type { FlowStep, ImportWorkflow } from "@/lib/import";
-import { blockedItems, choosable, importApplyErrorText, itemId, picksOf } from "@/lib/import-flow";
+import { agentOwn, blockedItems, choosable, importApplyErrorText, itemId, picksOf } from "@/lib/import-flow";
 import { fromApiRule, ruleSentence } from "@/lib/recurrence";
 
 /** What comes with the agents, a row each in the second step, in this order. */
@@ -36,37 +47,57 @@ export interface ChoiceSheet {
   foot: ReactNode;
   /** How far along the crossing the team stands. */
   at: number;
+  /** The onboarding's one agent (`one`): the one picked, and the others that can come, for later. */
+  one?: { chosen: string; others: string[] };
 }
+
+/** Up to this many of the others are named in the line under the choice; more are counted. */
+const NAMED_OTHERS = 3;
 
 /**
  * Choosing what comes, one thing at a time on the sheet (ADR 0055, addendum 2026-11-16): who comes, then what comes
  * with them by kind (a box for each kind, its list a tap away), then the workflows and what each becomes, with what
  * to set up afterwards. Every row is a title and a line under it. Nothing is made before the last step's button. Null
  * until there is a plan to choose from, and once it was applied.
+ *
+ * `one`, the onboarding's (ADR 0264 addendum of 2026-11-29): a single step, a round choice among the agents that can
+ * come, each with what is its own on its line (`agentOwn`), the first picked; only that comes, and the others wait.
  */
 export function useChoiceSheet({
   flow,
-  standalone,
   todos,
   apply,
   onClose,
+  one = false,
 }: {
   flow: ImportFlowState;
-  standalone: boolean;
   todos: ReactNode;
   apply: { mutate: () => void; isPending: boolean; isError: boolean; error: unknown };
   onClose: () => void;
+  one?: boolean;
 }): ChoiceSheet | null {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
   const planned = flow.planned;
   const [view, setView] = useState<View>(START);
+  // The onboarding's one agent, by its key; the first that can come until the person picks another.
+  const [chosen, setChosen] = useState<string | null>(null);
   // A new read starts over at the first step.
   const [of, setOf] = useState(planned);
   if (planned !== of) {
     setOf(planned);
     setView(START);
+    setChosen(null);
   }
+  const canCome = (planned?.items ?? []).filter((i) => i.kind === "agent" && choosable(i)).map((i) => i.key);
+  const chosenKey = one ? ((chosen && canCome.includes(chosen) ? chosen : canCome[0]) ?? null) : null;
+  // Only the one picked comes, with what is its own: the pick follows the choice.
+  const { only } = flow;
+  useEffect(() => {
+    if (!planned || !chosenKey) return;
+    const own = agentOwn(planned.bundle, chosenKey);
+    only(planned.items.filter((i) => choosable(i) && own.has(itemId(i))).map(itemId));
+  }, [planned, chosenKey, only]);
   const blocked = useMemo(
     () => (planned ? blockedItems(planned.bundle, planned.items, flow.pick) : new Map<string, ImportSkipReason>()),
     [planned, flow.pick],
@@ -235,6 +266,80 @@ export function useChoiceSheet({
     );
   };
 
+  if (chosenKey) {
+    const pickable = agents.filter(free);
+    const others = pickable.map((i) => i.key).filter((k) => k !== chosenKey);
+    /** An agent's line: its role, then how many of each thing are its own (not the memories about everyone). */
+    const ownLine = (key: string) => {
+      const own = [...agentOwn(bundle, key)];
+      const counts = GROUPS.flatMap((g) => {
+        const ids = own.filter((id) => id.startsWith(`${g}:`));
+        const mine = g === "note" ? ids.filter((id) => noteOf.get(id.slice("note:".length))?.agent === key) : ids;
+        return mine.length > 0 ? [t(`onboarding.import.sheet.${GROUP_COUNT[g]}`, { count: mine.length })] : [];
+      });
+      return [agentOf.get(key)?.role || t("onboarding.import.choose.agentOnly"), ...counts].join(" · ");
+    };
+    const choiceTitle = pickable.length > 1 ? t("onboarding.import.one.who") : t("onboarding.import.choose.who");
+    const rows = pickable.map((i) => (
+      <OneRow
+        key={itemId(i)}
+        value={i.key}
+        radio={pickable.length > 1}
+        lead={leadOf(i)}
+        title={titleOf(i)}
+        line={ownLine(i.key)}
+      />
+    ));
+    return {
+      title: choiceTitle,
+      body: (
+        <>
+          {pickable.length > 1 ? (
+            <RadioGroup
+              value={chosenKey}
+              onValueChange={setChosen}
+              aria-label={choiceTitle}
+              className="imp-rows imp-choice"
+            >
+              {rows}
+            </RadioGroup>
+          ) : (
+            <div className="imp-rows imp-choice">{rows}</div>
+          )}
+          {others.length > 0 && (
+            <p className="imp-sheet__text">
+              {others.length > NAMED_OTHERS
+                ? t("onboarding.import.one.laterMany", { count: others.length })
+                : t("onboarding.import.one.later", { count: others.length, names: names(others) })}
+            </p>
+          )}
+          {apply.isError && <Alert>{importApplyErrorText(t, apply.error, failedOffline)}</Alert>}
+          {flow.progress && (
+            <p className="imp-apply__progress" role="status">
+              {t("onboarding.import.applying", flow.progress)}
+            </p>
+          )}
+        </>
+      ),
+      foot: (
+        <DialogFooter>
+          <Button
+            variant="primary"
+            size="lg"
+            block
+            disabled={picks.length === 0 || apply.isPending}
+            loading={apply.isPending}
+            onClick={() => apply.mutate()}
+          >
+            {t("onboarding.import.one.bring", agentGrammar(nameOf(chosenKey)))}
+          </Button>
+        </DialogFooter>
+      ),
+      at: atStep(0, 1),
+      one: { chosen: chosenKey, others },
+    };
+  }
+
   // A pushed list: one kind's items, each with its box.
   const open = view.open;
   if (open && "group" in open) {
@@ -371,9 +476,9 @@ export function useChoiceSheet({
         <Button variant="primary" size="lg" block onClick={() => setView({ step: step + 1, open: null })}>
           {t("common.continue")}
         </Button>
-      ) : nothing || !standalone ? (
+      ) : nothing ? (
         <Button variant="primary" size="lg" block onClick={onClose}>
-          {nothing ? t("common.close") : t("common.continue")}
+          {t("common.close")}
         </Button>
       ) : (
         <Button
@@ -454,6 +559,42 @@ function PickRow({
         <span className="imp-row__line">{why ?? line}</span>
       </label>
     </li>
+  );
+}
+
+/** An agent the onboarding may bring: its round choice when there are several, its face, its name and its line. */
+function OneRow({
+  value,
+  radio,
+  lead,
+  title,
+  line,
+}: {
+  value: string;
+  radio: boolean;
+  lead: ReactNode;
+  title: string;
+  line: string;
+}) {
+  const rowId = useId();
+  return (
+    <div className="imp-row">
+      {radio && <Radio value={value} id={rowId} />}
+      <span className="imp-row__lead" aria-hidden="true">
+        {lead}
+      </span>
+      {radio ? (
+        <label htmlFor={rowId} className="imp-row__text">
+          <span className="imp-row__title">{title}</span>
+          <span className="imp-row__line">{line}</span>
+        </label>
+      ) : (
+        <span className="imp-row__text">
+          <span className="imp-row__title">{title}</span>
+          <span className="imp-row__line">{line}</span>
+        </span>
+      )}
+    </div>
   );
 }
 

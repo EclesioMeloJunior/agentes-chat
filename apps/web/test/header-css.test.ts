@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { atRule, builtCss, declarations, topLevel } from "./built-css";
 
-test("the channel header's icons never get a plate, are 32 boxes 8 apart, and a phone keeps the search as an icon", async () => {
+test("the channel header's icons take every icon button's plate on hover, are 32 boxes 8 apart, and a phone keeps the search as an icon", async () => {
   const css = await builtCss("src/styles.css", "src/components/channel-header.css", "src/components/search/search.css");
   const shipped = topLevel(css);
   const phone = atRule(css, "@media (max-width: 760px)");
@@ -11,11 +11,12 @@ test("the channel header's icons never get a plate, are 32 boxes 8 apart, and a 
       .at(-1)?.[1];
 
   expect(last(shipped, ".channel__acts", "gap")).toBe("var(--space-2)");
-  // Hover, a press or an open popover only change the icon's color, as Discord's header does.
-  for (const state of ["", ":hover", ":active", "[aria-pressed=true]", "[aria-expanded=true]"]) {
+  // At rest no plate (the minifier writes `background: none` as `0 0`). Hover, a press or an open popover show the
+  // plate every icon button shows, as a dialog head's.
+  expect(last(shipped, ".channel__icon.ac-btn", "background")).toBe("0 0");
+  for (const state of [":hover", ":active", "[aria-pressed=true]", "[aria-expanded=true]"]) {
     const selector = `.channel__icon.ac-btn${state}`;
-    // The minifier writes `background: none` as `0 0`.
-    expect([selector, last(shipped, selector, "background")]).toEqual([selector, "0 0"]);
+    expect([selector, last(shipped, selector, "background")]).toEqual([selector, "var(--plate)"]);
     expect([selector, last(shipped, selector, "box-shadow")]).toEqual([selector, "none"]);
   }
   expect(last(shipped, ".channel__icon.ac-btn", "color")).toBe("var(--muted)");

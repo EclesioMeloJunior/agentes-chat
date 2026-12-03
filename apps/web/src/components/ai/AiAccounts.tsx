@@ -7,6 +7,7 @@ import {
   endsOnClaude,
   groupPlans,
   identityUnknown,
+  nextAccountOf,
   offersSignInAgain,
   type PlanAccount,
   signInNote,
@@ -92,6 +93,8 @@ export function AccountMenu({
     }
   };
   const copies = a.mine ? unusedCopies(account) : [];
+  // Where its agents go once it's disconnected: another account of its owner's of its kind there, else none.
+  const next = nextAccountOf(account.logins, ai.data?.hub?.accounts ?? ai.data?.accounts ?? []);
   const plan = planOf(a.provider);
   const again = a.mine && (account.logins.some(offersSignInAgain) || Boolean(plan));
   const all = Boolean(plan) && a.status === "active" && a.rights.canUse;
@@ -143,8 +146,7 @@ export function AccountMenu({
         <RenameDialog
           account={a}
           onClose={() => setOpen(null)}
-          onSaved={(name) => {
-            toast.show(t("aiAccounts.page.renamed", { label: name }));
+          onSaved={() => {
             setOpen(null);
             refetch();
           }}
@@ -168,10 +170,11 @@ export function AccountMenu({
           title={t("aiAccounts.page.disconnectTitle", { label: accountTitle(t, a) })}
           description={[
             account.usedBy.length > 0
-              ? t("aiAccounts.page.disconnectAgents", {
+              ? t(next ? "aiAccounts.page.disconnectMoves" : "aiAccounts.page.disconnectAgents", {
                   count: account.usedBy.length,
                   agents: names(account.usedBy),
                   computer,
+                  ...(next ? { next: accountTitle(t, next) } : {}),
                 })
               : t("aiAccounts.page.disconnectNone", { computer }),
             ...(account.logins.some((l) =>

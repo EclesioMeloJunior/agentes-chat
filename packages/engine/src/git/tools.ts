@@ -234,7 +234,7 @@ export function createGitToolSource(deps: GitToolDeps): ToolSource {
             };
           }
           if (isRightHand(agent)) return { content: "You have no checkouts of your own to update." };
-          const machineId = await toolMachineId(c.db, agent);
+          const machineId = await toolMachineId(c.db, agent, c);
           const machines = deps.sandbox.machines;
           const git = deps.sandbox.git;
           if (!agent || !machineId) {
@@ -406,7 +406,7 @@ export function createGitToolSource(deps: GitToolDeps): ToolSource {
                 return { content: "dir must stay in the workspace", isError: true };
               const [agent, mission] = await Promise.all([getAgentCached(c.db, c.orgId, c.agentId), missionOfRun(c)]);
               // A connected machine (not in a mission's own folder): through the proxy with our credential.
-              const machineId = await toolMachineId(c.db, agent);
+              const machineId = await toolMachineId(c.db, agent, c);
               if (agent && machineId && !mission) {
                 const machines = deps.sandbox.machines;
                 const git = deps.sandbox.git;

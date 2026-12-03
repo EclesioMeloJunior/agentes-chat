@@ -129,6 +129,16 @@ export function connectLink(server: string, { token, claim }: Omit<ConnectLink, 
   return `agenteschat://connect?${query}`;
 }
 
+/** A typed sign-in code's letters and digits (`ABCD-EFGH`). */
+export const SIGN_IN_CODE_LENGTH = 8;
+
+/**
+ * A one-time sign-in of `server` as a link any browser opens (`/desktop/handover`): the token rides in the fragment,
+ * which no server, proxy log or link preview ever receives.
+ */
+export const signInLink = (server: string, token: string) =>
+  `${server.replace(/\/+$/, "")}/desktop/handover#token=${encodeURIComponent(token)}`;
+
 /**
  * The desktop app connects this computer with a connect link (`link`, as `ABCD-EFGH`) of `server`, after the
  * person confirms in the app; the link's maker still lets it join on the web.

@@ -1,9 +1,11 @@
-import { useMe } from "@agenteschat/client";
+import { useApi, useMe } from "@agenteschat/client";
 import { membershipIn, settingUp } from "@agenteschat/client/lib/guards";
 import { can } from "@agenteschat/client/lib/permissions";
+import { useToolLabelSource } from "@agenteschat/client/lib/tool-labels";
 import { MorphRoom } from "@agenteschat/ui";
 import { createFileRoute, Outlet, redirect, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
+import { useTranslation } from "react-i18next";
 import { requireUserIn } from "@/app/guards";
 import { usePageTextSize } from "@/chat/look";
 import { ServerUpdateNotice } from "@/components/AboutSettings";
@@ -37,10 +39,12 @@ import { Sidebar } from "@/components/Sidebar";
 import { BootSplash } from "@/components/Sky";
 import { DeletingBanner, HoldBanner, SuspendedScreen } from "@/components/Standing";
 import { useWebPushClear, useWebPushRefresh } from "@/components/WebPush";
+import { WereAt } from "@/components/WereAt";
 import { ComputerSetupNotice } from "@/components/WorkspaceComputer";
 import { HeaderSearchProvider } from "@/hooks/useWorkspaceSearch";
 import { useServerLocale } from "@/i18n";
 import { inDesktopApp } from "@/lib/desktop";
+import { followKeyboard } from "@/lib/keyboard-viewport";
 import { preloadDialogs } from "@/lib/lazy-dialog";
 import { prefetchShell } from "@/lib/prefetch";
 import { notePlace } from "@/lib/return-to";
@@ -88,6 +92,9 @@ function OrgLayout() {
   // Notifications in this browser (ADR 0071), when already on: the server hears of them again, quietly.
   useWebPushRefresh(me.user.id);
   useServerLocale(me.user);
+  // Connector tools' names in the person's language on the work lines, written for this workspace.
+  const { i18n } = useTranslation();
+  useToolLabelSource(i18n, orgId, useApi().connectors.toolLabels);
   // …and the ones it still shows for what was already read elsewhere close.
   useWebPushClear();
   usePageTextSize(membership?.chatPrefs);
@@ -97,6 +104,7 @@ function OrgLayout() {
   // The dialogs the shell and its pages open (Connect AI, a new agent, a file, a computer, details) left the first
   // load: their code comes in the background once this page is up, so opening one doesn't wait for it either.
   useEffect(() => preloadDialogs(), []);
+  useEffect(() => followKeyboard(), []);
   useEffect(() => {
     if (!membership) return;
     storage.set(STORAGE_KEYS.lastOrg, membership.id);
@@ -191,6 +199,7 @@ function OrgLayout() {
                                 {/* What reaches me while I'm here, at the top of the work area (ADR 0071 §9). */}
                                 {!focused && <NoticeIsland />}
                                 <Arrival />
+                                <WereAt />
                                 <FeedbackHost />
                                 <ServerUpdateNotice />
                                 <Outlet />

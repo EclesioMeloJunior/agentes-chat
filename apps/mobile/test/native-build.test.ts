@@ -1,0 +1,135 @@
+import { describe, expect, test } from "bun:test";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import config from "../app.config";
+
+// The config plugins are plain CommonJS (expo prebuild loads them); their pure parts are tested here.
+const profile = require("../plugins/with-android-baseline-profile") as {
+  PACKAGES: string[];
+  PROFILE_INSTALLER: string;
+  baselineProfile: (appPackage: string) => string;
+  withProfileInstaller: (gradle: string) => string;
+};
+const shrink = require("../plugins/with-android-shrink-resources") as {
+  withShrinkResources: (properties: Property[]) => Property[];
+};
+const theme = require("../plugins/with-android-theme") as {
+  INK: { light: string; dark: string };
+  THEME_ITEMS: { name: string; value: string; targetApi?: string }[];
+};
+
+type Property = { type: "property"; key: string; value: string } | { type: "comment"; value: string };
+
+const ROOT = join(import.meta.dir, "..");
+const plugins = (config({ config: {} } as never).plugins ?? []) as (string | [string, unknown])[];
+const pluginNames = plugins.map((p) => (Array.isArray(p) ? p[0] : p));
+
+/** The parts of Expo's android/app/build.gradle template the baseline profile plugin edits. */
+const GRADLE = `dependencies {
+    // The version of react-native is set by the React Native Gradle Plugin
+    implementation("com.facebook.react:react-android")
+
+    if (hermesEnabled.toBoolean()) {
+        implementation("com.facebook.react:hermes-android")
+    }
+}`;
+
+describe("Android baseline profile", () => {
+  test("one method rule and one class rule per package, in the syntax the Android Gradle plugin parses", () => {
+    const lines = profile.baselineProfile("chat.agentes.app.preview").trimEnd().split("\n");
+    const rules = lines.filter((line) => !line.startsWith("#"));
+    // A method rule: flags, a class pattern, `->`, a method pattern with its parameters and return type. A class rule:
+    // the class pattern alone, ending in `;`, without flags (the parser refuses flags on a class rule).
+    for (const rule of rules) {
+      expect(rule).toMatch(/^(HSPL[a-z][\w/]*\/\*\*->\*\*\(\*\*\)\*\*|L[a-z][\w/]*\/\*\*;)$/);
+    }
+    // The app's own package comes from the config, so a preview or development build (another package) is covered.
+    expect(rules.slice(0, 2)).toEqual(["HSPLchat/agentes/app/preview/**->**(**)**", "Lchat/agentes/app/preview/**;"]);
+    for (const pkg of profile.PACKAGES) {
+      expect(rules).toContain(`HSPL${pkg}/**->**(**)**`);
+      expect(rules).toContain(`L${pkg}/**;`);
+    }
+    expect(rules.length).toBe(2 * (profile.PACKAGES.length + 1));
+    // Comments only as whole lines starting with `#`, the only comment form the parser skips.
+    expect(lines.filter((line) => line.startsWith("#")).length).toBeGreaterThan(0);
+  });
+
+  test("refuses a package name that would make a broken rule", () => {
+    expect(() => profile.baselineProfile("chat.agentes app")).toThrow("package name");
+  });
+
+  test("adds profileinstaller next to React Native, once", () => {
+    const out = profile.withProfileInstaller(GRADLE);
+    expect(out).toContain(
+      `    implementation("com.facebook.react:react-android")\n    // agentes: installs the baseline profile`,
+    );
+    expect(out).toContain(`    implementation("${profile.PROFILE_INSTALLER}")`);
+    expect(profile.PROFILE_INSTALLER).toMatch(/^androidx\.profileinstaller:profileinstaller:\d+\.\d+\.\d+$/);
+    expect(profile.withProfileInstaller(out)).toBe(out);
+    expect(() => profile.withProfileInstaller("dependencies {}")).toThrow("React Native's dependency");
+  });
+});
+
+describe("Android resource shrinking", () => {
+  const minify: Property = { type: "property", key: "android.enableMinifyInReleaseBuilds", value: "true" };
+
+  test("turns it on for release builds, replacing any value already there", () => {
+    const off: Property = { type: "property", key: "android.enableShrinkResourcesInReleaseBuilds", value: "false" };
+    const out = shrink.withShrinkResources([minify, off]);
+    expect(out.filter((p) => p.type === "property" && p.key === off.key)).toEqual([{ ...off, value: "true" }]);
+    expect(out).toContainEqual(minify);
+  });
+
+  test("refuses to without R8, which Gradle needs for it", () => {
+    expect(() => shrink.withShrinkResources([{ ...minify, value: "false" }])).toThrow("enableMinifyInReleaseBuilds");
+  });
+});
+
+describe("Android's own controls in the app's ink", () => {
+  test("the theme's accent is the ink in both themes, and the navigation bar's strip is off", () => {
+    // The palette's ink (src/ui/palette.ts), never the template's teal.
+    expect(theme.INK).toEqual({ light: "#000000", dark: "#efefec" });
+    const items = Object.fromEntries(theme.THEME_ITEMS.map((i) => [i.name, i]));
+    expect(items.colorAccent?.value).toBe("@color/appInk");
+    expect(items.colorControlActivated?.value).toBe("@color/appInk");
+    expect(items["android:enforceNavigationBarContrast"]).toEqual({
+      name: "android:enforceNavigationBarContrast",
+      value: "false",
+      targetApi: "29",
+    });
+  });
+});
+
+describe("the native build's config", () => {
+  test("registers the Android plugins and embeds the two brand fonts", () => {
+    // React Native's prepared text layout stays off: in 0.88 it isn't on even in its experimental channel, and it
+    // swaps the renderer of every Text (links, selection, ellipsis); it waits for a device test of its own.
+    expect(pluginNames).not.toContain("./plugins/with-android-feature-flags");
+    for (const name of [
+      "./plugins/with-android-baseline-profile",
+      "./plugins/with-android-shrink-resources",
+      "./plugins/with-android-theme",
+    ]) {
+      expect(pluginNames).toContain(name);
+      expect(existsSync(join(ROOT, `${name}.js`))).toBe(true);
+    }
+    const font = plugins.find((p) => Array.isArray(p) && p[0] === "expo-font") as [string, { fonts: string[] }];
+    expect(font[1].fonts).toEqual([
+      "./assets/fonts/FunnelDisplay-Light.ttf",
+      "./assets/fonts/Doto-Rond100-SemiBold.ttf",
+    ]);
+    for (const file of font[1].fonts) expect(existsSync(join(ROOT, file))).toBe(true);
+  });
+
+  test("Reanimated's static flags: Android's synchronous props on, iOS's off", () => {
+    const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
+    const staticFlags = pkg.reanimated.staticFeatureFlags as Record<string, boolean>;
+    expect(staticFlags.ANDROID_SYNCHRONOUSLY_UPDATE_UI_PROPS).toBe(true);
+    expect(staticFlags.USE_COMMIT_HOOK_ONLY_FOR_REACT_COMMITS).toBe(true);
+    // iOS's synchronous props flicker on some views; leaving it unset keeps Reanimated's default (off).
+    expect(staticFlags.IOS_SYNCHRONOUSLY_UPDATE_UI_PROPS).toBeUndefined();
+    // Safe only with React Native's `preventShadowTreeCommitExhaustion` on in both apps, which needs React Native
+    // built from source on iOS: without it React's commits can starve and the app stops responding.
+    expect(staticFlags.DISABLE_COMMIT_PAUSING_MECHANISM).toBeUndefined();
+  });
+});

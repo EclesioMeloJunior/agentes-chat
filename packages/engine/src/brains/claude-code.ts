@@ -98,8 +98,16 @@ export interface ClaudeCodeBrainDeps {
   agentScope: (turn: BrainTurn) => Promise<AgentScope>;
   /** Keep one Claude Code process per thread alive between turns (default true; false for a background run). */
   keepAlive?: boolean;
-  /** Also load the machine owner's own MCP servers (default false: only our bridge). */
-  personalMcp?: (turn: BrainTurn) => boolean | Promise<boolean>;
+  /**
+   * The machine owner's own MCP servers this turn loads (`ownMcpFields`, default none: only our bridge). `warm`: no
+   * Vault key is released; null then means the turn's launch can't be guessed, so nothing warms.
+   */
+  ownMcp?: (
+    turn: BrainTurn,
+    agent: AgentScope,
+    warm: boolean,
+    signal?: AbortSignal,
+  ) => Promise<Pick<BrainTurnRequest, "personalMcp" | "localMcp"> | null>;
   /**
    * The turn's permission profile (missions: their own plan/work, branch prefix and allowed rules; other
    * runs: `work`, whoever woke them, ADR 0109). A `plan` turn needs `BRAIN_PROFILES_PROTOCOL` (an older runner's plan
@@ -535,15 +543,16 @@ export function createClaudeCodeBrain(deps: ClaudeCodeBrainDeps): Brain {
       if (!status || status.protocol < BRAIN_WARM_PROTOCOL || claudeCodeAvailability(status, turn.account))
         return false;
       try {
-        const [agent, personalMcp, asked] = await Promise.all([
-          deps.agentScope(turn),
-          Promise.resolve(deps.personalMcp?.(turn) ?? false),
-          deps.permissions?.(turn),
-        ]);
+        const [agent, asked] = await Promise.all([deps.agentScope(turn), deps.permissions?.(turn)]);
         const permissions = askingPermissions(asked, true);
         // Locked down as its turn is (ADR 0137 §4), the same launch, so the turn takes this process. Every runner that
         // warms (`BRAIN_WARM_PROTOCOL`) locks the CLI down.
         const chat = permissions?.mode === "chat";
+        const own: Pick<BrainTurnRequest, "personalMcp" | "localMcp"> | null =
+          (permissions?.mode ?? "work") !== "work"
+            ? {}
+            : ((await deps.ownMcp?.(turn, agent, true)) ?? (deps.ownMcp ? null : {}));
+        if (!own) return false;
         const reply = await deps.hub.call<"brain.warm">(
           session.machineId,
           {
@@ -553,7 +562,8 @@ export function createClaudeCodeBrain(deps: ClaudeCodeBrainDeps): Brain {
             session: { id: session.id, resume: session.resume },
             cwd: session.cwd,
             ...(turn.model ? { model: turn.model } : {}),
-            personalMcp: personalMcp && !chat,
+            personalMcp: own.personalMcp === true,
+            ...(own.localMcp ? { localMcp: own.localMcp } : {}),
             // A code session's turn starts with its own tools (ADR 0215 §6): the warm process the same, or it isn't
             // the one the turn takes.
             ...(session.codeSession && !chat ? { codeSession: true } : {}),
@@ -596,10 +606,7 @@ export function createClaudeCodeBrain(deps: ClaudeCodeBrainDeps): Brain {
         if (event) queue.push({ kind: "event", event: toBrainEvent(event) });
       });
       try {
-        const [agent, personalMcp] = await Promise.all([
-          deps.agentScope(turn),
-          Promise.resolve(deps.personalMcp?.(turn) ?? false),
-        ]);
+        const agent = await deps.agentScope(turn);
         const permissions = askingPermissions(await deps.permissions?.(turn), (status?.protocol ?? 0) >= ASKS_PROTOCOL);
         // The team's right hand on a plan (ADR 0137 §4): only a runner that locks the CLI down to our tools gets it,
         // in its own empty folder, with no checkout and none of the owner's servers.
@@ -607,7 +614,7 @@ export function createClaudeCodeBrain(deps: ClaudeCodeBrainDeps): Brain {
         if (chat && (status?.protocol ?? 0) < LOCKED_BRAIN_PROTOCOL) {
           yield err(
             "runner_outdated",
-            `The agentes.chat program on the computer is too old to keep Claude Code to the right hand's tools. ${runnerUpdateWay(status)}`,
+            `The agentes.chat program on the computer is too old to keep Claude Code to agentes.chat's tools alone. ${runnerUpdateWay(status)}`,
             true,
           );
           return;
@@ -624,6 +631,13 @@ export function createClaudeCodeBrain(deps: ClaudeCodeBrainDeps): Brain {
         }
         const prepared = chat ? null : (turn.code ?? deps.prepare?.(turn, io.signal))?.catch(() => null);
         const code = prepared ? await inPhase(io, "code", prepared) : null;
+        // Only a `work` turn loads the owner's servers: the right hand's locked turn (ADR 0137 §4) and a `plan` turn
+        // load none, so no Vault key is released for them. After `prepare`: a Vault key sealed here opens on the
+        // computer within two minutes.
+        const own: Pick<BrainTurnRequest, "personalMcp" | "localMcp"> =
+          (permissions?.mode ?? "work") !== "work"
+            ? {}
+            : ((await deps.ownMcp?.(turn, agent, false, io.signal).catch(() => ({}))) ?? {});
         // A runner that takes the conversation apart reads it at the start of the session: the system text stays the
         // agent's, the same in each of its conversations (and its cached prefix with it).
         const apart = (status?.protocol ?? 0) >= CONVERSATION_PROTOCOL;
@@ -638,7 +652,8 @@ export function createClaudeCodeBrain(deps: ClaudeCodeBrainDeps): Brain {
           prompt: computerPrompt(turn, code?.start),
           mcp: { token: deps.mcpToken?.(turn) ?? randomBytes(24).toString("base64url") },
           keepAlive: deps.keepAlive !== false,
-          personalMcp: personalMcp && !chat,
+          personalMcp: own.personalMcp === true,
+          ...(own.localMcp ? { localMcp: own.localMcp } : {}),
           ...(session.codeSession && !chat ? { codeSession: true } : {}),
           ...(permissions ? { permissions } : {}),
           ...accountFields(status?.protocol, turn),
@@ -724,7 +739,7 @@ export async function recordPlanUsage(
     orgId: string;
     agentId: string;
     runId?: string;
-    kind?: "agent" | "router";
+    kind?: "agent" | "router" | "summary";
     /** The person behind the run (ADR 0141): the row names them and their month counts the API-equivalent. */
     personId?: string | null;
     /** `claude_code` or `codex`. */

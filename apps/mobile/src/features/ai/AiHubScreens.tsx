@@ -11,6 +11,7 @@ import {
 import { orderDrop, orderStep } from "@agenteschat/client/lib/ai-accounts";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { firstName } from "@agenteschat/client/lib/format";
+import { notSharedText } from "@agenteschat/client/lib/plan-usage";
 import { planOf } from "@agenteschat/client/lib/plans";
 import { isEveryone, roleName } from "@agenteschat/client/lib/roles";
 import { PLAN_TONE } from "@agenteschat/ui/plan-state";
@@ -269,7 +270,8 @@ export function AiAccountScreen({ accountId }: { accountId: string }) {
             <Text variant="footnote" tone="muted">
               {a.status !== "active"
                 ? t("usageViews.signedOut")
-                : t("aiAccounts.usage.notShared", { maker: plan?.maker ?? t(`aiAccounts.connect.${a.kind}`) })}
+                : (notSharedText(t, a) ??
+                  t("aiAccounts.usage.notShared", { maker: plan?.maker ?? t(`aiAccounts.connect.${a.kind}`) }))}
             </Text>
           )}
         </View>

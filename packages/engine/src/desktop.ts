@@ -44,7 +44,7 @@ import {
 } from "./machines";
 import { can, requireActiveMembership } from "./organizations";
 import { isRightHand, isRightHandId } from "./right-hand";
-import { SHARED_SEAT, seatName, seatOf, toolMachineId, viewerScope, viewerSeat } from "./right-hand-seats";
+import { SHARED_SEAT, seatName, seatOf, seatPlaceOf, toolMachineId, viewerScope, viewerSeat } from "./right-hand-seats";
 import { getSandboxSettings, SANDBOX_SCOPE } from "./sandbox";
 import { closedRefusal, OrgDeletingError, orgStanding, standingRefusal } from "./standing";
 import type { Stream, StreamBroker, StreamInput, StreamTarget } from "./streams";
@@ -410,7 +410,10 @@ export async function desktopStatus(
       .select({ orgId: agents.orgId, machineId: agents.machineId, builtin: agents.builtin })
       .from(agents)
       .where(and(eq(agents.id, agentId), eq(agents.orgId, orgId)));
-    const machineId = await toolMachineId(db, agent);
+    const machineId =
+      agent && isRightHand(agent)
+        ? (await seatPlaceOf(db, orgId, shared ? SHARED_SEAT : userId)).machineId
+        : await toolMachineId(db, agent);
     const machine = machineId ? await getMachine(db, orgId, machineId) : null;
     detail = machine?.executors?.desktop?.reason?.slice(0, 500) ?? null;
   }

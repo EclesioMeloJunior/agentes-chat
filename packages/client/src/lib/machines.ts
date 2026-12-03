@@ -52,6 +52,12 @@ export function shellQuote(value: string): string {
   return /^[\w@%+=:,./~-]+$/.test(value) ? value : `'${value.replace(/'/g, `'\\''`)}'`;
 }
 
+/**
+ * Connects a computer installed from the Terminal to this server again: it prints a code to confirm in the browser, and
+ * a computer that left for another workspace comes back as the computer it was.
+ */
+export const pairCommand = (origin: string) => `agentes-runner pair --server ${origin.replace(/\/+$/, "")}`;
+
 /** The terminal installer (servers, Linux): no code; it prints one to confirm in the browser. */
 export const installCommand = (origin: string) =>
   `curl -fsSL ${origin.replace(/\/+$/, "")}/api/machines/install.sh | sh`;
@@ -450,6 +456,19 @@ export function platformOf(userAgent: string): Platform {
   return "linux";
 }
 
+/**
+ * A device's system from its user agent, as `osName` says it: `darwin`, `windows`, `linux`, or `iOS` and `Android`
+ * named as they are; null when it names none.
+ */
+export function systemOfUserAgent(userAgent: string): string | null {
+  if (/iPhone|iPad|iPod/i.test(userAgent)) return "iOS";
+  if (/Android/i.test(userAgent)) return "Android";
+  if (/Windows/i.test(userAgent)) return "windows";
+  if (/Macintosh|Mac OS X/i.test(userAgent)) return "darwin";
+  if (/Linux|X11|CrOS/i.test(userAgent)) return "linux";
+  return null;
+}
+
 /** A phone or a tablet, from its browser's user agent: the app is for computers. */
 export const isHandheld = (userAgent: string) => /Android|iPhone|iPad|iPod/i.test(userAgent);
 
@@ -633,6 +652,13 @@ export function freeDuplicate(status: AccountLoginStatus | undefined): MachineAc
 }
 
 /**
+ * Signing in again to an account (`again`) came back as another one (`signedInAs`): its email, which "Usar" keeps for
+ * the account's agents (`keepSignedInAccount`). Null otherwise.
+ */
+export const keptSignIn = (again: string | undefined, status: AccountLoginStatus | undefined): string | null =>
+  again && status?.state === "failed" && status.signedInAs ? status.signedInAs : null;
+
+/**
  * A Gemini sign-in for all agents the computer couldn't hand to each of them (`not_kept`: its copy didn't sign in, or
  * the CLI kept it where no copy can be made). Signing in again ends the same way, so the way out is a Gemini API key.
  */
@@ -698,6 +724,11 @@ export const osName = (t: TFunction, os: string) =>
 export function egressViaText(t: TFunction, m: Pick<Machine, "kind" | "online" | "egressVia">): string | null {
   const via = m.online ? m.egressVia : null;
   return via ? t("machines.egress.via", { name: via.name }) : null;
+}
+
+/** The workspace's own computer's agents have no internet: the computer they use only the internet of is offline. */
+export function egressOfflineText(t: TFunction, m: Pick<Machine, "kind" | "egressOffline">): string | null {
+  return m.kind === "managed" && m.egressOffline ? t("machines.egress.offline", { name: m.egressOffline.name }) : null;
 }
 
 /**

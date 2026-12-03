@@ -305,7 +305,6 @@ export function AvatarBuilderDialog({
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: keys.members(org.id) });
       void qc.invalidateQueries({ queryKey: keys.people(org.id) });
-      toast.show(t("portrait.saved"));
       onClose();
     },
     onError: () => toast.show(t("portrait.failed")),

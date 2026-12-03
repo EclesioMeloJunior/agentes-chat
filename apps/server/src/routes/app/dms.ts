@@ -33,6 +33,7 @@ const Dm = z
         mediaKind: MediaKind,
         createdAt: z.string(),
         authorType: z.string(),
+        mine: z.boolean().openapi({ description: 'You wrote it: the lists say "You:" before it.' }),
       })
       .nullable()
       .openapi({

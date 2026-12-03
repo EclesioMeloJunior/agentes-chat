@@ -531,6 +531,41 @@ describe("Tarefas: moving a card", () => {
     expect(toast()).toContain("Movida para Feito");
   });
 
+  test("a long column: moving a card renders only the cards it passes, not the hundred others", async () => {
+    const state = seedState();
+    const api = createFakeApi(state);
+    for (let k = 0; k < 120; k++) {
+      const made = await api.issues.create(ORG_ID, { title: `Feita ${k}` });
+      await api.issues.update(ORG_ID, made.id, { status: "done" });
+    }
+    // Every card reads its task's title as it renders: counted on the tasks in Feito, which this drag never reaches.
+    let reads = 0;
+    const list = api.issues.list;
+    api.issues.list = async (...args) =>
+      (await list(...args)).map((i) =>
+        i.status !== "done"
+          ? i
+          : new Proxy(i, {
+              get: (target, key, receiver) => {
+                if (key === "title") reads++;
+                return Reflect.get(target, key, receiver);
+              },
+            }),
+      );
+    await go(state, api);
+    layBoard();
+    expect(column("Feito").querySelectorAll("[data-slot]").length).toBeGreaterThan(120);
+    await drag(cardOf(131), 300, 240);
+    reads = 0;
+    // Up and down Em andamento: the place where it would land changes on every move.
+    for (const y of [240, 330, 420, 330, 240, 330]) {
+      await act(async () => fireEvent.pointerMove(document, at(300, y)));
+      await settle(1);
+    }
+    expect(reads).toBe(0);
+    await press("Escape", document.body);
+  });
+
   test("the keyboard: Space picks the card up, the arrows move it, Enter drops it; Esc puts it back", async () => {
     const { api } = await go();
     const card = cardOf(131);

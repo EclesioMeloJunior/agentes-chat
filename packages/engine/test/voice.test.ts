@@ -12,10 +12,12 @@ import { and, eq, schema } from "@agenteschat/db";
 import {
   acceptVoiceClip,
   createFileArtifact,
+  createLiveFile,
   createLocalKeyWrapper,
   createSpeechSettings,
   envSpeechEngines,
   MAX_MESSAGE_LENGTH,
+  openFileConversation,
   previewMediaKind,
   previewMeta,
   publishTyping,
@@ -468,6 +470,42 @@ describe("typed text and files beside the take", () => {
     const shared = await upload(bia.id, "do-canal.txt", f.general.id);
     await expect(accept(deps, { attachments: [shared.id] })).resolves.toMatchObject({ clipId: expect.any(String) });
     expect((await f.db.select().from(voiceClips)).map((c) => c.attachments)).toEqual([[shared.id]]);
+  });
+});
+
+describe("in a live file's conversation (ADR 0199)", () => {
+  test("a take keeps what was selected in the file and its thread panel's reply, as a typed message does", async () => {
+    f = await setup();
+    const deps = voiceDeps([engine("muda este valor")]);
+    const byDev = { type: "agent" as const, agentId: f.agent.id, channelId: f.general.id, threadId: null };
+    const sheet = await createLiveFile(f.artifactDeps, byDev, f.org.id, { kind: "canvas", title: "Plano" });
+    const at = await openFileConversation(f.artifactDeps, f.owner.id, f.org.id, sheet.id);
+    const selection = { label: "1 imagem", shapes: ["img_1"] };
+    const { clipId } = await acceptVoiceClip(deps, f.owner.id, f.org.id, at.channelId, {
+      ...recording(),
+      threadId: at.rootId,
+      liveRef: { artifactId: sheet.id, selection },
+      openThread: true,
+    });
+    expect((await clipOf(clipId)).openThread).toBe(true);
+    await transcribeVoiceClip(deps, clipId, { finalAttempt: false });
+    const message = await messageOf(clipId);
+    expect(message?.meta.liveRef).toEqual({ artifactId: sheet.id, kind: "canvas", title: "Plano", selection });
+    const [thread] = await f.db.select().from(schema.threads).where(eq(schema.threads.rootMessageId, at.rootId));
+    expect(thread?.openedByReplyAt).toBeInstanceOf(Date);
+    // Another file, or a channel that isn't a file's conversation, is refused before anything is stored.
+    const other = await createLiveFile(f.artifactDeps, byDev, f.org.id, { kind: "canvas", title: "Outro" });
+    await expect(
+      acceptVoiceClip(deps, f.owner.id, f.org.id, at.channelId, {
+        ...recording(),
+        threadId: at.rootId,
+        liveRef: { artifactId: other.id },
+      }),
+    ).rejects.toMatchObject({ code: "message.live_ref" });
+    await expect(accept(deps, { liveRef: { artifactId: sheet.id } })).rejects.toMatchObject({
+      code: "message.live_ref",
+    });
+    expect(await f.db.select().from(voiceClips)).toHaveLength(1);
   });
 });
 

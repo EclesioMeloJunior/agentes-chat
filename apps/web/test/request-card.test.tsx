@@ -92,7 +92,7 @@ describe("a request card on the compact rhythm", () => {
     expect(well.querySelector(".rq__wt small > code.ac-inlinecode")?.textContent).toBe("apps/web");
   });
 
-  test("the time left ends the buttons' line, or wraps to start its own at their edge, never floating at the end", () => {
+  test("the footer's end ends the buttons' line, or wraps to start its own at their edge, never floating at the end", () => {
     const { container } = render(
       <RequestCard
         id="r2"
@@ -101,7 +101,7 @@ describe("a request card on the compact rhythm", () => {
         label="Pedido de aprovação"
         mine
         actions={<button type="button">Aprovar</button>}
-        end="24 h para decidir"
+        end={<button type="button">Pular</button>}
         under={<button type="button">Mudar quando perguntar</button>}
         what="Rodar comando"
       />,

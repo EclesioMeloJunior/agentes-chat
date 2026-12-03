@@ -237,6 +237,17 @@ describe("runner MCP bridge (ADR 0032)", () => {
 
     await revokeRunToolTokens(f.db, { runId: run.id });
     expect(await runner.list(token)).toMatchObject({ ok: false, error: { code: "bridge.invalid_token" } });
+    // A refused call never reaches the gateway: the run's own steps still show it.
+    expect(await runner.call(token, "github_get_pr", { repo: "a/b", pr: 3 })).toMatchObject({
+      ok: false,
+      error: { code: "bridge.invalid_token" },
+    });
+    const steps = await f.db.select().from(schema.agentRunSteps).where(eq(schema.agentRunSteps.runId, run.id));
+    expect(steps.map((s) => s.data)).toContainEqual({
+      reason: "bridge_refused",
+      code: "bridge.invalid_token",
+      tool: "github_get_pr",
+    });
   });
 });
 

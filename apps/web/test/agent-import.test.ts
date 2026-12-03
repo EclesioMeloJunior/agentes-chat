@@ -129,6 +129,7 @@ describe("OpenMausBot", () => {
         prompt: "Summarize new leads from yesterday with one line each.",
         channel: null,
         trigger: { cron: "0 9 * * 1,2,3,4,5", timezone: null },
+        paused: true,
       },
       {
         key: "weekly-review",
@@ -137,7 +138,14 @@ describe("OpenMausBot", () => {
         prompt: "Review the pipeline together and agree the week's priorities.",
         channel: "desk",
         trigger: { cron: "0 10 * * 1", timezone: "UTC" },
+        paused: true,
       },
+    ]);
+    // A package is anyone's file: "ask" makes its agent always ask, "auto" leaves it to the workspace.
+    expect(b.agents.map((a) => [a.key, a.approvals])).toEqual([
+      ["lead", undefined],
+      ["scout", undefined],
+      ["writer", "always"],
     ]);
     expect(b.notes).toEqual([
       {
@@ -229,6 +237,57 @@ describe("OpenMausBot", () => {
     expect(left(b, "model")).toEqual(["openai/gpt-imaginary-1"]);
   });
 
+  test("the team file: approval modes, the working folder and the MCP servers the runner listed by name", () => {
+    const team = [
+      "version: 1",
+      "defaults:",
+      "  approval: edits",
+      "bots:",
+      "  - name: Ada",
+      "    approval: full",
+      "    cwd: /work/room",
+      "  - name: Theo",
+      "    approval: ask",
+      "    tools: { allow: ['mcp:notes:read_note', 'native:read'] }",
+      "  - name: Lia",
+      "    tools: { deny: ['mcp:notes:*'] }",
+      "",
+    ].join("\n");
+    const servers = {
+      servers: [
+        { name: "notes", env: ["NOTES_TOKEN"] },
+        { name: "crm", url: "https://mcp.example.com" },
+        { name: "socket", remote: true },
+      ],
+    };
+    const b = parseImport([
+      { name: "openmausbot/team.yaml", text: team },
+      { name: "openmausbot/mcp-servers.json", text: JSON.stringify(servers) },
+    ]);
+    expect(b.source.files).toEqual(["openmausbot/team.yaml", "openmausbot/mcp-servers.json"]);
+    // "full" (never asks) comes only from the person's own team file; "edits" and "auto" follow the workspace.
+    expect(b.agents.map((a) => [a.key, a.approvals])).toEqual([
+      ["ada", "never"],
+      ["theo", "always"],
+      ["lia", undefined],
+    ]);
+    // Theo's selection offers only notes; Lia's leaves notes out; Ada has none, so every server.
+    expect(b.todo).toEqual([
+      { kind: "computer", label: "/work/room", agents: ["ada"] },
+      { kind: "computer", label: "notes (NOTES_TOKEN)", agents: ["ada", "theo"] },
+      { kind: "connection", label: "crm", agents: ["ada", "lia"], url: "https://mcp.example.com" },
+    ]);
+    // One at an address it can't connect to is still named, among the connections that don't come.
+    expect(left(b, "connection")).toEqual(["socket"]);
+
+    // A team file dropped by hand has no list: the servers its selections name, to set up on the computer.
+    const alone = parseImport([{ name: "team.yaml", text: team }]);
+    expect(alone.todo).toEqual([
+      { kind: "computer", label: "/work/room", agents: ["ada"] },
+      { kind: "computer", label: "notes", agents: ["ada", "theo"] },
+    ]);
+  });
+
   test("the Grok Bot reply to the export prompt, fenced or bare", () => {
     const reply = {
       format: "openmaus.grok/1",
@@ -265,7 +324,9 @@ describe("OpenMausBot", () => {
       expect(b.skills[0]?.markdown).toBe(
         "---\nname: port-delays\ndescription: Find port delays.\n---\n\nCheck the port authority pages first.\n",
       );
-      expect(b.routines.map((r) => r.trigger)).toEqual([{ cron: "0 7 * * *", timezone: "Asia/Singapore" }]);
+      expect(b.routines.map((r) => [r.trigger, r.paused])).toEqual([
+        [{ cron: "0 7 * * *", timezone: "Asia/Singapore" }, true],
+      ]);
       expect(left(b, "routine")).toEqual(["On new mail · when a customs email arrives"]);
       expect(left(b, "skill")).toEqual(["untold"]);
       expect(b.todo).toEqual([{ kind: "app", label: "Gmail", agents: ["harbor"] }]);

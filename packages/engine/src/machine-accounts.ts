@@ -45,6 +45,7 @@ import {
   SHARED_GEMINI_PROTOCOL,
   SHARED_GROK_PROTOCOL,
   TOKEN_RECHECK_MS,
+  USAGE_PROBE_KINDS,
 } from "@agenteschat/adapters";
 import {
   and,
@@ -56,6 +57,7 @@ import {
   isNotNull,
   isNull,
   ne,
+  notInArray,
   or,
   schema,
   sql,
@@ -82,7 +84,7 @@ import {
   windowReadAt,
   windowStale,
 } from "@agenteschat/ui/plan-state";
-import { accountPersonOf, loginPermissions, managesAccount } from "./ai-accounts/serves";
+import { accountPersonOf, accountServesSql, loginPermissions, managesAccount } from "./ai-accounts/serves";
 import { recordAudit } from "./audit";
 import { liveModelLimits } from "./brains/select";
 import { BRAIN_NAMES, BRAIN_PLAN_NAMES, brainRunsOn } from "./brains/types";
@@ -529,9 +531,11 @@ async function accountViewOf(db: Database, orgId: string, row: MachineAccountRow
 }
 
 /**
- * Agents that used these accounts lose them: back to the computer's own
- * sign-in when that is their owner's and can think for them, else to the API (a plan thinks only for
- * its owner's agents, ADR 0059 §3). Their cache goes with `forgetAgents`.
+ * Agents that used these accounts lose them: to another account of the same kind that the account's owner has on that
+ * computer, signed in and made for all agents (`shared`), first in the order of use, where it serves the agent's owner;
+ * else back to the computer's own sign-in when that is their owner's and can think for them, else to the API (a plan
+ * thinks only for its owner's agents, ADR 0059 §3). A plan taken back from some agents (`only`) never moves them to
+ * another of its owner's. Their cache goes with `forgetAgents`.
  */
 export async function releaseAgents(
   db: Executor,
@@ -549,6 +553,7 @@ export async function releaseAgents(
       .delete(rightHandBrains)
       .where(and(eq(rightHandBrains.orgId, orgId), inArray(rightHandBrains.brainAccountId, accountIds)));
   }
+  const moved = only ? [] : await moveToNextAccount(db, orgId, accountIds, now);
   // Gemini, Grok and Devin never think with the computer's own sign-in (`accountOnlyBrain`): without an account, the API.
   const ownSignIn = sql`(exists (select 1 from ${machines} m where m.id = "agents"."machine_id"
     and m.paired_by_user_id = "agents"."owner_user_id")
@@ -574,6 +579,25 @@ export async function releaseAgents(
         only ? inArray(agents.id, [...only]) : undefined,
       ),
     )
+    .returning({ id: agents.id });
+  return [...moved, ...rows.map((r) => r.id)];
+}
+
+/** `releaseAgents`' first step: the agents that another account of their account's owner takes. */
+async function moveToNextAccount(db: Executor, orgId: string, accountIds: string[], now: Date) {
+  const next = sql`(select ${machineAccounts.id} from ${machineAccounts}
+    join ${machineAccounts} gone on gone.org_id = ${machineAccounts.orgId} and gone.machine_id = ${machineAccounts.machineId}
+      and gone.kind = ${machineAccounts.kind} and gone.created_by = ${machineAccounts.createdBy}
+      and gone.provider is not distinct from ${machineAccounts.provider}
+    where gone.org_id = ${orgId} and gone.id = "agents"."brain_account_id"
+      and ${machineAccounts.status} = 'active' and ${machineAccounts.shared}
+      and ${notInArray(machineAccounts.id, accountIds)}
+      and ${accountServesSql(sql`"agents"."owner_user_id"`)}
+    order by ${sql.join([...orderOfUse], sql`, `)} limit 1)`;
+  const rows = await db
+    .update(agents)
+    .set({ brainAccountId: next, updatedAt: now })
+    .where(and(eq(agents.orgId, orgId), inArray(agents.brainAccountId, accountIds), sql`${next} is not null`))
     .returning({ id: agents.id });
   return rows.map((r) => r.id);
 }
@@ -851,12 +875,10 @@ async function settleAccount(
   // The runner says it when it knows it; one that just started doesn't yet (the last stays). A reading belongs to the
   // plan and key it was read on: another plan or key with no reading of its own starts with none, so long work never
   // pauses on, nor a card quotes, a percentage the plan in force doesn't have.
-  const replaced = Boolean(row.usage) && !info.usage && (plan !== row.plan || keyHint !== row.keyHint);
-  const usage = info.usage
-    ? { usage: accountReading(row.provider, row.usage, info.usage) }
-    : replaced
-      ? { usage: null }
-      : {};
+  // Gemini's never is (`USAGE_PROBE_KINDS`): an older runner may still hold one it read.
+  const reading = row.kind === "antigravity" ? undefined : info.usage;
+  const replaced = Boolean(row.usage) && !reading && (plan !== row.plan || keyHint !== row.keyHint);
+  const usage = reading ? { usage: accountReading(row.provider, row.usage, reading) } : replaced ? { usage: null } : {};
   if (signingIn) {
     // A login of an account its owner already has here (one per agent) takes that account's name and permissions.
     const sibling = await sameAccount(db, row, identity);
@@ -901,7 +923,7 @@ async function settleAccount(
     state.authMethod === row.authMethod &&
     state.providerOrgId === row.providerOrgId &&
     state.orgName === row.orgName;
-  if (same && !info.usage) return { row, released: [], changed: false };
+  if (same && !reading) return { row, released: [], changed: false };
   const [fresh] = await db
     .update(machineAccounts)
     .set({ email, plan, keyHint, ...state, shared, ...usage, updatedAt: now })
@@ -1126,6 +1148,7 @@ export async function refreshAiAccounts(deps: MachineAccountHubDeps, userId: str
         eq(machineAccounts.orgId, orgId),
         eq(machineAccounts.createdBy, userId),
         inArray(machineAccounts.status, LISTED_ACCOUNT_STATUSES),
+        inArray(machineAccounts.kind, [...USAGE_PROBE_KINDS]),
       ),
     );
   const paired = await deps.db
@@ -1134,8 +1157,7 @@ export async function refreshAiAccounts(deps: MachineAccountHubDeps, userId: str
     .where(and(eq(machines.orgId, orgId), eq(machines.pairedByUserId, userId), isNull(machines.deletedAt)));
   const fresh = new Map<string, string[]>();
   for (const a of mine) fresh.set(a.machineId, [...(fresh.get(a.machineId) ?? []), a.id]);
-  // Cursor's CLI reports no plan usage to look up: only its turns say what they used.
-  const own = [OWN_USAGE_ID.claude_code, OWN_USAGE_ID.codex];
+  const own = USAGE_PROBE_KINDS.map((k) => OWN_USAGE_ID[k]);
   for (const m of paired) fresh.set(m.id, [...(fresh.get(m.id) ?? []), ...own]);
   await Promise.all(
     [...fresh].map(async ([machineId, ids]) => {
@@ -1148,7 +1170,8 @@ export async function refreshAiAccounts(deps: MachineAccountHubDeps, userId: str
 
 /**
  * The sweep (every minute) that notices a plan freed before its stored reset (Claude's "reset for free", extra usage
- * bought, a new week): every account whose last reading is at its limit, or at the long-work pause line (`PLAN_PAUSE`)
+ * bought, a new week): every account of a kind whose usage its computer reads (`USAGE_PROBE_KINDS`) whose last reading
+ * is at its limit, or at the long-work pause line (`PLAN_PAUSE`)
  * with work waiting on it, is read again on its computer, and so, once, is one whose window reset since its reading
  * (`resetSinceRead`), so the meter doesn't keep a day-old reading. Also read again, while turns ran on the account
  * since: once, a window whose own reading went out of date (`windowStale`: a turn's event that doesn't name a window
@@ -1177,6 +1200,7 @@ export async function recheckStuckPlans(deps: Pick<MachineAccountHubDeps, "db" |
     .where(
       and(
         eq(machineAccounts.status, "active"),
+        inArray(machineAccounts.kind, [...USAGE_PROBE_KINDS]),
         isNotNull(machineAccounts.usage),
         sql`(${machineAccounts.usage}->>'limited' = 'true' or exists (
           select 1 from jsonb_array_elements(coalesce(${machineAccounts.usage}->'windows', '[]'::jsonb)) w
@@ -1196,7 +1220,7 @@ export async function recheckStuckPlans(deps: Pick<MachineAccountHubDeps, "db" |
       .from(machines)
       .where(and(isNull(machines.deletedAt), sql`${machines.executors}->'ownUsage' is not null`))
   ).flatMap((m) =>
-    ACCOUNT_KINDS.flatMap((kind) => {
+    USAGE_PROBE_KINDS.flatMap((kind) => {
       const usage = m.executors?.ownUsage?.[kind];
       return usage ? [{ machineId: m.id, orgId: m.orgId, kind, usage }] : [];
     }),
@@ -1889,6 +1913,87 @@ export async function accountLoginStatus(
   }
   if (settled.changed || settled.row.usage?.models) await publishAccountsChanged(deps.pubsub, orgId, machine.id);
   return { state, account: await accountViewOf(deps.db, orgId, settled.row, userId) };
+}
+
+/**
+ * `POST …/accounts/{id}/use-signed-in` ("Usar esta conta para os agentes"): signing in again came back as another
+ * account (`AccountLoginStatus.signedInAs`, `email`), and its owner keeps that one for the account's agents. Where they
+ * already have it here made for all agents, the agents move there and this one is removed (its folder holds a second
+ * copy); else this one becomes that account. The computer must still have `email` signed in there. Audited
+ * (`account.replaced`).
+ */
+export async function keepSignedInAccount(
+  deps: MachineAccountHubDeps,
+  userId: string,
+  orgId: string,
+  machineId: string,
+  accountId: string,
+  email: unknown,
+): Promise<MachineAccountView> {
+  if (!isLoginEmail(email)) throw new ValidationError("The account's email is malformed", "account.invalid");
+  const { machine } = await memberMachine(deps.db, userId, orgId, machineId);
+  const row = await getListedAccount(deps.db, orgId, machine.id, accountId);
+  if (!row) throw new NotFoundError("Account not found", "account.not_found");
+  if (row.createdBy !== userId) {
+    throw new ForbiddenError("Only the account's owner can sign in to it again", "account.not_owner");
+  }
+  await requireLive(deps, machine);
+  const reply = await deps.hub.call(machine.id, { op: "account", action: "list" });
+  const info = parseAccounts(reply.accounts ?? []).find((a) => a.id === row.id && a.kind === row.kind);
+  if (!info?.loggedIn || info.email?.toLowerCase() !== email.toLowerCase()) {
+    throw new ConflictError(`${email} isn't signed in there anymore. Sign in again.`, "account.signed_in_as_gone", {
+      email,
+    });
+  }
+  const identity = { email: info.email, keyHint: info.keyHint ?? null, providerOrgId: info.providerOrgId ?? null };
+  const duplicate = await duplicateOf(deps.db, row, identity, row.shared);
+  const now = new Date();
+  const { kept, agentIds } = await deps.db.transaction(async (tx) => {
+    if (duplicate) {
+      // Only the agents the copy serves (its own "Usar em agentes"); the others are released as on any removal.
+      const serves = sql`exists (select 1 from ${machineAccounts} where ${machineAccounts.orgId} = ${orgId}
+        and ${machineAccounts.id} = ${duplicate.id} and ${accountServesSql(sql`"agents"."owner_user_id"`)})`;
+      const moved = await tx
+        .update(agents)
+        .set({ brainAccountId: duplicate.id, updatedAt: now })
+        .where(and(eq(agents.orgId, orgId), eq(agents.brainAccountId, row.id), serves))
+        .returning({ id: agents.id });
+      const released = await tombstone(tx, orgId, [row.id], now);
+      return { kept: duplicate, agentIds: [...moved.map((a) => a.id), ...released] };
+    }
+    const [fresh] = await tx
+      .update(machineAccounts)
+      .set({
+        email: info.email,
+        plan: info.plan ?? null,
+        keyHint: info.keyHint ?? null,
+        ...reportedState(info, row),
+        status: "active",
+        shared: info.shared === true,
+        usage: null,
+        updatedAt: now,
+      })
+      .where(and(eq(machineAccounts.orgId, orgId), eq(machineAccounts.id, row.id)))
+      .returning();
+    const using = await tx
+      .select({ id: agents.id })
+      .from(agents)
+      .where(and(eq(agents.orgId, orgId), eq(agents.brainAccountId, row.id)));
+    const released = await unshare(tx, orgId, row, info.shared === true, now);
+    return { kept: fresh ?? row, agentIds: [...new Set([...using.map((a) => a.id), ...released])] };
+  });
+  forgetAgents(orgId, agentIds);
+  await wakeAgentsBrainWaits(deps, orgId, agentIds);
+  await recordAudit(deps.db, {
+    orgId,
+    actor: { type: "person", id: userId },
+    action: "account.replaced",
+    target: { type: "machine_account", id: row.id },
+    details: { machineId: machine.id, kind: row.kind, by: kept.id, agents: agentIds },
+  });
+  await publishAccountsChanged(deps.pubsub, orgId, machine.id);
+  if (duplicate) await removeOnComputer(deps, orgId, machine.id, [{ kind: kindOf(row), id: row.id }]);
+  return accountViewOf(deps.db, orgId, kept, userId);
 }
 
 /**

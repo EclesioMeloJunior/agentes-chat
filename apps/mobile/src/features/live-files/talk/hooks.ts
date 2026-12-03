@@ -6,6 +6,7 @@ import {
   cacheResolved,
   emptyStreams,
   type FileConversationRef,
+  isLiveFileKind,
   isMediaKind,
   keys,
   type LiveRef,
@@ -19,6 +20,7 @@ import {
   useApi,
   useMessages,
   useThreadMessages,
+  useUnreadFiles,
 } from "@agenteschat/client";
 import { mayAsk } from "@agenteschat/client/lib/audience";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
@@ -53,8 +55,8 @@ import { dropTalkAbout, revealOnOpen, setTalkAbout, takeReveal, useRevealFor } f
  * live for the line under the file, the file's agent, the canvas's comment pins, and the way back to the file from a
  * message's line about it. A picture, a video or a PDF has the same conversation, its comments pinned on it (ADR 0208).
  * The conversation opens the same way from every file: its own screen pushed over the file, the system's back to it
- * (ADR 0208). In a sheet over the file it loaded heavily and moved as it came up; pushed, it is the conversation as
- * every other one is.
+ * (ADR 0208), by itself only when it is for the person (`useTalkFocus`). In a sheet over the file it loaded heavily and
+ * moved as it came up; pushed, it is the conversation as every other one is.
  */
 
 /** A file with a conversation: a live file, or a picture, a video or a PDF (its `content` says which). */
@@ -81,10 +83,13 @@ export function useOpenFileTalk(file: TalkFile | undefined) {
   const api = useApi();
   const qc = useQueryClient();
   const toast = useToast();
+  // One at a time: a second tap while the first is still opening (its conversation being made) would push it twice.
+  const opening = useRef(false);
   return useCallback(
     (open: OpenTalk = {}) => {
       const kind = talkKindOf(file);
-      if (!file || !kind) return;
+      if (!file || !kind || opening.current) return;
+      opening.current = true;
       void (async () => {
         try {
           const at: FileConversationRef = file.conversation ?? (await api.artifacts.conversation(orgId, file.id));
@@ -97,6 +102,8 @@ export function useOpenFileTalk(file: TalkFile | undefined) {
           router.push(chatHref(at.channelId, at.rootId, open.messageId ?? null));
         } catch {
           toast({ title: t("mobile.app.failed"), icon: "x" });
+        } finally {
+          opening.current = false;
         }
       })();
     },
@@ -105,18 +112,31 @@ export function useOpenFileTalk(file: TalkFile | undefined) {
 }
 
 /**
- * A notice or a link named a message of the file's conversation (`?m=`, ADR 0199): the conversation opens over the
- * file at that message, once the file is known (as a task's, ADR 0145).
+ * The file's conversation opens over the file by itself only when it is for the person: a notice or a link named one
+ * of its messages (`?m=`, ADR 0199), pushed at that message once the file is known (as a task's, ADR 0145); or a live
+ * file has a mention of them, decided once when the file and its unread marks are known (a mention that comes later
+ * stays the line's red count, never a screen pushed while they work). Otherwise it stays behind its line.
  */
 export function useTalkFocus(file: TalkFile | undefined, messageId: string | null | undefined) {
   const open = useOpenFileTalk(file);
-  const done = useRef(false);
+  const orgId = useOrgId();
+  const unread = useUnreadFiles(orgId);
+  const focused = useRef(false);
+  const decided = useRef(false);
   const ready = Boolean(file);
   useEffect(() => {
-    if (!ready || !messageId || done.current) return;
-    done.current = true;
+    if (!ready || !messageId || focused.current) return;
+    focused.current = decided.current = true;
     open({ messageId, selection: null });
   }, [ready, messageId, open]);
+  const live = Boolean(file && isLiveFileKind(file.kind));
+  const known = unread.data !== undefined || unread.fetchStatus === "idle";
+  const mentions = unread.data?.find((u) => u.artifactId === file?.id)?.mentions ?? 0;
+  useEffect(() => {
+    if (!ready || !live || !known || decided.current) return;
+    decided.current = true;
+    if (mentions > 0) open({ selection: null });
+  }, [ready, live, known, mentions, open]);
 }
 
 /**

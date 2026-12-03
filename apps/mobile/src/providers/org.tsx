@@ -1,9 +1,10 @@
 import { type OrgSummary, useApi, useMe } from "@agenteschat/client";
 import { useLocaleSync } from "@agenteschat/client/lib/locale-sync";
+import { useToolLabelSource } from "@agenteschat/client/lib/tool-labels";
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { accountFailed, chooseOrg, openOrgs } from "@/lib/org-choice";
 import { orgValueName, usePlace } from "@/lib/server";
-import { readValue, writeValue } from "@/lib/storage";
+import { readValueSync, writeValue } from "@/lib/storage";
 import { deviceLocale, i18n, readLocaleState, rememberLocale, setLocale } from "./i18n";
 import { useSession } from "./session";
 
@@ -16,7 +17,7 @@ export interface OrgState {
 }
 
 interface OrgGate {
-  /** Loading `me` or the remembered choice. */
+  /** Loading `me` (the remembered choice is read synchronously). */
   loading: boolean;
   /** Signed in with no workspace to open yet: none, or only one they are still setting up (`openOrgs`). */
   none: boolean;
@@ -52,7 +53,7 @@ const OrgContext = createContext<OrgGate>({
 const OrgIdContext = createContext<string | null>(null);
 
 /**
- * The current organization: remembered in SecureStore for each server (ADR 0154), switched by `setOrgId` (and by a
+ * The current organization: remembered on this phone for each server (ADR 0154), switched by `setOrgId` (and by a
  * push's `orgId`).
  */
 export function OrgProvider({ children }: { children: ReactNode }) {
@@ -72,7 +73,11 @@ export function OrgProvider({ children }: { children: ReactNode }) {
     },
     send: (patch) => api.account.updateMe(patch),
   });
-  const [remembered, setRemembered] = useState<string | null | undefined>(undefined);
+  // Each server remembers its own, read synchronously (the preferences' file): the first frame knows the workspace.
+  const [chosen, setChosen] = useState(() => ({ server, orgId: readValueSync(orgValueName(server)) }));
+  const current = chosen.server === server ? chosen : { server, orgId: readValueSync(orgValueName(server)) };
+  if (current !== chosen) setChosen(current);
+  const remembered = current.orgId;
 
   // `me` answered while signed out (null) a moment before the session arrived is not "no organization": that
   // opened the first run over someone with workspaces (signing in with the web's QR code). It is still loading
@@ -97,21 +102,9 @@ export function OrgProvider({ children }: { children: ReactNode }) {
     return () => clearTimeout(timer);
   }, [stale, me.isFetching, refetch, refresh]);
 
-  // Each server remembers its own: read again when the app moves to another.
-  useEffect(() => {
-    let alive = true;
-    setRemembered(undefined);
-    readValue(orgValueName(server)).then((v) => {
-      if (alive) setRemembered(v);
-    });
-    return () => {
-      alive = false;
-    };
-  }, [server]);
-
   const setOrgId = useCallback(
     (orgId: string) => {
-      setRemembered(orgId);
+      setChosen({ server, orgId });
       void writeValue(orgValueName(server), orgId);
     },
     [server],
@@ -119,8 +112,10 @@ export function OrgProvider({ children }: { children: ReactNode }) {
 
   const organizations = me.data?.organizations;
   const orgs = useMemo(() => openOrgs(organizations ?? []), [organizations]);
-  const orgId = remembered === undefined ? null : chooseOrg(orgs, remembered);
+  const orgId = chooseOrg(orgs, remembered);
   const unreachable = accountFailed(me.isError, me.data);
+  // Connector tools' names in the person's language on the work lines, written for this workspace.
+  useToolLabelSource(i18n, orgId, api.connectors.toolLabels);
   // From the top: one still null reads the session again at the end of its tries.
   const retry = useCallback(() => {
     tries.current = 0;
@@ -128,7 +123,7 @@ export function OrgProvider({ children }: { children: ReactNode }) {
   }, [refetch]);
   const value = useMemo<OrgGate>(() => {
     const base = { unreachable, retry, choose: setOrgId };
-    const loading = me.isPending || remembered === undefined || stale;
+    const loading = me.isPending || stale;
     if (loading || unreachable) return { ...base, loading, none: false, state: null };
     if (!orgId) return { ...base, loading: false, none: true, state: null };
     return {
@@ -137,7 +132,7 @@ export function OrgProvider({ children }: { children: ReactNode }) {
       none: false,
       state: { orgId, org: orgs.find((o) => o.id === orgId) ?? null, orgs, setOrgId },
     };
-  }, [me.isPending, stale, unreachable, retry, remembered, orgId, orgs, setOrgId]);
+  }, [me.isPending, stale, unreachable, retry, orgId, orgs, setOrgId]);
 
   return (
     <OrgContext.Provider value={value}>

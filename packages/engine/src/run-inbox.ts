@@ -12,6 +12,7 @@ import {
   lt,
   ne,
   or,
+  rowsOf,
   schema,
   sql,
 } from "@agenteschat/db";
@@ -25,7 +26,7 @@ import type { Message } from "./messages";
 import { stripSentinel } from "./reply-policy";
 import { holdsMessages } from "./run-hold";
 import { inChannelRun } from "./run-scope";
-import { type AgentRun, addRunStep, replyThreadOf } from "./runs";
+import { type AgentRun, addRunStep, BOUNDARY_IN_FLIGHT, replyThreadOf } from "./runs";
 
 const { agentConsultations, agentRunSteps, agentRuns, agentWorks, agents, approvals, channels, messages, users } =
   schema;
@@ -230,6 +231,29 @@ export async function takeInbox(
     if (taken) return taken;
     await Bun.sleep(TRIAGE_POLL_MS);
   }
+}
+
+export { BOUNDARY_IN_FLIGHT };
+
+/**
+ * Puts what a tool boundary handed a turn and nobody confirmed back at the front of the run's inbox. Returns those ids.
+ * `db` should be a transaction: the row is locked between the read and the move.
+ */
+export async function returnInFlight(db: Executor, runId: string): Promise<string[]> {
+  // One statement: every turn's end calls this, and almost always nothing is in flight.
+  const held = sql`${agentRuns.transcript} -> ${BOUNDARY_IN_FLIGHT}::text`;
+  const rows = rowsOf<{ held: unknown }>(
+    await db.execute(sql`with old as (
+      select ${agentRuns.id} as id, ${held} as held from ${agentRuns}
+      where ${agentRuns.id} = ${runId} and jsonb_typeof(${held}) = 'array' for update)
+    update ${agentRuns}
+    set pending_message_ids = array(select jsonb_array_elements_text(old.held)::uuid) || ${agentRuns.pendingMessageIds},
+      transcript = ${agentRuns.transcript} - ${BOUNDARY_IN_FLIGHT}::text
+    from old where ${agentRuns.id} = old.id
+    returning old.held`),
+  );
+  const ids = rows[0]?.held;
+  return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [];
 }
 
 /**
@@ -556,7 +580,11 @@ async function handOn(
       .from(messages)
       .where(and(eq(messages.orgId, run.orgId), inArray(messages.id, ids), isNull(messages.deletedAt)))
       .orderBy(asc(messages.createdAt))
-  ).filter((m) => !(betweenAgents && (m.meta.notice as { kind?: unknown } | undefined)?.kind === "consult_reply"));
+  ).filter((m) => {
+    const kind = (m.meta.notice as { kind?: unknown } | undefined)?.kind;
+    // A work's check-in or move note speaks to the turn it was delivered to: never a run of its own once that turn ends.
+    return kind !== "work_check_in" && !(betweenAgents && kind === "consult_reply");
+  });
   // The trigger: the last person's message, else the last notice (a routine's report, another agent's
   // answer: events the agent must act on), else another agent's call. The agent's own fast reply
   // (talker) is context only: it never starts a run by itself.
@@ -662,6 +690,23 @@ export const INBOX_SWEEP_GRACE_MS = 30_000;
  */
 export const INBOX_SWEEP_MAX_AGE_MS = 60 * 60_000;
 
+/** The sweep's read (`sweepEndedInboxes`), every tick on every replica: it must stay on `agent_runs_inbox_idx`. */
+export function endedInboxesQuery(db: Database, cutoff: Date, limit: number) {
+  return db
+    .select()
+    .from(agentRuns)
+    .where(
+      and(
+        inArray(agentRuns.status, ["done", "failed", "canceled"]),
+        // Unread, or left for after its task: the exact predicate of the partial index.
+        sql`cardinality(${agentRuns.pendingMessageIds}) + cardinality(${agentRuns.afterMessageIds}) > 0`,
+        sql`coalesce(${agentRuns.finishedAt}, ${agentRuns.updatedAt}) < ${cutoff.toISOString()}::timestamptz`,
+      ),
+    )
+    .orderBy(asc(agentRuns.updatedAt))
+    .limit(limit);
+}
+
 /**
  * Safety net: ended runs (done, failed, canceled) still holding unread messages, finished more
  * than `graceMs` ago (whatever ended them didn't hand them on: a crash between the end and the
@@ -675,19 +720,7 @@ export async function sweepEndedInboxes(
   const now = options.now ?? new Date();
   const cutoff = new Date(now.getTime() - (options.graceMs ?? INBOX_SWEEP_GRACE_MS));
   const stale = now.getTime() - (options.maxAgeMs ?? INBOX_SWEEP_MAX_AGE_MS);
-  const ended = await deps.db
-    .select()
-    .from(agentRuns)
-    .where(
-      and(
-        inArray(agentRuns.status, ["done", "failed", "canceled"]),
-        // Unread, or left for after its task.
-        sql`cardinality(${agentRuns.pendingMessageIds}) + cardinality(${agentRuns.afterMessageIds}) > 0`,
-        sql`coalesce(${agentRuns.finishedAt}, ${agentRuns.updatedAt}) < ${cutoff.toISOString()}::timestamptz`,
-      ),
-    )
-    .orderBy(asc(agentRuns.updatedAt))
-    .limit(options.limit ?? 100);
+  const ended = await endedInboxesQuery(deps.db, cutoff, options.limit ?? 100);
   let swept = 0;
   for (const run of ended) {
     // Nobody waits for an answer this late: the inbox is just emptied (an archived agent's always is, `handOn`).

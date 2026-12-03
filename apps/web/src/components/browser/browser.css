@@ -807,6 +807,19 @@ html:not([data-pointer]) .brw-ac__stage[tabindex]:focus-visible {
   font-size: 14px;
   font-weight: 650;
 }
+/* Handing back: where a code goes, over the row, and why a note shaped like one waits. */
+.brw-ac__hint,
+.brw-ac__warn {
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+}
+.brw-ac__hint {
+  color: var(--muted);
+}
+.brw-ac__warn {
+  color: var(--danger);
+}
 /* Handing back: "Deixar um recado" beside the row's title, quieter than its buttons. */
 .brw-ac__add {
   font-size: 13px;

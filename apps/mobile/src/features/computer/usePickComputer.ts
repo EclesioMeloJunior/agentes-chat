@@ -30,7 +30,7 @@ export function usePickComputer(agentId: string): (() => void) | null {
   const setupQ = useComputerSetup(orgId);
   const setTarget = useSetComputerTarget(orgId);
   const agent = dir.agentById.get(agentId);
-  // The right hand's computer is the workspace's own, never chosen (the server refuses it).
+  // The right hand's place is each person's own, picked on its settings (the server refuses it here).
   if (!agent || isRightHand(agent) || !machines.data) return null;
   const pick = agentComputerPick({
     agent,

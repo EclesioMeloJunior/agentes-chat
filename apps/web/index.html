@@ -9,7 +9,7 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <!-- iOS names a home-screen shortcut from this, else from the long <title>. -->
     <meta name="apple-mobile-web-app-title" content="agentes.chat" />
-    <!-- viewport-fit=cover: the layout pads itself with env(safe-area-inset-*); the keyboard resizes the page (composer stays visible). -->
+    <!-- viewport-fit=cover: the layout pads itself with env(safe-area-inset-*). interactive-widget: Chrome on Android shrinks the page above the keyboard. Safari on iOS ignores it and only shrinks the visual viewport: lib/keyboard-viewport.ts fits the shell to it. -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
     <title>agentes.chat · Your team and your agents, in the same conversation</title>
     <meta name="description" content="AI agents join the chat as teammates: each with a role, tools, a budget and a person in charge. They work in the open in the channel and ask for your approval before anything sensitive." />
@@ -32,7 +32,7 @@
     <!-- The name and icons for an installed web app or a home screen shortcut (ADR 0249). -->
     <link rel="manifest" href="/manifest.webmanifest" />
     <!-- Open tabs on a build older than this (an ISO time, a build's agentes-build) run a known-bad version: they move to this one at the first short pause (lib/app-version.ts). Raise it when a fix must reach every open tab. -->
-    <meta name="agentes-oldest-good" content="" />
+    <meta name="agentes-oldest-good" content="2026-11-28T22:21:09.359Z" />
     <script>
       // Apply the saved or system theme before the first paint (no flash).
       try {

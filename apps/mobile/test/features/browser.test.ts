@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   type BrowserHandoff,
   type BrowserInputEvent,
@@ -426,5 +428,24 @@ describe("the agent's pointer over the open card's page", () => {
     expect(at.y).toBeCloseTo(band + 608 * scale, 6);
     // The touch input reads the same picture back to the same page point.
     expect(touchOnPage(at, box, page, false)).toEqual({ x: 630, y: 608 });
+  });
+});
+
+describe("handing the agent's page back", () => {
+  const read = (file: string) => readFileSync(join(import.meta.dir, "..", "..", "src", file), "utf8");
+
+  test("Pronto hands back at once, and a note shaped like a code waits, with the page's field offered", () => {
+    const finish = read("features/browser/useFinishHandoff.tsx");
+    expect(finish).toMatch(/const handBack = \(\) => \{\s*if \(finishing\) return;\s*void finish\(true\);/);
+    expect(finish).toContain("when: noteLooksSecret");
+    expect(finish).toContain('t("browser.inCard.typeInPage")');
+    const card = read("features/browser/BrowserCard.tsx");
+    expect(card).toContain(
+      "useFinishHandoff(handoff, name, doneLabel, undefined, profile ? undefined : pageTyping.onText)",
+    );
+    expect(card.match(/\{typeHint\}/g)).toHaveLength(2);
+    // The sheet holds the words back on the first press: only the next one sends them.
+    const form = read("features/shared/PromptForm.tsx");
+    expect(form).toContain("if (confirm && !warned && confirm.when(text.trim())) return setHeld(text);");
   });
 });

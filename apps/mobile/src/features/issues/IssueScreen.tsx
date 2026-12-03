@@ -38,6 +38,7 @@ import { Linking, Pressable, RefreshControl, ScrollView, StyleSheet, View } from
 import Animated, { FadeIn, LayoutAnimationConfig, LinearTransition } from "react-native-reanimated";
 import { useOrg } from "@/providers/org";
 import {
+  AfterTransition,
   Button,
   Disclosure,
   EmptyState,
@@ -127,6 +128,17 @@ function IssueView({ number, focusId }: { number: number; focusId: string | null
   );
   // Out of reach since it opened (someone changed who sees it): what's on screen goes.
   const i = issue.error instanceof ApiError && issue.error.status === 404 ? undefined : issue.data;
+  // The activity at the page's foot is drawn once the push has ended (`AfterTransition`); its read starts now, so it
+  // comes no later than before.
+  const api = useApi();
+  const taskId = i?.id;
+  useEffect(() => {
+    if (!taskId) return;
+    void qc.prefetchQuery({
+      queryKey: keys.issueActivity(orgId, taskId),
+      queryFn: () => api.issues.activity(orgId, taskId),
+    });
+  }, [qc, api, orgId, taskId]);
   const openConversation = useOpenConversation();
   // A notice or a link named a message of its conversation: straight there, once.
   const focused = useRef(false);
@@ -173,7 +185,10 @@ function IssueView({ number, focusId }: { number: number; focusId: string | null
           <Criteria issue={i} />
           <Linked issue={i} />
           <SubIssues issue={i} />
-          <IssueActivityFeed issue={i} />
+          {/* Comments and changes, the page's longest part: out of the slide's frames, faded in if in view. */}
+          <AfterTransition fade>
+            <IssueActivityFeed issue={i} />
+          </AfterTransition>
         </ScrollView>
       </FocusLive>
     </View>
@@ -1068,11 +1083,20 @@ function useIssueMenu(i: Issue): HeaderMenuItem[] {
     });
   if (w?.state === "running" && w.runId) {
     const runId = w.runId;
+    const agentName = dir.nameOf({ type: "agent", id: w.agentId });
     items.push({
       label: t("issues.work.stop"),
       icon: "pause",
       sf: "stop.circle",
-      onPress: () => stop.mutate(runId, { onError: failed }),
+      // Asked first, as a task's stop: the work it ends can't be taken back.
+      onPress: () =>
+        confirmAction({
+          title: t("mobile.taskManager.stopTitle", { title: i.title }),
+          text: t("mobile.taskManager.stopBody", agentGrammar(agentName)),
+          action: t("taskManager.confirm.stop", { count: 1 }),
+          cancel: t("common.cancel"),
+          onConfirm: () => stop.mutate(runId, { onError: failed }),
+        }),
     });
   }
   if (isOpen(i))
@@ -1081,14 +1105,22 @@ function useIssueMenu(i: Issue): HeaderMenuItem[] {
       icon: "x",
       sf: "xmark.circle",
       destructive: true,
+      // Asked first: a stray tap would close the task for everyone.
       onPress: () =>
-        action.mutate(
-          { type: "update", id: i.id, patch: { status: "canceled" } },
-          {
-            onSuccess: () => toast({ title: t("mobile.issues.actions.canceled", { number: i.number }) }),
-            onError: failed,
-          },
-        ),
+        confirmAction({
+          title: t("mobile.issues.actions.cancelTitle", { number: i.number }),
+          text: t("mobile.issues.actions.cancelText"),
+          action: t("mobile.issues.actions.cancel"),
+          cancel: t("mobile.common.back"),
+          onConfirm: () =>
+            action.mutate(
+              { type: "update", id: i.id, patch: { status: "canceled" } },
+              {
+                onSuccess: () => toast({ title: t("mobile.issues.actions.canceled", { number: i.number }) }),
+                onError: failed,
+              },
+            ),
+        }),
     });
   if (canDeleteIssue(org, i, meId))
     items.push({

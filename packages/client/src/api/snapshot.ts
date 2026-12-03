@@ -6,9 +6,10 @@ import type { Artifact, Me, Message } from "./types";
 
 /**
  * A snapshot of the conversations on this device: opening the app shows the
- * last lists and recent chats at once, then every query revalidates as usual
- * (the server stays the source of truth). Each app brings its own storage
- * (IndexedDB on the web, a file on the phone).
+ * last lists and recent chats at once, then they revalidate (the server stays
+ * the source of truth; `SnapshotOptions.revalidate` says when). Each app brings
+ * its own storage (IndexedDB on the web, a key-value file the phone reads
+ * before its first frame).
  *
  * Only an allow-list is kept: the signed-in person, the conversation lists,
  * agents and people, the sidebar's tools and counts, and the latest messages
@@ -18,6 +19,11 @@ import type { Artifact, Me, Message } from "./types";
  */
 export interface SnapshotStorage {
   read(): Promise<string | null>;
+  /**
+   * The saved string at once, where the storage can answer synchronously (the phone's key-value file): the app puts it
+   * in the cache before its first frame (`restoreSaved`).
+   */
+  readNow?(): string | null;
   write(value: string): Promise<void>;
   remove(): Promise<void>;
 }
@@ -42,6 +48,13 @@ export interface SnapshotOptions {
    * thread also moves the screens (the phone) saves less often and on `flush` when it goes to the background.
    */
   saveAfterMs?: number;
+  /**
+   * What a restored query reads again. "all" (the default): every one, as it mounts, whatever its `staleTime` (a change
+   * saved right before a reload, or made elsewhere, never sits behind a fresh snapshot). "stale": each keeps when it
+   * was fetched, so its `staleTime` decides as it mounts, and the app asks for the rest itself once it is in view
+   * (`revalidateRestored`): a launch's first frames draw from the snapshot without a request for every list.
+   */
+  revalidate?: "all" | "stale";
 }
 
 type IdleCallbacks = {
@@ -67,11 +80,32 @@ function whenIdle(run: () => void): () => void {
   return () => clearTimeout(timer);
 }
 
-interface Snapshot {
+/** A saved snapshot, read and checked (`readSnapshot`). */
+export interface SavedSnapshot {
   v: number;
   savedAt: number;
   owner: string;
   state: DehydratedState;
+}
+
+/**
+ * The saved string as a snapshot to restore: null when there is none, or it can't be read, is another version, is
+ * older than `SNAPSHOT_MAX_AGE_MS`, or belongs to an account waiting for its deletion (such a snapshot is to be wiped).
+ */
+export function readSnapshot(raw: string | null, now = Date.now()): SavedSnapshot | null {
+  if (!raw) return null;
+  let snapshot: SavedSnapshot;
+  try {
+    snapshot = JSON.parse(raw) as SavedSnapshot;
+  } catch {
+    return null;
+  }
+  if (!snapshot || snapshot.v !== SNAPSHOT_VERSION || !(now - snapshot.savedAt <= SNAPSHOT_MAX_AGE_MS)) return null;
+  if (!Array.isArray(snapshot.state?.queries)) return null;
+  const saved = snapshot.state.queries.find((q) => q.queryHash === ME_HASH)?.state.data as Me | null | undefined;
+  // `save` keeps no account that waits for its deletion, but a snapshot an older version of the app wrote can.
+  if (saved?.user.deletion) return null;
+  return snapshot;
 }
 
 /**
@@ -177,8 +211,17 @@ export function pickSnapshotQueries(queries: Query[], chats = SNAPSHOT_CHATS): Q
 export const trimMessages = (list: Message[], max = SNAPSHOT_MESSAGES): Message[] =>
   list.filter((m) => !m.local).slice(-max);
 
+/** A query as written in the snapshot: the dehydrated query, its messages and paged lists cut to what a launch shows. */
+function trimmed(q: DehydratedState["queries"][number]): DehydratedState["queries"][number] {
+  if (chatPart(q.queryKey)?.part === "messages" && Array.isArray(q.state.data))
+    return { ...q, state: { ...q.state, data: trimMessages(q.state.data as Message[]) } };
+  if (isThreadList(q.queryKey)) return { ...q, state: { ...q.state, data: firstPage(q.state.data) } };
+  return q;
+}
+
 export function createSnapshot(qc: QueryClient, storage: SnapshotStorage, options: SnapshotOptions = {}) {
   const saveAfterMs = options.saveAfterMs ?? SAVE_DELAY_MS;
+  const keepAges = options.revalidate === "stale";
   let owner: string | null = null;
   /** A save waiting for its time, then for a quiet moment (`whenIdle`). */
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -191,6 +234,13 @@ export function createSnapshot(qc: QueryClient, storage: SnapshotStorage, option
    */
   let dirty = true;
   let following = false;
+  /**
+   * Each kept query as last written, by hash, with the state it was written from: a save turns into text only the
+   * queries that changed since (a query's state is a new object at every change), the rest is the text it had.
+   */
+  let written = new Map<string, { state: unknown; json: string }>();
+  /** Restored with their own ages (`revalidate: "stale"`) and not fetched since: what `revalidateRestored` reads. */
+  let restored = new Set<string>();
 
   const currentOwner = () => qc.getQueryData<Me | null>(["me"])?.user.id ?? null;
 
@@ -199,6 +249,36 @@ export function createSnapshot(qc: QueryClient, storage: SnapshotStorage, option
     timer = null;
     idle?.();
     idle = null;
+  };
+
+  /** The snapshot as one string, turning into text only what changed since the last one. */
+  const serialize = (who: string): string => {
+    const picked = pickSnapshotQueries(qc.getQueryCache().getAll());
+    const parts: string[] = [];
+    const next = new Map<string, { state: unknown; json: string }>();
+    const changed = new Map<string, unknown>();
+    for (const q of picked) {
+      if (next.has(q.queryHash) || changed.has(q.queryHash)) continue;
+      const last = written.get(q.queryHash);
+      if (last && last.state === q.state) {
+        parts.push(last.json);
+        next.set(q.queryHash, last);
+      } else changed.set(q.queryHash, q.state);
+    }
+    if (changed.size > 0) {
+      const state = dehydrate(qc, {
+        shouldDehydrateQuery: (q) => changed.has(q.queryHash),
+        // A request that waits for the network holds what it carries (a typed key, a header's value): never written.
+        shouldDehydrateMutation: () => false,
+      });
+      for (const q of state.queries) {
+        const json = JSON.stringify(trimmed(q));
+        parts.push(json);
+        next.set(q.queryHash, { state: changed.get(q.queryHash), json });
+      }
+    }
+    written = next;
+    return `{"v":${SNAPSHOT_VERSION},"savedAt":${Date.now()},"owner":${JSON.stringify(who)},"state":{"mutations":[],"queries":[${parts.join(",")}]}}`;
   };
 
   const save = async () => {
@@ -210,22 +290,9 @@ export function createSnapshot(qc: QueryClient, storage: SnapshotStorage, option
     if (me.user.deletion) return wipe();
     const who = me.user.id;
     owner = who;
-    const picked = new Set(pickSnapshotQueries(qc.getQueryCache().getAll()).map((q) => q.queryHash));
-    const state = dehydrate(qc, {
-      shouldDehydrateQuery: (q) => picked.has(q.queryHash),
-      // A request that waits for the network holds what it carries (a typed key, a header's value): never written.
-      shouldDehydrateMutation: () => false,
-    });
-    for (const q of state.queries) {
-      if (chatPart(q.queryKey)?.part === "messages" && Array.isArray(q.state.data)) {
-        q.state = { ...q.state, data: trimMessages(q.state.data as Message[]) };
-      } else if (isThreadList(q.queryKey)) {
-        q.state = { ...q.state, data: firstPage(q.state.data) };
-      }
-    }
-    const snapshot: Snapshot = { v: SNAPSHOT_VERSION, savedAt: Date.now(), owner: who, state };
+    const text = serialize(who);
     const at = wipes;
-    await storage.write(JSON.stringify(snapshot)).catch(() => {});
+    await storage.write(text).catch(() => {});
     // Signed out while it was being written: nothing of that person stays.
     if (wipes !== at) await storage.remove().catch(() => {});
   };
@@ -242,40 +309,60 @@ export function createSnapshot(qc: QueryClient, storage: SnapshotStorage, option
   const wipe = async () => {
     owner = null;
     wipes += 1;
+    written = new Map();
+    restored = new Set();
     cancel();
     await storage.remove().catch(() => {});
+  };
+
+  /** Puts a saved snapshot in the cache, synchronously. */
+  const put = (snapshot: SavedSnapshot) => {
+    owner = snapshot.owner;
+    if (keepAges) {
+      // Each query keeps when it was fetched: its `staleTime` decides as it mounts, and `revalidateRestored` reads the
+      // rest once the app is in view.
+      hydrate(qc, snapshot.state);
+      for (const q of snapshot.state.queries) restored.add(q.queryHash);
+      return;
+    }
+    // Show what was saved right away, then revalidate every restored query against the server on mount regardless of
+    // its `staleTime` (a change saved right before a reload, or elsewhere, must never sit behind a fresh snapshot).
+    hydrate(qc, {
+      ...snapshot.state,
+      queries: snapshot.state.queries.map((q) => ({ ...q, state: { ...q.state, isInvalidated: true } })),
+    });
   };
 
   return {
     /** Puts the saved snapshot in the cache; false when there was none (or it was too old, or another version). */
     async restore(): Promise<boolean> {
       const raw = await storage.read().catch(() => null);
-      if (!raw) return false;
-      let snapshot: Snapshot;
-      try {
-        snapshot = JSON.parse(raw) as Snapshot;
-      } catch {
-        await wipe();
+      const snapshot = readSnapshot(raw);
+      if (!snapshot) {
+        if (raw) await wipe();
         return false;
       }
-      if (snapshot.v !== SNAPSHOT_VERSION || Date.now() - snapshot.savedAt > SNAPSHOT_MAX_AGE_MS) {
-        await wipe();
-        return false;
-      }
-      const saved = snapshot.state.queries.find((q) => q.queryHash === ME_HASH)?.state.data as Me | null | undefined;
-      // `save` keeps no account that waits for its deletion, but a snapshot an older version of the app wrote can.
-      if (saved?.user.deletion) {
-        await wipe();
-        return false;
-      }
-      owner = snapshot.owner;
-      // Show what was saved right away, then revalidate every restored query against the server on mount regardless of
-      // its `staleTime` (a change saved right before a reload, or elsewhere, must never sit behind a fresh snapshot).
-      hydrate(qc, {
-        ...snapshot.state,
-        queries: snapshot.state.queries.map((q) => ({ ...q, state: { ...q.state, isInvalidated: true } })),
-      });
+      put(snapshot);
       return true;
+    },
+
+    /**
+     * Puts a snapshot already read (`readSnapshot`) in the cache at once, before the app's first frame: with a storage
+     * that answers synchronously (`readNow`), the screens draw from it as they mount.
+     */
+    restoreSaved(snapshot: SavedSnapshot): void {
+      put(snapshot);
+    },
+
+    /**
+     * Reads again what came from the snapshot and wasn't fetched since (`revalidate: "stale"`): what is on screen now,
+     * the rest as it mounts. For once the app is in view: the launch drew from the snapshot without waiting on it.
+     */
+    revalidateRestored(): Promise<void> {
+      const hashes = restored;
+      restored = new Set();
+      if (hashes.size === 0) return Promise.resolve();
+      return qc.invalidateQueries({ predicate: (q) => hashes.has(q.queryHash) }, { cancelRefetch: false });
     },
 
     /**
@@ -295,8 +382,11 @@ export function createSnapshot(qc: QueryClient, storage: SnapshotStorage, option
             if (who) void qc.resetQueries({ queryKey: ["org"] });
           }
         }
+        if (event.type === "removed") restored.delete(q.queryHash);
         // Only new data is worth a save: a request starting, failing or marked stale changes nothing kept.
         if (event.type !== "updated" || (event.action.type !== "success" && event.action.type !== "setState")) return;
+        // Fetched from the server (not written into the cache by the app): no longer the snapshot's.
+        if (event.action.type === "success" && !event.action.manual) restored.delete(q.queryHash);
         if (!isKept(q.queryKey) && !chatPart(q.queryKey)) return;
         dirty = true;
         if (!timer && !idle) timer = setTimeout(due, saveAfterMs);
@@ -309,8 +399,8 @@ export function createSnapshot(qc: QueryClient, storage: SnapshotStorage, option
 
     /**
      * Saves now (the page is being hidden or the app goes to the background), if anything kept changed since the last
-     * save: the whole snapshot is one string written on the thread that draws, and a stay away right after a save
-     * (the notification shade, a quick look at another app) has nothing new to write.
+     * save: a stay away right after a save (the notification shade, a quick look at another app) has nothing new to
+     * write, and what is written turns into text only the queries that changed.
      */
     flush: () => {
       cancel();

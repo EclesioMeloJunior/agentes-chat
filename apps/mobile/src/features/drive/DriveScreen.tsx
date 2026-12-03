@@ -10,7 +10,9 @@ import {
   Button,
   EmptyState,
   Filters,
+  type HeaderAction,
   type HeaderMenuItem,
+  LargeTitleScreen,
   Refreshing,
   SCREEN_X,
   SearchField,
@@ -27,6 +29,7 @@ import { useOrgId, usePullRefresh, useWhen } from "../shared/hooks";
 import { PushedLargeTitle } from "../shared/PushedLargeTitle";
 import { useLatest } from "../shared/parts";
 import { SheetHostProvider } from "../shared/SheetHost";
+import { useTabHeader } from "../shared/tabHeader";
 import { DriveCard, driveRef, UploadingCard } from "./DriveCard";
 import { FolderPath, FolderRows, useFolderActions } from "./folders";
 import {
@@ -58,11 +61,15 @@ const monthFormat = (locale: string, withYear: boolean) => {
 };
 
 /**
- * Drive, pushed from Você: the search, the type chips (Tudo, Documentos, Planilhas, Apresentações, Quadros, Imagens,
- * Tabelas, Diffs), and everything the person can see grouped by day (Hoje, Esta semana, then by month) in a two-column
- * grid of real previews, with the faces of who is in each live file now, and a file sent from the phone. "+" makes a
- * spreadsheet, a presentation or a canvas (ADR 0196 §9) or sends a file. A card opens the file as every file opens.
+ * Drive: the search, the type chips (Tudo, Documentos, Planilhas, Apresentações, Quadros, Imagens, Tabelas, Diffs), and
+ * everything the person can see grouped by day (Hoje, Esta semana, then by month) in a two-column grid of real
+ * previews, with the faces of who is in each live file now, and a file sent from the phone. "+" makes a spreadsheet, a
+ * presentation or a canvas (ADR 0196 §9), a folder, or sends a file. A card opens the file as every file opens.
  * `highlightId`: the item "Ver no Drive" came from, outlined.
+ *
+ * The top level is a tab's root (ADR 0035, addendum of 2026-11-29): under the tab's large title with the workspace's
+ * mark (it opens Você), its "+" the Drive's own for who may add files and else the tabs' "New". A folder (`folderId`)
+ * is a screen pushed over the tabs (`folder/[id]`), its name as the title and the system's back to where it was opened.
  *
  * A chip narrows the list on the server to the kinds that can hold its type (`driveFilters`); an uploaded file is one
  * kind there whatever it holds, so the phone keeps the files its name says are of the type, and reads the server's
@@ -172,28 +179,20 @@ function DriveBody({ highlightId = null, folderId = null }: { highlightId?: stri
   // shows when the screen opens doesn't fade card by card.
   const reduced = useReducedMotion();
   const fade = reduced ? {} : { entering: FadeIn.duration(160), exiting: FadeOut.duration(120) };
-  return (
-    <PushedLargeTitle
-      title={here?.name ?? t("mobile.drive.title")}
-      {...(mayUpload
-        ? {
-            actions: [
-              {
-                icon: "plus",
-                sf: "plus",
-                label: t("live.kinds.newMenu"),
-                disabled: uploader.busy || maker.busy !== null,
-                menu: newItems,
-                // Android: the same choices in the app's list (iOS opens the menu from the button itself).
-                onPress: () => chooseAction(t("live.kinds.newMenu"), newItems, t("mobile.common.cancel")),
-              },
-            ],
-          }
-        : {})}
-      refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />}
-      // The grid draws every card at once: a PDF's card downloads its first page only once it comes in sight.
-      onScrollEnd={noteCardsScrolled}
-    >
+  const header = useTabHeader();
+  const add: HeaderAction | null = mayUpload
+    ? {
+        icon: "plus",
+        sf: "plus",
+        label: t("live.kinds.newMenu"),
+        disabled: uploader.busy || maker.busy !== null,
+        menu: newItems,
+        // Android: the same choices in the app's list (iOS opens the menu from the button itself).
+        onPress: () => chooseAction(t("live.kinds.newMenu"), newItems, t("mobile.common.cancel")),
+      }
+    : null;
+  const content = (
+    <>
       {here ? <FolderPath trail={trail} /> : null}
       <View style={styles.search}>
         <SearchField
@@ -297,7 +296,31 @@ function DriveBody({ highlightId = null, folderId = null }: { highlightId?: stri
           </Animated.View>
         </Refreshing>
       )}
-    </PushedLargeTitle>
+    </>
+  );
+  // The grid draws every card at once: a PDF's card downloads its first page only once it comes in sight, so both
+  // frames say when the scroll comes to rest.
+  if (folderId)
+    return (
+      <PushedLargeTitle
+        title={here?.name ?? t("mobile.drive.title")}
+        {...(add ? { actions: [add] } : {})}
+        refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />}
+        onScrollEnd={noteCardsScrolled}
+      >
+        {content}
+      </PushedLargeTitle>
+    );
+  return (
+    <LargeTitleScreen
+      title={t("mobile.drive.title")}
+      left={header.left}
+      actions={add ? [add] : header.actions}
+      pull={pull}
+      onScrollEnd={noteCardsScrolled}
+    >
+      {content}
+    </LargeTitleScreen>
   );
 }
 

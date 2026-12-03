@@ -635,3 +635,54 @@ test("every tab refuses passkeys at once: a virtual authenticator that never con
   expect(webAuthn("frame-1")).toEqual([]);
   expect(webAuthn("worker-1")).toEqual([]);
 });
+
+test("each frame of each tab runs an expression in an isolated world: a tab's frames on its session, another site's on its own", async () => {
+  const { c, cdp } = counter();
+  cdp.onopen?.();
+  cdp.attach("page-1");
+  cdp.attach("frame-x", "iframe");
+  cdp.attach("worker-1", "worker");
+  const asked = c.eachFrame("probe()", 1_000);
+  const trees: string[] = [];
+  const answer = async () => {
+    for (let i = 0; i < 20; i++) {
+      await Bun.sleep(1);
+      for (const m of cdp.sent.splice(0)) {
+        if (m.method === "Page.getFrameTree") {
+          trees.push(String(m.sessionId));
+          const frameTree =
+            m.sessionId === "page-1"
+              ? { frame: { id: "top" }, childFrames: [{ frame: { id: "same-site" } }] }
+              : { frame: { id: "other-site" } };
+          cdp.reply(m.id, { frameTree });
+        } else if (m.method === "Page.createIsolatedWorld") {
+          const ids: Record<string, number> = { top: 1, "same-site": 2, "other-site": 3 };
+          expect(m.params.worldName).toBe("agentes-frames");
+          cdp.reply(m.id, { executionContextId: ids[String(m.params.frameId)] ?? 0 });
+        } else if (m.method === "Runtime.evaluate") {
+          expect(m.params).toMatchObject({ expression: "probe()", returnByValue: true });
+          // Only the other site's frame holds a field; one that throws says nothing (its details may quote the value).
+          if (m.params.contextId === 2) {
+            cdp.onmessage?.({
+              data: JSON.stringify({ id: m.id, result: { result: {}, exceptionDetails: { text: "x" } } }),
+            });
+          } else cdp.reply(m.id, { result: { value: m.params.contextId === 3 ? { focus: true } : null } });
+        }
+      }
+    }
+  };
+  await answer();
+  const found = await asked;
+  expect(found).toEqual([{ at: { sessionId: "frame-x", contextId: 3 }, value: { focus: true } }]);
+  // A worker has no frames: never asked.
+  expect(trees.sort()).toEqual(["frame-x", "page-1"]);
+  const typed = c.inFrame({ sessionId: "frame-x", contextId: 3 }, "fill()", 1_000);
+  await Bun.sleep(1);
+  const call = cdp.sent.find((m) => m.method === "Runtime.evaluate");
+  expect(call).toMatchObject({ sessionId: "frame-x", params: { contextId: 3, expression: "fill()" } });
+  cdp.reply(call?.id ?? 0, { result: { value: { typed: true } } });
+  expect(await typed).toEqual({ typed: true });
+  // An error or no answer: null.
+  const failed = c.inFrame({ sessionId: "frame-x", contextId: 9 }, "fill()", 20);
+  expect(await failed).toBeNull();
+});

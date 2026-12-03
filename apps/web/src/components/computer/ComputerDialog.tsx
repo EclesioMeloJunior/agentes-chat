@@ -2,7 +2,6 @@ import type { Agent } from "@agenteschat/client";
 import {
   browserOnlyWhy,
   controlledBy,
-  handoffTimeLeft,
   isWaitingHandoff,
   useBrowserHandoffMutations,
   useMachineOutages,
@@ -446,13 +445,11 @@ export function ComputerStage({
                   ? t("agentComputer.ask.banner", {
                       ...g,
                       ask: waiting.instructions,
-                      time: handoffTimeLeft(t, waiting, now) ?? "",
                     })
                   : t("agentComputer.ask.bannerOther", {
                       ...g,
                       person: person(waiting.requestedForUserId),
                       ask: waiting.instructions,
-                      time: handoffTimeLeft(t, waiting, now) ?? "",
                     })
               }
               action={
@@ -616,7 +613,9 @@ export function ComputerStage({
             color={color}
             icon="globe"
             text={t("agentComputer.state.browserOff", { ...g, computer })}
-            help={browserOneClick ? undefined : t("browser.machine.offHelp")}
+            help={
+              browserOneClick ? undefined : t("browser.machine.offHelp", { device: t("machines.thisMac.device.mac") })
+            }
             action={browserOneClick && machine ? <MachineToolButton machine={machine} tool="browser" /> : undefined}
           />
         </Stage>

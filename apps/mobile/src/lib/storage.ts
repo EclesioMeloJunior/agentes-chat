@@ -1,46 +1,17 @@
 import { seenList } from "@agenteschat/client/lib/seen-list";
 import * as SecureStore from "expo-secure-store";
+import type { MMKV } from "react-native-mmkv";
 import { STORAGE_PREFIX } from "@/config";
+import { createCacheStore, createValueStore } from "./value-store";
 
 /**
- * Small values the app remembers (theme, current organization, push token, collapsed sections), in SecureStore.
- * Reads never throw: a missing or unreadable value is `null`.
+ * Small values the app remembers (theme, current organization, push token, collapsed sections). What isn't a secret is
+ * in a fast key-value file (MMKV): read synchronously in microseconds, where each SecureStore read was a trip to the
+ * Keychain or the Keystore, a dozen of them before the first screen. What signs someone in or lets them join stays in
+ * SecureStore (`SECRETS`), as the session cookie does (the Better Auth plugin keeps it there itself). A value an
+ * earlier version kept in SecureStore moves over once, on its first read or write. Reads never throw: a missing or
+ * unreadable value is `null`. The rules themselves are in `value-store.ts`.
  */
-const key = (name: string) => `${STORAGE_PREFIX}.${name}`;
-
-export async function readValue(name: string): Promise<string | null> {
-  try {
-    return await SecureStore.getItemAsync(key(name));
-  } catch {
-    return null;
-  }
-}
-
-export function readValueSync(name: string): string | null {
-  try {
-    return SecureStore.getItem(key(name));
-  } catch {
-    return null;
-  }
-}
-
-/** `writeValue` at once, for a value read back in the same render (`readValueSync`). */
-export function writeValueSync(name: string, value: string): void {
-  try {
-    SecureStore.setItem(key(name), value);
-  } catch {
-    // Storage unavailable: the app works without remembering.
-  }
-}
-
-export async function writeValue(name: string, value: string | null): Promise<void> {
-  try {
-    if (value === null) await SecureStore.deleteItemAsync(key(name));
-    else await SecureStore.setItemAsync(key(name), value);
-  } catch {
-    // Storage unavailable: the app works without remembering.
-  }
-}
 
 /** Names of the remembered values (one place, so sign-out can clear them all). */
 export const STORED = {
@@ -48,6 +19,8 @@ export const STORED = {
   org: "org",
   pushToken: "push-token",
   pushAsked: "push-asked",
+  /** The last push registration every server took (`push-registration.ts`), so a launch sends it only on a change. */
+  pushRegistered: "push-registered",
   /** The person turned notifications off in the app (no silent re-registration). */
   pushOff: "push-off",
   /** "0": the agents' Live Activity is off on this phone (Você › Notificações, ADR 0210); on by default. */
@@ -68,10 +41,12 @@ export const STORED = {
   homeView: "home-view",
   /** Conversas' sector sections the person collapsed, in Setores (JSON list of section keys). */
   homeSectorsCollapsed: "home-sectors-collapsed",
-  /** The Threads tab's sections the person collapsed (JSON list). */
+  /** The Threads list's sections the person collapsed (JSON list). */
   threadsCollapsed: "threads-collapsed",
   /** Agentes' groups the person collapsed, in every workspace (JSON list of group ids). */
   agentGroupsCollapsed: "agent-groups-collapsed",
+  /** The task manager's folded sections the person opened ("Terminadas hoje" folds by default; JSON list). */
+  taskManagerOpened: "task-manager-opened",
   /** An invitation opened before signing in: dealt with once the person is in (features/auth/invite.ts). */
   invite: "invite",
   /** The request this phone made through a link, with the key that signs in once approved (features/auth/invite.ts). */
@@ -82,6 +57,8 @@ export const STORED = {
   outagesDismissed: "outages-dismissed",
   /** The last conversation opened in each workspace (JSON by workspace id): "Onde você parou" (ADR 0108). */
   lastPlace: "last-place",
+  /** The visits "Você estava em…" told on this phone, newest first (JSON list; `withTold`). */
+  toldPlaces: "told-places",
   /** Recent searches, newest first, per workspace (JSON by workspace id; ADR 0123). */
   searchRecent: "search-recent",
   /** Recent searches inside one conversation, newest first (JSON by `<workspace id>:<channel id>`). */
@@ -90,8 +67,6 @@ export const STORED = {
   trackpadTaught: "trackpad-taught",
   /** The "Double tap = 👍" line under a message was shown once, or the person double tapped already ("1"). */
   doubleTapTaught: "double-tap-taught",
-  /** `<user id>.<org id>` entries (JSON list): the right hand's DM was opened there, so its "Novo" is gone. */
-  rightHandSeen: "right-hand-seen",
   /** Who has seen the microphone's first-press sheet where voice doesn't become text yet (JSON list of user ids). */
   voiceSetupSeen: "voice-setup-seen",
   /** The speed voice messages play at on this phone: "1", "1.5" or "2" (features/voice/speed.ts). */
@@ -102,18 +77,70 @@ export const STORED = {
   planHeld: "plan-held",
 } as const;
 
+/**
+ * Kept in SecureStore: an invitation's token (anyone holding it can join) and a join request's key (it signs in once an
+ * admin approves). Everything else here is a preference, or a list the person sees in the app.
+ */
+const SECRETS: ReadonlySet<string> = new Set([STORED.invite, STORED.joinAsked]);
+
+/**
+ * Opens an MMKV file, or null without the native module (the tests, which run on Bun; a build from before it): the
+ * values then stay in SecureStore as they always were, so nothing is lost and nothing moves.
+ */
+function openMMKV(id: string, path?: string): MMKV | null {
+  try {
+    const { createMMKV } = require("react-native-mmkv") as typeof import("react-native-mmkv");
+    return createMMKV(path ? { id, path } : { id });
+  } catch {
+    return null;
+  }
+}
+
+let prefs: MMKV | null | undefined;
+
+export const { readValueSync, readValue, writeValueSync, writeValue } = createValueStore({
+  prefix: STORAGE_PREFIX,
+  // The preferences' file, opened on first use (the first read, at launch).
+  // A failed open is tried again on the next read (the file can be closed to the app for a moment, before the first
+  // unlock after a restart), so one bad moment never leaves the whole run on the old store.
+  fast: () => {
+    if (!prefs) prefs = openMMKV(STORAGE_PREFIX);
+    return prefs;
+  },
+  secure: SecureStore,
+  secrets: SECRETS,
+});
+
 export async function clearStoredValues(): Promise<void> {
   await Promise.all(Object.values(STORED).map((name) => writeValue(name, null)));
 }
-
-/** The right hand's DM opened, from its row or any other way in (`rightHandSeenKey`): its row's "Novo" is gone. */
-export const rightHandSeen = seenList(
-  () => readValueSync(STORED.rightHandSeen),
-  (value) => writeValueSync(STORED.rightHandSeen, value),
-);
 
 /** The microphone's first-press sheet where voice doesn't become text yet (`VoiceSetupSheet`), by user id. */
 export const voiceSetupSeen = seenList(
   () => readValueSync(STORED.voiceSetupSeen),
   (value) => writeValueSync(STORED.voiceSetupSeen, value),
 );
+
+// ── Caches ──────────────────────────────────────────────────────────────────────
+
+/**
+ * The app's caches' directory as a path (MMKV takes no `file://` address). A cache lives there, apart from the
+ * preferences: what it holds (the conversations' snapshot) is never backed up, and the system may clear it.
+ */
+function cacheDir(): string | null {
+  try {
+    const { Paths } = require("expo-file-system") as typeof import("expo-file-system");
+    return decodeURIComponent(Paths.cache.uri.replace(/^file:\/\//, "")).replace(/\/+$/, "") || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A large value the app keeps to start faster (never a secret), read synchronously, and its writer. Only in the
+ * caches' directory: without it, in memory (never where the preferences are, which a backup takes).
+ */
+export const { readCached, writeCached } = createCacheStore(() => {
+  const dir = cacheDir();
+  return dir ? openMMKV(`${STORAGE_PREFIX}.cache`, dir) : null;
+});

@@ -1,0 +1,101 @@
+/*
+ * The plan step (HireStep.tsx): the band's empty places and the dotted pixels between them, the line of what comes
+ * later under the lead, then the plan in three lines: its name and price on one line, what it includes, and the way to
+ * every plan.
+ */
+.onb-pass .team-scene__row.onb-grow {
+  gap: 8px;
+}
+.onb-place.team-scene__mark {
+  width: 40px;
+  height: 40px;
+  opacity: 0.62;
+  animation: none;
+}
+.onb-place.team-scene__mark[data-far] {
+  width: 32px;
+  height: 32px;
+  opacity: 0.4;
+}
+/* Dotted pixels between them: 2px squares, 4px apart, white on the night. */
+.onb-dots {
+  display: block;
+  flex: none;
+  width: 26px;
+  height: 2px;
+  background: linear-gradient(90deg, rgb(255 255 255 / 0.5) 2px, transparent 2px) 0 0 / 6px 2px repeat-x;
+}
+@media (max-width: 480px) {
+  .onb-pass .team-scene__row.onb-grow {
+    gap: 6px;
+  }
+  .onb-dots {
+    width: 14px;
+  }
+  .onb-place.team-scene__mark {
+    width: 34px;
+    height: 34px;
+  }
+  .onb-place.team-scene__mark[data-far] {
+    width: 28px;
+    height: 28px;
+  }
+}
+.onb-offer {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+/* The plan's name and its price on one line, on their baseline; the price under the name only when both don't fit. */
+.onb-offer__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.onb-offer__name {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  min-width: 0;
+  font-size: 16px;
+  line-height: 22px;
+}
+.onb-offer__name b {
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+/* A long price (taxes, another currency) wraps at its spaces, never past the box. */
+.onb-offer__price {
+  flex: 0 1 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 6px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+.onb-offer__price b {
+  color: var(--ink);
+  font-size: 26px;
+  line-height: 30px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+.onb-offer__fine {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13.5px;
+  line-height: 19px;
+  text-wrap: pretty;
+}
+.onb-offer .onb-offer__all {
+  align-self: flex-start;
+  margin-top: -4px;
+  font-size: 13.5px;
+}

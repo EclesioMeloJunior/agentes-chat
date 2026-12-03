@@ -7,7 +7,7 @@ import { useOrg } from "@/components/org-context";
 /** Which side of the Vault's split a list shows, or a new item goes to (ADR 0144). */
 export type OwnerTab = "team" | "personal";
 
-/** "Equipe (n) | Pessoal (n)" over a list, full width, as the Vault has it. */
+/** "Equipe (n) | Pessoal (n)" over a list, at its own width, as the Vault has it. */
 export function OwnerTabs({
   label,
   value,
@@ -25,7 +25,6 @@ export function OwnerTabs({
   const { org } = useOrg();
   return (
     <Segmented<OwnerTab>
-      block
       label={label}
       value={value}
       onValueChange={onValueChange}

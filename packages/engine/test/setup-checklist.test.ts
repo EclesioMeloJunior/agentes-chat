@@ -9,9 +9,12 @@ import {
   confirmSetupStep,
   createAgent,
   createOrganization,
+  insertMessage,
+  markSetupUsed,
   NotFoundError,
   newSetup,
   setupOf,
+  transitionRun,
 } from "../src";
 import { addMember, addUser } from "./fixtures";
 
@@ -171,6 +174,70 @@ describe("setup checklist", () => {
     const of = (orgId: string) => rows.find((r) => r.orgId === orgId)?.setup ?? null;
     expect(of(w.org.id)).toEqual({ role: null, done: [] });
     expect(of(other.organization.id)).toBeNull();
+  });
+
+  /** A run of the agent in #general, at `status`. */
+  async function runOf(w: Awaited<ReturnType<typeof workspace>>, agentId: string, status: "running" | "done") {
+    const [general] = await w.db
+      .select()
+      .from(schema.channels)
+      .where(sql`${schema.channels.orgId} = ${w.org.id} and ${schema.channels.name} = 'general'`);
+    if (!general) throw new Error("no #general");
+    const msg = await insertMessage(w.db, {
+      orgId: w.org.id,
+      channelId: general.id,
+      author: { type: "person", userId: w.owner.id },
+      body: "hi",
+    });
+    const [run] = await w.db
+      .insert(schema.agentRuns)
+      .values({
+        orgId: w.org.id,
+        agentId,
+        channelId: general.id,
+        threadRootId: msg.id,
+        triggerMessageId: msg.id,
+        trigger: "mention",
+        hop: 1,
+        status,
+      })
+      .returning();
+    if (!run) throw new Error("no run");
+    return run;
+  }
+
+  test("an agent that finished a run is in use: its checklist reads used; a failed run doesn't count", async () => {
+    const w = await workspace();
+    const leo = await createAgent(w.db, w.owner.id, w.org.id, { name: "Leo", handle: "leo" }, MODEL);
+    const failed = await runOf(w, leo.id, "running");
+    await transitionRun(w.db, failed.id, "running", "failed", { error: "x" });
+    expect(await stored(w.db, leo.id)).toEqual({ role: null, done: ["who", "how"] });
+    const run = await runOf(w, leo.id, "running");
+    await transitionRun(w.db, run.id, "running", "done");
+    expect(setupOf(await stored(w.db, leo.id))).toEqual({ role: null, done: ["who", "how"], used: true });
+    // The right hand's first run keeps its rows, and an agent with no checklist keeps none.
+    const [rightHand] = await w.db.select().from(schema.agents).where(eq(schema.agents.builtin, "right_hand"));
+    await markSetupUsed(w.db, w.org.id, rightHand?.id ?? "");
+    expect(await stored(w.db, rightHand?.id ?? "")).toEqual({ role: null, done: [] });
+    const old = await createAgent(w.db, w.owner.id, w.org.id, { name: "Old", handle: "old" }, MODEL);
+    await w.db.update(schema.agents).set({ setup: null }).where(eq(schema.agents.id, old.id));
+    await markSetupUsed(w.db, w.org.id, old.id);
+    expect(await stored(w.db, old.id)).toBeNull();
+  });
+
+  test("the migration marks in use the agents that already finished a run, not the right hand", async () => {
+    const w = await workspace();
+    const leo = await createAgent(w.db, w.owner.id, w.org.id, { name: "Leo", handle: "leo" }, MODEL);
+    const bia = await createAgent(w.db, w.owner.id, w.org.id, { name: "Bia", handle: "bia" }, MODEL);
+    await runOf(w, leo.id, "done");
+    await runOf(w, bia.id, "running");
+    const [rightHand] = await w.db.select().from(schema.agents).where(eq(schema.agents.builtin, "right_hand"));
+    await runOf(w, rightHand?.id ?? "", "done");
+    const file = readFileSync(join(import.meta.dir, "../../db/migrations/0382_agents_setup_used.sql"), "utf8");
+    await w.db.execute(sql.raw(file));
+    expect(await stored(w.db, leo.id)).toEqual({ role: null, done: ["who", "how"], used: true });
+    expect(await stored(w.db, bia.id)).toEqual({ role: null, done: ["who", "how"] });
+    expect(await stored(w.db, rightHand?.id ?? "")).toEqual({ role: null, done: [] });
   });
 
   test("reading it drops what isn't a step or a role", () => {

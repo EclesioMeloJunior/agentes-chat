@@ -11,6 +11,7 @@ import type {
   Memory,
   Message,
   Model,
+  RightHandPlace,
 } from "../api/types";
 import { agentGrammar } from "./grammar";
 import { keyName, keyThinks, modelOnKey, providerLabel, savedKeyReach } from "./providers";
@@ -192,9 +193,6 @@ export function savedKeyLine(t: TFunction, saved: SavedKey, key: Credential) {
   if (saved.kind === "all") return t("connectAi.key.savedAll");
   return t(saved.kind === "made" ? "connectAi.key.savedMade" : "connectAi.key.savedOther", { other: saved.other });
 }
-
-/** Its one-time "Novo" is per person and workspace (`seenList` entries), gone once its DM opened. */
-export const rightHandSeenKey = (userId: string, orgId: string) => `${userId}.${orgId}`;
 
 /**
  * Whether this is the person's first visit to the right hand's DM, so it waves under its greeting (ADR 0137 §6):
@@ -394,3 +392,35 @@ export const RIGHT_HAND_POWERS = [
   { id: "asYou", grants: ["drive:read", "wiki:read", "issues:read"] },
   { id: "mentions", grants: [] },
 ] as const;
+
+/**
+ * Where the viewer's own right hand works, as its "Computador" row reads it (ADR 0175, amendment of 2026-12-02): the
+ * computer of theirs it works on (`own`, null on the workspace's), the computers they may pick (`choices`, none when
+ * their role can't), and the row's line: why it went back to the workspace's, that their computer is offline, or what
+ * working there means. `line` null: the row says what it says of the workspace's computer.
+ */
+export function rightHandPlaceFacts(place: RightHandPlace | undefined) {
+  if (!place) return null;
+  const now = place.current;
+  const own = now?.own ? (place.computers.find((m) => m.machineId === now.machineId) ?? null) : null;
+  const choices = place.canPick ? place.computers : [];
+  const line = place.fallback
+    ? {
+        key: place.fallback.reason === "role" ? ("rightHand.place.role" as const) : ("rightHand.place.gone" as const),
+        computer: place.fallback.name ?? "",
+      }
+    : own && !own.online
+      ? { key: "rightHand.place.offlineLine" as const, computer: own.name }
+      : own
+        ? { key: "rightHand.place.own" as const, computer: own.name }
+        : null;
+  return { own, choices, value: now?.machineId ?? null, workspace: place.workspace, line };
+}
+
+/** What a computer of theirs says under its name in the picker: whether it's online, and who else may use it. */
+export const placeAudienceKey = (audience: RightHandPlace["computers"][number]["audience"]) =>
+  audience === "owner"
+    ? ("rightHand.place.onlyYou" as const)
+    : audience === "people"
+      ? ("rightHand.place.people" as const)
+      : ("rightHand.place.everyone" as const);

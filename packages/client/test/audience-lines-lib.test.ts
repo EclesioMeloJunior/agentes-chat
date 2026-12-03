@@ -4,7 +4,6 @@ import { ApiError } from "../src/api/http";
 import type { Agent, AgentSetupResult, ForeignMailbox, OrgRole, OrgSummary } from "../src/api/types";
 import {
   agentsReach,
-  audienceChip,
   audienceLines,
   audienceModeKey,
   audienceModeTextKey,
@@ -259,16 +258,6 @@ describe("a personal workspace's audience words (ADR 0159)", () => {
     expect(audienceModeKey(undefined, "people")).toBe("audience.mode.people");
     expect(audienceModeTextKey(personal, "people")).toBe("audience.modeText.peoplePersonal");
     expect(audienceModeTextKey(team, "everyone")).toBe("audience.modeText.everyone");
-  });
-
-  test("the chip says Only you to its owner in a personal one; anyone else, and a team's, read Personal", () => {
-    const mine = agent({ audience: { mode: "owner", userIds: [] } });
-    expect(audienceChip(t, mine, { org: personal, meId: "u-heitor" })).toBe("audience.chip.ownerPersonal");
-    expect(audienceChip(t, mine, { org: personal, meId: "u-bia" })).toBe("audience.chip.owner");
-    expect(audienceChip(t, mine, { org: team, meId: "u-heitor" })).toBe("audience.chip.owner");
-    expect(audienceChip(t, mine)).toBe("audience.chip.owner");
-    const open = agent({ audience: { mode: "everyone", userIds: [] } });
-    expect(audienceChip(t, open, { org: personal, meId: "u-heitor" })).toBeNull();
   });
 
   test("the summary of everyone in its words", () => {

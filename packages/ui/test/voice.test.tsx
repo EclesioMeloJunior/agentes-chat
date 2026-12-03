@@ -6,6 +6,7 @@ setupDom();
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { VoicePlayer, type VoicePlayerProps } from "../src/components/VoicePlayer";
+import { steadyClock } from "../src/components/voice-bars";
 import { peaksOf } from "../src/components/voice-recorder";
 import { drawVoiceWave, waveAt } from "../src/components/voice-wave";
 
@@ -17,18 +18,36 @@ afterEach(() => {
 
 /** The media elements the player makes; `fail()` is a load that went wrong (a 503, a dropped connection). */
 function fakeAudio(play: () => Promise<void> = () => Promise.resolve()) {
-  const made: { src: string; fail: () => void; el: { playbackRate: number } }[] = [];
-  globalThis.Audio = class {
+  const made: { src: string; fail: () => void; el: FakeAudio; rates: number[] }[] = [];
+  class FakeAudio extends EventTarget {
     currentTime = 0;
-    playbackRate = 1;
+    duration = 12;
+    paused = true;
+    #rate = 1;
     onerror: (() => void) | null = null;
-    onended: (() => void) | null = null;
     constructor(readonly src: string) {
-      made.push({ src, fail: () => this.onerror?.(), el: this });
+      super();
+      made.push({ src, fail: () => this.onerror?.(), el: this, rates: [] });
     }
-    play = play;
-    pause() {}
-  } as unknown as typeof Audio;
+    get playbackRate() {
+      return this.#rate;
+    }
+    set playbackRate(rate: number) {
+      this.#rate = rate;
+      made.find((m) => m.el === this)?.rates.push(rate);
+    }
+    play() {
+      this.paused = false;
+      this.dispatchEvent(new Event("play"));
+      return play();
+    }
+    pause() {
+      if (this.paused) return;
+      this.paused = true;
+      this.dispatchEvent(new Event("pause"));
+    }
+  }
+  globalThis.Audio = FakeAudio as unknown as typeof Audio;
   return made;
 }
 
@@ -110,7 +129,58 @@ describe("VoicePlayer", () => {
       "1.5×",
     ]);
     expect(made.map((a) => [a.src, a.el.playbackRate])).toEqual([["/a", 1.5]]);
+    // Set once for the new speed, never again for the same one, and the place stays.
+    expect(made[0]?.rates).toEqual([1.5]);
     expect(screen.getByRole("button", { name: "Pausar" })).toBeTruthy();
+  });
+
+  test("every copy of one sound on screen is one player: a copy opened while it plays (its thread) shows it playing where it is", async () => {
+    const made = fakeAudio();
+    function Copies({ thread }: { thread: boolean }) {
+      return (
+        <>
+          <VoicePlayer src="/same" peaks={[0.2]} durationMs={12_000} labels={labels} speed={1} />
+          {thread && <VoicePlayer src="/same" peaks={[0.2]} durationMs={12_000} labels={labels} speed={1} />}
+        </>
+      );
+    }
+    const view = render(<Copies thread={false} />);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Ouvir" })));
+    const sound = made[0]?.el as unknown as HTMLAudioElement;
+    sound.currentTime = 6;
+    view.rerender(<Copies thread />);
+    await act(() => new Promise((r) => requestAnimationFrame(r)));
+    expect(made).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "Pausar" })).toHaveLength(2);
+    const sliders = screen.getAllByRole("slider");
+    expect(sliders.map((s) => s.getAttribute("aria-valuenow"))).toEqual(["6", "6"]);
+    // Paused from the thread's copy: both stop, at the same place.
+    await act(async () => fireEvent.click(screen.getAllByRole("button", { name: "Pausar" })[1] as HTMLElement));
+    expect(sound.paused).toBe(true);
+    expect(screen.getAllByRole("button", { name: "Ouvir" })).toHaveLength(2);
+    // Played again from it and the thread closed: the channel's copy goes on.
+    await act(async () => fireEvent.click(screen.getAllByRole("button", { name: "Ouvir" })[1] as HTMLElement));
+    view.rerender(<Copies thread={false} />);
+    expect(sound.paused).toBe(false);
+    expect(screen.getByRole("button", { name: "Pausar" })).toBeTruthy();
+    // The last copy gone: nothing plays with no way to stop it.
+    view.unmount();
+    expect(sound.paused).toBe(true);
+  });
+
+  test("a failed sound says so on every copy, and the next press asks anew", async () => {
+    const made = fakeAudio();
+    render(
+      <>
+        <VoicePlayer src="/x" peaks={[0.2]} durationMs={12_000} labels={labels} isGone={async () => false} />
+        <VoicePlayer src="/x" peaks={[0.2]} durationMs={12_000} labels={labels} isGone={async () => false} />
+      </>,
+    );
+    fireEvent.click(screen.getAllByRole("button", { name: "Ouvir" })[0] as HTMLElement);
+    await act(async () => made[0]?.fail());
+    expect(await screen.findAllByRole("alert")).toHaveLength(2);
+    fireEvent.click(screen.getAllByRole("button", { name: "Tentar de novo" })[1] as HTMLElement);
+    expect(made.map((a) => a.src)).toEqual(["/x", "/x"]);
   });
 
   test("with no speed from its caller it keeps its own", () => {
@@ -204,4 +274,33 @@ describe("the wave's handle", () => {
       expect(waveAt(canvas, 100 + dot.x)).toBeCloseTo(progress, 9);
     }
   });
+});
+
+test("the speed chips of a voice message and a video keep one width as the speed goes round (nothing beside them moves)", async () => {
+  const css = await Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text();
+  for (const chip of [".ac-voice__speed", ".ac-video__speed"]) {
+    const rule = css.split(`\n${chip} {`)[1]?.split("}")[0] ?? "";
+    expect(rule).toContain("width: 36px;");
+    expect(rule).toContain("padding: 0;");
+    expect(rule).toContain("text-align: center;");
+  }
+});
+
+test("the clock keeps the width of the sound's length while it counts: 0:00 of a 10:17 clip is as wide as 10:17", () => {
+  fakeAudio();
+  player({ durationMs: 617_000 });
+  const clock = () => document.querySelector(".ac-voice__time")?.textContent;
+  expect(clock()).toBe("10:17");
+  fireEvent.click(screen.getByRole("button", { name: "Ouvir" }));
+  // A figure space, as wide as a tabular digit, stands for the digit 0:00 lacks.
+  expect(clock()).toBe(" 0:00");
+  cleanup();
+  player({ durationMs: 9_000 });
+  expect(clock()).toBe("0:09");
+});
+
+test("an hour-long clock pads a colon with a punctuation space, a digit with a figure space", () => {
+  expect(steadyClock("59:59", "1:00:00")).toBe("\u2007\u200859:59");
+  expect(steadyClock("0:05", "1:00:00")).toBe("\u2007\u2008\u20070:05");
+  expect(steadyClock("1:00:00", "1:00:00")).toBe("1:00:00");
 });

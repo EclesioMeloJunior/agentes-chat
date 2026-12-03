@@ -113,3 +113,12 @@ nothing kept clear of a display's sides.
 - A grid that takes its column count from its width rounds it to an even number where the window has a fold
   (`useWindowFold().hasFold`, never fewer than two), so the fold falls between columns and nothing reshuffles as the
   device bends. The app's grids today have fixed even counts (Drive and a dashboard two, the stickers four).
+
+## Addendum (2026-11-29): Threads is one pushed list
+
+The Drive took Threads' place in the phone's tab bar (ADR 0035, addendum of 2026-11-29), so Threads is now a screen
+pushed over the tabs (`/conversations/threads`) and keeps one pane on every window, a large one included (§4): its list
+keeps to the readable column and a thread or mission opens pushed, as anywhere else. Its split store, its own empty
+line and its half of the handoff are gone. Every conversation pushed over the tabs, one opened from Threads included,
+is now Conversas' to take into its pane when the device opens (§8); Conversations, Agents, You and the workspace's
+settings keep their two panes as before.

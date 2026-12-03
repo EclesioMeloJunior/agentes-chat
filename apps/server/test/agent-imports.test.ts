@@ -349,6 +349,16 @@ describe("imports and the export", () => {
 
     expect((await b(imports, { json: { bundle: { ...BUNDLE, format: "other" }, dryRun: true } })).status).toBe(400);
     expect((await b(imports, { json: { bundle: { ...BUNDLE, version: 2 }, dryRun: true } })).status).toBe(400);
+    // How much an agent asks is one of two levels; a to-do on the computer is a kind the route takes.
+    const asking = (approvals: string) => ({
+      ...BUNDLE,
+      source: { ...BUNDLE.source, ref: "pkg-asks" },
+      agents: BUNDLE.agents.map((a) => ({ ...a, approvals })),
+      todo: [{ kind: "computer", label: "/work/room", agents: [BUNDLE.agents[0]?.key] }],
+    });
+    expect((await b(imports, { json: { bundle: asking("sometimes"), dryRun: true } })).status).toBe(400);
+    const asks = (await (await b(imports, { json: { bundle: asking("never"), dryRun: true } })).json()) as Plan;
+    expect(asks.items.find((i) => i.kind === "agent")).toMatchObject({ action: "create", approvals: "never" });
 
     // A member where an admin took Criar agentes off Todos: refused, the import and the export.
     const member = await joinByInvitation(t as TestServer, b, orgId, "member@example.com");
@@ -379,7 +389,7 @@ describe("imports and the export", () => {
     );
     const exported = (await res.json()) as typeof BUNDLE & { agents: { key: string; handle: string }[] };
     expect(exported.source).toMatchObject({ app: "agenteschat", ref: orgId, name: "Acme" });
-    expect(exported.agents.map((a) => a.handle)).toEqual(["dev", "scout"]);
+    expect(exported.agents.map((a) => a.handle)).toEqual(["lodi", "dev", "scout"]);
     expect(JSON.stringify(exported).includes("sk-ant-api-secret-9876")).toBe(false);
 
     const other = browser(t as TestServer);
@@ -389,7 +399,9 @@ describe("imports and the export", () => {
     };
     const into = `/api/app/organizations/${created.organization.id}/imports`;
     const plan = (await (await other(into, { json: { bundle: exported, dryRun: false } })).json()) as Plan;
+    // The right hand lands on the one this workspace has.
     expect(plan.items.filter((i) => i.action !== "create").map((i) => [i.kind, i.action, i.reason])).toEqual([
+      ["agent", "unchanged", undefined],
       ["channel", "update", "exists"],
     ]);
     // The channel it found here was joined, not brought: it isn't counted as what came.

@@ -26,9 +26,14 @@ export interface BridgeIdentity {
 
 export type RunToolTokenCheck =
   | { ok: true; identity: BridgeIdentity }
-  | { ok: false; error: { code: string; message: string } };
+  /** `run`: the token's run, when it names one, so the refusal shows in that run's steps. */
+  | { ok: false; error: { code: string; message: string }; run?: { id: string; orgId: string } };
 
-const refuse = (code: string, message: string): RunToolTokenCheck => ({ ok: false, error: { code, message } });
+const refuse = (code: string, message: string, run?: { id: string; orgId: string }): RunToolTokenCheck => ({
+  ok: false,
+  error: { code, message },
+  ...(run ? { run } : {}),
+});
 
 /**
  * Issues the bridge token for a computer-brain run or a mission task, bound
@@ -79,7 +84,9 @@ export async function verifyRunToolToken(
     .select()
     .from(runToolTokens)
     .where(eq(runToolTokens.tokenHash, sha256(token)));
-  if (!row || row.revokedAt) return refuse("bridge.invalid_token", "Not allowed: unknown tool token.");
+  if (!row) return refuse("bridge.invalid_token", "Not allowed: unknown tool token.");
+  const of = row.runId ? { id: row.runId, orgId: row.orgId } : undefined;
+  if (row.revokedAt) return refuse("bridge.invalid_token", "Not allowed: unknown tool token.", of);
   if (row.machineId !== machineId) {
     return refuse("bridge.wrong_machine", "Not allowed: this token belongs to another computer.");
   }
@@ -104,11 +111,24 @@ export async function verifyRunToolToken(
   }
   if (!row.runId) return refuse("bridge.invalid_token", "Not allowed: unknown tool token.");
   const [run] = await db
-    .select({ status: agentRuns.status, orgId: agentRuns.orgId, agentId: agentRuns.agentId })
+    .select({
+      status: agentRuns.status,
+      orgId: agentRuns.orgId,
+      agentId: agentRuns.agentId,
+      waitingMachineId: agentRuns.waitingMachineId,
+    })
     .from(agentRuns)
     .where(eq(agentRuns.id, row.runId));
   if (!run || run.orgId !== row.orgId || run.agentId !== row.agentId) {
     return refuse("bridge.invalid_token", "Not allowed: unknown run.");
+  }
+  // Parked while this computer's link was down: the turn the runner held goes on once the run is claimed again.
+  if (run.status === "waiting_input" && run.waitingMachineId === machineId) {
+    return refuse(
+      "bridge.reconnecting",
+      "This computer is reconnecting to the server: wait a few seconds, then make the same call again.",
+      of,
+    );
   }
   if (run.status === "waiting_approval" || run.status === "waiting_input") {
     return refuse("bridge.run_waiting", "This run is waiting for a person: stop now and end your turn.");

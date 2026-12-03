@@ -570,21 +570,11 @@ export function vaultSaveOffered(r: Pick<SecretRequest, "target"> & { codeDigits
 }
 
 /**
- * What "Save to the Vault" sends (ADR 0144 §6). A site's password always carries the username the person left on the
- * card: empty means none, even when the agent suggested one (absent would keep the agent's).
+ * What "Save to the Vault" sends (ADR 0144 §6): the person's own, for the agent that asked (ADR 0273). No username in
+ * it, so a site's login keeps the one the agent gave.
  */
-export function secretToVaultInput(
-  r: Pick<SecretRequest, "target">,
-  value: string,
-  choice: { scope: VaultScope; pick: Pick<VaultAccess, "allAgents" | "agentIds">; username: string },
-): SecretToVaultInput {
-  return {
-    value,
-    scope: choice.scope,
-    allAgents: choice.pick.allAgents,
-    agentIds: choice.pick.agentIds,
-    ...(r.target.kind === "site" ? { username: choice.username.trim() } : {}),
-  };
+export function secretToVaultInput(r: Pick<SecretRequest, "agentId">, value: string): SecretToVaultInput {
+  return { value, scope: "personal", allAgents: false, agentIds: [r.agentId] };
 }
 
 /** A code request's boxes: 4 to 12 digits, or null when the request isn't one. */

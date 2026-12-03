@@ -12,6 +12,7 @@ import {
   reloadFresh,
   reloadIfStale,
   reloadingForNewVersion,
+  reloadOnNavigation,
   reloadWhenSafe,
   reloadWouldCut,
   resetVersionReload,
@@ -187,7 +188,7 @@ describe("an old tab moves to the new version at a safe moment", () => {
   });
 
   test("safe: nothing would be lost and nobody is using it; urgent also at a short pause", () => {
-    const calm = { pausedMs: 0, urgent: false, cuts: false };
+    const calm = { pausedMs: 0, urgent: false, cuts: false, touch: false };
     expect(safeToReload({ ...calm, sight: "hidden" })).toBe(true);
     expect(safeToReload({ ...calm, sight: "idle" })).toBe(true);
     expect(safeToReload({ ...calm, sight: "present" })).toBe(false);
@@ -195,6 +196,24 @@ describe("an old tab moves to the new version at a safe moment", () => {
     expect(safeToReload({ ...calm, sight: "present", urgent: true, pausedMs: URGENT_PAUSE_MS - 1 })).toBe(false);
     expect(safeToReload({ ...calm, sight: "present", urgent: true, pausedMs: URGENT_PAUSE_MS })).toBe(true);
     expect(safeToReload({ ...calm, sight: "hidden", urgent: true, cuts: true })).toBe(false);
+  });
+
+  test("a touch screen held still is someone reading: only out of sight, or urgent at a short pause", () => {
+    const phone = { pausedMs: 10 * 60_000, urgent: false, cuts: false, touch: true };
+    expect(safeToReload({ ...phone, sight: "idle" })).toBe(false);
+    expect(safeToReload({ ...phone, sight: "away" })).toBe(false);
+    expect(safeToReload({ ...phone, sight: "present" })).toBe(false);
+    expect(safeToReload({ ...phone, sight: "hidden" })).toBe(true);
+    expect(safeToReload({ ...phone, sight: "hidden", cuts: true })).toBe(false);
+    expect(safeToReload({ ...phone, sight: "idle", urgent: true })).toBe(true);
+    expect(safeToReload({ ...phone, sight: "present", urgent: true })).toBe(true);
+    expect(safeToReload({ ...phone, sight: "present", urgent: true, pausedMs: URGENT_PAUSE_MS - 1 })).toBe(false);
+  });
+
+  test("a page change reloads only an urgent stale tab", () => {
+    expect(reloadOnNavigation({ stale: false, urgent: false })).toBe(false);
+    expect(reloadOnNavigation({ stale: true, urgent: false })).toBe(false);
+    expect(reloadOnNavigation({ stale: true, urgent: true })).toBe(true);
   });
 
   test("typed and unsent text, an open dialog or a hold would be cut", () => {

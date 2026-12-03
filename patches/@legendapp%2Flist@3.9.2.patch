@@ -1,0 +1,128 @@
+diff --git a/react-native.js b/react-native.js
+index 87720de..d869c61 100644
+--- a/react-native.js
++++ b/react-native.js
+@@ -4960,6 +4960,8 @@ function schedulePendingDataChangeLayout(ctx) {
+     }
+   }, "dataChangeLayout");
+ }
++// agentes: how many rows the range reaches far past the screen mount in one pass (`calculateItemsInView`).
++var AGENTES_MOUNT_CAP = 3;
+ function calculateItemsInView(ctx, params = {}) {
+   const state = ctx.state;
+   if (state.didDataChange && !state.isFirst && !params.dataChanged && state.previousIndexByKey !== state.indexByKey) {
+@@ -5289,6 +5291,38 @@ function calculateItemsInView(ctx, params = {}) {
+           needNewContainers.push(i);
+         }
+       }
++      // agentes: once placed, rows the range reaches more than half a screen past the screen mount a few per pass,
++      // nearest first, instead of all in the frame that reached them (a turn of the scroll's direction or a wider
++      // reach takes in a screen of rows at once); the rest mount on the next frames, long before they show. Rows on
++      // the screen or within half a screen of it always mount at once, and a data change, a programmatic scroll, an
++      // anchor correction and the first placement are never capped.
++      if (needNewContainers.length > AGENTES_MOUNT_CAP && !dataChanged && !forceFullItemPositions && !doMVCP && !suppressInitialScrollSideEffects && !hasActiveInitialScroll(state) && !state.scrollingTo && !state.pendingNativeMVCPAdjust && peek$(ctx, "readyToRender")) {
++        const nearTop = scroll - scrollLength / 2;
++        const nearBottom = scrollBottom + scrollLength / 2;
++        const nearIndices = [];
++        const farIndices = [];
++        for (const i of needNewContainers) {
++          const id = idCache[i] != null ? idCache[i] : getId(state, i);
++          const known = sizes.get(id);
++          const size = known != null ? known : getItemSize(ctx, id, i, data[i]);
++          const top = positions[i];
++          if (top === void 0 || top + size > nearTop && top < nearBottom) nearIndices.push(i);
++          else farIndices.push({ i, distance: top >= nearBottom ? top - nearBottom : nearTop - (top + size) });
++        }
++        const room = Math.max(0, AGENTES_MOUNT_CAP - nearIndices.length);
++        if (farIndices.length > room) {
++          farIndices.sort((a, b) => a.distance - b.distance);
++          for (let k = room; k < farIndices.length; k++) needNewContainersSet.delete(farIndices[k].i);
++          const kept = nearIndices.concat(farIndices.slice(0, room).map((f) => f.i)).sort((a, b) => a - b);
++          needNewContainers.length = 0;
++          for (const i of kept) needNewContainers.push(i);
++          state.scrollForNextCalculateItemsInView = void 0;
++          state.scheduledWork.frame(() => {
++            var _a5;
++            (_a5 = state.triggerCalculateItemsInView) == null ? void 0 : _a5.call(state);
++          }, "agentesMountCap");
++        }
++      }
+       for (const index of alwaysRenderIndicesArr) {
+         addPinnedIndex(index);
+       }
+@@ -9410,6 +9444,11 @@ var LegendListInner = typedForwardRef(function LegendListInner2(props, forwarded
+       if ((_b2 = state.props.maintainScrollAtEnd) == null ? void 0 : _b2.onItemLayout) doMaintainScrollAtEnd(ctx);
+     }
+   }, [!!getFixedItemSize, extraData]);
++  // agentes: a drawDistance that grows once the list is ready reaches its rows a moment later, as the first one does
++  // (`scheduleFullDrawDistancePrewarm`); unpatched, the list only reads it on its next scroll.
++  React2.useEffect(() => {
++    if (peek$(ctx, "readyToRender")) scheduleFullDrawDistancePrewarm(ctx);
++  }, [ctx, drawDistance]);
+   React2.useLayoutEffect(() => {
+     var _a4;
+     set$(ctx, "extraData", extraData);
+diff --git a/react-native.mjs b/react-native.mjs
+index 90faccd..368f1bd 100644
+--- a/react-native.mjs
++++ b/react-native.mjs
+@@ -4939,6 +4939,8 @@ function schedulePendingDataChangeLayout(ctx) {
+     }
+   }, "dataChangeLayout");
+ }
++// agentes: how many rows the range reaches far past the screen mount in one pass (`calculateItemsInView`).
++var AGENTES_MOUNT_CAP = 3;
+ function calculateItemsInView(ctx, params = {}) {
+   const state = ctx.state;
+   if (state.didDataChange && !state.isFirst && !params.dataChanged && state.previousIndexByKey !== state.indexByKey) {
+@@ -5268,6 +5270,38 @@ function calculateItemsInView(ctx, params = {}) {
+           needNewContainers.push(i);
+         }
+       }
++      // agentes: once placed, rows the range reaches more than half a screen past the screen mount a few per pass,
++      // nearest first, instead of all in the frame that reached them (a turn of the scroll's direction or a wider
++      // reach takes in a screen of rows at once); the rest mount on the next frames, long before they show. Rows on
++      // the screen or within half a screen of it always mount at once, and a data change, a programmatic scroll, an
++      // anchor correction and the first placement are never capped.
++      if (needNewContainers.length > AGENTES_MOUNT_CAP && !dataChanged && !forceFullItemPositions && !doMVCP && !suppressInitialScrollSideEffects && !hasActiveInitialScroll(state) && !state.scrollingTo && !state.pendingNativeMVCPAdjust && peek$(ctx, "readyToRender")) {
++        const nearTop = scroll - scrollLength / 2;
++        const nearBottom = scrollBottom + scrollLength / 2;
++        const nearIndices = [];
++        const farIndices = [];
++        for (const i of needNewContainers) {
++          const id = idCache[i] != null ? idCache[i] : getId(state, i);
++          const known = sizes.get(id);
++          const size = known != null ? known : getItemSize(ctx, id, i, data[i]);
++          const top = positions[i];
++          if (top === void 0 || top + size > nearTop && top < nearBottom) nearIndices.push(i);
++          else farIndices.push({ i, distance: top >= nearBottom ? top - nearBottom : nearTop - (top + size) });
++        }
++        const room = Math.max(0, AGENTES_MOUNT_CAP - nearIndices.length);
++        if (farIndices.length > room) {
++          farIndices.sort((a, b) => a.distance - b.distance);
++          for (let k = room; k < farIndices.length; k++) needNewContainersSet.delete(farIndices[k].i);
++          const kept = nearIndices.concat(farIndices.slice(0, room).map((f) => f.i)).sort((a, b) => a - b);
++          needNewContainers.length = 0;
++          for (const i of kept) needNewContainers.push(i);
++          state.scrollForNextCalculateItemsInView = void 0;
++          state.scheduledWork.frame(() => {
++            var _a5;
++            (_a5 = state.triggerCalculateItemsInView) == null ? void 0 : _a5.call(state);
++          }, "agentesMountCap");
++        }
++      }
+       for (const index of alwaysRenderIndicesArr) {
+         addPinnedIndex(index);
+       }
+@@ -9389,6 +9423,11 @@ var LegendListInner = typedForwardRef(function LegendListInner2(props, forwarded
+       if ((_b2 = state.props.maintainScrollAtEnd) == null ? void 0 : _b2.onItemLayout) doMaintainScrollAtEnd(ctx);
+     }
+   }, [!!getFixedItemSize, extraData]);
++  // agentes: a drawDistance that grows once the list is ready reaches its rows a moment later, as the first one does
++  // (`scheduleFullDrawDistancePrewarm`); unpatched, the list only reads it on its next scroll.
++  useEffect(() => {
++    if (peek$(ctx, "readyToRender")) scheduleFullDrawDistancePrewarm(ctx);
++  }, [ctx, drawDistance]);
+   useLayoutEffect(() => {
+     var _a4;
+     set$(ctx, "extraData", extraData);

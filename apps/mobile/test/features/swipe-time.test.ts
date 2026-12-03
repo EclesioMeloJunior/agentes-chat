@@ -46,7 +46,8 @@ describe("a pull to the left shows the times", () => {
     expect(giveWay(TIME_REVEAL, 320, 320, 44)).toBe(TIME_REVEAL - 44);
     expect(giveWay(40, 320, 320, 44)).toBe(0);
     const row = src("features/chat/MessageRow.tsx");
-    expect(row).toContain("const giveWay = useGiveWay(ROW_BODY_INSET.bubbles.right - BUBBLES_EDGE);");
+    expect(row).toContain("spare={ROW_BODY_INSET.bubbles.right - BUBBLES_EDGE}");
+    expect(src("features/chat/swipe-time.tsx")).toContain("const giveWay = useGiveWay(spare);");
     expect(row).toContain('me: { paddingLeft: 64, paddingRight: BUBBLES_EDGE, alignItems: "flex-end" },');
   });
 
@@ -59,14 +60,27 @@ describe("a pull to the left shows the times", () => {
     expect(row).toContain("<ReceiptMark message={m} mine receipt={receipt} seenBy={seenBy} />\n        </SwipeTime>");
     // Someone else's has its time there too, and gives way, face and body together, only when too wide.
     expect(row).toMatch(/\{inBubble \|\| compact \? \(\s+<SwipeTime>/);
-    expect(row).toContain("<View onLayout={inBubble ? giveWay.onArea : undefined}>");
-    expect(row).toContain("giveWay.onBubble(e);");
-    expect(row).toContain(
-      "<Animated.View style={[styles.body, { gap: rhythm.part }, inBubble && giveWay.style, compact && slide]}>",
+    expect(row).toContain("<View onLayout={inBubble ? lane.onArea : undefined}>");
+    expect(row).toContain("lane.onBubble?.(e);");
+    // Face and body move as one (`RowLanes`): giving way in bubbles while the row is a bubble, sliding in compact, and
+    // no style on the UI thread in the looks that hold their time.
+    expect(row).toContain('move={bubbled ? "giveWay" : compact ? "slide" : null}');
+    expect(row).toContain("on={inBubble}");
+    expect(row).toContain("bodyStyle={[styles.body, { gap: rhythm.part }]}");
+    expect(row).toMatch(
+      /style: \[styles\.avslot, bubbled && lookRows\.bubblesSlot, compact && lookRows\.compactSlot\]/,
     );
-    expect(row).toMatch(/styles\.avslot,[\s\S]{0,120}inBubble && giveWay\.style,/);
-    // The hook runs before my rows' branch: the same hooks every time.
-    expect(row.indexOf("const giveWay = useGiveWay();")).toBeLessThan(row.indexOf("if (onRight) {"));
+    const lanes = src("features/chat/swipe-time.tsx");
+    expect(lanes).toContain("const moved = on ? giveWay.style : undefined;");
+    expect(lanes).toContain("<Animated.View style={[bodyStyle, moved]}>{children(giveWay)}</Animated.View>");
+    expect(lanes).toContain("<Animated.View style={[bodyStyle, slide]}>{children(STILL_LANE)}</Animated.View>");
+    expect(lanes).toContain("<View style={bodyStyle}>{children(STILL_LANE)}</View>");
+    // A row that isn't a bubble or compact, or one of mine, mounts none of the pull's styles.
+    expect(row).not.toContain("useGiveWay(");
+    expect(row).not.toContain("useSwipeSlide(");
+    expect(lanes).toContain(
+      "return on ? <Sliding style={style}>{children}</Sliding> : <View style={style}>{children}</View>;",
+    );
   });
 
   test("the pull takes only a leftward drag, and lets go with a spring at the finger's speed", () => {

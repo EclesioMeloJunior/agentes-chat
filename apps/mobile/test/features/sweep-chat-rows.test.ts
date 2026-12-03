@@ -86,10 +86,13 @@ describe("buttons in the rows show what they do", () => {
     expect(line).toContain('blocked: { fontWeight: "600" },');
   });
 
-  test("a hand-off still out has Ver on its line under the reply, opening the two agents' talk as the working line's", () => {
+  test("a hand-off still out or failed has Ver on its line under the reply, opening the two agents' talk", () => {
     const line = src("features/chat/WorkLine.tsx");
     const handed = between(line, "export function HandedWorkLines(", "export function IssueWorkLine(");
-    expect(handed).toContain("talk && !workIsOver(w) ? () => router.push(consultationHref(talk, message.channelId))");
+    expect(handed).toContain('const out = !workIsOver(w) || w.status === "failed";');
+    expect(handed).toContain("talk && out ? () => router.push(consultationHref(talk, message.channelId))");
+    // Two or more that failed for one reason are one card (`handedRows`), its tap lists them.
+    expect(handed).toContain("handedRows(t, works)");
     expect(line).toContain('if (onSee) all.push({ key: "see", rank: 1, label: t("run.strip.see"), onPress: onSee });');
   });
 

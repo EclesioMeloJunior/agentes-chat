@@ -87,7 +87,7 @@ async function collect(source: SourceId, args: MigrateArgs, io: Io): Promise<Col
     case "openclaw":
       return collectOpenClaw({ dir: folderOf("openclaw", io, args.data), home: io.home, noFiles: args.noFiles });
     case "openmausbot":
-      return collectOpenMausBot();
+      return collectOpenMausBot({ dataDir: io.env.OMB_DATA_DIR || path.join(io.home, ".openmausbot") });
     case "paperclip":
       return collectPaperclip({ company: args.company });
   }

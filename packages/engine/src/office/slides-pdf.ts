@@ -16,7 +16,7 @@ import { catalogStaticFont } from "../fonts/library";
 import { brandFonts, embedFont, escapePdfString, HELVETICA, HELVETICA_BOLD } from "../pdf";
 import { parseTrueType, type TrueTypeFont } from "../ttf";
 import { type ChartMark, chartMarks } from "./chart-draw";
-import { type PdfImage, pdfImage } from "./pdf-images";
+import { type PdfImage, pdfPicture } from "./pdf-images";
 import type { DeckMediaReader } from "./pptx-write";
 
 /**
@@ -272,7 +272,7 @@ class PdfDoc {
   async picture(asset: string, read: DeckMediaReader): Promise<{ ref: string; image: PdfImage } | null> {
     if (this.images.has(asset)) return this.images.get(asset) ?? null;
     const got = await read(asset).catch(() => null);
-    const image = got ? pdfImage(got.bytes) : null;
+    const image = got ? await pdfPicture(got.bytes) : null;
     let out: { ref: string; image: PdfImage } | null = null;
     if (image) {
       const mask = image.mask

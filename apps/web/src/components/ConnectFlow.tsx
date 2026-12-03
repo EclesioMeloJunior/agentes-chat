@@ -50,6 +50,7 @@ import {
   instructionsSave,
   instructionsView,
   isHttpsUrl,
+  isServerUrl,
   sameServer,
 } from "@agenteschat/client/lib/custom-tools";
 import { errorText } from "@agenteschat/client/lib/errors";
@@ -362,7 +363,7 @@ function ConnectStep({
   const viaApp = appOffered && how === "app";
   // Offered before an address is typed, so an admin sees the way exists. Read once its form opens with an https
   // address: asking takes a request to the server, about that address.
-  const ownReady = !askUrl || isHttpsUrl(url);
+  const ownReady = !askUrl || isServerUrl(url);
   const own = useOwnOAuthClient(org.id, serverUrl, ownOffered && ownOpen && ownReady);
   // Its form open, the dialog's main button saves the app and goes on to the sign-in.
   const ownForm = ownOffered && ownOpen && own.current.isSuccess;
@@ -388,7 +389,7 @@ function ConnectStep({
     t("connectFlow.almost"),
   ]);
 
-  const urlError = touched && askUrl && !isHttpsUrl(url) ? t("connectors.serverUrlInvalid") : undefined;
+  const urlError = touched && askUrl && !isServerUrl(url) ? t("connectors.serverUrlInvalid") : undefined;
   const keyError = touched === "key" && apiKey.trim().length < 8 ? t("connectors.apiKeyInvalid") : undefined;
 
   const done = (next: ConnectedItem, outcome: ConnectOutcome) => {
@@ -429,7 +430,7 @@ function ConnectStep({
   const access = useGithubAccess(org.id, githubOrgs);
   const startOAuth = () => {
     setTouched("oauth");
-    if (askUrl && !isHttpsUrl(url)) return;
+    if (askUrl && !isServerUrl(url)) return;
     if (githubOrgs && access.data?.orgs) keepGithubOrgs(access.data.orgs);
     if (byAddress) {
       setRefused(null);
@@ -449,7 +450,7 @@ function ConnectStep({
       : undefined;
   const submitKey = () => {
     setTouched("key");
-    if ((askUrl && !isHttpsUrl(url)) || apiKey.trim().length < 8 || addressError) return;
+    if ((askUrl && !isServerUrl(url)) || apiKey.trim().length < 8 || addressError) return;
     if (byAddress) {
       setRefused(null);
       connect.mutate(
@@ -558,9 +559,7 @@ function ConnectStep({
               {/* X wants the account owner's express consent before agents post for them: connecting after this is it. */}
               {def.id === "x" && <span className="cflow__said">{t("connectFlow.x.consent")}</span>}
             </p>
-          ) : viaComposio ? (
-            <p className="muted cflow__text">{t("connectors.composio.via")}</p>
-          ) : fixed ? (
+          ) : viaComposio ? null : fixed ? (
             <p className="muted cflow__text">{fixed}</p>
           ) : (
             <p className="muted cflow__text">{t("connectFlow.customText")}</p>

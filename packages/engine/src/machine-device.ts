@@ -1,6 +1,6 @@
 import { randomBytes, randomInt } from "node:crypto";
 import { type MachineOs, MIN_RUNNER_PROTOCOL, type PubSub } from "@agenteschat/adapters";
-import { and, count, type Database, type Executor, eq, gt, inArray, isNull, schema } from "@agenteschat/db";
+import { and, count, type Database, type Executor, eq, gt, gte, inArray, isNull, ne, schema } from "@agenteschat/db";
 import { recordAudit } from "./audit";
 import { caches } from "./cache";
 import type { DeviceAudience } from "./devices";
@@ -15,6 +15,7 @@ import {
   type MachineView,
   machineView,
   publishMachineAgentsChanged,
+  publishMachineUpdated,
   sha256Hex,
 } from "./machines";
 import { notifyMachineConnected } from "./notification-producers";
@@ -49,6 +50,12 @@ const { agents, machineDeviceCodes, machines, organizations, users } = schema;
  * same row comes back: same name and permissions, a fresh token, and the
  * agents that used it before its removal get it back. Anything else (other
  * organization, no permission, unknown id) is an ordinary new computer.
+ *
+ * Moving (ADR 0025, amendment of 2026-11-12: a runner home holds one connection): a computer still connected to one
+ * workspace that is confirmed in another leaves the first once it takes its new token. Its old row is marked
+ * (`movedToMachineId`), so that workspace says it is connected to another one, and the computer comes back there as
+ * that row: holding the new machine's token proves it is the computer that left. The mark goes once it takes its token
+ * here.
  */
 export type DeviceCodeRow = typeof machineDeviceCodes.$inferSelect;
 
@@ -267,11 +274,36 @@ export async function pollDeviceToken(deps: DeviceDeps, deviceCode: string): Pro
     if (!claimed?.machineId || !claimed.orgId) return null;
     const [machine] = await tx
       .update(machines)
-      .set({ tokenHash: sha256Hex(token), updatedAt: now })
+      .set({ tokenHash: sha256Hex(token), movedToMachineId: null, updatedAt: now })
       .where(and(eq(machines.id, claimed.machineId), eq(machines.orgId, claimed.orgId), isNull(machines.deletedAt)))
       .returning();
     // Removed on the site before the computer collected it.
     if (!machine) return null;
+    // The computer left the workspace it was connected to: that one says so (see "Moving" above).
+    let left: { id: string; orgId: string } | undefined;
+    if (claimed.previousMachineId && claimed.previousMachineId !== machine.id) {
+      // Rows it left before follow it (moves in a chain), so each workspace can still bring it back; one in the
+      // workspace it joins now is not elsewhere any more.
+      await tx
+        .update(machines)
+        .set({ movedToMachineId: machine.id })
+        .where(and(eq(machines.movedToMachineId, claimed.previousMachineId), ne(machines.orgId, machine.orgId)));
+      await tx
+        .update(machines)
+        .set({ movedToMachineId: null })
+        .where(and(eq(machines.movedToMachineId, claimed.previousMachineId), eq(machines.orgId, machine.orgId)));
+      [left] = await tx
+        .update(machines)
+        .set({ movedToMachineId: machine.id, updatedAt: now })
+        .where(
+          and(
+            eq(machines.id, claimed.previousMachineId),
+            ne(machines.orgId, machine.orgId),
+            isNull(machines.deletedAt),
+          ),
+        )
+        .returning({ id: machines.id, orgId: machines.orgId });
+    }
     const [org] = await tx
       .select({ id: organizations.id, name: organizations.name })
       .from(organizations)
@@ -279,9 +311,10 @@ export async function pollDeviceToken(deps: DeviceDeps, deviceCode: string): Pro
     const [owner] = machine.pairedByUserId
       ? await tx.select({ name: users.name }).from(users).where(eq(users.id, machine.pairedByUserId))
       : [];
-    return { machine, org: org ?? { id: machine.orgId, name: "" }, owner: owner?.name ?? null };
+    return { machine, org: org ?? { id: machine.orgId, name: "" }, owner: owner?.name ?? null, left };
   });
   if (!issued) return { ok: false, error: "expired_token" };
+  if (issued.left) await publishMachineUpdated(deps.pubsub, issued.left.orgId, issued.left.id, { movedAway: true });
   await recordAudit(deps.db, {
     orgId: issued.machine.orgId,
     // Nobody confirmed a code the operator's provisioner issued (ADR 0056 §10).
@@ -313,6 +346,8 @@ async function dropUncollected(deps: DeviceDeps, row: DeviceCodeRow, now: Date) 
         eq(machines.orgId, row.orgId),
         isNull(machines.tokenHash),
         isNull(machines.deletedAt),
+        // Made on this code's confirm: one that came back (a moved computer's old row) predates the code.
+        gte(machines.createdAt, row.createdAt),
       ),
     )
     .returning({ id: machines.id });
@@ -353,12 +388,46 @@ const notFound = () =>
 export async function getDeviceCode(deps: DeviceDeps, userCode: string, actorId?: string) {
   const row = await pendingCode(deps.db, userCode, nowOf(deps));
   if (!row) throw notFound();
-  const view = { ...deviceCodeView(row), name: await suggestedName(deps.db, row, actorId) };
-  if (!actorId || !row.previousMachineId) return view;
-  const target = await reconnectTarget(deps.db, actorId, row.previousMachineId);
+  const base = { ...deviceCodeView(row), name: await suggestedName(deps.db, row, actorId) };
+  if (!actorId || !row.previousMachineId) return base;
+  const [current] = await deps.db
+    .select({ orgId: machines.orgId, deletedAt: machines.deletedAt })
+    .from(machines)
+    .where(eq(machines.id, row.previousMachineId));
+  // Still connected to a workspace: confirming it in another takes it from there. Which one is said only to a member.
+  const view: DeviceCodeView =
+    current && !current.deletedAt
+      ? {
+          ...base,
+          connected: { orgId: (await getMembership(deps.db, actorId, current.orgId)) ? current.orgId : null },
+        }
+      : base;
+  // Coming back where it left (a row marked moved to it, one this person may manage) wins over staying where it is now.
+  let target: Awaited<ReturnType<typeof reconnectTarget>> = null;
+  for (const id of await movedBackRows(deps.db, row.previousMachineId)) {
+    target = await reconnectTarget(deps.db, actorId, id);
+    if (target) break;
+  }
+  target ??= await reconnectTarget(deps.db, actorId, row.previousMachineId);
   if (!target) return view;
   const { machine, orgName } = target;
   return { ...view, reconnect: { machineId: machine.id, name: machine.name, orgId: machine.orgId, orgName } };
+}
+
+/** The rows a computer left for `machineId` (`movedToMachineId`), in `orgId` when given. */
+async function movedBackRows(db: Database, machineId: string, orgId?: string): Promise<string[]> {
+  const rows = await db
+    .select({ id: machines.id })
+    .from(machines)
+    .where(
+      and(
+        eq(machines.movedToMachineId, machineId),
+        isNull(machines.deletedAt),
+        ...(orgId ? [eq(machines.orgId, orgId)] : []),
+      ),
+    )
+    .orderBy(machines.updatedAt);
+  return rows.map((r) => r.id);
 }
 
 /**
@@ -421,6 +490,11 @@ export interface DeviceCodeView {
   expiresAt: string;
   /** The code reconnects this machine (shown only to people who may manage it). */
   reconnect?: { machineId: string; name: string; orgId: string; orgName: string };
+  /**
+   * The computer is connected to a workspace now: confirming it in another takes it from there. `orgId` only when the
+   * person is a member of that one, else null (one they can't pick here).
+   */
+  connected?: { orgId: string | null };
 }
 
 /**
@@ -467,8 +541,9 @@ export async function confirmPendingCode(
 ): Promise<MachineView> {
   await requirePairing(deps.db, actorId, orgId);
   const now = nowOf(deps);
+  const [back] = pending.previousMachineId ? await movedBackRows(deps.db, pending.previousMachineId, orgId) : [];
   const previous = pending.previousMachineId
-    ? ((await reconnectTarget(deps.db, actorId, pending.previousMachineId, orgId))?.machine ?? null)
+    ? ((await reconnectTarget(deps.db, actorId, back ?? pending.previousMachineId, orgId))?.machine ?? null)
     : null;
   const machine = await deps.db.transaction(async (tx) => {
     const [claimed] = await tx

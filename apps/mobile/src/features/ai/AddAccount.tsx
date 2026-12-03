@@ -1,13 +1,14 @@
 import type { AccountLoginStart, MachineAccount, MachineAccountKind } from "@agenteschat/client";
 import { keys, useAccountLogin, useAiAccounts, useApi, useMachines } from "@agenteschat/client";
 import { accountInLine, reusableAccount, signInOf } from "@agenteschat/client/lib/ai-accounts";
-import { knownErrorText } from "@agenteschat/client/lib/errors";
+import { errorText, knownErrorText } from "@agenteschat/client/lib/errors";
 import {
   beginLogin,
   freeDuplicate,
   geminiNotShared,
   isSignInCode,
   isUrlWithoutCode,
+  keptSignIn,
   loginFailureLine,
   loginRead,
   loginReadPasses,
@@ -270,6 +271,24 @@ function AddAccountFlow({
   }, [busy, busyText]);
   // For the agent in view: the account that came back, one the person already connected there and free.
   const reuse = plan || !onUse ? null : freeDuplicate(result);
+  // Signing in again: the account that came back, kept for this account's agents (`keptSignIn`).
+  const keepAs = keptSignIn(again, result);
+  const [keeping, setKeeping] = useState(false);
+  const [keepFailed, setKeepFailed] = useState<string | null>(null);
+  const keep = async (email: string) => {
+    if (!again) return;
+    setKeeping(true);
+    setKeepFailed(null);
+    try {
+      const account = await api.machines.keepSignedInAccount(orgId, machineId, again, email);
+      for (const key of [keys.aiAccounts(orgId), keys.agents(orgId)]) void qc.invalidateQueries({ queryKey: key });
+      onAdded(account);
+    } catch (e) {
+      setKeepFailed(errorText(t, e));
+    } finally {
+      setKeeping(false);
+    }
+  };
 
   /** The code (Claude) or the plan's key, sealed here to the computer's key for this sign-in. */
   const send = async (value = code) => {
@@ -374,24 +393,28 @@ function AddAccountFlow({
   const byCode = !otherEmail && !noAnswer && result?.state !== "expired" && !result?.duplicate;
   // Trying again would end the same way: no Tentar de novo, the words say what to use instead.
   const notShared = geminiNotShared(kind, result);
-  const why = otherEmail
-    ? t(`connectAi.otherAccount.${kind}`, { email: otherEmail, account: hint })
-    : noAnswer
-      ? (startFailed ?? t("agentPage.work.brain.add.startFailed", { computer }))
-      : result?.state === "expired"
-        ? t("agentPage.work.brain.add.expired")
-        : result?.duplicate
-          ? plan
-            ? t("aiAccounts.add.duplicateKey", { account: result.duplicate.label })
-            : t(`agentPage.work.brain.add.duplicate.${kind}`, {
-                account: result.duplicate.account ? accountInLine(t, result.duplicate.account) : result.duplicate.label,
-              })
-          : notShared
-            ? t("agentPage.work.brain.add.geminiNotShared", { computer })
-            : t(failure.key ?? "agentPage.work.brain.add.failed", {
-                brand: plan?.label ?? t(`aiAccounts.connect.${kind}`),
-                computer,
-              });
+  const why = keepFailed
+    ? keepFailed
+    : otherEmail
+      ? t(`connectAi.otherAccount.${kind}`, { email: otherEmail, account: hint })
+      : noAnswer
+        ? (startFailed ?? t("agentPage.work.brain.add.startFailed", { computer }))
+        : result?.state === "expired"
+          ? t("agentPage.work.brain.add.expired")
+          : result?.duplicate
+            ? plan
+              ? t("aiAccounts.add.duplicateKey", { account: result.duplicate.label })
+              : t(`agentPage.work.brain.add.duplicate.${kind}`, {
+                  account: result.duplicate.account
+                    ? accountInLine(t, result.duplicate.account)
+                    : result.duplicate.label,
+                })
+            : notShared
+              ? t("agentPage.work.brain.add.geminiNotShared", { computer })
+              : t(failure.key ?? "agentPage.work.brain.add.failed", {
+                  brand: plan?.label ?? t(`aiAccounts.connect.${kind}`),
+                  computer,
+                });
   // What the provider's own program said, under the line about it.
   const said = byCode && !notShared && failure.detail ? result?.message?.trim() || null : null;
 
@@ -681,6 +704,7 @@ function AddAccountFlow({
               variant="secondary"
               icon="undo"
               label={t("common.retry")}
+              disabled={keeping}
               onPress={() => {
                 // A new login that came back as another account goes; one signed in again stays the person's account.
                 if (other && !again) void api.machines.removeAccount(orgId, machineId, other.id).catch(() => undefined);
@@ -701,6 +725,15 @@ function AddAccountFlow({
               variant="secondary"
               label={t("connectAi.useAnyway", { email: reuse.email ?? reuse.label })}
               onPress={() => onUse(reuse)}
+            />
+          ) : keepAs ? (
+            <Button
+              size="sm"
+              variant="secondary"
+              label={t("connectAi.useAnyway", { email: keepAs })}
+              loading={keeping}
+              disabled={keeping}
+              onPress={() => void keep(keepAs)}
             />
           ) : null}
         </View>

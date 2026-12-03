@@ -16,14 +16,13 @@ test("the phone hears the team and the channels change, whatever screen is open"
   for (const key of lists) expect(qc.getQueryState(key)?.isInvalidated).toBe(true);
 });
 
-test("a reconnect reads everything again, as does the socket started again when the app comes back", () => {
+test("a reconnect marks everything and reads what shows, as does the socket started again when the app comes back", () => {
   expect(src("providers/realtime.tsx").replace(/\s+/g, " ")).toContain(
     "c.onCatchUp((full) => void catchUpQueries(queryClient, full))",
   );
+  // The workspace's catch-up (`catchUpWorkspace`, packages/client): its tests are the client's (`boot.test.ts`).
   const query = src("providers/query.ts").replace(/\s+/g, " ");
-  expect(query).toContain(
-    'full ? queryClient.invalidateQueries(undefined, options) : queryClient.refetchQueries({ type: "active" }, options)',
-  );
+  expect(query).toContain("return catchUpWorkspace(queryClient, full);");
 });
 
 test("the channel's members screen and the mention picker read the shared roster", () => {

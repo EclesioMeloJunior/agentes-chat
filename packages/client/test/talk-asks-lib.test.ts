@@ -1,0 +1,75 @@
+import { describe, expect, test } from "bun:test";
+import type { TalkAsk } from "../src/api/types";
+import { lockedMentions, talkLinesOf } from "../src/lib/talk-asks";
+
+const me = "u-ana";
+const agents = new Map([
+  ["a-atlas", { id: "a-atlas", canTalk: false }],
+  ["a-nina", { id: "a-nina", canTalk: true }],
+]);
+const mine = { id: "m1", author: { type: "person" as const, id: me }, mentionedAgentIds: ["a-atlas", "a-nina"] };
+
+const ask = (over: Partial<TalkAsk>): TalkAsk => ({
+  id: "k1",
+  agentId: "a-atlas",
+  channelId: "c1",
+  messageId: "m1",
+  requesterUserId: me,
+  status: "pending",
+  decidedByUserId: null,
+  sentTo: ["u-bruno"],
+  canDecide: false,
+  createdAt: "2026-01-01T00:00:00.000Z",
+  ...over,
+});
+
+describe("talkLinesOf", () => {
+  test("my message naming an agent that doesn't answer me: why, and the way to ask", () => {
+    expect(talkLinesOf(mine, me, agents, [], true)).toEqual([{ kind: "locked", agentId: "a-atlas" }]);
+    const receipts = { seenBy: [], pickedBy: [], handled: [] };
+    expect(talkLinesOf({ ...mine, receipts: { ...receipts, blocked: ["a-atlas"] } }, me, agents, [], true)).toEqual([
+      { kind: "locked", agentId: "a-atlas" },
+    ]);
+    // An old message it answered before it stopped answering me: nothing to ask there.
+    expect(talkLinesOf({ ...mine, receipts: { ...receipts, blocked: [] } }, me, agents, [], true)).toEqual([]);
+  });
+
+  test("asked: sent, then refused; let through: nothing", () => {
+    const sent = ask({});
+    expect(talkLinesOf(mine, me, agents, [sent], true)).toEqual([{ kind: "sent", agentId: "a-atlas", ask: sent }]);
+    const denied = ask({ status: "denied" });
+    expect(talkLinesOf(mine, me, agents, [denied], true)).toEqual([
+      { kind: "denied", agentId: "a-atlas", ask: denied },
+    ]);
+    expect(talkLinesOf(mine, me, agents, [ask({ status: "once" })], true)).toEqual([]);
+    expect(talkLinesOf(mine, me, agents, [ask({ status: "always" })], true)).toEqual([]);
+  });
+
+  test("without talking to agents at all, no ask is offered", () => {
+    expect(talkLinesOf(mine, me, agents, [], false)).toEqual([]);
+  });
+
+  test("someone else's message: only who decides sees the waiting ask", () => {
+    const theirs = { ...mine, author: { type: "person" as const, id: "u-other" } };
+    const waiting = ask({ requesterUserId: "u-other", canDecide: true, sentTo: [] });
+    expect(talkLinesOf(theirs, me, agents, [], true)).toEqual([]);
+    expect(talkLinesOf(theirs, me, agents, [waiting], true)).toEqual([
+      { kind: "decide", agentId: "a-atlas", ask: waiting },
+    ]);
+    expect(talkLinesOf(theirs, me, agents, [{ ...waiting, status: "once" }], true)).toEqual([]);
+  });
+
+  test("a message still sending shows nothing", () => {
+    expect(talkLinesOf({ ...mine, local: "pending" }, me, agents, [], true)).toEqual([]);
+  });
+});
+
+describe("lockedMentions", () => {
+  const atlas = { handle: "atlas", canTalk: false };
+  const list = [atlas, { handle: "nina", canTalk: true }];
+  test("the draft's mentions of agents that don't answer me, ignoring case", () => {
+    expect(lockedMentions("@Atlas e @nina, revisam o texto?", list)).toEqual([atlas]);
+    expect(lockedMentions("@nina oi", list)).toEqual([]);
+    expect(lockedMentions("sem menção", list)).toEqual([]);
+  });
+});

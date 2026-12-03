@@ -1,5 +1,6 @@
 import { durations, motion as motionCurves, radius as radii, type ShadowLayer } from "@agenteschat/tokens";
 import { isAccentHex } from "@agenteschat/tokens/accent";
+import * as SystemUI from "expo-system-ui";
 import {
   createContext,
   type ReactNode,
@@ -10,9 +11,9 @@ import {
   useMemo,
   useState,
 } from "react";
-import { AccessibilityInfo, Platform, useColorScheme } from "react-native";
+import { AccessibilityInfo, Appearance, Platform, useColorScheme } from "react-native";
 import { Easing } from "react-native-reanimated";
-import { readValue, STORED, writeValue } from "@/lib/storage";
+import { readValueSync, STORED, writeValue } from "@/lib/storage";
 import { type AppColors, appColors, appShadows, paintSky, type Scheme, skyAccent, withAccent } from "./palette";
 
 /**
@@ -30,14 +31,20 @@ export const boxShadow = (layers: readonly ShadowLayer[]) =>
   layers.map((l) => `${l.inset ? "inset " : ""}${l.x}px ${l.y}px ${l.blur}px ${l.spread}px ${l.color}`).join(", ");
 
 /**
- * Brand font families as loaded by `useAppFonts` (static files: React Native has no variable axes).
- * Body and UI text use the system font (SF Pro / Roboto) through `Text` and `systemText`, with `weights`.
+ * Brand font families (static files: React Native has no variable axes), built into the app (expo-font's config
+ * plugin), so a title never waits for a font to load. Each platform names a built-in font its own way: iOS by the
+ * font's PostScript name (its `name` table), Android by the file's name without its extension. Elsewhere (the web, the
+ * tests) a plain family name. Body and UI text use the system font (SF Pro / Roboto) through `Text`
+ * and `systemText`, with `weights`.
  */
 export const fonts = {
-  /** Funnel Display Light: large titles. */
+  /** Funnel Display Light: large titles (`FunnelDisplay-Light.ttf`, PostScript name "FunnelDisplay-Light"). */
   display: "FunnelDisplay-Light",
-  /** Doto, ROND 100 instance (weight 600): only a rare large hero number (`Count hero`). */
-  dot: "Doto",
+  /**
+   * Doto, ROND 100 instance (weight 600): only a rare large hero number (`Count hero`). The file is
+   * `Doto-Rond100-SemiBold.ttf`; its PostScript name is "DotoRounded-SemiBold".
+   */
+  dot: Platform.select({ ios: "DotoRounded-SemiBold", android: "Doto-Rond100-SemiBold", default: "Doto" }),
   /** Code only. */
   mono: Platform.select({ ios: "Menlo", default: "monospace" }),
 } as const;
@@ -103,32 +110,43 @@ export function makeTheme(scheme: Scheme, reducedMotion = false): Omit<Theme, "p
 
 const ThemeContext = createContext<Theme | null>(null);
 
-/** System light/dark, or the person's choice (kept in SecureStore), and the reduced-motion setting. */
+/** The person's choice as kept on this phone ("system" when none). */
+function storedPreference(): ThemePreference {
+  const saved = readValueSync(STORED.theme);
+  return saved === "light" || saved === "dark" ? saved : "system";
+}
+
+/**
+ * System light/dark, or the person's choice (kept on this phone, read synchronously: the first frame is already in
+ * it), and the reduced-motion setting.
+ */
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const system = useColorScheme();
-  const [preference, setPref] = useState<ThemePreference>("system");
+  const [preference, setPref] = useState<ThemePreference>(storedPreference);
   const reducedMotion = useReducedMotionSetting();
-
-  useEffect(() => {
-    let alive = true;
-    readValue(STORED.theme).then((v) => {
-      if (alive && (v === "light" || v === "dark" || v === "system")) setPref(v);
-    });
-    return () => {
-      alive = false;
-    };
-  }, []);
 
   const setPreference = useCallback((next: ThemePreference) => {
     setPref(next);
     void writeValue(STORED.theme, next);
   }, []);
 
+  // The person's choice is the system's for the app too: the keyboard, the menus, the sheets and the bars' glass follow
+  // it (iOS sets the windows' interface style, Android the app's night mode), not only our colors; `useColorScheme`
+  // then reads it back, and "system" lets go of it.
+  useEffect(() => {
+    Appearance.setColorScheme(preference === "system" ? "unspecified" : preference);
+  }, [preference]);
+
   const scheme: Scheme = preference === "system" ? (system === "dark" ? "dark" : "light") : preference;
   const value = useMemo<Theme>(
     () => ({ ...makeTheme(scheme, reducedMotion), preference, setPreference }),
     [scheme, reducedMotion, preference, setPreference],
   );
+  // Android's window under the screens (seen while one slides in or the keyboard resizes them): the page's color.
+  const bg = value.colors.bg;
+  useEffect(() => {
+    if (Platform.OS === "android") SystemUI.setBackgroundColorAsync(bg).catch(() => {});
+  }, [bg]);
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }
 

@@ -1,10 +1,12 @@
-import type { Memory, Proposal } from "@agenteschat/client";
+import type { Memory, NotebookPage, Proposal } from "@agenteschat/client";
 import {
   useForgetRightHandLearned,
   useLearnedSkills,
   useMemory,
   useMemoryAction,
+  useNotebook,
   useProposals,
+  useSaveNotebook,
   useSetTeamWeekPrefs,
   useSettings,
   useTeamWeekPrefs,
@@ -13,6 +15,7 @@ import {
 import { errorText } from "@agenteschat/client/lib/errors";
 import { FIELD_LIMITS } from "@agenteschat/client/lib/field-limits";
 import { formatShortDate } from "@agenteschat/client/lib/format";
+import { notebookPages } from "@agenteschat/client/lib/notebook";
 import { can } from "@agenteschat/client/lib/permissions";
 import { memoryLine, pendingOnAgent, proposalTitle, proposalWhy } from "@agenteschat/client/lib/proposals";
 import { isRightHand, memoryAudienceGroups } from "@agenteschat/client/lib/right-hand";
@@ -49,7 +52,7 @@ import { useOrg } from "@/components/org-context";
 import { useTextLimit } from "@/hooks/useTextLimit";
 import { useLandOn } from "@/lib/land-on";
 import { lookOf } from "@/lib/look";
-import { inlineWords } from "@/lib/markdown";
+import { inlineWords, Markdown } from "@/lib/markdown";
 import { useToast } from "@/lib/toast";
 import {
   filterMemories,
@@ -225,6 +228,140 @@ function LearnedRow({ m }: { m: Memory }) {
         )}
       </span>
     </li>
+  );
+}
+
+/**
+ * One page of the notebook: its text as the agent reads it, who wrote the version shown and when, and Editar in place.
+ * A version the agent wrote after reading outside content says so: the agent reads it as data.
+ */
+function NotebookPageView({
+  which,
+  page,
+  heading,
+}: {
+  which: "shared" | "mine";
+  page: NotebookPage;
+  heading?: string;
+}) {
+  const { t, i18n } = useTranslation();
+  const { org } = useOrg();
+  const { agent, g } = useAgentEdit();
+  const toast = useToast();
+  const save = useSaveNotebook(org.id, agent.id);
+  const [draft, setDraft] = useState<string | null>(null);
+  const limit = useTextLimit(FIELD_LIMITS.notebook);
+  const tooLong = draft !== null && overLimit(draft, limit);
+  const date = page.updatedAt ? formatShortDate(i18n.language, page.updatedAt) : "";
+  return (
+    <div className="agp-stack">
+      {heading && <GroupHeading level={3} title={heading} />}
+      {draft !== null ? (
+        <Locked when={save.isPending}>
+          <Textarea
+            className="newag__textarea"
+            rows={10}
+            limit={limit}
+            autoFocus
+            aria-label={heading ?? t("agentPage.memory.notebook.title")}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+          />
+        </Locked>
+      ) : page.content ? (
+        <Markdown source={page.content} variant="message" className="agp-prose" />
+      ) : (
+        <p className="muted">{t("agentPage.memory.notebook.empty")}</p>
+      )}
+      <span className="agp-mem__meta">
+        {page.fromOutside && draft === null && (
+          <State icon="alert" waiting>
+            {t("agentPage.memory.notebook.fromOutside")}
+          </State>
+        )}
+        {page.by && draft === null && (
+          <span>
+            {page.by.kind === "person"
+              ? t("agentPage.memory.notebook.byPerson", { name: page.by.name, date })
+              : t("agentPage.memory.notebook.byAgent", { ...g, date })}
+          </span>
+        )}
+      </span>
+      <span className="agp-row">
+        {draft === null ? (
+          <Button variant="link" onClick={() => setDraft(page.content)}>
+            {t("agentPage.memory.edit")}
+          </Button>
+        ) : (
+          <>
+            <Button
+              size="sm"
+              variant="primary"
+              disabled={tooLong || draft.trim() === page.content.trim()}
+              loading={save.isPending}
+              onClick={() =>
+                save.mutate(
+                  { page: which, content: draft },
+                  {
+                    onSuccess: () => {
+                      setDraft(null);
+                      toast.show(t("agentPage.memory.notebook.saved"));
+                    },
+                    onError: (e) => toast.show(errorText(t, e), "error"),
+                  },
+                )
+              }
+            >
+              {t("agentPage.memory.save")}
+            </Button>
+            <Button size="sm" variant="ghost" disabled={save.isPending} onClick={() => setDraft(null)}>
+              {t("agentPage.memory.cancel")}
+            </Button>
+          </>
+        )}
+      </span>
+    </div>
+  );
+}
+
+/**
+ * Caderno (ADR 0167, addendum of 2026-12-02): the page every conversation of the agent reads, for who edits it, and
+ * what it noted in the viewer's own DM, which only they see. Nothing to show: no card.
+ */
+function NotebookCard() {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  const { agent, g } = useAgentEdit();
+  const notebook = useNotebook(org.id, agent.id);
+  const title = t("agentPage.memory.notebook.title");
+  if (notebook.isError && !notebook.data)
+    return (
+      <Card as="section" className="agp-card" aria-labelledby="mem-notebook">
+        <CardHead id="mem-notebook" icon="note" title={title} />
+        <ErrorState error={notebook.error} onRetry={() => void notebook.refetch()} />
+      </Card>
+    );
+  const pages = notebookPages(notebook.data);
+  if (pages.length === 0) return null;
+  return (
+    <Card as="section" className="agp-card" aria-labelledby="mem-notebook">
+      <CardHead
+        id="mem-notebook"
+        icon="note"
+        title={title}
+        hint={{ name: t("common.about", { label: title }), text: t("agentPage.memory.notebook.hint", g) }}
+      />
+      <div className="ac-groups">
+        {pages.map(({ which, page }) => (
+          <NotebookPageView
+            key={which}
+            which={which}
+            page={page}
+            heading={which === "mine" ? t("agentPage.memory.notebook.fromYourDm") : undefined}
+          />
+        ))}
+      </div>
+    </Card>
   );
 }
 
@@ -545,6 +682,7 @@ export function MemoryTab({ item }: { item?: string }) {
           {pending.map((p) => (
             <ProposalCard key={p.id} proposal={p} />
           ))}
+          <NotebookCard />
           {isRightHand(agent) && <RightHandLearningCard />}
           {rules.length > 0 && <RulesCard rules={rules} />}
           <Card as="section" className="agp-card" aria-labelledby="mem-known">

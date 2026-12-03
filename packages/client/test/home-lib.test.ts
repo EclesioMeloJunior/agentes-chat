@@ -144,5 +144,9 @@ describe("what a person may do of a new workspace's setup", () => {
     expect(stepPermissions({ permissions: ["manage_credentials"] }, "u-ana", agents).connectAi).toBe(true);
     // Before the person loads, an agent with no owner isn't theirs.
     expect(stepPermissions({ permissions: ["read"] }, null, agents).connectAi).toBe(false);
+    // A role that answers for an agent: whoever holds it, as the server says (`owns`).
+    expect(stepPermissions({ permissions: ["read"] }, "u-ana", [{ ownerRoleId: "r-ops", owns: true }]).connectAi).toBe(
+      true,
+    );
   });
 });

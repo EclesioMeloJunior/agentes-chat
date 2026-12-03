@@ -19,6 +19,12 @@ export interface FrameClock {
    * the clock stops until each hold is released. Returns the release (calling it twice releases once).
    */
   hold(): () => void;
+  /**
+   * Tells `listener` whether living things hold still (a hold, or the app paused), at once and each time that changes,
+   * whether anyone listens to the frames or not: what moves on another clock (the UI thread's) holds with this one.
+   * Returns the stop.
+   */
+  watchStill(listener: (still: boolean) => void): () => void;
   /** Seconds since the clock was made. */
   time(): number;
   readonly running: boolean;
@@ -32,16 +38,23 @@ const defaultTimers: ClockTimers = {
 
 export function createFrameClock(fps = 25, timers: ClockTimers = defaultTimers): FrameClock {
   const listeners = new Set<FrameListener>();
+  const stillListeners = new Set<(still: boolean) => void>();
   const t0 = timers.now();
   let paused = false;
   let holds = 0;
   let id: unknown = null;
+  let still = false;
   const time = () => (timers.now() - t0) / 1000;
   const tick = () => {
     const t = time();
     for (const l of [...listeners]) l(t);
   };
   const sync = () => {
+    const nowStill = paused || holds > 0;
+    if (nowStill !== still) {
+      still = nowStill;
+      for (const l of [...stillListeners]) l(still);
+    }
     const want = listeners.size > 0 && !paused && holds === 0;
     if (want && id === null) id = timers.setInterval(tick, Math.round(1000 / fps));
     else if (!want && id !== null) {
@@ -71,6 +84,13 @@ export function createFrameClock(fps = 25, timers: ClockTimers = defaultTimers):
         held = false;
         holds -= 1;
         sync();
+      };
+    },
+    watchStill(listener) {
+      stillListeners.add(listener);
+      listener(still);
+      return () => {
+        stillListeners.delete(listener);
       };
     },
     time,

@@ -3,7 +3,7 @@ import { resources } from "@agenteschat/i18n";
 import i18next, { type TFunction } from "i18next";
 import { withHandedWork } from "../src/api/queries";
 import type { Message, WorkView } from "../src/api/types";
-import { handedLine } from "../src/lib/long-work";
+import { handedLine, handedReportsShown, handedRows } from "../src/lib/long-work";
 
 const NOW = new Date("2026-11-15T21:20:00Z");
 const ago = (min: number) => new Date(NOW.getTime() - min * 60_000).toISOString();
@@ -98,5 +98,47 @@ describe("the cache puts the line under the run that handed it", () => {
   test("a run with no message here yet leaves the list as it is", () => {
     const list = [message("m-1", "run-walter")];
     expect(withHandedWork(list, work())).toBe(list);
+  });
+});
+
+describe("failed hand-offs, said once (handedRows, handedReportsShown)", () => {
+  const failed = (id: string, errorCode: string | null = "run.no_ai") =>
+    work({
+      id,
+      status: "failed",
+      state: null,
+      errorCode,
+      resultMessageId: `end-${id}`,
+      handedBy: { agentId: "lodi", consultationId: `c-${id}` },
+    });
+
+  test("two or more that failed for one reason are one line where the first was; the rest stay their own", () => {
+    const rows = handedRows(en, [
+      work({ id: "live" }),
+      failed("a"),
+      failed("b"),
+      failed("c", "run.stuck"),
+      failed("d"),
+    ]);
+    expect(rows.map((r) => (r.kind === "one" ? r.work.id : r.works.map((w) => w.id).join("+")))).toEqual([
+      "live",
+      "a+b+d",
+      "c",
+    ]);
+    expect(rows[1]).toMatchObject({ kind: "failed", text: "3 agents didn't finish: no AI available" });
+  });
+
+  test("one failed alone: its line says why", () => {
+    expect(handedLine(en, failed("a"), ctx)).toMatchObject({ state: "didn't finish", why: "no AI available" });
+  });
+
+  test("the helpers' own reports give way to the line, but never one with Continuar", () => {
+    const reply = { id: "reply", handedWorks: [failed("a"), failed("b")] };
+    const end = (id: string, errorCode = "run.no_ai") => ({
+      id,
+      meta: { bodyCode: "work_end_failed", workEnd: { status: "failed", errorCode } },
+    });
+    const shown = handedReportsShown([reply, end("end-a"), end("end-b", "run.provider_overloaded"), end("other")]);
+    expect([...shown]).toEqual(["end-a"]);
   });
 });

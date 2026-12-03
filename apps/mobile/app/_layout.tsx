@@ -1,8 +1,6 @@
 import { keys, type Me, meQuery, useApi, useAuthConfig } from "@agenteschat/client";
 import { ErrorBoundary } from "@agenteschat/client/lib/error-boundary";
 import { joinInstead } from "@agenteschat/client/lib/guards";
-import { serverHost } from "@agenteschat/client/lib/server";
-import { skyHourOf } from "@agenteschat/ui/sky/workspace";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   type Href,
@@ -18,7 +16,8 @@ import Animated from "react-native-reanimated";
 import { Entering } from "@/features/auth/Entering";
 import { forgetInvite, loadPendingInvite, waitingAsk } from "@/features/auth/invite";
 import { resumesAsk } from "@/features/auth/invite-steps";
-import { LaunchSplash, useLaunchSettle } from "@/features/launch/LaunchSplash";
+import { AfterLaunch } from "@/features/launch/after-launch";
+import { LaunchSplash } from "@/features/launch/LaunchSplash";
 import { markLaunched } from "@/features/launch/launched";
 import { isStill, stillHref } from "@/features/links/landing";
 import { takeLink } from "@/features/links/pending";
@@ -32,14 +31,20 @@ import {
 } from "@/features/onboarding/draft";
 import { ServerDownPanel, useServerDown } from "@/features/server/ServerDown";
 import { ScreenError } from "@/features/shared/ScreenError";
+import { startupRequestCount } from "@/lib/api";
 import { catchGlobalErrors, setErrorScope, startErrorReports } from "@/lib/error-reports";
 import { keepLastCrash } from "@/lib/last-crash";
 import { newWorkspaceDone, newWorkspaceMade, newWorkspaceShown, useNewWorkspaceAsk } from "@/lib/new-workspace";
 import { enteringShown, firstRunMounted, joinFirstOf, suspendedOf } from "@/lib/org-choice";
 import { followScreens } from "@/lib/orientation";
+import { countStartupFrom, markReady } from "@/lib/perf";
+// Measuring builds only: a launch argument opens a link inside the app (`perf-bench`), the threads' frames are watched
+// and a scripted walk can run (`perf-watch`). Inert in store builds.
+import "@/lib/perf-bench";
+import "@/lib/perf-watch";
 import { useServer } from "@/lib/server";
+import { snapshotStats } from "@/lib/snapshot";
 import { AppProviders } from "@/providers/AppProviders";
-import { useAppFonts } from "@/providers/fonts";
 import { useOrgGate } from "@/providers/org";
 import { useSession } from "@/providers/session";
 import { DeletingAccount } from "@/ui/auth/DeletingAccount";
@@ -54,6 +59,8 @@ void SplashScreen.preventAutoHideAsync().catch(() => {});
 followScreens();
 keepLastCrash();
 catchGlobalErrors();
+// The launch's report (`@/lib/perf`) reads how the saved home and the first seconds' requests went.
+countStartupFrom(() => ({ snapshot: snapshotStats(), requests: startupRequestCount() }));
 
 /**
  * Root: the providers, then the session gate. What breaks while drawing outside `(app)`'s own boundary (the sign-in
@@ -80,16 +87,16 @@ const gateMeOf = (me: Me | null) => ({
 
 /**
  * Signed out → `(auth)`; signed in → `(app)` (the screens, which wait for the organization themselves). The
- * splash (`LaunchSplash`) stays up until the fonts, the session and the organization are known, so nobody sees
- * a flash of the wrong side. Exactly one group is open at any moment: with both guarded (e.g. signed in while the
- * organization still loads), expo-router sends the guarded screen to the first open route, `+not-found`, and
- * the app would stay there once the organization arrived. While the session is still being read (the saved
- * one comes out of SecureStore a moment after launch) `(app)` is the open one, so the URL the app opened with
- * ("/", a push's conversation) is kept: closing it then sent "/" to `+not-found`, still on screen when the
- * session arrived ("Não achamos isso" on every launch). Each side sends a closed screen to the other's start.
+ * splash (`LaunchSplash`) stays up until the session and the organization are known (the brand fonts are in the
+ * app's build, ready before the first frame), so nobody sees a flash of the wrong side. Exactly one group is open at
+ * any moment: with both guarded (e.g. signed in while the organization still loads), expo-router sends the guarded
+ * screen to the first open route, `+not-found`, and the app would stay there once the organization arrived. While
+ * the session is still being read (the saved one comes out of SecureStore a moment after launch) `(app)` is the open
+ * one, so the URL the app opened with ("/", a push's conversation) is kept: closing it then sent "/" to `+not-found`,
+ * still on screen when the session arrived ("Não achamos isso" on every launch). Each side sends a closed screen to
+ * the other's start.
  */
 function Gate() {
-  const fontsReady = useAppFonts();
   const session = useSession();
   const org = useOrgGate();
   const { colors, scheme } = useTheme();
@@ -98,17 +105,14 @@ function Gate() {
   const inApp = signedIn || session.pending;
   // The server down or out of reach (a self-hosted one, often): the splash stays and says so, never the first run.
   const down = useServerDown(signedIn && !session.pending);
-  const ready = fontsReady && !session.pending && (!signedIn || !org.loading) && down === null;
+  const ready = !session.pending && (!signedIn || !org.loading) && down === null;
+  useEffect(() => {
+    if (ready) markReady();
+  }, [ready]);
   // The account was deleted and waits for its date: its own screen, over everything else. Only what the gate reads of
   // `me`, so a write to the rest (a workspace's look, a preference) doesn't draw the whole app again. A cleared cache
   // (signing in or out) reaches it with the session and the organization's gate, which draw it again.
   const me = useQuery({ ...meQuery(useApi()), select: gateMeOf });
-  // Where the phone's error reports go, once the server says (ADR 0104).
-  const authConfig = useAuthConfig();
-  const reportsTo = authConfig.isSuccess ? (authConfig.data.mobileErrorReports ?? null) : undefined;
-  useEffect(() => {
-    if (reportsTo !== undefined) void startErrorReports(reportsTo);
-  }, [reportsTo]);
   const userId = me.data?.userId;
   const orgId = org.state?.orgId;
   useEffect(() => setErrorScope({ orgId, userId }), [orgId, userId]);
@@ -240,7 +244,6 @@ function Gate() {
   );
   const suspendedShown = suspended !== null && !deletingAccount;
   const covered = suspendedShown || down !== null || !!accountDeletion;
-  const settleStyle = useLaunchSettle();
 
   // The navigator is always mounted (so links and pushes can navigate); the splash covers it until ready.
   return (
@@ -248,9 +251,8 @@ function Gate() {
     <NavigationThemeProvider value={navigationTheme}>
       <StatusBar style={scheme === "dark" ? "light" : "dark"} />
       {/* Under the suspended screen or the waiting splash the app stays mounted, out of screen readers' reach. */}
-      {/* It settles from a little larger as the launch splash's ring opens on it (`useLaunchSettle`). */}
       <Animated.View
-        style={[{ flex: 1 }, settleStyle]}
+        style={{ flex: 1 }}
         accessibilityElementsHidden={covered}
         importantForAccessibility={covered ? "no-hide-descendants" : "auto"}
       >
@@ -275,19 +277,33 @@ function Gate() {
       {entering ? <Entering org={org.state?.org?.name ?? null} /> : null}
       {org.state && suspended && suspendedShown ? <SuspendedWorkspace state={org.state} suspended={suspended} /> : null}
       {accountDeletion ? <DeletingAccount dueAt={accountDeletion.dueAt} /> : null}
+      <AfterLaunch>
+        <ErrorReports />
+      </AfterLaunch>
       {launching ? (
         <LaunchSplash
           ready={ready}
-          fontsReady={fontsReady}
           onShown={hideNative}
           onDone={launched}
           waiting={down ? <ServerDownPanel down={down} /> : null}
-          eyesClosed={down !== null && !down.checking}
-          dusk={down !== null && skyHourOf(serverHost(down.server)) === "dusk"}
         />
       ) : null}
     </NavigationThemeProvider>
   );
+}
+
+/**
+ * Where the phone's error reports go, once the server says (ADR 0104). Asked once the app is in view (a leaf mounted
+ * after the launch): the first screen's requests go first, and what breaks before waits for them (`reportError`
+ * queues it until `startErrorReports`).
+ */
+function ErrorReports() {
+  const authConfig = useAuthConfig();
+  const reportsTo = authConfig.isSuccess ? (authConfig.data.mobileErrorReports ?? null) : undefined;
+  useEffect(() => {
+    if (reportsTo !== undefined) void startErrorReports(reportsTo);
+  }, [reportsTo]);
+  return null;
 }
 
 /**

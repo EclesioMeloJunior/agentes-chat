@@ -7,6 +7,8 @@ import {
   type RateLimiter,
   retryInSeconds,
 } from "@agenteschat/adapters";
+import { systemOfUserAgent } from "@agenteschat/client/lib/machines";
+import { browserFamily } from "@agenteschat/client/lib/problem-report";
 import { jwtClaims, nameIsPassword } from "@agenteschat/client/lib/text";
 import type { Config } from "@agenteschat/config";
 import { and, type Database, eq, ne, schema } from "@agenteschat/db";
@@ -31,6 +33,7 @@ import {
   ForbiddenError,
   feedbackDestination,
   finishEmailChange,
+  generateConnectCode,
   holdsInvitation,
   hostLook,
   hostOrigin,
@@ -38,9 +41,11 @@ import {
   INVITATION_TOKEN_HEADER,
   isAgentesCloud,
   isFeedbackRelay,
+  normalizeUserCode,
   onUserCreated,
   pinnedOwner,
   queueEmail,
+  recordNewSignIn,
   recordSession,
   recordSignUp,
   requestLocale,
@@ -76,9 +81,10 @@ import { multiSession } from "better-auth/plugins/multi-session";
 import { z } from "zod";
 import { listOf } from "./app-links";
 import { desktopSignIn, FRESH_SIGN_IN_MS } from "./desktop-sign-in";
-import { requestLimitIp } from "./http/client-ip";
+import { requestIp, requestLimitIp } from "./http/client-ip";
 import { humanCheckRefusal } from "./http/human-check";
 import { humanPassesFor } from "./http/human-pass";
+import { atLoopbackBesidePublic } from "./http/native-hosts";
 import type { Logger } from "./logger";
 import { ownerSignIn } from "./owner-claim";
 import { phoneBrowserSignIn, phoneFlowStarted } from "./phone-browser-sign-in";
@@ -224,7 +230,7 @@ export function createAuth(deps: {
       // one before it stays signed in and the browser moves between them.
       multiSession({ maximumSessions: MAX_DEVICE_ACCOUNTS }),
       deviceAccounts,
-      phoneSignIn,
+      deviceSignIn({ db, config, log, rateLimiter, pubsub: deps.pubsub }),
       phoneBrowserSignIn(),
       desktopSignIn(),
       ownerSignIn({ db, config, log, mint: (adapter, userId) => mintSignIn(adapter, `${FOR_USER}${userId}`) }),
@@ -409,7 +415,7 @@ export function createAuth(deps: {
       // A sign-in that failed (a provider's refusal, an expired state) lands on our sign-in page, which says why:
       // never Better Auth's own page (it shows outside production, where native installs set NODE_ENV too late),
       // nor production's silent `/?error=`.
-      errorURL: signInPageUrl(config.PUBLIC_URL),
+      errorURL: signInPageUrl(),
       onError: (error) => {
         if (!isAPIError(error) || error.statusCode >= 500) log.error("auth request failed", { error });
       },
@@ -419,8 +425,13 @@ export function createAuth(deps: {
       // The database hook below also guards social sign-in.
       before: createAuthMiddleware(async (ctx) => {
         // A provider's return comes to `PUBLIC_URL`, never to a registered host, so a social sign-in there could only
-        // end on the main address (ADR 0194): refused as on a server without that provider.
-        if (SOCIAL_STARTS.has(ctx.path) && (await hostLook(db, ctx.headers?.get("host")))) {
+        // end on the main address (ADR 0194): refused as on a server without that provider. The same at a native
+        // server's loopback address while people use another (ADR 0265 §5): the window there signs in with the
+        // owner's key or a password.
+        if (
+          SOCIAL_STARTS.has(ctx.path) &&
+          (atLoopbackBesidePublic(config, ctx.headers?.get("host")) || (await hostLook(db, ctx.headers?.get("host"))))
+        ) {
           throw new APIError("NOT_FOUND", { code: "PROVIDER_NOT_FOUND", message: "Provider not found" });
         }
         if (ctx.path === EXPO_PROXY_PATH) {
@@ -707,10 +718,13 @@ export function authHandler(auth: Auth, db: Database) {
 
 export type SessionUser = { id: string; name: string; email: string; image?: string | null };
 
-/** The web app's sign-in page (`/login`), with `query` (`error`, `redirect`) when given. */
-export function signInPageUrl(publicUrl: string, query?: Record<string, string>) {
-  const page = `${publicUrl.replace(/\/$/, "")}/login`;
-  return query ? `${page}?${new URLSearchParams(query)}` : page;
+/**
+ * The web app's sign-in page (`/login`), with `query` (`error`, `redirect`) when given. A path, never an address: a
+ * browser sent there stays at the origin it asked (a native server's loopback origin and its `PUBLIC_URL` each keep
+ * their own sign-in, ADR 0265 §5).
+ */
+export function signInPageUrl(query?: Record<string, string>) {
+  return query ? `/login?${new URLSearchParams(query)}` : "/login";
 }
 
 /** Accounts a sign-in keeps beside it in one browser (ADR 0183): past these, the plugin adds no cookie by itself. */
@@ -1270,9 +1284,11 @@ export function authUiConfig(config: Config, onHost = false) {
   };
 }
 
-/** How long the sign-in in "Abrir no celular" (the web app's QR code) lasts. */
+/** How long the sign-in of "Open on another device" (the QR code, the link, the typed code) lasts. */
 const PHONE_SIGN_IN_TTL_MS = 3 * 60_000;
 const phoneSignInKey = (token: string) => `phone-sign-in:${sha256(token)}`;
+/** The typed code's row: its value is the key of the token it stands for, so either one spends both. */
+const signInCodeKey = (code: string) => `sign-in-code:${sha256(normalizeUserCode(code))}`;
 /** A minted sign-in for a user rather than for a session's user (the owner key's, `owner-claim.ts`). */
 const FOR_USER = "user:";
 
@@ -1288,10 +1304,28 @@ async function mintSignIn(
 }
 
 /**
- * A one-time sign-in for the phone, minted from a signed-in session: void once that session ends
- * (signing out on the web voids a QR code still on screen).
+ * A one-time sign-in for another device of the same person ("Open on another device"), minted from a signed-in
+ * session: void once that session ends (signing out on the web voids a code still on screen). The token goes in the
+ * phone's QR code or the link; `code` (`ABCD-EFGH`) is the same sign-in to type on the sign-in page
+ * (`POST /api/auth/sign-in/code`). Spending either spends the other.
  */
 export async function mintPhoneSignIn(auth: Auth, sessionToken: string) {
+  const { internalAdapter } = await auth.$context;
+  const { token, expiresIn } = await mintSignIn(internalAdapter, sessionToken);
+  const code = generateConnectCode();
+  await internalAdapter.createVerificationValue({
+    identifier: signInCodeKey(code),
+    value: phoneSignInKey(token),
+    expiresAt: new Date(Date.now() + PHONE_SIGN_IN_TTL_MS),
+  });
+  return { token, code, expiresIn };
+}
+
+/**
+ * A one-time sign-in of this session for the same person's browser on the same device, with no typed code: the
+ * desktop app and the phone hand a page that needs a browser session (GitHub's manifest flow) to the system browser.
+ */
+export async function mintBrowserSignIn(auth: Auth, sessionToken: string) {
   const { internalAdapter } = await auth.$context;
   return mintSignIn(internalAdapter, sessionToken);
 }
@@ -1324,42 +1358,105 @@ export async function replacePassword(auth: Auth, db: Database, userId: string, 
   await revokeUserApps(db, userId);
 }
 
+/** Typed sign-in codes from one network in 15 minutes: a guess costs a try, so guessing never gets far. */
+const SIGN_IN_CODE_TRIES_PER_NETWORK = { limit: 10, windowMs: 15 * 60_000 };
+/** Tries of one code from all networks in 15 minutes: a code someone half-saw can't be finished by many senders. */
+const SIGN_IN_CODE_TRIES_PER_CODE = { limit: 5, windowMs: 15 * 60_000 };
+/** `APIError` code of a typed sign-in code past those counts (mirrored in packages/client errors.ts). */
+export const TOO_MANY_CODE_TRIES = "TOO_MANY_CODE_TRIES";
+/** `APIError` code of a sign-in code or token that expired, was used or never existed (packages/client errors.ts). */
+export const SIGN_IN_CODE_INVALID = "SIGN_IN_CODE_INVALID";
+const SIGN_IN_CODE_INVALID_MESSAGE = "This code expired or was already used";
+
 /**
- * `POST /api/auth/sign-in/one-time-token { token }`: the phone trades the token for a session of its own.
- * Better Auth's `oneTimeToken` plugin would hand it the browser's session instead, so signing out on one
- * device would sign out the other.
+ * Trading a one-time sign-in for a session of the device's own:
+ * - `POST /api/auth/sign-in/one-time-token { token }`: the phone's QR code, the link to another computer, the owner
+ *   key's and an approved request's.
+ * - `POST /api/auth/sign-in/code { code }`: the same sign-in typed (`ABCD-EFGH`), counted per network and per code.
+ * Better Auth's `oneTimeToken` plugin would hand the device the giver's session instead, so signing out on one
+ * device would sign out the other. One minted from a session is recorded (audit and the person's inbox): a sign-in
+ * they didn't make shows. Neither the token nor the code is ever logged: both come in the body.
  */
-const phoneSignIn = {
-  id: "phone-sign-in",
-  endpoints: {
-    signInOneTimeToken: createAuthEndpoint(
-      "/sign-in/one-time-token",
-      { method: "POST", body: z.object({ token: z.string().min(1).max(200) }), use: [formCsrfMiddleware] },
-      async (ctx) => {
-        const { internalAdapter } = ctx.context;
-        const minted = await internalAdapter.consumeVerificationValue(phoneSignInKey(ctx.body.token));
-        let user: Awaited<ReturnType<typeof internalAdapter.findUserById>> = null;
-        let signedIn: Date | undefined;
-        if (minted?.value.startsWith(FOR_USER))
-          user = await internalAdapter.findUserById(minted.value.slice(FOR_USER.length));
-        else if (minted) {
-          const from = await internalAdapter.findSession(minted.value);
-          if (from && from.session.expiresAt >= new Date()) {
-            user = from.user;
-            signedIn = from.session.createdAt;
+function deviceSignIn(deps: { db: Database; config: Config; log: Logger; rateLimiter: RateLimiter; pubsub?: PubSub }) {
+  const { db, config, log, rateLimiter } = deps;
+  type Ctx = Parameters<typeof setSessionCookie>[0];
+  const refuse = () =>
+    new APIError("UNAUTHORIZED", { code: SIGN_IN_CODE_INVALID, message: SIGN_IN_CODE_INVALID_MESSAGE });
+
+  const trade = async (ctx: Ctx, key: string, via: "link" | "code") => {
+    const { internalAdapter } = ctx.context;
+    const minted = await internalAdapter.consumeVerificationValue(key);
+    let user: Awaited<ReturnType<typeof internalAdapter.findUserById>> = null;
+    let from: Awaited<ReturnType<typeof internalAdapter.findSession>> = null;
+    if (minted?.value.startsWith(FOR_USER))
+      user = await internalAdapter.findUserById(minted.value.slice(FOR_USER.length));
+    else if (minted) {
+      from = await internalAdapter.findSession(minted.value);
+      if (from && from.session.expiresAt >= new Date()) user = from.user;
+      else from = null;
+    }
+    if (!user) throw refuse();
+    // Minted from a session, it signed in when that one did: it proves no fresher sign-in (`signedInLately`).
+    const session = from
+      ? await internalAdapter.createSession(user.id, undefined, { createdAt: from.session.createdAt }, true)
+      : await internalAdapter.createSession(user.id);
+    await setSessionCookie(ctx, { session, user });
+    if (from) {
+      const headers = ctx.headers ?? new Headers();
+      const agent = headers.get("user-agent") ?? "";
+      const mobile = headers.get("x-agentes-client") === "mobile";
+      const ip = requestIp(headers, config.TRUSTED_PROXIES);
+      await recordNewSignIn(
+        { db, pubsub: deps.pubsub },
+        {
+          userId: user.id,
+          sessionId: session.id,
+          orgId: (from.session as { activeOrganizationId?: string | null }).activeOrganizationId ?? null,
+          via,
+          browser: mobile ? "app" : (browserFamily(agent) ?? null),
+          os: systemOfUserAgent(agent),
+          ip: ip === "unknown" ? null : ip,
+        },
+      ).catch((error) => log.error("new sign-in not recorded", { userId: user.id, error }));
+    }
+    return ctx.json({ user: { id: user.id, name: user.name, email: user.email } });
+  };
+
+  return {
+    id: "phone-sign-in",
+    endpoints: {
+      signInOneTimeToken: createAuthEndpoint(
+        "/sign-in/one-time-token",
+        { method: "POST", body: z.object({ token: z.string().min(1).max(200) }), use: [formCsrfMiddleware] },
+        (ctx) => trade(ctx, phoneSignInKey(ctx.body.token), "link"),
+      ),
+      signInCode: createAuthEndpoint(
+        "/sign-in/code",
+        { method: "POST", body: z.object({ code: z.string().min(1).max(32) }), use: [formCsrfMiddleware] },
+        async (ctx) => {
+          const typed = normalizeUserCode(ctx.body.code);
+          const network = requestLimitIp(ctx.headers ?? new Headers(), config.TRUSTED_PROXIES);
+          const counts = await Promise.all([
+            rateLimiter.consume(`sign-in-code:net:${network}`, SIGN_IN_CODE_TRIES_PER_NETWORK),
+            rateLimiter.consume(`sign-in-code:code:${sha256(typed)}`, SIGN_IN_CODE_TRIES_PER_CODE),
+          ]);
+          const refused = counts.filter((count) => !count.allowed);
+          if (refused.length > 0) {
+            const retryIn = retryInSeconds(new Date(Math.max(...refused.map((count) => count.resetAt.getTime()))));
+            throw new APIError(
+              "TOO_MANY_REQUESTS",
+              { code: TOO_MANY_CODE_TRIES, message: "Too many tries of a sign-in code. Try again later.", retryIn },
+              { "Retry-After": String(retryIn) },
+            );
           }
-        }
-        if (!user) throw new APIError("UNAUTHORIZED", { message: "This code expired or was already used" });
-        // Minted from a session, it signed in when that one did: it proves no fresher sign-in (`signedInLately`).
-        const session = signedIn
-          ? await internalAdapter.createSession(user.id, undefined, { createdAt: signedIn }, true)
-          : await internalAdapter.createSession(user.id);
-        await setSessionCookie(ctx, { session, user });
-        return ctx.json({ user: { id: user.id, name: user.name, email: user.email } });
-      },
-    ),
-  },
-} satisfies BetterAuthPlugin;
+          const pointer = await ctx.context.internalAdapter.consumeVerificationValue(signInCodeKey(typed));
+          if (!pointer?.value.startsWith("phone-sign-in:")) throw refuse();
+          return trade(ctx, pointer.value, "code");
+        },
+      ),
+    },
+  } satisfies BetterAuthPlugin;
+}
 
 /** The phone app's URL scheme (deep links back from social sign-in). */
 export const APP_SCHEME = "agenteschat://";

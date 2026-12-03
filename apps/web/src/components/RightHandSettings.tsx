@@ -5,6 +5,8 @@ import {
   useCredentials,
   useModels,
   usePlatformKey,
+  useRightHandPlace,
+  useSetRightHandPlace,
   useSetTeamWeekPrefs,
   useSettings,
   useTeamWeekPrefs,
@@ -15,10 +17,11 @@ import {
 import { selfHosted } from "@agenteschat/client/lib/about";
 import { accountTitle } from "@agenteschat/client/lib/ai-accounts";
 import { audienceOf, audiencePatch } from "@agenteschat/client/lib/audience";
-
 import { modelRows } from "@agenteschat/client/lib/brain-picker";
+import { WORKSPACE_COMPUTER_KIND } from "@agenteschat/client/lib/computer";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
+import { computerKind } from "@agenteschat/client/lib/machines";
 import { handleAfterRename, workspaceBudgetText } from "@agenteschat/client/lib/new-agent";
 
 import { can } from "@agenteschat/client/lib/permissions";
@@ -26,9 +29,11 @@ import { brainPlan } from "@agenteschat/client/lib/plans";
 import { AUTO, modelChoices } from "@agenteschat/client/lib/providers";
 import {
   mineStatus,
+  placeAudienceKey,
   RIGHT_HAND_POWERS,
   rightHandComputerLine,
   rightHandNoComputer,
+  rightHandPlaceFacts,
 } from "@agenteschat/client/lib/right-hand";
 import {
   type LodiPrefs,
@@ -44,6 +49,7 @@ import {
   Card,
   CardFooter,
   CardHeader,
+  ComputerIcon,
   Dialog,
   DialogBody,
   DialogFooter,
@@ -51,6 +57,8 @@ import {
   Icon,
   Input,
   ProviderLogo,
+  Select,
+  type SelectOption,
   Switch,
 } from "@agenteschat/ui";
 
@@ -83,8 +91,8 @@ import { useToast } from "@/lib/toast";
  * The right hand's page (ADR 0137): what it is (its computer when it has one, what only it does), then its settings in
  * three groups. "Só para você": the AI the viewer's own conversation thinks with, and what it creates and adjusts for
  * them without asking. What it does by itself, each with its switch. "Para todo o workspace", only for who manages
- * agents: its name and look, the AI of people with no plan of their own, and who may use it. Its instructions are the
- * product's.
+ * agents: its name and look, the AI of people with no plan of their own, and who may use it. Its instructions are on
+ * their own tab, as any agent's.
  */
 export function RightHandSettingsSection({ agent }: { agent: Agent }) {
   const { t } = useTranslation();
@@ -231,32 +239,122 @@ export function RightHandMineRow({ agent }: { agent: Agent }) {
 
 /**
  * "Computador": the row opens the computer every agent's page opens, which for the right hand is the viewer's own
- * seat on the workspace's computer and nobody else's. Where it has none for anyone (the workspace has no computer of
- * its own) the row stays and says why, with nothing to open.
+ * place and nobody else's. Like any agent's, where it works is picked here (ADR 0175, amendment of 2026-12-02): the
+ * workspace's computer or one the viewer connected, for what they ask in their own conversation. Where it has none
+ * for anyone (the workspace has no computer of its own, none of theirs picked) the row stays and says why.
  */
 function RightHandComputerRow({ agent }: { agent: Agent }) {
   const { t } = useTranslation();
+  const { org } = useOrg();
+  const toast = useToast();
   const view = useAgentComputer(agent);
   const openComputer = useOpenComputer();
+  const placeQ = useRightHandPlace(org.id);
+  const setPlace = useSetRightHandPlace(org.id);
   const none = useRightHandNoComputer(view.desktop?.reason);
   if (!view.ready || view.forbidden || !view.facts) return null;
-  if (none)
-    return (
+  const place = rightHandPlaceFacts(placeQ.data);
+  const g = agentGrammar(agent.name);
+  const move = (machineId: string | null) => {
+    const name = machineId ? place?.choices.find((m) => m.machineId === machineId)?.name : null;
+    setPlace.mutate(machineId, {
+      onSuccess: () =>
+        toast.show(
+          name ? t("rightHand.place.saved", { ...g, computer: name }) : t("rightHand.place.savedWorkspace", g),
+        ),
+      onError: (e) => toast.show(errorText(t, e), "error"),
+    });
+  };
+  const options: SelectOption[] = [
+    ...(place?.workspace
+      ? [
+          {
+            value: place.workspace.machineId,
+            label: t("rightHand.place.workspace"),
+            description: t("rightHand.place.workspaceNote"),
+            leading: <ComputerIcon kind={WORKSPACE_COMPUTER_KIND} size={16} />,
+          },
+        ]
+      : []),
+    ...(place?.choices ?? []).map((m) => ({
+      value: m.machineId,
+      label: m.name,
+      description: `${m.online ? t("rightHand.place.online") : t("rightHand.place.offline")} · ${t(placeAudienceKey(m.audience), g)}`,
+      leading: <ComputerIcon kind={computerKind(m.os)} size={16} />,
+    })),
+  ];
+  const picker =
+    place && place.choices.length > 0 ? (
+      <Select
+        size="sm"
+        aria-label={t("rightHand.place.label", g)}
+        placeholder={t("rightHand.place.label", g)}
+        value={place.value ?? ""}
+        options={options}
+        disabled={setPlace.isPending}
+        onValueChange={(v) => {
+          if (v === place.value) return;
+          move(v === place.workspace?.machineId ? null : v);
+        }}
+      />
+    ) : null;
+  // Its own computer offline: the cause, and the one way out beside it.
+  const out =
+    place?.line?.key === "rightHand.place.offlineLine" && place.workspace ? (
+      <Button size="sm" disabled={setPlace.isPending} onClick={() => move(null)}>
+        {t("rightHand.place.useWorkspace")}
+      </Button>
+    ) : null;
+  const placeLine = place?.line ? t(place.line.key, { ...g, computer: place.line.computer }) : null;
+  // On the workspace's computer the row says what that place is, after why it went back there when it did.
+  const workspaceLine = none ? none.line : t(rightHandComputerLine(view.facts.machine));
+  const status = place?.own ? (
+    placeLine
+  ) : placeLine ? (
+    <>
+      {placeLine} {workspaceLine}
+    </>
+  ) : (
+    workspaceLine
+  );
+  const canOpen = !none || place?.own;
+  if (!picker && !out) {
+    return none ? (
       <PrefRow
         id="rh-computer"
         icon="computer"
         label={t("agentComputer.button")}
-        status={none.line}
+        status={status}
         control={none.action}
       />
+    ) : (
+      <PrefRow
+        id="rh-computer"
+        icon="computer"
+        label={t("agentComputer.button")}
+        status={status}
+        onOpen={() => openComputer(agent.id)}
+      />
     );
+  }
   return (
     <PrefRow
       id="rh-computer"
       icon="computer"
       label={t("agentComputer.button")}
-      status={t(rightHandComputerLine(view.facts.machine))}
-      onOpen={() => openComputer(agent.id)}
+      status={status}
+      actions={
+        <>
+          {picker}
+          {out}
+          {canOpen && (
+            <Button size="sm" onClick={() => openComputer(agent.id)}>
+              {t("rightHand.place.open")}
+            </Button>
+          )}
+          {!canOpen && none?.action}
+        </>
+      }
     />
   );
 }

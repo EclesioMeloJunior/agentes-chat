@@ -21,7 +21,7 @@ import { accountShortName, hubAccountsInOrder } from "@agenteschat/client/lib/ai
 import { computerNameOf } from "@agenteschat/client/lib/computer";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { firstName, joinNames, namesText } from "@agenteschat/client/lib/format";
-import { planMeterText } from "@agenteschat/client/lib/plan-usage";
+import { notSharedText, planMeterText } from "@agenteschat/client/lib/plan-usage";
 import { planName, planOf } from "@agenteschat/client/lib/plans";
 import { isEveryone, sortRoles } from "@agenteschat/client/lib/roles";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
@@ -367,7 +367,9 @@ function AccountDialog({ logins, onClose }: { logins: readonly AiHubAccount[]; o
               <PlanMeter usage={a.usage} text={text} />
             ) : (
               <p className="plan-empty">
-                {a.status === "active" ? t("aiHub.detail.noLimits") : t("aiAccounts.useReason.signed_out")}
+                {a.status === "active"
+                  ? (notSharedText(t, a) ?? t("aiHub.detail.noLimits"))
+                  : t("aiAccounts.useReason.signed_out")}
               </p>
             )}
           </SettingsSection>

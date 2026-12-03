@@ -51,7 +51,7 @@ import type { useDirectory } from "../../shared/hooks";
 import { agentLook } from "../../shared/logic";
 import type { useSheet } from "../../shared/SheetHost";
 import { vaultHref } from "../../vault/logic";
-import { retryVoice } from "../../voice/outbox";
+import { discardVoice, retryVoice } from "../../voice/outbox";
 import { useSayVoiceRefusal } from "../../voice/useVoiceTake";
 import { VoiceSetupSheet } from "../../voice/VoiceSetupSheet";
 import { AttachmentStrip, MAX_PENDING, type PendingFile } from "../AttachmentStrip";
@@ -65,6 +65,7 @@ import { newMissionHref } from "../new-mission";
 import { QuoteBar } from "../QuoteLine";
 import { datedBehind } from "../send-order";
 import { MissionSummaryView, PlusActions, type PlusPick } from "../sheets";
+import { lockedIn, TalkComposerHint } from "../TalkAsks";
 import { useLatest } from "./hooks";
 import type { ChatData } from "./useChatData";
 
@@ -120,11 +121,25 @@ export function useChatSend({
     | "org"
     | "planHeld"
     | "roster"
+    | "sendIntent"
     | "sendTyping"
   >;
 }) {
-  const { channel, dm, dmAgentId, isThread, list, live, mentionMembers, mission, org, planHeld, roster, sendTyping } =
-    data;
+  const {
+    channel,
+    dm,
+    dmAgentId,
+    isThread,
+    list,
+    live,
+    mentionMembers,
+    mission,
+    org,
+    planHeld,
+    roster,
+    sendIntent,
+    sendTyping,
+  } = data;
   // ── Sending ──
   // Without a connection (no internet, or the server restarting) a message isn't "failed": it waits with a
   // clock and goes by itself when the connection is back, from whatever screen is open (`useSendWaiting`).
@@ -464,7 +479,10 @@ export function useChatSend({
       artifacts = uploaded;
     }
     if (found) guardKey(typed, found, () => sendFromField(typed, "join", true));
-    return { text, artifacts };
+    // What was selected in the file goes with the take, as with text, and the quote over the field goes.
+    const liveRef = about ?? undefined;
+    if (about) dropTalkAbout(channelId);
+    return { text, artifacts, ...(liveRef ? { liveRef } : {}) };
   };
   const onRecording = useCallback(() => sendTyping(threadId, undefined, "voice"), [sendTyping, threadId]);
   // "recording audio…" goes on for the others while my recording uploads here; the server keeps it from then until the
@@ -532,6 +550,14 @@ export function useChatSend({
     });
     if (files.length > 0) setPending((now) => [...files, ...now].slice(0, MAX_PENDING));
   }, []);
+  // "Apagar gravação" on a voice note that didn't go: the recording goes, what was typed and attached comes back.
+  const onDiscard = useCallback(
+    (m: Message) => {
+      const item = discardVoice(qc, m.clientId);
+      if (item) voiceTakeBack({ text: item.text ?? "", artifacts: item.artifacts ?? [] });
+    },
+    [qc, voiceTakeBack],
+  );
   const addPending = (all: Omit<PendingFile, "id" | "state">[]) => {
     // Past the upload limit a file never goes: said as it is picked, not after a wait at send.
     const files = all.filter((f) => f.size === undefined || f.size <= MAX_UPLOAD_BYTES);
@@ -810,14 +836,31 @@ export function useChatSend({
   const canAttach = pending.length < MAX_PENDING;
   const dropAbout = useCallback(() => dropTalkAbout(channelId), [channelId]);
   // Whom it answers, over the field; in a live file's conversation, else what the person had selected in the file.
+  // The agents the draft names that don't answer me: said over the field before it goes ("Pedir para falar").
+  const [locked, setLocked] = useState<Agent[]>([]);
+  const talks = can(org, "talk_to_agents");
+  const onText = useCallback(
+    (text: string) => {
+      const next = lockedIn(text, dir.agents, talks);
+      setLocked((before) =>
+        before.length === next.length && before.every((a, i) => a.id === next[i]?.id) ? before : next,
+      );
+    },
+    [dir.agents, talks],
+  );
   const composerBanner = useMemo(
     () =>
-      quoteName !== null ? (
-        <QuoteBar name={quoteName} onCancel={cancelQuote} />
-      ) : about ? (
-        <LiveQuoteBar liveRef={about} onDrop={dropAbout} />
+      quoteName !== null || about || locked.length > 0 ? (
+        <>
+          {quoteName !== null ? (
+            <QuoteBar name={quoteName} onCancel={cancelQuote} />
+          ) : about ? (
+            <LiveQuoteBar liveRef={about} onDrop={dropAbout} />
+          ) : null}
+          <TalkComposerHint agents={locked} />
+        </>
       ) : undefined,
-    [quoteName, cancelQuote, about, dropAbout],
+    [quoteName, cancelQuote, about, dropAbout, locked],
   );
   // Photos and files waiting to go, inside the field over their caption.
   const composerAttachments = useMemo(
@@ -839,11 +882,13 @@ export function useChatSend({
           channelId={channelId}
           members={mentionMembers}
           everyone={everyoneOffered}
+          onAgent={(agentId) => sendIntent("mention", agentId)}
         />
       ),
-    [channelId, mentionMembers, everyoneOffered],
+    [channelId, mentionMembers, everyoneOffered, sendIntent],
   );
   const onType = useCallback((text: string) => sendTyping(threadId, text), [sendTyping, threadId]);
+  const onFocusField = useCallback(() => sendIntent("focus"), [sendIntent]);
   return {
     afterVoice,
     canAttach,
@@ -861,6 +906,8 @@ export function useChatSend({
     onRetry,
     onSend,
     onType,
+    onText,
+    onFocusField,
     openNewMission,
     openRemind,
     pending,
@@ -871,7 +918,7 @@ export function useChatSend({
     talkable,
     voiceFromField,
     voiceOn,
-    voiceTakeBack,
+    onDiscard,
     voiceAsk,
   };
 }

@@ -8,7 +8,8 @@ import { and, type Database, eq, isNull, schema } from "@agenteschat/db";
 import { recordAudit } from "../audit";
 import { connectorScope } from "../connectors/catalog";
 import { type ConnectorDeps, GITHUB_APP_AUTH } from "../connectors/connections";
-import { toolMachineId } from "../right-hand-seats";
+import { isRightHand } from "../right-hand";
+import { rightHandPlaceOn } from "../right-hand-seats";
 import { standingRefusal } from "../standing";
 import { CONNECTOR_ALL, freshGrantedKeys, grantKey, isAllowed, toolAccess } from "../tools/scopes";
 import {
@@ -310,7 +311,8 @@ async function proxyGit(
   if (
     !machine?.tokenHash ||
     machineGitGen(machine.tokenHash) !== claims.gen ||
-    (await toolMachineId(deps.db, agent)) !== machine.id
+    !agent ||
+    (isRightHand(agent) ? !(await rightHandPlaceOn(deps.db, claims.orgId, machine.id)) : agent.machineId !== machine.id)
   ) {
     return revoked();
   }

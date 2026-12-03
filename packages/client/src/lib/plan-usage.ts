@@ -173,11 +173,16 @@ export function planModelUsage(
 }
 
 /**
- * "MiniMax não mostra o uso por aqui": the plan's maker has no usage endpoint we can read (`plans.ts` `usage`). Null
- * for a plan we read, and for no plan at all (a computer's own sign-in, which its CLI reports).
+ * "MiniMax não mostra o uso por aqui": the plan's maker has no usage endpoint we can read (`plans.ts` `usage`), or a
+ * Gemini account, whose usage is never read (`USAGE_PROBE_KINDS`), with where to see it. Null for a plan we read, and
+ * for no plan at all (a computer's own sign-in, which its CLI reports).
  */
-export function notSharedText(t: TFunction, provider: string | null | undefined): string | null {
-  const plan = planOf(provider);
+export function notSharedText(
+  t: TFunction,
+  account: { kind?: string | null; provider?: string | null },
+): string | null {
+  if (account.kind === "antigravity") return t("aiAccounts.usage.geminiNotShared");
+  const plan = planOf(account.provider);
   return plan && !plan.usage ? t("aiAccounts.usage.notShared", { maker: plan.maker }) : null;
 }
 
@@ -684,10 +689,8 @@ export const brandOf = (a: Pick<PlanAccountInfo, "kind" | "provider">) =>
   planOf(a.provider)?.maker ?? brainName(a.kind);
 
 /** Why an account shows no windows: its maker doesn't tell them here, nobody used it yet, or nobody uses it. */
-export function noWindowsText(t: TFunction, account: Pick<PlanAccountUsage, "provider" | "agents">) {
-  return (
-    notSharedText(t, account.provider) ?? (account.agents.length ? t("usageViews.noWindows") : t("usageViews.unused"))
-  );
+export function noWindowsText(t: TFunction, account: Pick<PlanAccountUsage, "kind" | "provider" | "agents">) {
+  return notSharedText(t, account) ?? (account.agents.length ? t("usageViews.noWindows") : t("usageViews.unused"));
 }
 
 /** Where an agent's tokens went, by name: the account, "API", a removed account or the plan before accounts were recorded. */

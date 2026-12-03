@@ -20,6 +20,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { agents, providerCredentials } from "./agents";
+import { users } from "./auth";
 import { connectorConnections } from "./connectors";
 import { machines } from "./machines";
 import { missions } from "./missions";
@@ -1379,6 +1380,38 @@ export const machineAccessRequests = pgTable(
     foreignKey({ columns: [t.orgId, t.agentId], foreignColumns: [agents.orgId, agents.id] }).onDelete("cascade"),
     index().on(t.machineId, t.status),
     index().on(t.orgId, t.agentId, t.createdAt),
+  ],
+);
+
+/**
+ * A person asks to talk to an agent whose "Quem pode falar" leaves them out, from their message that named it. Who
+ * owns or manages the agent decides under that message (or from the inbox): `once` runs the agent on that message
+ * alone, `always` follows their adding the person to its audience, `denied` keeps it quiet. One per message and agent.
+ */
+export const agentTalkAsks = pgTable(
+  "agent_talk_asks",
+  {
+    id: uuid()
+      .primaryKey()
+      .$defaultFn(() => Bun.randomUUIDv7()),
+    orgId: uuid().notNull(),
+    agentId: uuid().notNull(),
+    channelId: uuid().notNull(),
+    /** The person's message that named the agent (no foreign key: `messages` is partitioned). */
+    messageId: uuid().notNull(),
+    requesterUserId: text()
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** `pending`, `once`, `always` or `denied`. */
+    status: text().notNull().default("pending"),
+    decidedByUserId: text().references(() => users.id, { onDelete: "set null" }),
+    decidedAt: timestamp({ withTimezone: true }),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ columns: [t.orgId, t.agentId], foreignColumns: [agents.orgId, agents.id] }).onDelete("cascade"),
+    unique().on(t.messageId, t.agentId),
+    index().on(t.orgId, t.channelId),
   ],
 );
 

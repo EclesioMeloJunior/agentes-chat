@@ -11,12 +11,13 @@ import { EmptyState, SCREEN_X, SectionHeader, SkeletonList } from "@/ui";
 import { router } from "@/ui/navigation";
 import { useOpenFile } from "../files/open";
 import { chatHref } from "../links/logic";
+import { useWarm } from "../links/warm";
 import { PATH_SEPARATOR, useFoundSettings, useOpenSetting } from "../settings/SettingsSearchScreen";
 import { AgentFace, Face } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
 import { useDirectory, useOrgId, useWhen } from "../shared/hooks";
 import { previewOf } from "../shared/logic";
-import { type ActionItem, ActionList, Tile } from "../shared/parts";
+import { type ActionItem, ActionList, ChannelTile, Tile } from "../shared/parts";
 import { hitHref, hitResults, isEmpty, localResults, SEARCH_KINDS, type SearchAction } from "./logic";
 import { RESULT_LEAD } from "./SearchFilters";
 
@@ -83,6 +84,8 @@ const Results = memo(function Results({ q }: { q: string }) {
   const channelNames = useMemo(() => new Map((channels.data ?? []).map((x) => [x.id, x.name])), [channels.data]);
   // The app's own viewer (a document, an image), never the browser: a picture's name opens it straight in the pictures.
   const openFileNow = useOpenFile();
+  // A result's conversation or page is asked for as the finger lands on it.
+  const warm = useWarm();
   const words = Boolean(q.trim());
   const terms = useMemo(() => searchTerms(q), [q]);
   // The server's results didn't come: said so with a retry, never as "nothing found".
@@ -119,6 +122,7 @@ const Results = memo(function Results({ q }: { q: string }) {
         oneLine: true,
         ...(a.role ? { hint: a.role } : {}),
         onPress: () => router.push(`/agent/${a.id}`),
+        onWarm: () => warm(`/agent/${a.id}`),
       })),
       ...local.dms.map((d) => ({
         key: `d:${d.channelId}`,
@@ -132,18 +136,20 @@ const Results = memo(function Results({ q }: { q: string }) {
             }
           : {}),
         onPress: () => router.push(chatHref(d.channelId)),
+        onWarm: () => warm(chatHref(d.channelId)),
       })),
       ...local.channels.map((ch) => ({
         key: `c:${ch.id}`,
-        leading: <Tile icon="hash" size={RESULT_LEAD} />,
+        leading: <ChannelTile channelId={ch.id} size={RESULT_LEAD} />,
         label: `#${ch.name}`,
         marks: terms,
         oneLine: true,
         ...(ch.topic ? { hint: ch.topic } : {}),
         onPress: () => router.push(chatHref(ch.id)),
+        onWarm: () => warm(chatHref(ch.id)),
       })),
     ],
-    [local.agents, local.dms, local.channels, terms, t],
+    [local.agents, local.dms, local.channels, terms, t, warm],
   );
   const teamItems = useMemo<ActionItem[]>(
     () =>
@@ -167,9 +173,10 @@ const Results = memo(function Results({ q }: { q: string }) {
             .filter(Boolean)
             .join(" · "),
           onPress: () => router.push(chatHref(channelId)),
+          onWarm: () => warm(chatHref(channelId)),
         };
       }),
-    [found.team, channelNames, terms, t, when],
+    [found.team, channelNames, terms, t, when, warm],
   );
   const messageItems = useMemo<ActionItem[]>(
     () =>
@@ -194,9 +201,10 @@ const Results = memo(function Results({ q }: { q: string }) {
             .join(" · "),
           // The conversation opens at the message itself (a reply in its thread), not at its end.
           onPress: () => router.push(hitHref(h)),
+          onWarm: () => warm(hitHref(h)),
         };
       }),
-    [found.messages, channelNames, terms, t, when],
+    [found.messages, channelNames, terms, t, when, warm],
   );
   const fileItems = useMemo<ActionItem[]>(
     () =>

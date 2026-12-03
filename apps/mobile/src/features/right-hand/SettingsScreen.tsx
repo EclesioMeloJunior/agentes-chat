@@ -4,7 +4,9 @@ import {
   useAiAccounts,
   useAuthConfig,
   usePlatformKey,
+  useRightHandPlace,
   useRoles,
+  useSetRightHandPlace,
   useSetTeamWeekPrefs,
   useSettings,
   useTeamWeekPrefs,
@@ -15,16 +17,19 @@ import {
 import { selfHosted } from "@agenteschat/client/lib/about";
 import { accountTitle, ownSignInTitle } from "@agenteschat/client/lib/ai-accounts";
 import { agentsReach, audienceOf, audiencePatch, managesAgent } from "@agenteschat/client/lib/audience";
+import { errorText } from "@agenteschat/client/lib/errors";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { readBudget, workspaceBudgetText } from "@agenteschat/client/lib/new-agent";
 import { rightHandUnusable } from "@agenteschat/client/lib/no-ai";
 import { can } from "@agenteschat/client/lib/permissions";
 import {
   mineStatus,
+  placeAudienceKey,
   RIGHT_HAND_POWERS,
   rightHandComputerLine,
   rightHandNoComputer,
   rightHandOf,
+  rightHandPlaceFacts,
 } from "@agenteschat/client/lib/right-hand";
 import { type LodiPrefsPatch, type LodiSwitch, teamWeekOn } from "@agenteschat/client/lib/right-hand-prefs";
 import { helpUrl } from "@agenteschat/client/lib/server";
@@ -52,12 +57,14 @@ import { openConnectAi } from "../ai/NoAiCard";
 import { openPage, PlanHoldNote, usePlanHold } from "../ai/parts";
 import { openComputer } from "../computer/AgentComputerRow";
 import { useAgentComputer } from "../computer/useAgentComputer";
+import { computerIcon } from "../outages/logic";
 import { useFailed } from "../routines/hooks";
 import { usePersonalView } from "../settings/hooks";
 import { Gap, SettingsPage } from "../settings/parts";
 import { AgentFace } from "../shared/Face";
 import { type Directory, useDirectory, useEdition, useMeId } from "../shared/hooks";
-import { pickOne } from "../shared/PickerSheet";
+import { type PickOption, pickOne } from "../shared/PickerSheet";
+import { errorHaptic, successHaptic } from "../shared/parts";
 import { RightHandApprovalsGroup } from "./Approvals";
 
 /** Opens Configurações › the right hand (ADR 0137). */
@@ -82,7 +89,7 @@ export function RightHandSettingsScreen() {
   return (
     // The budget's number pad and the guidance have no key that closes them: the system's bar over the keyboard does.
     <SettingsPage title={agent.name} subtitle={t("rightHand.label")} toolbar>
-      <Computer agentId={agent.id} />
+      <Computer agentId={agent.id} name={agent.name} />
       <SectionHeader title={t("rightHand.settings.groupMine")} />
       <GroupedHeader>{t("rightHand.settings.mine")}</GroupedHeader>
       <RightHandMine agent={agent} />
@@ -111,18 +118,78 @@ export function RightHandSettingsScreen() {
 
 /**
  * "Computador": the row opens the computer every agent's profile opens, which for the right hand is the viewer's own
- * seat on the workspace's computer and nobody else's. Where it has none for anyone (the workspace has no computer of
- * its own) the row stays and says why, with nothing to open.
+ * place and nobody else's. Like any agent's, where it works is picked here, as on the web (ADR 0175, amendment of
+ * 2026-12-02): the workspace's computer or one the viewer connected, each saying who else uses it. Where it has none
+ * for anyone (the workspace has no computer of its own, none of theirs picked) the row stays and says why.
  */
-function Computer({ agentId }: { agentId: string }) {
+function Computer({ agentId, name }: { agentId: string; name: string }) {
   const { t, i18n } = useTranslation();
-  const { org } = useOrg();
+  const { org, orgId } = useOrg();
+  const toast = useToast();
   const auth = useAuthConfig();
   const view = useAgentComputer(agentId);
+  const placeQ = useRightHandPlace(orgId);
+  const setPlace = useSetRightHandPlace(orgId);
   if (view.forbidden || !view.ready || !view.facts) return null;
   const none = rightHandNoComputer(view.desktopQ.data?.reason, selfHosted(auth.data));
+  const place = rightHandPlaceFacts(placeQ.data);
+  const g = agentGrammar(name);
   // No computer of the workspace's own yet: whoever may add one gets there from the row.
-  const add = none === "rightHand.computerNoHome" && can(org, "pair_computers");
+  const add = none === "rightHand.computerNoHome" && can(org, "pair_computers") && !place?.own;
+  const move = (machineId: string | null) => {
+    const computer = machineId ? place?.choices.find((m) => m.machineId === machineId)?.name : null;
+    setPlace.mutate(machineId, {
+      onSuccess: () => {
+        successHaptic();
+        toast({
+          title: computer ? t("rightHand.place.saved", { ...g, computer }) : t("rightHand.place.savedWorkspace", g),
+          icon: "check",
+        });
+      },
+      onError: (err) => {
+        errorHaptic();
+        toast({ title: errorText(t, err), icon: "x" });
+      },
+    });
+  };
+  const nameOf = (id: string | null) =>
+    id === place?.workspace?.machineId
+      ? t("rightHand.place.workspace")
+      : place?.choices.find((m) => m.machineId === id)?.name;
+  // The app's picker: the workspace's computer, then each of theirs with whether it's online and who else uses it.
+  const pick =
+    place && place.choices.length > 0
+      ? () =>
+          void pickOne({
+            title: t("rightHand.place.label", g),
+            value: place.value,
+            options: [
+              ...(place.workspace
+                ? ([
+                    {
+                      key: place.workspace.machineId,
+                      label: t("rightHand.place.workspace"),
+                      sub: t("rightHand.place.workspaceNote"),
+                      leading: { kind: "icon", name: "laptop" },
+                    },
+                  ] satisfies PickOption[])
+                : []),
+              ...place.choices.map(
+                (m): PickOption => ({
+                  key: m.machineId,
+                  label: m.name,
+                  sub: `${m.online ? t("rightHand.place.online") : t("rightHand.place.offline")} · ${t(placeAudienceKey(m.audience), g)}`,
+                  leading: { kind: "icon" as const, name: computerIcon(m.os) },
+                }),
+              ),
+            ],
+          }).then((key) => {
+            if (key && key !== place.value) move(key === place.workspace?.machineId ? null : key);
+          })
+      : null;
+  const offline = place?.line?.key === "rightHand.place.offlineLine" && place.workspace !== null;
+  const placeLine = place?.line ? t(place.line.key, { ...g, computer: place.line.computer }) : null;
+  const shown = place?.own ? place.own.name : view.machine?.name;
   return (
     <>
       <Gap />
@@ -134,35 +201,58 @@ function Computer({ agentId }: { agentId: string }) {
             chevron
             onPress={() => router.push("/settings/devices")}
           />
-        ) : none ? (
+        ) : none && !place?.own ? (
           <GroupedRow icon="laptop" label={t("agentComputer.button")} />
         ) : (
           <GroupedRow
             icon="laptop"
             label={t("agentComputer.button")}
-            {...(view.machine ? { sub: view.machine.name } : {})}
+            {...(shown ? { sub: shown } : {})}
             chevron
             onPress={() => openComputer(agentId)}
           />
         )}
+        {pick && (
+          <GroupedRow
+            icon="updown"
+            label={t("rightHand.place.label", g)}
+            sub={nameOf(place?.value ?? null) ?? ""}
+            chevron
+            disabled={setPlace.isPending}
+            onPress={pick}
+          />
+        )}
+        {offline && (
+          <GroupedRow
+            icon="laptop"
+            label={t("rightHand.place.useWorkspace")}
+            disabled={setPlace.isPending}
+            onPress={() => move(null)}
+          />
+        )}
       </GroupedList>
       <GroupedFooter>
-        {none === "rightHand.computerNoHomeServer" ? (
-          <Trans
-            i18nKey={none}
-            components={{
-              guide: (
-                <Text
-                  variant="footnote"
-                  accessibilityRole="link"
-                  style={styles.link}
-                  onPress={() => openPage(helpUrl("install-on-a-server", i18n.language, "computers"))}
-                />
-              ),
-            }}
-          />
+        {placeLine && place?.own ? (
+          placeLine
+        ) : none === "rightHand.computerNoHomeServer" ? (
+          <>
+            {placeLine ? `${placeLine} ` : ""}
+            <Trans
+              i18nKey={none}
+              components={{
+                guide: (
+                  <Text
+                    variant="footnote"
+                    accessibilityRole="link"
+                    style={styles.link}
+                    onPress={() => openPage(helpUrl("install-on-a-server", i18n.language, "computers"))}
+                  />
+                ),
+              }}
+            />
+          </>
         ) : (
-          t(none ?? rightHandComputerLine(view.machine))
+          [placeLine, t(none ?? rightHandComputerLine(view.machine))].filter(Boolean).join(" ")
         )}
       </GroupedFooter>
     </>

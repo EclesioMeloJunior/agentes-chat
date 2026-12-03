@@ -231,10 +231,7 @@ export function CalendarPage({ today: todayProp, day }: { today?: Date; day?: st
     if (!e) return;
     const patch = { start: fromView(r.start).toISOString(), end: fromView(r.end).toISOString() };
     const run = (scope?: SeriesScope) =>
-      action.mutate(
-        { type: "update", id: e.id, patch, ...(scope ? { series: seriesOf(e, scope) } : {}) },
-        { onSuccess: () => toast.show(t("calendar.moved")) },
-      );
+      action.mutate({ type: "update", id: e.id, patch, ...(scope ? { series: seriesOf(e, scope) } : {}) });
     if (isSeries(e)) setAsk({ action: "edit", run });
     else run();
   };
@@ -243,10 +240,7 @@ export function CalendarPage({ today: todayProp, day }: { today?: Date; day?: st
     if (!e) return;
     setOpenKey(null);
     const run = (scope?: SeriesScope) =>
-      action.mutate(
-        { type: "remove", id: e.id, ...(scope ? { series: seriesOf(e, scope) } : {}) },
-        { onSuccess: () => toast.show(t("calendar.deleted")) },
-      );
+      action.mutate({ type: "remove", id: e.id, ...(scope ? { series: seriesOf(e, scope) } : {}) });
     if (isSeries(e)) setAsk({ action: "delete", run });
     else run();
   };

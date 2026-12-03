@@ -1,7 +1,14 @@
 import { expect, test } from "bun:test";
 import { MutationObserver, onlineManager, QueryClient, QueryObserver } from "@tanstack/react-query";
 import type { Me, Message, SnapshotStorage } from "../src/index";
-import { createSnapshot, keys, MISSIONS_WAITING_COUNT, SNAPSHOT_MAX_AGE_MS, SNAPSHOT_VERSION } from "../src/index";
+import {
+  createSnapshot,
+  keys,
+  MISSIONS_WAITING_COUNT,
+  readSnapshot,
+  SNAPSHOT_MAX_AGE_MS,
+  SNAPSHOT_VERSION,
+} from "../src/index";
 import { recentConversations } from "../src/lib/recent";
 
 const memory = () => {
@@ -333,4 +340,137 @@ test("restored snapshot queries show immediately and still revalidate on mount i
 
   expect(fetches).toBe(1);
   expect(next.getQueryData(keys.agents("o1"))).toEqual([freshAgent]);
+});
+
+test("restored with their own ages (revalidate: stale): staleTime decides on mount, and revalidateRestored reads what the snapshot drew", async () => {
+  const qc = new QueryClient();
+  const store = memory();
+  const saved = { id: "a1", brain: { kind: "claude_code", model: "Opus 5.5" } };
+  const fresh = { id: "a1", brain: { kind: "claude_code", model: "Fable 5.2" } };
+  qc.setQueryData(keys.me, me("u1"));
+  qc.setQueryData(keys.agents("o1"), [saved]);
+  qc.setQueryData(keys.channels("o1"), [{ id: "c1" }]);
+  await createSnapshot(qc, store).flush();
+
+  const next = new QueryClient();
+  const snapshot = createSnapshot(next, store, { revalidate: "stale" });
+  const stop = snapshot.start();
+  expect(await snapshot.restore()).toBe(true);
+  expect(next.getQueryState(keys.agents("o1"))?.isInvalidated).toBe(false);
+  expect(next.getQueryState(keys.agents("o1"))?.dataUpdatedAt).toBe(qc.getQueryState(keys.agents("o1"))?.dataUpdatedAt);
+
+  // Mounted inside its staleTime: drawn from the snapshot, no request yet.
+  let fetches = 0;
+  const agents = new QueryObserver(next, {
+    queryKey: keys.agents("o1"),
+    queryFn: async () => {
+      fetches++;
+      return [fresh];
+    },
+    staleTime: 30_000,
+  });
+  const unsub = agents.subscribe(() => {});
+  await tick();
+  expect(fetches).toBe(0);
+  expect(next.getQueryData(keys.agents("o1"))).toEqual([saved]);
+
+  // Once the app is in view: what is on screen reads again, the rest is marked to read as it mounts.
+  await snapshot.revalidateRestored();
+  expect(fetches).toBe(1);
+  expect(next.getQueryData(keys.agents("o1"))).toEqual([fresh]);
+  expect(next.getQueryState(keys.channels("o1"))?.isInvalidated).toBe(true);
+  // Only once.
+  await snapshot.revalidateRestored();
+  expect(fetches).toBe(1);
+  unsub();
+  stop();
+});
+
+test("a restored query fetched since isn't read again by revalidateRestored; one the app only wrote into is", async () => {
+  const qc = new QueryClient();
+  const store = memory();
+  qc.setQueryData(keys.me, me("u1"));
+  qc.setQueryData(keys.agents("o1"), [{ id: "a1" }]);
+  qc.setQueryData(keys.channels("o1"), [{ id: "c1" }]);
+  await createSnapshot(qc, store).flush();
+
+  const next = new QueryClient();
+  const snapshot = createSnapshot(next, store, { revalidate: "stale" });
+  const stop = snapshot.start();
+  await snapshot.restore();
+  const counts = { agents: 0, channels: 0 };
+  const watch = (key: readonly unknown[], name: keyof typeof counts) =>
+    new QueryObserver(next, {
+      queryKey: key,
+      queryFn: async () => {
+        counts[name]++;
+        return [];
+      },
+      staleTime: 30_000,
+    }).subscribe(() => {});
+  const offAgents = watch(keys.agents("o1"), "agents");
+  const offChannels = watch(keys.channels("o1"), "channels");
+  // Fetched from the server since the launch, and written into by the app (a socket's event).
+  await next.refetchQueries({ queryKey: keys.agents("o1") });
+  next.setQueryData(keys.channels("o1"), [{ id: "c1" }, { id: "c2" }]);
+  expect(counts).toEqual({ agents: 1, channels: 0 });
+  await snapshot.revalidateRestored();
+  expect(counts).toEqual({ agents: 1, channels: 1 });
+  offAgents();
+  offChannels();
+  stop();
+});
+
+test("a snapshot read at once (readSnapshot) restores synchronously, before anything renders", async () => {
+  const qc = new QueryClient();
+  const store = memory();
+  qc.setQueryData(keys.me, me("u1"));
+  qc.setQueryData(keys.channels("o1"), [{ id: "c1" }]);
+  await createSnapshot(qc, store).flush();
+
+  const saved = readSnapshot(store.value());
+  expect(saved?.owner).toBe("u1");
+  const next = new QueryClient();
+  createSnapshot(next, store, { revalidate: "stale" }).restoreSaved(saved as NonNullable<typeof saved>);
+  expect(next.getQueryData(keys.channels("o1"))).toEqual([{ id: "c1" }]);
+
+  // Nothing, unreadable, another version, too old, or an account waiting for its deletion: nothing to restore.
+  expect(readSnapshot(null)).toBeNull();
+  expect(readSnapshot("{not json")).toBeNull();
+  const raw = JSON.parse(store.value() ?? "");
+  expect(readSnapshot(JSON.stringify({ ...raw, v: SNAPSHOT_VERSION + 1 }))).toBeNull();
+  expect(readSnapshot(store.value(), raw.savedAt + SNAPSHOT_MAX_AGE_MS + 1)).toBeNull();
+  raw.state.queries[0].state.data.user.deletion = { dueAt: "2026-11-18T10:00:00.000Z" };
+  expect(readSnapshot(JSON.stringify(raw))).toBeNull();
+});
+
+test("a save turns into text only the queries that changed since the last one", async () => {
+  const qc = new QueryClient();
+  const store = memory();
+  qc.setQueryData(keys.me, me("u1"));
+  qc.setQueryData(keys.channels("o1"), [{ id: "c1" }]);
+  qc.setQueryData(keys.agents("o1"), [{ id: "a1" }]);
+  const snapshot = createSnapshot(qc, store);
+  await snapshot.flush();
+  const first = JSON.parse(store.value() ?? "");
+  await Bun.sleep(5);
+  qc.setQueryData(keys.agents("o1"), [{ id: "a1" }, { id: "a2" }]);
+  await snapshot.flush();
+  const second = JSON.parse(store.value() ?? "");
+  type Saved = { queryHash: string; dehydratedAt: number; state: { data: unknown } };
+  const byHash = (s: { state: { queries: Saved[] } }) => new Map(s.state.queries.map((q) => [q.queryHash, q]));
+  const [before, after] = [byHash(first), byHash(second)];
+  const channels = JSON.stringify(keys.channels("o1"));
+  const agents = JSON.stringify(keys.agents("o1"));
+  // The same text for what didn't change (down to when it was first written), new text for what did.
+  expect(after.get(channels)).toEqual(before.get(channels));
+  expect(after.get(agents)?.dehydratedAt).toBeGreaterThan(before.get(agents)?.dehydratedAt ?? 0);
+  expect(after.get(agents)?.state.data).toEqual([{ id: "a1" }, { id: "a2" }]);
+  expect(second.savedAt).toBeGreaterThan(first.savedAt);
+
+  // What it restores is the cache as it is now.
+  const next = new QueryClient();
+  expect(await createSnapshot(next, store).restore()).toBe(true);
+  expect(next.getQueryData(keys.agents("o1"))).toEqual([{ id: "a1" }, { id: "a2" }]);
+  expect(next.getQueryData(keys.channels("o1"))).toEqual([{ id: "c1" }]);
 });

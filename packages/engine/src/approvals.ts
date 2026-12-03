@@ -1719,8 +1719,16 @@ export async function listApprovals(
   db: Database,
   actorId: string,
   orgId: string,
-  options: { status?: "pending" | "decided"; agentId?: string; messageId?: string; limit?: number } = {},
+  options: {
+    status?: "pending" | "decided";
+    agentId?: string;
+    messageId?: string;
+    limit?: number;
+    /** Only these (the cards of a page of messages); each with its trail, as `getApproval` gives one. */
+    ids?: string[];
+  } = {},
 ): Promise<ApprovalView[]> {
+  if (options.ids?.length === 0) return [];
   const membership = await requirePermission(db, actorId, orgId, "read");
   const admin = can(membership, "approve_actions");
   const rows = await db
@@ -1736,6 +1744,7 @@ export async function listApprovals(
             : undefined,
         options.agentId ? eq(approvals.agentId, options.agentId) : undefined,
         options.messageId ? eq(approvals.messageId, options.messageId) : undefined,
+        options.ids ? inArray(approvals.id, options.ids) : undefined,
         admin ? undefined : seenBy(db, orgId, actorId),
         personalSeenBy(db, orgId, actorId),
       ),
@@ -1747,7 +1756,7 @@ export async function listApprovals(
     db,
     rows,
     (r) => decides(r, actorId, membership, asking.get(r.agentId) ?? null) || coveredFor(r, actorId, covers) !== null,
-    false,
+    options.ids !== undefined,
     actorId,
   );
 }

@@ -1,7 +1,6 @@
 import { useArtifact } from "@agenteschat/client";
 import { type FileLink, filePath } from "@agenteschat/client/lib/message-links";
 import type { Href } from "expo-router";
-import { useTranslation } from "react-i18next";
 import { Text as RNText, StyleSheet } from "react-native";
 import { serverUrl } from "@/lib/server";
 import { useOrg } from "@/providers/org";
@@ -10,6 +9,7 @@ import { router } from "@/ui/navigation";
 import { useOpenFile } from "../files/open";
 import { appLinkFromUrl } from "../links/app-links";
 import { useColors } from "../shared/hooks";
+import { useRowEnv } from "./row-env";
 
 /**
  * A file's pill in a message, wherever it came from (a file's link, `FileRefText`; an id, `IdRefText`), as the web's
@@ -27,7 +27,7 @@ export function FilePillText({
   title: string;
   version?: number | null;
 }) {
-  const { t } = useTranslation();
+  const { t } = useRowEnv();
   const c = useColors();
   const here = useOrg().orgId;
   const openFile = useOpenFile();
@@ -56,7 +56,7 @@ export function FilePillText({
  * `FilePillText`. One the reader can't open, deleted or out of reach, is the same plain "Arquivo sem acesso".
  */
 export function FileRefText({ link }: { link: FileLink }) {
-  const { t } = useTranslation();
+  const { t } = useRowEnv();
   const c = useColors();
   const query = useArtifact(link.orgId, link.artifactId, link.version ?? undefined);
   if (query.isPending) {

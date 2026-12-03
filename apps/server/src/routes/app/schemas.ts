@@ -3,6 +3,8 @@ import { schema } from "@agenteschat/db";
 import {
   AGENT_ACTION_KINDS,
   AGENT_STYLES,
+  CHAT_AGENT_LISTS,
+  CHAT_LIST_STYLES,
   CHAT_OPEN_AT,
   CHAT_STYLES,
   CHAT_TEXT_SIZES,
@@ -233,6 +235,14 @@ export const ChatPrefs = z
       .enum(CHAT_TEXT_SIZES)
       .optional()
       .openapi({ description: "Tamanho do texto of the messages, smallest first; absent: `md`." }),
+    listStyle: z.enum(CHAT_LIST_STYLES).optional().openapi({
+      description:
+        "The sidebar's list of people and agents: `detailed` (the last message under each) or `compact` (one line); absent: `detailed`.",
+    }),
+    agentList: z.enum(CHAT_AGENT_LISTS).optional().openapi({
+      description:
+        "Where the sidebar lists agents: `dms` (with the people in Mensagens diretas) or `sections` (in Agentes and a part per sector); absent: `dms`.",
+    }),
     fullMessages: z.boolean().optional().openapi({
       description: "Show messages in full without See more; absent: long messages are folded.",
     }),
@@ -599,6 +609,9 @@ export const AgentSetupChecklist = z
     closed: z.literal(true).optional().openapi({
       description: "Closed on its page: the page shows it no more, whatever is left; its chat keeps its own.",
     }),
+    used: z.literal(true).optional().openapi({
+      description: "It finished work once: in use, its checklist shows nowhere, to nobody.",
+    }),
   })
   .openapi("AgentSetupChecklist");
 
@@ -632,6 +645,9 @@ export const Agent = z
     audience: AgentAudience,
     audienceMode: z.enum(["everyone", "people", "owner"]),
     canTalk: z.boolean().openapi({ description: "Whether the current person can talk to it (mentions, DMs)." }),
+    owns: z.boolean().openapi({
+      description: "Whether the current person answers for it: its owner, or holding the role that owns it.",
+    }),
     canManage: z.boolean().openapi({
       description:
         "Whether the current person manages it (ADR 0085, addendum of 2026-11-17): `manage_agents` where it reaches (owners and administrators every agent, anyone else the agents whose audience takes them and the ones with no owner). Everything about it, its apps, budget and owner included.",
@@ -770,6 +786,15 @@ export const Channel = z
         "Channel list only: its first agents, in the order they joined (at most 4); a personal workspace's group conversation shows them as its face (ADR 0159).",
     }),
     agentCount: z.number().int().optional().openapi({ description: "Channel list only: how many agents it has." }),
+    personIds: z.array(z.string()).optional().openapi({
+      description:
+        "Channel list only: its first people other than you, in the order they joined (at most 4); the phone shows them after its agents as the channel's face (ADR 0159).",
+    }),
+    personCount: z
+      .number()
+      .int()
+      .optional()
+      .openapi({ description: "Channel list only: how many people it has besides you." }),
     lastMessage: z
       .object({
         id: z.uuid(),
@@ -1456,6 +1481,12 @@ export const AgentSetup = z
   })
   .openapi("AgentSetup");
 
+/** An agent's AI as a setup that puts it back (`remember: false`), as stored: any effort or context it had. */
+export const AgentSetupBefore = AgentSetup.extend({
+  effort: z.string().nullable().optional(),
+  contextTokens: z.number().nullable().optional(),
+});
+
 export const AgentSetupResult = z
   .object({
     agentId: z.uuid(),
@@ -1485,6 +1516,14 @@ export const AgentSetupResult = z
     opensPlan: z.literal(true).optional().openapi({
       description:
         "It lets more people talk to it on its owner's plan, someone else's (in a preview: would): that owner gets an email, so the apps ask first.",
+    }),
+    before: AgentSetupBefore.optional().openapi({
+      description:
+        "Changed (not a preview): what it thought with before (its Autonomia when that changed), as a setup that puts it back (`remember: false`).",
+    }),
+    differs: z.literal(true).optional().openapi({
+      description:
+        "An undo (`remember: false`): it took the setup, yet doesn't think as it says in every part (an account of its own, whom it answers, its Autonomia).",
     }),
   })
   .openapi("AgentSetupResult");

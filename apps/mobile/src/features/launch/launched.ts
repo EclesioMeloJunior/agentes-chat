@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
-import { markLaunchedAt } from "@/lib/perf";
+import { noteLaunched } from "@/lib/after-launch";
+import { markInView, markLaunchedAt } from "@/lib/perf";
 
 /**
  * Whether the launch splash has left. Screens under it wait for this before they take the keyboard: an
@@ -7,7 +8,7 @@ import { markLaunchedAt } from "@/lib/perf";
  */
 let launched = false;
 /**
- * Whether the app is in view: the splash opened its window onto it (`LaunchSplash`'s dive) or left. Conversas plays
+ * Whether the app is in view: the splash began to fade over it (`LaunchSplash`) or left. Conversas plays
  * its arrival from here, so the window shows it arriving, not waiting hidden.
  */
 let revealed = false;
@@ -18,6 +19,8 @@ const changed = () => {
 
 export function markRevealed(): void {
   if (revealed) return;
+  // The cold start ends here (`coldStartMs`): the app is in view, the splash's exit animation left out of it.
+  markInView();
   revealed = true;
   changed();
 }
@@ -28,6 +31,8 @@ export function markLaunched(): void {
   launched = true;
   revealed = true;
   changed();
+  // What waited for the app to be in view starts now (`afterLaunch`).
+  noteLaunched();
 }
 
 const subscribe = (listener: () => void) => {

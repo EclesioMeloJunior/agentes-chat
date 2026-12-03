@@ -1,6 +1,7 @@
+import { catchUpWorkspace, notifyOncePerFrame } from "@agenteschat/client";
 import { busyRetryDelay, retryBusy } from "@agenteschat/client/lib/busy-retry";
 import { LiveQueryClient } from "@agenteschat/client/lib/live-query-client";
-import { focusManager, onlineManager, type QueryClient } from "@tanstack/react-query";
+import { focusManager, notifyManager, onlineManager, type QueryClient } from "@tanstack/react-query";
 import * as Network from "expo-network";
 import { followAppActive, INACTIVE_GRACE_MS } from "@/lib/useAppActive";
 
@@ -12,6 +13,9 @@ import { followAppActive, INACTIVE_GRACE_MS } from "@/lib/useAppActive";
  * load, a change says it failed, rather than waiting unseen.
  */
 export function createQueryClient() {
+  // What the cache tells the screens goes out once per frame: a burst of live events (an agent's steps, a list read
+  // back) redraws each screen once, not once per event.
+  notifyManager.setScheduler(notifyOncePerFrame());
   bindOnlineToNetwork();
   return new LiveQueryClient({
     defaultOptions: {
@@ -28,15 +32,14 @@ export function createQueryClient() {
 }
 
 /**
- * What the socket's catch-up reads again (`RealtimeConnection.onCatchUp`): after a long gap everything (what is shown
- * now, the rest when it shows), after a brief one what is shown. A read already on its way, a query's own on the
- * app's return, is joined rather than asked for again.
+ * What the socket's catch-up reads again (`RealtimeConnection.onCatchUp`), `catchUpWorkspace`: every screen this
+ * phone keeps under the one on top, and every tab it opened, stays mounted, so reading all that is mounted again was
+ * 20 to 40 requests at each return. Now everything is marked, read when it is shown next; what every screen shares
+ * comes in one read, and the open conversations, `me` and the inbox now. A read already on its way, a query's own
+ * on the app's return, is joined rather than asked for again.
  */
 export function catchUpQueries(queryClient: QueryClient, full: boolean) {
-  const options = { cancelRefetch: false };
-  return full
-    ? queryClient.invalidateQueries(undefined, options)
-    : queryClient.refetchQueries({ type: "active" }, options);
+  return catchUpWorkspace(queryClient, full);
 }
 
 /**

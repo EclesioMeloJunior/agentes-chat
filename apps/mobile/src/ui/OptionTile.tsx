@@ -6,7 +6,8 @@ import { useTheme } from "./theme";
 
 /**
  * The web's `OptionCard` (`.ac-option`): a raised choice that, chosen, sinks into the page in both themes (the sunken
- * face and an inner shadow, the web's `--chosen-*`), with the ink check in its corner, never a thick ring.
+ * face and an inner shadow, the web's `--chosen-*`), with the ink check in its corner, never a thick ring. A new choice
+ * ticks as the system's pickers do (`haptics.selection`); the one already chosen gives nothing.
  */
 export function OptionTile({
   pressed,
@@ -32,7 +33,7 @@ export function OptionTile({
   return (
     <Pressable
       onPress={() => {
-        haptics.light();
+        if (!pressed) haptics.selection();
         onPress();
       }}
       accessibilityRole="button"

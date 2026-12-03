@@ -106,7 +106,9 @@ export function WebhookCard({ routine: r, runs }: { routine: Routine; runs: Rout
     <>
       <GroupedHeader>{t("routines.webhook.address")}</GroupedHeader>
       <CommandBlock command={data.url} copiedTitle={t("routines.webhook.copied")} />
-      <GroupedFooter>{t("routines.webhook.addressHelp")}</GroupedFooter>
+      <GroupedFooter>
+        {t("common.joinSentences", { a: t("routines.webhook.addressHelp"), b: t("routines.webhook.nobody") })}
+      </GroupedFooter>
       <View style={styles.gap} />
       <GroupedList>
         <GroupedRow

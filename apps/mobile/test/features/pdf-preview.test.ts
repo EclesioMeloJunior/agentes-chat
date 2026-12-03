@@ -77,9 +77,13 @@ describe("a PDF's first page on its cards", () => {
     const preview = src("features/files/pdf-preview.tsx");
     expect(preview).toContain("const copy = usePdfCopy(detail, allowed && sight.seen);");
     expect(preview).toContain("if (h > 0 && y < height * 2 && y + h > -height) setSeen(true);");
-    // The large title's scroll says when it comes to rest, on both platforms.
+    // The large title's scroll says when it comes to rest, on both platforms: a folder's pushed screen and the tab.
     const title = src("features/shared/PushedLargeTitle.tsx");
     expect(title).toContain("onMomentumScrollEnd={onScrollEnd}");
-    expect(title).toContain("onScrollEnd?.();");
+    expect(title).toContain("onScrollEndDrag={onScrollEnd}");
+    const tab = src("ui/LargeTitleScreen.tsx");
+    expect(tab).toContain("const still = useStillList({ onScrollBeginDrag, onScrollEnd });");
+    expect(tab).toMatch(/onMomentumScrollEnd: titled\.onMomentumScrollEnd,\s*onScrollEnd,/);
+    expect(tab.match(/ended\?\.\(\);/g)).toHaveLength(2);
   });
 });

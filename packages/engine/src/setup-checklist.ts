@@ -1,4 +1,4 @@
-import { and, type Database, eq, isNotNull, isNull, schema, sql } from "@agenteschat/db";
+import { and, type Database, type Executor, eq, isNotNull, isNull, schema, sql } from "@agenteschat/db";
 import { managesAgent, ownsAgent } from "./audience";
 import { caches } from "./cache";
 import { NotFoundError } from "./errors";
@@ -38,6 +38,8 @@ export interface SetupChecklist {
   apps?: Record<string, SetupAppLevel>;
   /** Closed on its page (its ×, `closeSetup`): the page shows it no more, whatever is left; its chat's stays. */
   closed?: true;
+  /** It finished work once (`markSetupUsed`): in use, it shows its checklist nowhere, to nobody. */
+  used?: true;
 }
 
 export type SetupAppLevel = "read" | "write";
@@ -87,7 +89,15 @@ export const FIRST_RUN_SETUP: SetupChecklist = { role: null, done: [] };
 /** The stored checklist as the apps read it (unknown steps dropped); null for an agent made before it. */
 export function setupOf(
   stored:
-    | { role?: unknown; done?: unknown; hello?: unknown; starter?: unknown; apps?: unknown; closed?: unknown }
+    | {
+        role?: unknown;
+        done?: unknown;
+        hello?: unknown;
+        starter?: unknown;
+        apps?: unknown;
+        closed?: unknown;
+        used?: unknown;
+      }
     | null
     | undefined,
 ): SetupChecklist | null {
@@ -99,6 +109,7 @@ export function setupOf(
     done: [...new Set(done)],
     ...setupExtras(stored),
     ...(stored.closed === true ? { closed: true as const } : {}),
+    ...(stored.used === true ? { used: true as const } : {}),
   };
 }
 
@@ -161,6 +172,34 @@ export async function closeSetup(db: Database, actorId: string, orgId: string, a
     .update(agents)
     .set({ setup: sql`jsonb_set(${agents.setup}, '{closed}', 'true'::jsonb)` })
     .where(and(eq(agents.id, agentId), eq(agents.orgId, orgId), isNotNull(agents.setup)));
+  caches.agents.delete(`${orgId}:${agentId}`);
+  caches.agents.delete(`${orgId}:team`);
+}
+
+/** Agents already marked in use by this process: `used` never turns back, so each costs one statement per process. */
+const markedUsed = new Set<string>();
+
+/**
+ * An agent finished a run: it is in use, so its checklist goes everywhere (`used`). The right hand's first run keeps
+ * its own rows. One cheap statement per agent and process, matching nothing once marked.
+ */
+export async function markSetupUsed(db: Executor, orgId: string, agentId: string) {
+  if (markedUsed.has(agentId)) return;
+  const rows = await db
+    .update(agents)
+    .set({ setup: sql`${agents.setup} || '{"used": true}'::jsonb` })
+    .where(
+      and(
+        eq(agents.id, agentId),
+        eq(agents.orgId, orgId),
+        isNotNull(agents.setup),
+        isNull(agents.builtin),
+        sql`not (${agents.setup} ? 'used')`,
+      ),
+    )
+    .returning({ id: agents.id });
+  markedUsed.add(agentId);
+  if (rows.length === 0) return;
   caches.agents.delete(`${orgId}:${agentId}`);
   caches.agents.delete(`${orgId}:team`);
 }

@@ -49,7 +49,7 @@ import { type CacheFill, type CloneSlots, gitSync } from "./git";
 import { isGitInternalPath, touchesGitInternals } from "./git-guard";
 import { type McpTaskInfo, redactDeep } from "./mcp";
 import { missionWorktree } from "./mission-worktree";
-import { permissionOfOutput } from "./os-permissions";
+import { permissionOfOutput, screenRefused } from "./os-permissions";
 import { agentWorkspace, hiddenIn, isInside, resolveForAgent } from "./paths";
 import type { PhoneManager, PhoneRequest } from "./phones";
 import { pullFile } from "./pull";
@@ -295,6 +295,10 @@ export const OP_ROUTES: Readonly<Record<MachineOp, "machine" | "agent">> = {
   "egress.dial": "machine",
   // Root's: its loopback proxy is the computer's, and root hands its agents the proxy settings.
   "egress.proxy": "machine",
+  // Root's: the proxy's user and password stay in root's memory, and root hands its agents the loopback address.
+  "proxy.set": "machine",
+  // Root's: the guard's policy file and the loopback proxy are the computer's.
+  "egress.only": "machine",
 };
 
 type AccessRequestOp = Extract<MachineRequest, { op: "access.request" }>;
@@ -312,6 +316,12 @@ export interface HandlerContext {
    * terminal nothing would ask, so a refusal stays the command's own output.
    */
   appAsks?: boolean;
+  /**
+   * Whether macOS's Screen Recording is on for the app (null: unread), and while it is off a folder put first on a
+   * command's PATH, whose `screencapture` refuses at once (`screenShimDir`), so the app's own dialog asks before
+   * macOS's prompt does.
+   */
+  screen?: () => Promise<{ on: boolean | null; shim?: string }>;
   /** `false`: commands off (`--no-exec`, or `access.tools.commands` off). */
   exec: boolean;
   /** The machine token (authenticates `push` uploads). */
@@ -447,6 +457,10 @@ export interface HandlerContext {
   egressShare?: EgressShare;
   /** `EGRESS_PROXY_PROTOCOL`: this computer borrows a person's internet now, or no longer (ADR 0237). */
   egressProxy?: (on: boolean) => Promise<boolean>;
+  /** `CUSTOM_PROXY_PROTOCOL`: the proxy the workspace chose for its agents now, or none (ADR 0262). */
+  chooseProxy?: (url: string | null) => Promise<boolean>;
+  /** `EGRESS_ONLY_PROTOCOL`: the workspace uses only the lending computer's internet now, or no longer. */
+  egressOnly?: (on: boolean) => Promise<boolean>;
 }
 
 export interface RequestScope {
@@ -557,6 +571,10 @@ async function doExec(
     env = { ...(env ?? {}), ...Object.fromEntries(keys.map((k) => [k.name, k.value])) };
     redact = await agentSecrets(ctx.secretsDir, req.agent);
   }
+  const screen = ctx.appAsks ? await ctx.screen?.().catch(() => undefined) : undefined;
+  if (screen?.shim) {
+    env = { ...(env ?? {}), PATH: `${screen.shim}${path.delimiter}${env?.PATH ?? process.env.PATH ?? ""}` };
+  }
   const result = await runCommand({
     command,
     cwd,
@@ -566,10 +584,18 @@ async function doExec(
     ...(env ? { env } : {}),
     ...(redact ? { redact: redact.redact, redactHold: redact.hold } : {}),
   });
-  const permission =
-    result.exitCode === 0 || !ctx.appAsks
-      ? null
-      : permissionOfOutput(`${result.stderr}\n${result.stdout}`, ctx.platform);
+  const output = `${result.stderr}\n${result.stdout}`;
+  // A script may go on after a refused screenshot and end well: that refusal still asks.
+  const refused = !ctx.appAsks
+    ? null
+    : result.exitCode !== 0
+      ? permissionOfOutput(output, ctx.platform)
+      : screenRefused(output) && (ctx.platform ?? process.platform) === "darwin"
+        ? "screen"
+        : null;
+  // Screen Recording already on: the capture failed for another reason, and a wait would end at once and wake the
+  // agent to retry the same failure.
+  const permission = refused === "screen" && screen?.on === true ? null : refused;
   return { ...result, ...(merge ? { merge } : {}), ...(permission ? { permission } : {}) };
 }
 
@@ -830,9 +856,17 @@ async function routeRequest(ctx: HandlerContext, req: MachineRequest, scope: Req
     if (!egressShare || !streams) throw new RunnerError("bad_request", "This runner lends no connection");
     return egressShare.dial(req, (streamId) => streams.dial(streamId, "egress", scope.signal));
   }
+  if (req.op === "proxy.set") {
+    if (!ctx.chooseProxy) throw new RunnerError("bad_request", "This runner takes no proxy");
+    return { on: await ctx.chooseProxy(typeof req.url === "string" ? req.url : null) };
+  }
   if (req.op === "egress.proxy") {
     if (!ctx.egressProxy) throw new RunnerError("bad_request", "This runner borrows no connection");
     return { on: await ctx.egressProxy(req.on === true) };
+  }
+  if (req.op === "egress.only") {
+    if (!ctx.egressOnly) throw new RunnerError("bad_request", "This runner borrows no connection");
+    return { on: await ctx.egressOnly(req.on === true) };
   }
   if (req.op === "secret" && ctx.systemMode?.()) {
     if (!ctx.workers?.secret) throw new RunnerError("not_allowed", "The root secret broker is unavailable");
@@ -1600,12 +1634,20 @@ async function doCodexTurn(
       serverToken: token,
     });
   }
+  // A Codex turn's timings on its final event, as Claude Code turns give them: its first event, and whether a process
+  // already open took it (`warm`, an app-server's). Only Codex says `warm`: another CLI's would read as a cold start.
+  const timedHere = !cursor && !opencode && !grok && !agy && !devin;
+  const startedAt = Date.now();
+  let firstEventMs: number | undefined;
+  let warm = false;
   const emit = (event: CodexBrainEvent) => {
     if (ended) return;
     if (event.type === "done" || event.type === "error") {
+      if (timedHere && !event.timings)
+        event = { ...event, timings: { warm, ...(firstEventMs === undefined ? {} : { firstEventMs }) } };
       final = event;
       ended = true;
-    }
+    } else firstEventMs ??= Date.now() - startedAt;
     scope.emit?.({ type: "brain.event", runId, event });
   };
   if (opencode) opencodeRuns.add(runId);
@@ -1707,7 +1749,13 @@ async function doCodexTurn(
           ...(ctx.grant ? { grant: ctx.grant } : {}),
         },
         req as unknown as CodexBrainTurnRequest,
-        { signal: scope.signal, emit },
+        {
+          signal: scope.signal,
+          emit,
+          warm: (w) => {
+            warm = w;
+          },
+        },
       );
   } finally {
     codex.runs.delete(runId);

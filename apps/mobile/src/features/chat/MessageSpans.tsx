@@ -4,7 +4,6 @@ import { parseFileLink, parseMessageLink } from "@agenteschat/client/lib/message
 import { linkSite, type TableCellRead, tableColumnKinds } from "@agenteschat/client/lib/table";
 import { LinearGradient } from "expo-linear-gradient";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
-import { useTranslation } from "react-i18next";
 import {
   FlatList,
   Pressable,
@@ -13,7 +12,6 @@ import {
   type StyleProp,
   StyleSheet,
   type TextStyle,
-  useWindowDimensions,
   View,
 } from "react-native";
 import { ScrollView as GestureScrollView } from "react-native-gesture-handler";
@@ -34,13 +32,14 @@ import { IdRefText } from "./IdRefText";
 import { keepColumns, keptColumns } from "./kept-sizes";
 import { LinkPillText } from "./LinkPillText";
 import {
+  agentsByHandleIn,
   type Block,
   CHAT_TEXT_MAX_SCALE,
   chatCellOf,
   chatCodeOf,
   fitTableColumns,
   type Inline,
-  mentionTint,
+  mentionTintIn,
   tableColumnWidths,
   tableKey,
   tableResolvesLate,
@@ -48,6 +47,7 @@ import {
 import { useKeptWidth, useLayoutKey, useRowLook } from "./look";
 import { MessageRefText } from "./MessageRefText";
 import { useRowDirectory, useRowMyHandle } from "./row-data";
+import { useRowEnv } from "./row-env";
 
 /**
  * Inline marks of a message (bold, italic, `code`, links, a message's or a file's link as its pill, an internal id as
@@ -134,7 +134,9 @@ export function Spans({
           case "mention":
             return <MentionText key={key} text={s.text} everyone={everyone} ink={ink} />;
           default:
-            return <RNText key={key}>{s.text}</RNText>;
+            // Plain words are the paragraph's own text (they take its style as a text inside it would): no text of
+            // their own around them, which every span of every paragraph mounted.
+            return s.text;
         }
       })}
     </>
@@ -150,12 +152,13 @@ export function Spans({
 function MentionText({ text, everyone, ink }: { text: string; everyone: boolean; ink: string | undefined }) {
   const c = useColors();
   const myHandle = useRowMyHandle();
-  const { i18n } = useTranslation();
+  const { language } = useRowEnv();
   const { agentById, memberByHandle } = useRowDirectory();
   const { scheme } = useTheme();
   const handle = text.slice(1);
   const all = everyone && isEveryoneWord(handle);
-  const tint = mentionTint(handle, [...agentById.values()], scheme);
+  // Every agent, unlisted ones too (they still name it and hold its @), by any handle it had: once per directory.
+  const tint = mentionTintIn(handle, agentsByHandleIn(agentById), scheme);
   if (!all && !tint && !memberByHandle.has(handle.toLowerCase())) return <RNText>{text}</RNText>;
   return (
     <RNText
@@ -168,7 +171,7 @@ function MentionText({ text, everyone, ink }: { text: string; everyone: boolean;
             : (tint ?? { color: c.ink }),
       ]}
     >
-      {all ? `@${everyoneWord(i18n.language)}` : text}
+      {all ? `@${everyoneWord(language)}` : text}
     </RNText>
   );
 }
@@ -232,7 +235,7 @@ export function Table({
   bottom?: number;
 }) {
   const c = useColors();
-  const { fontScale } = useWindowDimensions();
+  const { fontScale } = useRowEnv();
   // Each column's width as drawn, kept across the list's unmounts (`kept-sizes.ts`): a table coming back lays out at
   // its widths from its first frame. At the letters' guess its cells wrapped otherwise (another height) until they
   // were measured again, and every row under it moved. Measured anew when what they depend on changes (the cells,

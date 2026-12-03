@@ -12,7 +12,7 @@ import {
   updateChannel,
   ValidationError,
 } from "../src";
-import { addUser, type Fixture, setup } from "./fixtures";
+import { addMember, addUser, type Fixture, setup } from "./fixtures";
 
 /*
  * A personal workspace's group conversations (ADR 0159, amendment of 2026-11-26): named as the person writes them,
@@ -101,4 +101,27 @@ test("the channel list names each channel's first four agents and how many it ha
   const empty = await createChannel(f.db, f.owner.id, f.org.id, { name: "vazio" });
   const none = (await listChannels(f.db, f.owner.id, f.org.id)).find((c) => c.id === empty.id);
   expect([none?.agentIds, none?.agentCount]).toEqual([[], 0]);
+  // Its creator is the only person in it, and the list never names me: no people either.
+  expect([none?.personIds, none?.personCount]).toEqual([[], 0]);
+});
+
+test("the channel list names each channel's first four people other than me, and how many there are", async () => {
+  const room = await createChannel(f.db, f.owner.id, f.org.id, { name: "avisos" });
+  const people: string[] = [];
+  for (const name of ["ana", "bruno", "carla", "davi", "eva"]) {
+    const person = await addMember(f.db, f.org.id, "member", name);
+    await addChannelMember(f.db, f.owner.id, f.org.id, room.id, { userId: person.id });
+    people.push(person.id);
+  }
+  const mine = (await listChannels(f.db, f.owner.id, f.org.id)).find((c) => c.id === room.id);
+  // Four of the five (the first to join), never me, and the count of all but me.
+  expect(mine?.personIds).toHaveLength(4);
+  expect(mine?.personIds.every((id) => people.includes(id))).toBe(true);
+  expect(mine?.personIds).not.toContain(f.owner.id);
+  expect(mine?.personCount).toBe(5);
+  // Another member sees the owner among the people, and not themself.
+  const theirs = (await listChannels(f.db, people[0] ?? "", f.org.id)).find((c) => c.id === room.id);
+  expect(theirs?.personIds).toContain(f.owner.id);
+  expect(theirs?.personIds).not.toContain(people[0]);
+  expect(theirs?.personCount).toBe(5);
 });

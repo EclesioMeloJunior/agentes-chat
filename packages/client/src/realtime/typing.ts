@@ -7,6 +7,11 @@ import type { ChannelEvent } from "../api/types";
  */
 export const TYPING_TTL_MS = 6000;
 export const TYPING_SEND_EVERY_MS = 3000;
+/**
+ * How long the line above the composer keeps someone after their last frame runs out, so a pause doesn't make it
+ * blink. Their message ends them at once (`stopTyping`): the linger is only for a frame running out.
+ */
+export const TYPING_LINGER_MS = 1500;
 
 /** What a person is doing in the box: writing, or recording a voice message (the frame's `kind: "voice"`). */
 export type TypingKind = "typing" | "voice";

@@ -13,7 +13,33 @@
       "camera": "Agenten brauchen das, um die Kamera dieses {{device}} zu nutzen.",
       "microphone": "Agenten brauchen das, um das Mikrofon dieses {{device}} zu nutzen.",
       "automation": "Agenten brauchen das, um andere Apps auf diesem {{device}} zu steuern."
-    }
+    },
+    "by": "Angefragt von {{agent}}",
+    "how": "So erlaubst du es",
+    "steps": {
+      "settings": "Öffne Systemeinstellungen › Datenschutz & Sicherheit › {{pane}}.",
+      "prefs": "Öffne Systemeinstellungen › Sicherheit › Datenschutz › {{pane}} und klicke auf das Schloss, um Änderungen vorzunehmen.",
+      "turnOn": "Schalte agentes.chat ein.",
+      "turnOnAdd": "Schalte agentes.chat ein. Nicht in der Liste? Klicke auf + und wähle agentes.chat unter Programme.",
+      "automation": "Schalte unter agentes.chat die App ein, die der Agent steuern möchte.",
+      "reopen": "Wenn macOS fragt, wähle Beenden & erneut öffnen: agentes.chat öffnet sich hier wieder und der Agent macht von selbst weiter.",
+      "back": "Komm hierher zurück und klicke auf Habe ich erlaubt."
+    },
+    "panes": {
+      "screen": "Bildschirmaufnahme",
+      "screen15": "Bildschirm- & Systemaudioaufnahme",
+      "disk": "Festplattenvollzugriff",
+      "accessibility": "Bedienungshilfen",
+      "automation": "Automation",
+      "app_management": "App-Verwaltung",
+      "network": "Lokales Netzwerk",
+      "camera": "Kamera",
+      "microphone": "Mikrofon"
+    },
+    "onTitle": "{{permission}} ist an",
+    "goesOn": "{{agent}} macht dort weiter, wo es aufgehört hat.",
+    "goOn": "Die Agenten, die darauf gewartet haben, machen weiter.",
+    "ok": "Fertig"
   },
   "device": {
     "mac": "Mac",
@@ -22,7 +48,8 @@
   },
   "windowTitle": {
     "welcome": "Willkommen",
-    "prefs": "Einstellungen"
+    "prefs": "Einstellungen",
+    "settings": "Einstellungen"
   },
   "background": {
     "title": "agentes.chat läuft weiter",
@@ -97,10 +124,7 @@
     },
     "label": "agentes.chat",
     "now": "Jetzt",
-    "seeAll": "Alle ansehen",
     "background": "Im Hintergrund",
-    "nothingNow": "Gerade nichts",
-    "waitingConnection": "Wartet auf die Verbindung",
     "calmTitle": "Alles ruhig hier",
     "calmBody": "Agenten nutzen diesen {{device}}, wenn sie ihn brauchen.",
     "pausedEmptyTitle": "Alles ist angehalten",
@@ -117,7 +141,7 @@
     "pauseHintServer": "Was schon läuft, endet normal. Der Server bleibt online.",
     "resume": "Agenten fortsetzen",
     "open": "agentes.chat öffnen",
-    "prefs": "Einstellungen…",
+    "thisMac": "Einstellungen für diesen {{device}}…",
     "quit": "agentes.chat beenden",
     "pausedFor1h": "Für 1 Stunde pausiert",
     "pausedTomorrow": "Bis morgen um 9 Uhr pausiert",
@@ -125,9 +149,9 @@
     "resumed": "Die Agenten sind zurück",
     "reconnect": "Neu verbinden",
     "reconnecting": "Verbindung wird wiederhergestellt…",
-    "offlineTitle": "Kein Internet. Neuer Versuch läuft…",
+    "offlineTitle": "Kein Internet",
     "offlineBody": "Was schon gestartet ist, läuft hier weiter und sendet das Ergebnis, sobald die Verbindung zurück ist.",
-    "unreachable": "{{host}} ist nicht erreichbar. Neuer Versuch läuft…",
+    "unreachable": "{{host}} nicht erreichbar",
     "unreachableBody": "Was schon gestartet ist, läuft hier weiter und sendet das Ergebnis, sobald der Server zurück ist.",
     "pausedUntil": "Pausiert bis {{time}}",
     "pausedUntilResume": "Pausiert, bis du fortsetzt",
@@ -171,14 +195,156 @@
     "quitTitle": "agentes.chat beenden?",
     "quitBody": "Agenten können diesen {{device}} nicht nutzen, solange die App geschlossen ist. Was schon läuft, wird fertig und sendet das Ergebnis, wenn du sie wieder öffnest.",
     "quitHereBody": "agentes.chat stoppt auf diesem {{device}}: Niemand kann ihn nutzen, weder hier noch auf deinem Handy oder denen deiner Teammitglieder, bis du die App wieder öffnest.",
-    "quitConfirm": "Beenden"
+    "quitConfirm": "Beenden",
+    "needsYou_one": "{{count}} Sache braucht dich",
+    "needsYou_other": "{{count}} Sachen brauchen dich",
+    "allSet": "Alles bereit",
+    "thisDevice": "Dieser {{device}}",
+    "settings": "Einstellungen für diesen {{device}}",
+    "essential": {
+      "turnOn": "Einschalten",
+      "turnOnAgain": "Wieder einschalten",
+      "fix": "Beheben",
+      "launchAtLogin": {
+        "title": "agentes.chat öffnet sich nicht bei der Anmeldung",
+        "body": "Nach einem Neustart können Agenten diesen {{device}} erst nutzen, wenn du die App öffnest."
+      },
+      "notifications": {
+        "title": "Benachrichtigungen sind in macOS aus",
+        "body": "Du erfährst nicht, wann ein Agent dich hier braucht."
+      },
+      "screen": {
+        "body": "Ohne sie können Agenten den Bildschirm nicht sehen."
+      },
+      "disk": {
+        "body": "Agenten halten vielleicht an, um nach jedem Ordner zu fragen."
+      },
+      "reach": {
+        "approve": {
+          "title": "Tailscale wartet auf einen Klick",
+          "body": "Dein Handy und dein Team erreichen agentes.chat, sobald du es auf der Admin-Seite von Tailscale erlaubst."
+        },
+        "down": {
+          "title": "Tailscale ist auf diesem {{device}} nicht verbunden",
+          "body": "Dein Handy und dein Team erreichen agentes.chat nicht."
+        },
+        "address": {
+          "title": "Deine Adresse führt gerade nicht hierher",
+          "body": "Dein Handy und dein Team erreichen agentes.chat erst wieder, wenn sie es tut. Prüf, ob dein Tunnel an ist."
+        }
+      },
+      "backup": {
+        "off": {
+          "title": "Die nächtliche Sicherung ist aus",
+          "body": "Schalte sie ein, damit agentes.chat jede Nacht eine Kopie behält."
+        },
+        "backup": {
+          "body": "Sichere jetzt, damit die Arbeit von heute eine Kopie hat."
+        },
+        "copy": {
+          "title": "Die Sicherung von letzter Nacht kam nicht bei ihrer Kopie an",
+          "body": "Der Ordner, in den sie kopiert, ist vielleicht nicht angeschlossen oder voll."
+        }
+      },
+      "autoUpdate": {
+        "title": "Updates installieren sich nicht von selbst",
+        "body": "Schalte es ein, damit dieser {{device}} bei einer Version bleibt, die weiter funktioniert."
+      }
+    }
   },
   "first": {
     "addTitle": "Workspace hinzufügen",
     "addLead": "Die du schon hast, bleiben hier, jeder mit seiner eigenen Anmeldung.",
     "addCloud": "Workspace bei agentes.chat erstellen",
     "addNew": "Möchtest du einen neuen Workspace?",
-    "addNewLink": "Einen erstellen"
+    "addNewLink": "Einen erstellen",
+    "companyFlow": "Auf einem Server",
+    "welcome": {
+      "title": "Willkommen bei agentes.chat",
+      "lead": "Dein Team aus KI-Agenten, das mit dir im Chat arbeitet.",
+      "google": "Weiter mit Google",
+      "apple": "Weiter mit Apple",
+      "email": "Weiter mit E-Mail",
+      "others": "Andere Möglichkeiten",
+      "here": "Kostenlos auf diesem {{device}} nutzen",
+      "hereText": "Deine Daten bleiben hier. Kein Cloud-Konto.",
+      "company": "Bei einem Server anmelden",
+      "companyText": "Deiner oder der deines Teams, über seine Adresse.",
+      "install": "Installierst du es auf einem Server?",
+      "installLink": "So geht's",
+      "foundTailnet": "agentes.chat ist in deinem Netzwerk",
+      "foundHere": "agentes.chat läuft auf diesem {{device}}"
+    },
+    "run": {
+      "step": "Auf diesem {{device}} nutzen · {{n}} von {{total}}",
+      "flow": "Auf diesem {{device}} nutzen",
+      "ownerTitle": "Wer wird der Inhaber?",
+      "ownerLead": "Du meldest dich mit dieser E-Mail an und lädst später ein, wen du willst. Alles bleibt auf diesem {{device}}.",
+      "usage": "Anonyme Nutzungsstatistiken senden",
+      "usageText": "Zahlen, nie Nachrichten, Dateien oder Namen.",
+      "whereTitle": "Wo wirst du es nutzen?",
+      "whereLead": "Du kannst das jederzeit ändern.",
+      "everywhere": "Auf diesem {{device}}, deinem Handy und in deinem Team",
+      "everywhereText": "Über Tailscale oder eine eigene Adresse.",
+      "hereOnly": "Nur auf diesem {{device}}",
+      "hereOnlyText": "Das Handy kann später kommen.",
+      "netTitle": "Wie kommen Handy und Team hierher?",
+      "netLead": "Du kannst es später in den Einstellungen ändern.",
+      "later": "Später erledigen",
+      "changeAddress": "Adresse ändern",
+      "ask": "<b>Noch ein Klick.</b> Klick auf der Tailscale-Seite, die sich geöffnet hat, auf <b>Enable</b>. Das macht deine Adresse sicher, mit einem Schloss. Wir machen von selbst weiter, ganz in Ruhe.",
+      "askOpen": "Seite öffnen",
+      "askSkip": "Ohne das abschließen",
+      "doneTitle": "Fertig. Jetzt aufs Handy damit",
+      "phone1": "Installiere die agentes.chat-App",
+      "phone1Text": "Aus dem App Store oder von Google Play.",
+      "phone2": "Installiere Tailscale und melde dich mit demselben Konto an",
+      "phone2Text": "Damit kommt dein Handy von überall zu diesem {{device}}.",
+      "phone3": "Richte die Kamera auf den Code",
+      "phone3Text": "Du bist sofort angemeldet. Der Code erneuert sich von selbst.",
+      "qrLabel": "QR-Code zum Anmelden auf deinem Handy",
+      "qrFailed": "Der Code wurde nicht geladen.",
+      "address": "Deine Adresse: <b>{{address}}</b>",
+      "open": "agentes.chat öffnen"
+    }
+  },
+  "reach": {
+    "label": "Wie Handy und Team hierherkommen",
+    "tailscale": "Über Tailscale",
+    "tailscaleText": "Kostenlos. Ein privates Netzwerk zwischen deinen Geräten und denen deines Teams.",
+    "address": "Über eine eigene Adresse",
+    "addressText": "Ein Tunnel auf diesem {{device}}, der schon hierher führt.",
+    "checking": "Tailscale auf diesem {{device}} wird geprüft…",
+    "tailscaleOn": "Tailscale ist auf diesem {{device}} verbunden.",
+    "download": "Tailscale herunterladen",
+    "downloadNote": "Kostenlos, von der Website von Tailscale.",
+    "openApp": "Tailscale öffnen und anmelden",
+    "tray": "Öffne Tailscale über sein Symbol neben der Uhr und melde dich an.",
+    "terminal": "Verbinde Tailscale im Terminal:",
+    "waitNow": "Warte auf Tailscale…",
+    "waitInstall": "Installiere es, öffne es und melde dich an. Das geht von selbst weiter, ganz in Ruhe.",
+    "waitSignIn": "Melde dich dort an. Das geht von selbst weiter, ganz in Ruhe.",
+    "addressLabel": "Deine Adresse",
+    "pointAt": "Richte sie auf",
+    "problem": {
+      "notHttps": "Die Adresse muss mit https:// beginnen",
+      "unreachable": "Wir konnten sie nicht öffnen. Prüf, ob dein Tunnel an ist und auf {{target}} zeigt.",
+      "unreachablePlain": "Wir konnten sie nicht öffnen. Prüf, ob dein Tunnel an ist und auf diesen {{device}} zeigt.",
+      "otherServer": "Sie öffnet einen anderen Server, nicht den auf diesem {{device}}.",
+      "error": "Sie hat mit einem Fehler geantwortet ({{status}}).",
+      "errorPlain": "Sie hat mit einem Fehler geantwortet."
+    },
+    "reason": {
+      "address": "deine Adresse führt nicht hierher"
+    },
+    "stage": {
+      "checking": "Deine Adresse wird geprüft…",
+      "done": "Bereit: Dein Handy und dein Team können es öffnen."
+    },
+    "line": {
+      "address": "Läuft · unter deiner Adresse",
+      "addressDown": "Läuft · deine Adresse führt gerade nicht hierher"
+    }
   },
   "place": {
     "title": "Wo soll dein Workspace leben?",
@@ -211,23 +377,24 @@
     "title": "Bei einem bestehenden Workspace anmelden",
     "lead": "Seine Adresse, dieselbe, die du im Browser öffnest.",
     "label": "Serveradresse",
-    "placeholder": "agentes.deinteam.ts.net",
+    "placeholder": "agentes.example.com",
     "go": "Anmelden",
     "checking": "Wird geprüft…",
     "found": "Gefunden",
     "looking": "Dein Server wird gesucht…",
-    "foundTailnet": "Im Netzwerk deines Teams",
+    "foundTailnet": "In deinem Tailscale-Netzwerk",
     "foundHere": "agentes.chat läuft hier",
     "foundNoOwner": "Wartet auf sein Inhaberkonto",
     "use": "Nutzen",
     "setUp": "Einrichten",
-    "noneFound": "Kein Server gefunden.",
+    "noneFound": "Kein Server auf diesem {{device}} oder in deinem Tailscale-Netzwerk gefunden.",
+    "noneFoundHere": "Kein Server auf diesem {{device}} gefunden.",
     "lookAgain": "Erneut suchen",
     "tailnetOff": "Tailscale ist auf diesem {{device}} aus, deshalb erscheinen Server aus deinem Tailscale-Netzwerk hier nicht.",
     "addressHint": "Eine Adresse mit https oder seine Tailscale-Adresse, die auf .ts.net endet.",
     "checkUpdates": "Nach Updates suchen",
     "noneYet": "Noch keinen?",
-    "invalid": "Prüf die Adresse, etwa agentes.deinteam.ts.net.",
+    "invalid": "Prüf die Adresse, etwa agentes.example.com.",
     "httpRefused": "{{host}} nutzt keine sichere Verbindung (https), und nur Server auf diesem {{device}} dürfen ohne sie auskommen. Nutze seine https-Adresse oder seine Tailscale-Adresse.",
     "noOwner": "{{host}} hat noch keinen Inhaber. Wer den Server installiert hat, hat einen Link zum Erstellen des Inhaberkontos bekommen: Öffne diesen Link auf diesem {{device}} oder auf deinem Handy.",
     "unreachable": "Wir erreichen {{host}} nicht. Prüf die Adresse und ob der Server läuft, und versuch es dann noch einmal.",
@@ -240,7 +407,6 @@
   },
   "here": {
     "title": "Lass uns diesen {{device}} vorbereiten",
-    "how": "Das dauert eine Minute. Alles bleibt hier, nur bei dir.",
     "again": "Es lief hier schon einmal, und seine Daten liegen noch in {{path}}.",
     "ownerNone": "Hier ist kein Konto mehr übrig. Mit deinem Namen und deiner E-Mail wirst du sein neuer Inhaber.",
     "name": "Dein Name",
@@ -248,34 +414,27 @@
     "email": "Deine E-Mail",
     "emailNeeded": "Schreib deine E-Mail, etwa ana@example.com.",
     "reach": "Von deinem Handy und deinem Team erreichbar",
-    "reachText": "Mit Tailscale, einem privaten Netzwerk für deine Geräte: Dein Handy und die Personen, die du einlädst, treten ihm bei, und sonst kann niemand agentes.chat erreichen.",
-    "reachOff": "Tailscale ist nicht verbunden.",
-    "reachOffTerminal": "Tailscale ist nicht verbunden. Verbinde es im Terminal:",
-    "reachTray": "Tailscale ist nicht verbunden. Verbinde es über sein Symbol neben der Uhr.",
-    "reachMissing": "Braucht Tailscale, das kostenlos ist.",
-    "reachChecking": "Es wird geprüft, ob Tailscale verbunden ist…",
+    "reachText": "Über Tailscale, ein kostenloses privates Netzwerk für deine Geräte, oder über eine eigene Adresse: Dein Handy und die Personen, die du einlädst, öffnen agentes.chat von überall.",
     "reachStage": {
       "sharing": "Tailscale wird gebeten, es freizugeben…",
       "approve": "Tailscale möchte, dass HTTPS in deinem Netzwerk eingeschaltet wird. Schalte es auf der Tailscale-Seite ein: Der Rest läuft von selbst.",
-      "restarting": "agentes.chat startet unter der neuen Adresse neu…",
-      "signingIn": "Erneute Anmeldung unter der neuen Adresse…"
+      "restarting": "agentes.chat startet unter der neuen Adresse neu…"
     },
     "approveOpen": "Tailscale-Seite öffnen",
     "approveStop": "Nicht mehr warten",
     "openTailscale": "Tailscale öffnen",
-    "getTailscale": "Tailscale holen",
     "usage": "Anonyme Nutzungsstatistiken an agentes.chat senden",
     "usageText": "Zahlen wie Personen, Agenten, Maschinengrößen, genutzte KI-Tokens, wie viele Daten die Browser der Agenten senden und empfangen, und wie schnell die Apps starten und laufen. Nie Nachrichten, Dateien, Namen oder Websites.",
-    "start": "Los geht's",
     "setting": "Alles wird vorbereitet",
-    "rest": "Wenn du die App schließt, ruhen deine Agenten. Sie sind zurück, sobald du sie wieder öffnest.",
+    "settingAlmost": "Fast fertig",
+    "settingFailed": "Einrichtung nicht abgeschlossen",
     "step": {
       "database": "Platz für deine Daten schaffen",
       "databaseNote": "nur beim ersten Mal",
       "start": "agentes.chat einschalten",
       "account": "Dein Konto wird erstellt",
       "computer": "Deine Agenten rufen",
-      "reach": "Zugriff vom Handy einschalten"
+      "reach": "Zugriff von überall einschalten"
     },
     "stepState": {
       "active": "läuft",
@@ -352,8 +511,6 @@
     "removeBody": "Der Server und dein Konto dort bleiben, wie sie sind.",
     "removeAgents": "Agenten seiner Workspaces arbeiten nicht mehr auf diesem {{device}}.",
     "removed": "{{host}} wurde aus dieser App entfernt",
-    "workspaces_one": "{{count}} Workspace",
-    "workspaces_other": "{{count}} Workspaces",
     "signedOut": "Nicht angemeldet",
     "offline": "Offline seit {{time}}",
     "signIn": "Anmelden",
@@ -480,28 +637,70 @@
     "keepReady": "Bereithalten: agentes.chat bei der Anmeldung öffnen",
     "offerOnlyIf": "Nur wenn dieser {{device}} auch Arbeit der Agenten übernehmen soll. Mit Nicht jetzt nutzt du {{org}} hier wie gewohnt.",
     "canDo": "Was Agenten hier tun können",
-    "foldersLater": "Noch keine Ordner von dir. Füge sie später unter Einstellungen › Ordner hinzu.",
+    "foldersLater": "Noch keine Ordner von dir. Füge sie später unter Einstellungen › Ordner und Werkzeuge hinzu.",
     "linkTitle": "Diesen {{device}} mit {{org}} verbinden?",
+    "connectTitle": "Diesen {{device}} verbinden?",
     "askedBy": "Angefragt von",
     "from": "Von",
     "linkBody": "Wenn du das nicht angefragt hast, wähle Nicht jetzt.",
     "waiting": "Warte, bis {{by}} ihn hereinlässt…",
     "done": "Mit {{org}} verbunden",
+    "doneLead": "Die Agenten können jetzt auf diesem {{device}} arbeiten.",
     "share": "Den ganzen Workspace nutzen lassen",
     "internet": "Agenten nutzen die Internetverbindung dieses Computers",
     "internetOn": "Websites und Server, die die Agenten erreichen, sehen deinen Standort",
     "internetOff": "Aus: Agenten nutzen ihre übliche Verbindung",
-    "internetHint": "Die Agenten des Workspace gehen über die Verbindung dieses Computers online: Websites, git, SSH, Datenbanken und andere TCP-Verbindungen. Nie etwas in deinem eigenen Netzwerk und keine E-Mails über Port 25. Namensabfragen, Anrufe und anderer UDP-Verkehr nutzen ihre übliche Verbindung, ebenso alles, solange dieser Computer offline ist.",
-    "internetHintProxy": "Der Browser der Agenten des Workspace und die Programme, die Proxy-Einstellungen befolgen (git über HTTPS, curl, die meisten Kommandozeilen-Tools), gehen über die Verbindung dieses Computers online. SSH, Datenbank-Clients und andere Programme, die Proxy-Einstellungen ignorieren, nutzen ihre übliche Verbindung, ebenso Namensabfragen und UDP-Verkehr. Nie etwas in deinem eigenen Netzwerk und keine E-Mails über Port 25. Solange dieser Computer offline ist, nutzt alles die übliche Verbindung.",
+    "internetHint": "Die Agenten des Workspace gehen über die Verbindung dieses Computers online: Websites, git, SSH, Datenbanken und andere TCP-Verbindungen. Nie etwas in deinem eigenen Netzwerk und keine E-Mails über Port 25. Die KI der Agenten, Namensabfragen, Anrufe und anderer UDP-Verkehr nutzen ihre übliche Verbindung, ebenso alles, solange dieser Computer offline ist.",
+    "internetHintProxy": "Der Browser der Agenten des Workspace und die Programme, die Proxy-Einstellungen befolgen (git über HTTPS, curl, die meisten Kommandozeilen-Tools), gehen über die Verbindung dieses Computers online. SSH, Datenbank-Clients und andere Programme, die Proxy-Einstellungen ignorieren, nutzen ihre übliche Verbindung, ebenso die KI der Agenten, Namensabfragen und UDP-Verkehr. Nie etwas in deinem eigenen Netzwerk und keine E-Mails über Port 25. Solange dieser Computer offline ist, nutzt alles die übliche Verbindung.",
+    "internetOnly": "Nur das Internet dieses Computers nutzen",
+    "internetOnlyHint": "Die Agenten nutzen nur das Internet dieses Computers, auch für ihre KI, und nie die übliche Verbindung. Solange er offline ist, haben sie kein Internet, bis er zurück ist.",
     "shareOff": "Vorerst nur du",
     "shareHint": "Die Agenten aller in {{org}} können dort Aufgaben ausführen, als dein Benutzer.",
     "addFolders": "Ordner hinzufügen",
-    "expired": "Dieser Link ist abgelaufen. Erstelle unter Geräte einen neuen.",
     "openDevices": "Geräte öffnen",
-    "denied": "{{by}} hat ihn nicht hereingelassen. Nichts hat sich geändert.",
+    "expiredTitle": "Dieser Link ist abgelaufen",
+    "expiredLead": "Erstelle unter Geräte auf {{server}} einen neuen.",
+    "deniedTitle": "{{by}} hat ihn nicht hereingelassen",
+    "deniedLead": "Auf diesem {{device}} hat sich nichts geändert.",
+    "unreachableTitle": "{{server}} ist nicht erreichbar",
+    "unreachableLead": "Prüfe die Verbindung und versuche es noch einmal.",
+    "failedTitle": "Dieser {{device}} konnte nicht verbunden werden",
     "letOrg": "Agenten von {{org}} diesen {{device}} nutzen lassen",
     "canUse": "Agenten können ihn nutzen",
     "notUsing": "Ihre Agenten nutzen diesen {{device}} nicht"
+  },
+  "sheets": {
+    "step": "Dieser {{device}} · {{at}} von {{total}}",
+    "stepOnly": "Dieser {{device}}",
+    "ready": {
+      "title": "Diesen {{device}} für die Agenten von {{org}} vorbereiten?",
+      "lead": "Damit erledigen sie von hier aus mehr, solange der {{device}} an ist.",
+      "browser": "Der eigene Browser der Agenten",
+      "browserDesc": "Ohne deine Anmeldungen und Passwörter.",
+      "code": "Befehle und Programmiertools",
+      "codeOne": "{{tool}} ist schon da. Sie laufen als dein Benutzer.",
+      "codeTwo": "{{a}} und {{b}} sind schon da. Sie laufen als dein Benutzer.",
+      "codeNone": "Sie laufen als dein Benutzer.",
+      "folders": "Deine Ordner nur mit deinem OK",
+      "foldersDesc": "Jede Anfrage erscheint im Chat und am Symbol der App.",
+      "foldersDescMac": "Jede Anfrage erscheint im Chat und in der Menüleiste.",
+      "login": "Öffnet sich von selbst, wenn der {{device}} startet",
+      "loginDesc": "Damit Agenten zurückkommen, ohne dass du daran denken musst.",
+      "help": "Ändere es jederzeit unter Einstellungen › Dieser {{device}}.",
+      "allow": "Vorbereiten"
+    },
+    "prepare": {
+      "title": "macOS fragt drei Dinge, nur einmal",
+      "lead": "Ohne sie halten Agenten mitten in der Arbeit an, um zu fragen.",
+      "notifications": "Mitteilungen",
+      "notificationsDesc": "Wenn ein Agent dich braucht.",
+      "screenDesc": "Damit Agenten sehen, was sie auf dem Bildschirm tun.",
+      "diskDesc": "Um die Ordner, die du erlaubst, zu öffnen, ohne dass macOS noch einmal fragt.",
+      "waitList": "Schalte in den Systemeinstellungen, die sich geöffnet haben, agentes.chat in der Liste ein. Wir merken es von selbst.",
+      "waitNotifications": "Erlaube in den Systemeinstellungen, die sich geöffnet haben, Mitteilungen für agentes.chat. Wir merken es von selbst.",
+      "help": "Wenn ein Update eine davon ausschaltet, sagen wir es dir sofort.",
+      "later": "Später erledigen"
+    }
   },
   "prepare": {
     "title": "Diesen {{device}} vorbereiten",
@@ -511,6 +710,8 @@
     "screenAgain": "macOS fragt etwa einmal im Monat erneut. Wähle Erlauben.",
     "disk": "Festplattenvollzugriff",
     "diskDesc": "Lässt die Agenten deine Dateien öffnen, ohne dass macOS für jeden Ordner fragt.",
+    "notifications": "Mitteilungen",
+    "notificationsDesc": "Sagt dir, wann Agenten dich brauchen und wann etwas auf diesem {{device}} nicht mehr funktioniert.",
     "diskHow": "Schalte in den Einstellungen agentes.chat in der Liste ein oder füge es mit + hinzu.",
     "network": "Lokales Netzwerk (Handys über WLAN)",
     "networkDesc": "Lässt die Agenten Android-Handys in deinem WLAN finden und nutzen.",
@@ -524,6 +725,35 @@
     "skip": "Vorerst überspringen",
     "prefsTitle": "Berechtigungen",
     "prefsHint": "macOS kann sie ausschalten, wenn die App aktualisiert wird. Schalte sie hier wieder ein."
+  },
+  "essentials": {
+    "tray": "Etwas auf diesem {{device}} braucht dich",
+    "notify": {
+      "screen": {
+        "title": "Bildschirmaufnahme ist aus",
+        "body": "macOS hat sie ausgeschaltet. Agenten können keine Bildschirmfotos machen, bis du sie wieder erlaubst."
+      },
+      "disk": {
+        "title": "Festplattenvollzugriff ist aus",
+        "body": "Agenten halten vielleicht an, um nach Ordnern zu fragen, bis du ihn wieder einschaltest."
+      },
+      "reach": {
+        "title": "Dein Handy und dein Team erreichen agentes.chat nicht",
+        "body": "Der Zugriff von deinen Geräten braucht dich auf diesem {{device}}. Öffne die App, um es zu beheben."
+      },
+      "backup": {
+        "title": "Die Sicherung von letzter Nacht wurde nicht fertig",
+        "body": "Öffne die App, um erneut zu sichern."
+      },
+      "autoUpdate": {
+        "title": "agentes.chat braucht ein Update",
+        "body": "Diese Version kann nicht weiter funktionieren. Öffne die App, um die neue zu installieren."
+      },
+      "awake": {
+        "title": "Dieser {{device}} schläft vielleicht ein, während er als Server läuft",
+        "body": "Starte agentes.chat hier neu, damit er für dein Handy und dein Team wach bleibt."
+      }
+    }
   },
   "tools": {
     "claudeName": "Claude Code",
@@ -836,6 +1066,100 @@
       "folderDesc": "Ein Ordner pro Workspace, mit einem Ordner für jeden Agenten."
     }
   },
+  "settings": {
+    "nav": {
+      "label": "Einstellungen",
+      "thisDevice": "Dieser {{device}}",
+      "overview": "Übersicht",
+      "folders": "Ordner und Werkzeuge",
+      "server": "Server auf diesem {{device}}",
+      "activity": "Aktivität",
+      "app": "App-Einstellungen",
+      "needs_one": "{{count}} Sache braucht dich",
+      "needs_other": "{{count}} Sachen brauchen dich"
+    },
+    "away": {
+      "title": "Keine Verbindung zu {{name}}.",
+      "body": "Was zu diesem {{device}} gehört, funktioniert genauso. Wer ihn nutzen darf und die Namen der Agenten kommen mit der Verbindung zurück."
+    },
+    "overview": {
+      "rename": "Umbenennen",
+      "allSet": "Alles bereit",
+      "used": "Agenten von {{orgs}} nutzen diesen {{device}}",
+      "version": "Version {{version}}, aktuell",
+      "versionNewer": "Version {{version}}, {{latest}} ist verfügbar",
+      "always": "Immer bereit",
+      "who": "Wer diesen {{device}} nutzt"
+    },
+    "essentials": {
+      "on": "An",
+      "allOn": "Alles an",
+      "turnOn": "Einschalten",
+      "turnOnAgain": "Wieder einschalten",
+      "permissions": "macOS-Berechtigungen",
+      "permissionsOff": "Noch aus: {{names}}.",
+      "launchAtLogin": "Öffnet sich, wenn der {{device}} startet",
+      "reach": "Von überall erreichbar",
+      "reachOff": "Nur auf diesem {{device}}. Dein Handy und dein Team können es nicht öffnen.",
+      "reachDown": "Tailscale ist auf diesem {{device}} nicht verbunden.",
+      "reachApprove": "Tailscale wartet darauf, dass HTTPS in deinem Netzwerk eingeschaltet wird.",
+      "reachAddress": "Deine Adresse führt gerade nicht hierher.",
+      "checkAgain": "Erneut prüfen",
+      "backup": "Sicherung jede Nacht",
+      "backupOff": "Ausgeschaltet",
+      "autoUpdate": "Aktualisiert sich nachts von selbst",
+      "autoUpdateDesc": "Geht von selbst zurück, wenn die neue Version nicht startet",
+      "updateRequired": "Diese Version kann nicht weiter funktionieren.",
+      "awake": "Schläft nicht, während Agenten arbeiten",
+      "awakeOff": "Starte agentes.chat hier neu, damit er wach bleibt.",
+      "powerRestart": "Startet nach einem Stromausfall von selbst",
+      "systemOnly": "Das lässt sich nur in den Einstellungen von macOS einschalten."
+    },
+    "server": {
+      "anywhere": "dein Handy und dein Team können es öffnen",
+      "onlyHere": "nur auf diesem {{device}}",
+      "onlyHereDesc": "Dein Handy und dein Team können es nicht öffnen.",
+      "wayTailscale": "Über Tailscale, mit Schloss",
+      "wayAddress": "Über deine Adresse",
+      "changeWay": "Ändern",
+      "reachOff": "Ausschalten",
+      "useWay": "Verwenden",
+      "phoneDesc": "Installiere die agentes.chat-App und Tailscale mit demselben Konto und richte die Kamera auf den Code. Die Anmeldung geht von selbst.",
+      "phoneDescAddress": "Installiere die agentes.chat-App und richte die Kamera auf den Code. Die Anmeldung geht von selbst.",
+      "phoneSignedOut": "Melde dich in der App bei agentes.chat auf diesem {{device}} an, um den Code zu zeigen.",
+      "qrLabel": "QR-Code zum Anmelden auf dem Handy",
+      "invite": "Jemanden aus dem Team einladen",
+      "inviteDesc": "Lade die Person in den Workspace ein und teile dann diesen {{device}} in Tailscale mit ihr.",
+      "inviteDescAddress": "Lade die Person in den Workspace ein. Sie öffnet ihn unter deiner Adresse.",
+      "inviteButton": "Einladen",
+      "share": "In Tailscale teilen",
+      "everyNight": "Jede Nacht um {{at}}",
+      "copyAlso": "Eine Kopie auch in",
+      "backupsOff": "Nächtliche Sicherungen sind aus"
+    },
+    "access": {
+      "title": "Ordner und Werkzeuge",
+      "lead": "Was Agenten auf diesem {{device}} nutzen, in jedem Workspace.",
+      "tools": "Werkzeuge",
+      "browserDesc": "Nur der Browser der Agenten, ohne deine Anmeldungen",
+      "commandsDesc": "Laufen als du und erreichen alles andere auf diesem {{device}}",
+      "notHere": "Noch nicht auf diesem {{device}}",
+      "folders": "Erlaubte Ordner",
+      "addTitle": "Einen weiteren Ordner erlauben",
+      "addDesc": "Wenn ein Agent einen braucht, fragt er im Chat und hier.",
+      "addFor": "Für {{org}}"
+    },
+    "app": {
+      "title": "App-Einstellungen",
+      "notifications": "Benachrichtigungen",
+      "thisApp": "Diese App",
+      "servers": "Server und Konten",
+      "advanced": "Erweitert",
+      "onlyHere": "Nur auf diesem {{device}}",
+      "version": "Version {{version}}",
+      "otherServer": "Anderer Server"
+    }
+  },
   "iphone": {
     "lead": "Dieser {{device}} übernimmt die Einrichtung. Du tippst nur auf dem iPhone, wenn ein Schritt es verlangt.",
     "account": "Apple Account in Xcode",
@@ -864,15 +1188,10 @@
   "cover": {
     "offline": "Keine Internetverbindung · neuer Versuch läuft…",
     "unreachable": "{{host}} ist nicht erreichbar · neuer Versuch läuft…",
-    "tailnet": "Ist Tailscale auf diesem {{device}} verbunden?",
     "starting": "agentes.chat startet auf diesem {{device}}…",
     "migrating": "agentes.chat wird auf diesem {{device}} aktualisiert. Das kann eine Minute dauern.",
     "stopped": "agentes.chat auf diesem {{device}} gestoppt",
     "failing": "agentes.chat startet auf diesem {{device}} nicht",
-    "tailnetOff": "Verbinde Tailscale auf diesem {{device}}, um agentes.chat zu öffnen.",
-    "tailnetUp": "Im Terminal: sudo tailscale up",
-    "tailnetTray": "Öffne es über sein Symbol neben der Uhr.",
-    "onlyHere": "Nur auf diesem {{device}} nutzen",
     "start": "Starten",
     "copy": "Details kopieren",
     "copied": "Kopiert",
@@ -886,8 +1205,14 @@
     "heldUntil": "agentes.chat ist auf diesem {{device}} gestoppt. Es startet um {{time}} von selbst wieder.",
     "startNow": "Jetzt starten",
     "openOther": "{{server}} öffnen",
-    "onlyHereWorking": "Zugriff von deinen Geräten wird ausgeschaltet…",
-    "onlyHereFailed": "Der Zugriff von deinen Geräten ließ sich nicht ausschalten."
+    "privateTitle": "{{org}} liegt im privaten Netzwerk",
+    "privateTitleAny": "Dieser Workspace liegt im privaten Netzwerk",
+    "privateLine": "Und das Netzwerk ist auf diesem {{device}} aus. Schalte es ein, und der Workspace öffnet sich von selbst.",
+    "privateMissing": "Und Tailscale, das private Netzwerk, ist noch nicht auf diesem {{device}}. Hol es dir, melde dich an, und der Workspace öffnet sich von selbst.",
+    "privateTray": "Und das Netzwerk ist auf diesem {{device}} aus. Schalte es über das Tailscale-Symbol neben der Uhr ein, und der Workspace öffnet sich von selbst.",
+    "privateElsewhere": "Und das Netzwerk ist auf diesem {{device}} aus. Schalte Tailscale ein, und der Workspace öffnet sich von selbst.",
+    "useOther": "Anderen Workspace nutzen",
+    "getTailscale": "Tailscale herunterladen"
   },
   "report": {
     "button": "Bericht senden",

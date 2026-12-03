@@ -359,3 +359,21 @@ row as on the web, and on both a row offers its button only once the roles it na
   Only the reminder keeps to the person's daytime.
 - No model call anywhere except §5's wakes and turns a person starts.
 - `team_week` holds more than the weekly card. Renaming the column would be a migration that buys nothing.
+
+## Addendum (2026-12-02): a computer's own sign-in that ended
+
+An agent with no account of its own thinks with its computer's own sign-in of Claude Code or Codex. When that sign-in
+ended, nobody heard of it until a run failed, so an agent nobody messaged stayed broken without a word.
+
+- The server stamps `executors.<cli>.outSince` (`stampSignOuts`) when the runner first reports the CLI signed out, in
+  `hello` and in `executors.changed`, keeps it while it stays out and drops it when it is back. A runner's own value is
+  never kept. No runner change.
+- The watch reads it as a `sign_in` problem named "Claude Code on <computer>", one per computer and CLI, while a live
+  agent there thinks with it and no account, and only while the computer was seen in the last 30 minutes (an offline
+  computer's last word can't be checked). The grace (20 minutes), the daily cap and old news are the other sign-ins'.
+- It goes to who paired the computer, else the first who may `configure` (a managed computer has no pairer). The row's
+  button opens the AI accounts, where an account of that CLI's plan is connected.
+- It is told whatever "Cuidar da equipe" says and with no right hand (the row then has no actor, and its push no
+  name). Every other cause still follows the switch.
+- A failed run, routine or widget that already said `not_logged_in` for an agent there keeps the row from repeating it.
+- No email in this cut.

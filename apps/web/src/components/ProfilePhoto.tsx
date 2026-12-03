@@ -19,7 +19,6 @@ import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
-import { useToast } from "@/lib/toast";
 
 /** The crop square on screen and the size we upload. */
 export const VIEW_PX = 240;
@@ -335,7 +334,6 @@ export function ProfilePhotoDialog({ open, onClose }: { open: boolean; onClose: 
   const { org, me } = useOrg();
   const api = useApi();
   const qc = useQueryClient();
-  const toast = useToast();
   const members = qc.getQueryData<{ userId: string; avatarUrl?: string | null }[]>(keys.members(org.id));
   const done = () => {
     void qc.invalidateQueries({ queryKey: keys.members(org.id) });
@@ -352,14 +350,8 @@ export function ProfilePhotoDialog({ open, onClose }: { open: boolean; onClose: 
       removeLabel={t("photo.remove")}
       save={(image) => api.orgs.setAvatar(org.id, image)}
       remove={() => api.orgs.removeAvatar(org.id)}
-      onSaved={() => {
-        done();
-        toast.show(t("photo.saved"));
-      }}
-      onRemoved={() => {
-        done();
-        toast.show(t("photo.removed"));
-      }}
+      onSaved={done}
+      onRemoved={done}
     />
   );
 }
@@ -370,7 +362,6 @@ export function OrgLogoDialog({ open, onClose }: { open: boolean; onClose: () =>
   const { org } = useOrg();
   const api = useApi();
   const qc = useQueryClient();
-  const toast = useToast();
   const done = () => {
     void qc.invalidateQueries({ queryKey: keys.me });
     void qc.invalidateQueries({ queryKey: keys.org(org.id) });
@@ -387,14 +378,8 @@ export function OrgLogoDialog({ open, onClose }: { open: boolean; onClose: () =>
       format="image/png"
       save={(image) => api.orgs.setLogo(org.id, image)}
       remove={() => api.orgs.removeLogo(org.id)}
-      onSaved={() => {
-        done();
-        toast.show(t("orgLogo.saved"));
-      }}
-      onRemoved={() => {
-        done();
-        toast.show(t("orgLogo.removed"));
-      }}
+      onSaved={done}
+      onRemoved={done}
     />
   );
 }

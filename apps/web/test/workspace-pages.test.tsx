@@ -42,10 +42,12 @@ describe("Requests in the inbox (ADR 0218)", () => {
     seedState({ notifications: [asked("ap-merge", ADA_ID), asked("ap-deploy", ATLAS_ID)], proposals: [] });
   /** A request's row in the inbox's list. */
   const row = (approvalId: string) => document.querySelector(`.ib-row[data-n="n-${approvalId}"]`) as HTMLElement;
-  /** The request open beside the list: the conversation's own card. */
-  const card = () => document.querySelector(".ib-read .rq") as HTMLElement;
+  /** The request open beside the list: the inbox's own read of it (ADR 0273). */
+  const card = () => document.querySelector(".ib-read .rqp") as HTMLElement;
+  /** Which request is open: its Approve button says so. */
+  const openId = () => card()?.querySelector("[data-approve]")?.getAttribute("data-approve") ?? null;
   const refuse = async (open: HTMLElement) => {
-    await click(within(open).getByRole("button", { name: "Agora não" }));
+    await click(within(open).getByRole("button", { name: "Recusar" }));
     await click(within(open).getByRole("button", { name: "Falta teste" }));
     await click(within(open).getByRole("button", { name: /Recusar e avisar/ }));
     await settle(4);
@@ -69,20 +71,20 @@ describe("Requests in the inbox (ADR 0218)", () => {
     expect(list.contains(row("ap-merge"))).toBe(true);
     expect(list.contains(row("ap-deploy"))).toBe(true);
     expect(row("ap-merge").textContent).toContain("Ada");
-    // How long is left to decide, where anything else says when it came.
-    expect(row("ap-merge").querySelector(".ib-row__end")?.textContent).toMatch(/^\d+ h$/);
+    // When it came, never how long is left to decide (ADR 0273).
+    expect(row("ap-merge").querySelector(".ib-row__end")?.textContent).toBe("agora");
     // The deploy is high risk: the button asks for a hold.
     await click(row("ap-deploy"));
     await settle(2);
     expect(row("ap-deploy").getAttribute("aria-current")).toBe("true");
-    expect(card().getAttribute("data-ask-id")).toBe("ap-deploy");
+    expect(openId()).toBe("ap-deploy");
     expect(within(card()).getByRole("button", { name: "Aprovar deploy: segure para confirmar" })).toBeTruthy();
 
     await click(row("ap-merge"));
     await settle(2);
     expect(row("ap-merge").getAttribute("aria-current")).toBe("true");
     expect(row("ap-deploy").getAttribute("aria-current")).toBeNull();
-    expect(card().getAttribute("data-ask-id")).toBe("ap-merge");
+    expect(openId()).toBe("ap-merge");
     expect(within(card()).getByRole("button", { name: "Aprovar merge" })).toBeTruthy();
     // Beside the list, never over it.
     expect(screen().queryByRole("dialog")).toBeNull();
@@ -99,7 +101,7 @@ describe("Requests in the inbox (ADR 0218)", () => {
   test("refusing asks why, optional, and says the agent learns from it", async () => {
     await go("approvals?open=ap-merge", waiting());
     const open = card();
-    await click(within(open).getByRole("button", { name: "Agora não" }));
+    await click(within(open).getByRole("button", { name: "Recusar" }));
     await settle(2);
     const why = within(open).getByLabelText("Por que não?");
     expect(why.getAttribute("placeholder")).toBe("Opcional");
@@ -123,7 +125,7 @@ describe("Requests in the inbox (ADR 0218)", () => {
       expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/notifications`);
       expect(router.state.location.search).toMatchObject({ approval: id });
       expect(row(id).getAttribute("aria-current")).toBe("true");
-      expect(card().getAttribute("data-ask-id")).toBe(id);
+      expect(openId()).toBe(id);
       await refuse(card());
       expect(state.calls.find((c) => c.method === "approvals.refuse")?.args).toEqual([ORG_ID, id, "Falta teste"]);
       cleanup();
@@ -147,11 +149,11 @@ describe("Requests in the inbox (ADR 0218)", () => {
     ];
     await go("notifications", state);
     const open = card();
-    expect(open.querySelector(".rq__well b")?.textContent).toBe("Ver stack trace do evento");
+    expect(open.querySelector(".ib-read__title")?.textContent).toBe("Ver stack trace do evento");
     expect(open.textContent).not.toContain("custom:");
     expect(open.textContent).not.toContain("get_event_stacktrace");
-    await click(within(open).getByRole("button", { name: "Ver detalhes" }));
-    const details = open.querySelector(".rq__details") as HTMLElement;
+    await click(within(open).getByRole("button", { name: "Detalhes do pedido" }));
+    const details = open.querySelector(".rqp__details") as HTMLElement;
     expect(details.querySelector(".ap-exact__via")?.textContent).toContain("Só lê");
     expect(details.querySelector(".ap-exact__via")?.textContent).not.toContain("custom:");
     const values = [...details.querySelectorAll(".ap-exact__rows > div")].map((d) => [
@@ -167,9 +169,9 @@ describe("Requests in the inbox (ADR 0218)", () => {
     for (const a of state.approvals) a.canDecide = false;
     await go("approvals?open=ap-merge", state);
     const open = card();
-    expect(open.getAttribute("data-ask-id")).toBe("ap-merge");
-    expect(open.querySelector(".rq__state--other")?.textContent).toBe("esperando João");
-    expect(within(open).queryByRole("button", { name: "Agora não" })).toBeNull();
+    expect(row("ap-merge").getAttribute("aria-current")).toBe("true");
+    expect(open.querySelector(".rqp__note")?.textContent).toBe("Esperando João");
+    expect(within(open).queryByRole("button", { name: "Recusar" })).toBeNull();
     expect(open.querySelector("[data-approve]")).toBeNull();
   });
 });
@@ -698,5 +700,133 @@ describe("Equipe (ADR 0148)", () => {
     cleanup();
     await go("team");
     expect(screen().getByRole("radio", { name: "Setores" }).getAttribute("aria-checked")).toBe("true");
+  });
+  describe("several agents picked, changed together", () => {
+    const BENTO = "b0000000-0000-4000-8000-0000000000b1";
+    /** Ada and Atlas (João's, managed by Walter) in Engenharia; Bento, Walter's own, he doesn't manage, in Suporte. */
+    const picking = () => {
+      const state = seedState();
+      const ada = state.agents[0];
+      if (ada)
+        state.agents.push({ ...structuredClone(ada), id: BENTO, name: "Bento", handle: "bento", canManage: false });
+      const bento = state.agents.find((a) => a.id === BENTO);
+      if (bento) bento.ownerUserId = "u-walter";
+      state.agentGroups = [
+        { id: "g-sup", name: "Suporte", agentIds: [BENTO] },
+        { id: "g-eng", name: "Engenharia", agentIds: [ADA_ID, ATLAS_ID] },
+      ];
+      return state;
+    };
+    const pick = (name: string) => click(screen().getByRole("checkbox", { name: `Selecionar ${name}` }));
+    const bar = () => screen().getByRole("toolbar", { name: "Agentes selecionados" });
+    const dialog = () => screen().getByRole("dialog");
+    const toast = () => [...document.querySelectorAll(".ac-toast")].map((el) => el.textContent ?? "");
+    const undo = async () => {
+      await click(within(document.querySelector(".ac-toast") as HTMLElement).getByRole("button", { name: "Desfazer" }));
+      await settle(4);
+    };
+
+    test("Mudar setor moves the ones I manage, names the one I don't, and Desfazer puts each back in its place", async () => {
+      const { state } = await go("team", picking());
+      expect(screen().queryByRole("toolbar", { name: "Agentes selecionados" })).toBeNull();
+      await pick("Atlas");
+      await pick("Bento");
+      expect(bar().textContent).toContain("2 agentes");
+      await click(within(bar()).getByRole("button", { name: "Mudar setor" }));
+      await settle(2);
+      expect(dialog().textContent).toContain("Atlas e Bento");
+      expect(dialog().textContent).toContain("Bento fica como está. Só quem gerencia um agente muda o setor dele.");
+      await click(within(dialog()).getByRole("button", { name: "Aplicar a 1 agente" }));
+      await settle(4);
+      expect(state.calls.filter((c) => c.method === "agentGroups.move").map((c) => c.args.slice(1))).toEqual([
+        [ATLAS_ID, { groupId: "g-sup", index: undefined }],
+      ]);
+      expect(toast()).toEqual([expect.stringContaining("Atlas foi para Suporte.")]);
+      await undo();
+      expect(state.agentGroups?.find((g) => g.id === "g-eng")?.agentIds).toEqual([ADA_ID, ATLAS_ID]);
+      expect(toast().some((t) => t.includes("Tudo voltou como estava."))).toBe(true);
+    });
+
+    test("Mudar responsável: Walter for both, one Desfazer gives each its owner back", async () => {
+      const { state } = await go("team", picking());
+      await click(screen().getByRole("checkbox", { name: "Selecionar todos os agentes" }));
+      expect(bar().textContent).toContain("3 agentes");
+      await pick("Bento");
+      await click(within(bar()).getByRole("button", { name: "Mudar responsável" }));
+      await settle(2);
+      // Walter, as picked first, is new to both.
+      await click(within(dialog()).getByRole("button", { name: "Aplicar a 2 agentes" }));
+      await settle(4);
+      const updates = () => state.calls.filter((c) => c.method === "agents.update").map((c) => c.args.slice(1));
+      expect(updates()).toEqual([
+        [ADA_ID, { ownerUserId: "u-walter" }],
+        [ATLAS_ID, { ownerUserId: "u-walter" }],
+      ]);
+      expect(toast()).toEqual([expect.stringContaining("Walter agora responde por Ada e Atlas.")]);
+      await undo();
+      expect(updates().slice(2)).toEqual([
+        [ADA_ID, { ownerUserId: "u-joao" }],
+        [ATLAS_ID, { ownerUserId: "u-joao" }],
+      ]);
+      expect(state.agents.filter((a) => a.id !== BENTO).map((a) => a.ownerUserId)).toEqual(["u-joao", "u-joao"]);
+      expect(toast().some((t) => t.includes("Ada e Atlas voltaram para quem respondia por eles."))).toBe(true);
+    });
+
+    test("Mudar responsável off Ada's plan: the toast says she thinks through the API; Desfazer tries her plan and says it didn't come back", async () => {
+      const state = picking();
+      const plan = { brain: "claude_code" as const, model: null, machineId: "m-mac", account: "acc-ana", effort: null };
+      state.ownerMoves = { [ADA_ID]: plan };
+      state.setupResults = { [ADA_ID]: { status: "skipped", reason: "account_owner" } };
+      await go("team", state);
+      await pick("Ada");
+      await pick("Atlas");
+      await click(within(bar()).getByRole("button", { name: "Mudar responsável" }));
+      await settle(2);
+      await click(within(dialog()).getByRole("button", { name: "Aplicar a 2 agentes" }));
+      await settle(4);
+      expect(toast()).toEqual([
+        expect.stringContaining(
+          "Walter agora responde por Ada e Atlas. Ada agora pensa pela API: o plano que usava não é de quem responde agora.",
+        ),
+      ]);
+      await undo();
+      expect(state.calls.filter((c) => c.method === "agents.applySetup").map((c) => c.args[1])).toEqual([
+        { setup: plan, agentIds: [ADA_ID], remember: false },
+      ]);
+      expect(state.agents.filter((a) => a.id !== BENTO).map((a) => a.ownerUserId)).toEqual(["u-joao", "u-joao"]);
+      expect(toast().some((t) => t.includes("A IA de Ada não voltou como estava. Mude na página do agente."))).toBe(
+        true,
+      );
+      expect(toast().some((t) => t.includes("voltaram para quem respondia"))).toBe(false);
+      // Atlas came back whole: said too, beside Ada.
+      expect(toast().some((t) => t.includes("Atlas voltou como estava."))).toBe(true);
+    });
+
+    test("Mudar IA lists the agents picked alone; Desfazer puts each on its own AI without changing what new agents start with", async () => {
+      const { state } = await go("team", picking());
+      await pick("Ada");
+      await pick("Atlas");
+      await click(within(bar()).getByRole("button", { name: "Mudar IA" }));
+      await settle(6);
+      expect(dialog().textContent).toContain("Ada e Atlas");
+      expect(dialog().textContent).not.toContain("Bento");
+      await click(within(dialog()).getByRole("button", { name: "Usar em 2 agentes" }));
+      await settle(4);
+      const setups = () =>
+        state.calls.filter((c) => c.method === "agents.applySetup" && !(c.args[1] as { preview?: boolean }).preview);
+      expect(setups().map((c) => (c.args[1] as { agentIds: string[] }).agentIds)).toEqual([[ADA_ID, ATLAS_ID]]);
+      await undo();
+      expect(
+        setups()
+          .slice(1)
+          .map((c) => c.args[1]),
+      ).toEqual([
+        {
+          setup: { brain: "model", model: "claude-sonnet-5-5", key: null, contextTokens: null },
+          agentIds: [ADA_ID, ATLAS_ID],
+          remember: false,
+        },
+      ]);
+    });
   });
 });

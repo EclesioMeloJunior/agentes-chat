@@ -2,10 +2,8 @@ import type { BrowserHandoff } from "@agenteschat/client";
 import {
   drivesOnDesktop,
   HANDOFF_OVER,
-  handoffFuse,
   handoffIsMine,
   handoffScreen,
-  handoffTimeLeft,
   isWaitingHandoff,
   keys,
   useApi,
@@ -20,12 +18,11 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useDirectory } from "@/hooks/useDirectory";
-import { useNow } from "@/hooks/useNow";
 import { inlineWords } from "@/lib/markdown";
 import { useToast } from "@/lib/toast";
 import { useOpenComputer } from "../computer/open";
 import { useOrg } from "../org-context";
-import { type RequestAnswer, RequestCard, RequestFuse, RequestTile, useExpired } from "../RequestCard";
+import { type RequestAnswer, RequestCard, RequestTile, useExpired } from "../RequestCard";
 import { BrowserCard } from "./BrowserCard";
 import { useBrowserCardRequest } from "./open";
 import "./browser.css";
@@ -46,8 +43,9 @@ export function useCurrentHandoff(orgId: string, handoff: BrowserHandoff) {
 /**
  * An agent asks a person for help in its browser (`browser_ask_person`,
  * ADR 0040 §6) or on its desktop (`desktop_ask_person`, ADR 0058): the
- * request, the time left, "Abrir" to the live view; who is helping; and how
- * it ended. While it waits, the same request card as every other ask.
+ * request and "Abrir" to the live view; who is helping; and how it ended.
+ * While it waits, the same request card as every other ask, with no time left
+ * on it (ADR 0273).
  */
 export function BrowserHandoffCard({ handoff }: { handoff: BrowserHandoff }) {
   const { t, i18n } = useTranslation();
@@ -63,13 +61,10 @@ export function BrowserHandoffCard({ handoff }: { handoff: BrowserHandoff }) {
   const expired = useExpired(current.status === "pending" ? current.expiresAt : null);
   const waiting = !expired && isWaitingHandoff(current);
   const active = current.status === "active";
-  // The time left moves on.
-  useNow(waiting ? 15_000 : false);
   const mineInControl = active && current.controllerUserId === me.user.id;
   const helper = current.controllerUserId ? dir.memberById.get(current.controllerUserId)?.name : undefined;
   const settled = !waiting && !active;
   const status = current.status === "pending" ? "expired" : current.status;
-  const left = handoffTimeLeft(t, current);
   const onDesktop = handoffScreen(current) === "desktop";
   // The window of a browser request on the agent's screen, for someone who may drive that screen: they help there.
   const desktop = useDesktopStatus(org.id, current.agentId, { enabled: !onDesktop && (waiting || active) });
@@ -186,15 +181,6 @@ export function BrowserHandoffCard({ handoff }: { handoff: BrowserHandoff }) {
               {opensDesktop && mineInControl ? t("agentComputer.open") : t("browser.card.watch")}
             </Button>
           ) : undefined
-        }
-        end={
-          waiting && (
-            <RequestFuse
-              left={handoffFuse(current)}
-              agent={agent}
-              text={left !== null ? t("browser.card.left", { time: left }) : null}
-            />
-          )
         }
         what={current.instructions}
       />

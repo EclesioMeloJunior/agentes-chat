@@ -52,6 +52,12 @@ export function artifactText(content: ArtifactContent): string | undefined {
 }
 
 /**
+ * Files a message shows as tiles before a "+ N files" button that shows the rest: a message that carries dozens (a
+ * person's batch of photos, an older reply) stays readable and loads only these. The web and the phone share it.
+ */
+export const MESSAGE_FILES_SHOWN = 6;
+
+/**
  * `message.meta.artifacts` entries we can show: each file once, at its newest version (where it first came). A live
  * file may come without one (it is drawn as it is now, ADR 0196 §7) when the entry says its kind.
  */

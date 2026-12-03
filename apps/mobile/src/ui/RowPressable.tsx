@@ -2,6 +2,7 @@ import { NavigationContext } from "expo-router/react-navigation";
 import { type ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { Pressable, type PressableProps, type StyleProp, StyleSheet, type ViewStyle } from "react-native";
 import Animated, { type CSSTransitionProperties, cubicBezier } from "react-native-reanimated";
+import { haptics } from "./haptics";
 import { ROW_PRESS_DELAY } from "./PressScale";
 import { useTheme } from "./theme";
 
@@ -44,8 +45,9 @@ export interface RowPressableProps extends Omit<PressableProps, "style" | "child
 /**
  * A full-width row of a list or a sheet, pressed as the system's lists press theirs: no scale, the row lights in the
  * system's gray as the finger lands (a beat late, `ROW_PRESS_DELAY`, so a finger that only scrolls never flashes it),
- * goes out over 0.3 s when it lifts, and a quick tap still shows it lit, going out. No haptic: the system's lists give
- * none; a switch, a choice and a swipe give their own.
+ * goes out over 0.3 s when it lifts, and a quick tap still shows it lit, going out. No haptic on a tap: the system's
+ * lists give none; a switch, a choice and a swipe give their own. A long press (a row's menu) is felt as it takes, as
+ * the system's own hold is.
  */
 export function RowPressable({
   style,
@@ -57,6 +59,7 @@ export function RowPressable({
   onPressIn,
   onPressOut,
   onPress,
+  onLongPress,
   unstable_pressDelay = ROW_PRESS_DELAY,
   ...rest
 }: RowPressableProps) {
@@ -101,6 +104,14 @@ export function RowPressable({
         });
         onPressOut?.(e);
       }}
+      {...(onLongPress
+        ? {
+            onLongPress: (e: Parameters<NonNullable<PressableProps["onLongPress"]>>[0]) => {
+              haptics.medium();
+              onLongPress(e);
+            },
+          }
+        : {})}
       {...(onPress
         ? {
             onPress: (e: Parameters<NonNullable<PressableProps["onPress"]>>[0]) => {

@@ -1,6 +1,6 @@
-import { openOwnPage } from "@/features/ai/parts";
 import { appLinkFromUrl, liveActivityLinkHref } from "@/features/links/app-links";
 import { workspaceOnScreen } from "@/features/links/on-screen";
+import { openOwnPage } from "@/features/links/own-page";
 import { rememberLink } from "@/features/links/pending";
 import { SHARE_ROUTE } from "@/features/share/inbox";
 

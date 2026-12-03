@@ -8,7 +8,9 @@ import {
   TOKEN_RECHECK_MS,
 } from "@agenteschat/adapters";
 import { eq, schema } from "@agenteschat/db";
+import { runMigration } from "@agenteschat/db/testing";
 import { planCheckedAt } from "@agenteschat/ui/plan-state";
+import { enqueue } from "../src";
 import { recheckStuckPlans, usageMoved } from "../src/machine-accounts";
 import type { MachineCaller, MachineStatus } from "../src/machine-hub";
 import { type Fixture, setup } from "./fixtures";
@@ -47,13 +49,17 @@ async function world(protocol = MACHINE_PROTOCOL_VERSION) {
       return {};
     },
   } as unknown as Pick<MachineCaller, "call" | "status">;
-  const account = async (usage: PlanUsage, authMethod: "cli_login" | "setup_token" = "cli_login") => {
+  const account = async (
+    usage: PlanUsage,
+    authMethod: "cli_login" | "setup_token" = "cli_login",
+    kind = "claude_code",
+  ) => {
     const id = crypto.randomUUID();
     await fx.db.insert(schema.machineAccounts).values({
       id,
       orgId: fx.org.id,
       machineId,
-      kind: "claude_code",
+      kind,
       label: "Claude",
       status: "active",
       authMethod,
@@ -89,6 +95,59 @@ test("a CLI login at its limit is probed every 5 minutes, a token checked every 
   expect(planCheckedAt(await usageOf(login))).toBe(new Date(NOW).toISOString());
   expect(await recheckStuckPlans({ db: f?.db as Fixture["db"], hub }, NOW + 60_000)).toEqual([]);
   expect(await recheckStuckPlans({ db: f?.db as Fixture["db"], hub }, NOW + TOKEN_RECHECK_MS)).toContain(tokenLater);
+});
+
+test("a Gemini or Devin plan at its limit is never asked: its computer reads no usage for it", async () => {
+  const { hub, calls, account } = await world();
+  await account(reading(100, ago(6 * 60_000), true), "cli_login", "antigravity");
+  await account(reading(100, ago(6 * 60_000), true), "cli_login", "devin");
+  expect(await recheckStuckPlans({ db: f?.db as Fixture["db"], hub }, NOW)).toEqual([]);
+  expect(calls).toHaveLength(0);
+});
+
+test("the migration: Gemini readings go; long work paused on one goes on now, a run the plan refused keeps its wait", async () => {
+  const { fx, machineId, account, usageOf } = await world();
+  const gemini = await account(reading(97, ago(60_000)), "cli_login", "antigravity");
+  const claude = await account(reading(97, ago(60_000)));
+  const later = new Date(Date.now() + 4 * 24 * 3600_000);
+  const parked = async (kind: string, accountId: string, code: "usage_pause" | "plan_limit") => {
+    const id = Bun.randomUUIDv7();
+    await fx.db.insert(schema.agentRuns).values({
+      id,
+      orgId: fx.org.id,
+      agentId: fx.agent.id,
+      channelId: fx.general.id,
+      threadRootId: id,
+      triggerMessageId: id,
+      trigger: "mention",
+      hop: 0,
+      status: "waiting_input",
+      transcript: {
+        system: "",
+        messages: [],
+        waitingForBrain: { code, waitKey: `plan:${machineId}:${kind}:${accountId}` },
+      },
+    } as typeof schema.agentRuns.$inferInsert);
+    await enqueue(fx.db, {
+      orgId: fx.org.id,
+      kind: "agent_run.execute",
+      payload: { runId: id, wait: id },
+      dedupeKey: `agent_run.execute:${id}:usage:${id}`,
+      runAt: later,
+    });
+    return id;
+  };
+  const paused = await parked("antigravity", gemini, "usage_pause");
+  const refused = await parked("antigravity", gemini, "plan_limit");
+  const claudePaused = await parked("claude_code", claude, "usage_pause");
+  await runMigration(fx.db, "no_gemini_usage");
+  const at = async (runId: string) =>
+    (await fx.db.select().from(schema.outbox)).find((j) => j.payload.runId === runId)?.nextAttemptAt.getTime();
+  expect(await at(paused)).toBeLessThanOrEqual(Date.now());
+  expect(await at(refused)).toBe(later.getTime());
+  expect(await at(claudePaused)).toBe(later.getTime());
+  expect(await usageOf(gemini)).toBeNull();
+  expect((await usageOf(claude))?.windows[0]?.usedPercent).toBe(97);
 });
 
 test("an older runner gets the free probes only: a token there isn't asked, nor counted as checked", async () => {

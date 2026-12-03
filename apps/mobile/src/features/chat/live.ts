@@ -61,6 +61,7 @@ import {
   seedReceipts,
   staleProvisional,
   startThreadCache,
+  TYPING_LINGER_MS,
   type TypingKind,
   type TypingState,
   typingThrottle,
@@ -285,6 +286,20 @@ function cacheSecret(qc: QueryClient, orgId: string, channelId: string, secretRe
   cacheMessageMeta(qc, orgId, channelId, secretRequest.messageId, () => ({ secretRequest }));
 }
 
+/**
+ * A channel's message lists read again: one thread's (`threadId`), the conversation's (null), or, when the event
+ * doesn't say (undefined), the conversation's and its threads'. Only the lists: the rest under the channel's key
+ * (members, roster, permissions, pins, questions) reads again only where its own events say so.
+ */
+function refreshMessageLists(qc: QueryClient, orgId: string, channelId: string, threadId?: string | null) {
+  if (threadId) {
+    void qc.invalidateQueries({ queryKey: keys.thread(orgId, channelId, threadId) });
+    return;
+  }
+  void qc.invalidateQueries({ queryKey: keys.messages(orgId, channelId) });
+  if (threadId === undefined) void qc.invalidateQueries({ queryKey: ["org", orgId, "channel", channelId, "thread"] });
+}
+
 /** What each event changes in the caches (the run rows are the reducer's). `meId`: who reads here. */
 function applyToCache(qc: QueryClient, orgId: string, channelId: string, event: ChannelEvent, meId: string | null) {
   // Who is in one of the conversation's live files changed: its cards ask again (ADR 0196 §5).
@@ -300,7 +315,9 @@ function applyToCache(qc: QueryClient, orgId: string, channelId: string, event: 
       break;
     case "message.created": {
       if (event.message) cacheMessage(qc, orgId, event.message);
-      else void qc.invalidateQueries({ queryKey: ["org", orgId, "channel", channelId] });
+      // Too big for its event: the list it lands in reads again (its thread's, or the conversation's), not the
+      // channel's members, roster, pins and the rest under its key.
+      else refreshMessageLists(qc, orgId, channelId, event.threadId);
       // A return set, canceled or come: the dock's line reads its list again.
       if (event.message && isReturnLine(event.message.meta))
         void qc.invalidateQueries({ queryKey: keys.followUps(orgId, channelId) });
@@ -366,9 +383,16 @@ function applyToCache(qc: QueryClient, orgId: string, channelId: string, event: 
       cacheApproval(qc, orgId, event.approval);
       break;
     case "thread.updated":
+      // The thread lists, which hold the links under their roots (`linkThreads`): a thread made or opened by a reply
+      // changes nothing else here (its root comes as a message of its own).
       void qc.invalidateQueries({ queryKey: keys.threads(orgId) });
-      if (["created", "context", "moved", "returned", "deleted"].includes(event.change))
-        void qc.invalidateQueries({ queryKey: ["org", orgId, "channel", event.channelId] });
+      // Messages left the conversation for a thread or came back (moved, returned, a thread taken apart), or a range's
+      // root changed: the message lists read again, and the pins, which list messages wherever they are. The rest under
+      // the channel's key (members, roster, questions) is untouched by a thread.
+      if (["context", "moved", "returned", "deleted"].includes(event.change)) {
+        refreshMessageLists(qc, orgId, event.channelId);
+        void qc.invalidateQueries({ queryKey: keys.pins(orgId, event.channelId) });
+      }
       break;
     case "mission.updated":
       void qc.invalidateQueries({ queryKey: keys.missions(orgId) });
@@ -522,15 +546,18 @@ export interface LiveTyping {
 
 /**
  * Who is typing in the conversation, for the line that says it: it redraws alone when someone starts or stops, and
- * someone who stops typing without sending leaves the line when their last frame runs out.
+ * someone who stops typing without sending leaves the line `TYPING_LINGER_MS` after their last frame runs out.
  */
 export function useLiveTyping(typing: LiveTyping): TypingState {
   const state = useSyncExternalStore(typing.subscribe, typing.get, typing.get);
-  const typingEnds = Math.min(...Object.values(state[typing.channelId] ?? {}).map((x) => x.until));
+  const typingEnds = Math.min(...Object.values(state[typing.channelId] ?? {}).map((x) => x.until)) + TYPING_LINGER_MS;
   useEffect(() => {
     if (!Number.isFinite(typingEnds)) return;
     // A beat past the end, so the sweep never runs a hair early and finds it still on.
-    const timer = setTimeout(() => typing.expire(Date.now()), Math.max(0, typingEnds - Date.now()) + 50);
+    const timer = setTimeout(
+      () => typing.expire(Date.now() - TYPING_LINGER_MS),
+      Math.max(0, typingEnds - Date.now()) + 50,
+    );
     return () => clearTimeout(timer);
   }, [typingEnds, typing]);
   return state;

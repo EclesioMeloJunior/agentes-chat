@@ -78,7 +78,12 @@ test("the stand-in line under Lodi's reply: a quiet pill with Change, Lodi shown
   expect(pill?.textContent).toContain(LINE);
   // Neutral, never the waiting request's look, and its words once (no message text above it).
   expect(pill?.classList.contains("ac-eventpill--waiting")).toBe(false);
-  expect(screen().getAllByText(LINE)).toHaveLength(1);
+  // (The sidebar's row shows the DM's last message under Lodi's name: that is the list's, not the conversation's.)
+  expect(
+    screen()
+      .getAllByText(LINE)
+      .filter((el) => !el.closest("#app-nav")),
+  ).toHaveLength(1);
   expect(within(pill as HTMLElement).getByRole("button", { name: "Change" })).toBeTruthy();
   expect(document.querySelector(".noai-banner")).toBeNull();
   expect(screen().queryByText(/Give Lodi a computer/)).toBeNull();

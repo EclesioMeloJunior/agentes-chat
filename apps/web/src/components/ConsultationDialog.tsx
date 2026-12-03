@@ -189,7 +189,6 @@ export function ConsultationDialog({
         {several && picked && (
           <Segmented
             size="sm"
-            block
             className="consult-dialog__choice"
             label={t("chat.consultPair.labelMany", {
               from: from.name,

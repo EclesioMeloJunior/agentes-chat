@@ -16,10 +16,12 @@ import {
   canEditAudience,
   modeOf,
   opensOthersPlan,
+  othersPrivateAgent,
   unavailableNotice,
   widenQuestion,
 } from "@agenteschat/client/lib/audience";
 import { errorText } from "@agenteschat/client/lib/errors";
+import { firstName } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { type ReachEntry, reachKey, reachOf, reachOpens } from "@agenteschat/client/lib/reach";
 import { useQuery } from "@tanstack/react-query";
@@ -29,11 +31,12 @@ import { useTranslation } from "react-i18next";
 import { Alert, StyleSheet, View } from "react-native";
 import { useOrg } from "@/providers/org";
 import { Button, LineIcon, ROW_CARD_INSET, RowAction, Text, useTheme, useToast } from "@/ui";
+import { useOpenDm } from "../new/useOpenDm";
 import { useOrgId } from "../shared/hooks";
 import { roleIdsOf } from "../shared/owner";
 import { tapHaptic } from "../shared/parts";
 import { boldRuns } from "./actions";
-import { ConsultQuote, useConsultById } from "./ConsultGroup";
+import { ConsultPairRow, useConsultById } from "./ConsultGroup";
 import { useCardTop, useMessageCardFrame } from "./look";
 import { useRowDirectory, useRowMeId, useRowRoles } from "./row-data";
 
@@ -82,9 +85,9 @@ function Row({ entry: e, channelId, authorId }: { entry: ReachEntry; channelId: 
   ]
     .filter(Boolean)
     .join(" · ");
-  // Handed to it by direct message: the two agents talking, quoted as a reply quotes their talk, opening their
-  // conversation. Under another such quote they stack with the list's own gap.
-  if (talk) return <ConsultQuote askerId={authorId} channelId={channelId} items={[talk]} alone />;
+  // Handed to it by direct message: the two agents' row, as a reply's, opening their conversation. Under another such
+  // row they stack with the list's own gap.
+  if (talk) return <ConsultPairRow askerId={authorId} channelId={channelId} items={[talk]} />;
   return (
     <View style={[styles.one, card.style]}>
       <View style={styles.head}>
@@ -195,13 +198,40 @@ export function LetMeTalkButton({ agent }: { agent: Agent }) {
 }
 
 /**
- * In place of the composer, in a conversation with an agent that doesn't answer me (who manages agents opens it): why,
- * and "Quero falar com ele" when I may let myself in.
+ * In place of the composer, in a conversation with an agent that doesn't answer me: a teammate's private agent that
+ * wrote me says whose it is, with the way to its owner (ADR 0085 addendum of 2026-11-29); otherwise (who manages agents opens
+ * it) why, and "Quero falar com ele" when I may let myself in.
  */
 export function AgentLocked({ agent }: { agent: Agent }) {
   const { t } = useTranslation();
   const dir = useRowDirectory();
   const roles = useRowRoles();
+  const openDm = useOpenDm();
+  const owner =
+    othersPrivateAgent(agent) && !agent.ownerRoleId && agent.ownerUserId
+      ? dir.memberById.get(agent.ownerUserId)
+      : undefined;
+  if (owner) {
+    const name = firstName(owner.name);
+    return (
+      <View style={styles.locked}>
+        <Text variant="small" tone="muted" style={styles.lockedText}>
+          {t("audience.worksFor", { ...agentGrammar(agent.name), owner: name })}
+        </Text>
+        <View style={styles.letIn}>
+          <Button
+            variant="primary"
+            size="sm"
+            label={t("audience.messageOwner", { owner: name })}
+            onPress={() => {
+              tapHaptic();
+              openDm({ userId: owner.userId }, { push: true });
+            }}
+          />
+        </View>
+      </View>
+    );
+  }
   const notice = audienceNotice(
     t,
     agent,
@@ -303,10 +333,10 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     ...ROW_CARD_INSET,
     borderWidth: StyleSheet.hairlineWidth,
-    borderTopLeftRadius: 14,
+    borderTopLeftRadius: 6,
     borderTopRightRadius: 14,
     borderBottomRightRadius: 14,
-    borderBottomLeftRadius: 6,
+    borderBottomLeftRadius: 14,
   },
   head: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
   words: { flexShrink: 1, minWidth: 0 },

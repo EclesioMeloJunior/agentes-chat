@@ -65,6 +65,8 @@ export const strings: Partial<PushStrings> = {
   deviceJoinRequestBody: "Нажмите, чтобы впустить или отклонить.",
   waitingTitle: "Вас кое-что ждёт",
   openBody: "Нажмите, чтобы открыть.",
+  cutBody: "Остановлено, не закончив. Спросите ещё раз, чтобы продолжить.",
+  movedBody: "Это займёт время, поэтому я продолжу в фоне.",
   sentGif: "Отправлен GIF",
   sentSticker: "Отправлен стикер",
   sentVoice: "Отправлено голосовое сообщение",
@@ -83,6 +85,8 @@ export const strings: Partial<PushStrings> = {
   deviceAccessTitle: (a, p, d) =>
     p ? `${a} (для ${p}) просит доступ к вашему устройству ${d}` : `${a} просит доступ к вашему устройству ${d}`,
   deviceAccessBody: "Нажмите, чтобы разрешить один раз, всегда или отказать.",
+  talkRequestTitle: (p, a) => `${p} хочет поговорить с ${a}`,
+  talkRequestBody: "Разрешите ответить один раз, всегда или не сейчас.",
   deviceToolTitle: (a, d) => `${a} просит включить инструмент на вашем ${d}`,
   deviceToolBody: "Нажмите, чтобы включить в один клик.",
   deviceCliTitle: (a, d) => `${a} просит установить программу на вашем ${d}`,

@@ -10,6 +10,7 @@ import { setServer } from "@/lib/server";
 import { Dither } from "@/sky/Dither";
 import { useOnCloud } from "@/ui/auth/ServerLine";
 import { Button } from "@/ui/Button";
+import { haptics } from "@/ui/haptics";
 import { Icon, type IconName } from "@/ui/Icon";
 import { router } from "@/ui/navigation";
 import { SheetScreen } from "@/ui/SheetScreen";
@@ -64,13 +65,18 @@ function Option({ hosting, on, onPress }: { hosting: Hosting; on: boolean; onPre
   const cloud = hosting === "cloud";
   return (
     <Pressable
-      onPress={onPress}
+      onPress={() => {
+        // A new choice ticks, as the system's pickers do; the one already chosen gives nothing.
+        if (!on) haptics.selection();
+        onPress();
+      }}
       accessibilityRole="radio"
       accessibilityState={{ selected: on }}
-      style={[
+      style={({ pressed }) => [
         styles.option,
         { backgroundColor: colors.raised, borderColor: on ? colors.ink : colors.line },
         on ? styles.optionOn : null,
+        pressed && !on ? styles.pressed : null,
       ]}
     >
       <View style={styles.optionHead}>
@@ -173,7 +179,7 @@ export function WhereSheet() {
               }}
               accessibilityRole="button"
               hitSlop={12}
-              style={styles.getNext}
+              style={({ pressed }) => [styles.getNext, pressed && styles.pressed]}
             >
               <Text variant="footnote" tone="muted">
                 {t("hosting.get.foot")}{" "}
@@ -184,7 +190,12 @@ export function WhereSheet() {
             </Pressable>
           </View>
         ) : (
-          <Pressable onPress={() => setGetting(true)} accessibilityRole="button" hitSlop={12}>
+          <Pressable
+            onPress={() => setGetting(true)}
+            accessibilityRole="button"
+            hitSlop={12}
+            style={({ pressed }) => pressed && styles.pressed}
+          >
             <Text variant="footnote" tone="muted">
               {t("hosting.own.none")}{" "}
               <Text variant="footnote" tone="ink2" style={styles.bold}>
@@ -234,4 +245,5 @@ const styles = StyleSheet.create({
   get: { borderWidth: 1, borderRadius: 14, padding: 16, gap: 4 },
   getNext: { marginTop: 12 },
   getActs: { flexDirection: "row", gap: 8, flexWrap: "wrap" },
+  pressed: { opacity: 0.6 },
 });

@@ -9,6 +9,7 @@ import {
   type NoAiCard as NoAiCardMeta,
   noAiCardOf,
   noAiLineKey,
+  noAiLockedLine,
   planLineFix,
   planLineKey,
   planLinePasses,
@@ -29,8 +30,8 @@ import { router } from "@/ui/navigation";
 import { AskButtons, AskDone, AskFoot, AskNote, AskWaiting } from "../chat/asks";
 import { openTeamTemplates } from "../right-hand/TeamTemplates";
 import { useFailed } from "../routines/hooks";
-import { useDirectory, useMeId } from "../shared/hooks";
-import { ownsIn } from "../shared/owner";
+import { useDirectory, useMeId, useOwnerRoles } from "../shared/hooks";
+import { ownerNameIn, ownsIn } from "../shared/owner";
 import { usePlanHold } from "./parts";
 
 type Answer = "pending" | "answering" | "still_missing";
@@ -96,6 +97,7 @@ export function NoAiCard({ message: m }: { message: Message }) {
   const status = useAiStatus(orgId);
   const [answer, setAnswer] = useState<Answer | null>(null);
   const meId = useMeId();
+  const roles = useOwnerRoles();
   const hold = usePlanHold(orgId, org);
   const failed = useFailed();
   const card = noAiCardOf(m.meta);
@@ -117,11 +119,12 @@ export function NoAiCard({ message: m }: { message: Message }) {
   const planLine = card.planLine && !(planLinePasses(card.planLine) && state === "ready") ? card.planLine : null;
   const mayConnect = mayConnectAi(agent, meId, org);
   const fix = planLine ? planLineFix(planLine, agent, meId, org) : null;
-  const owner = agent?.ownerUserId ? dir.memberById.get(agent.ownerUserId)?.name.split(" ")[0] : undefined;
   const locked = (
     <EventPillText>
       <Text variant="footnote" tone="muted">
-        {!planLine && owner ? t("noAi.locked", { name, owner }) : t("noAi.lockedAdmins")}
+        {!planLine && agent
+          ? noAiLockedLine(t, agent, ownerNameIn(agent, dir.memberById, roles))
+          : t("noAi.lockedAdmins")}
       </Text>
     </EventPillText>
   );

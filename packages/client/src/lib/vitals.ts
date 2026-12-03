@@ -6,7 +6,8 @@ import type { ClientVitalsReport } from "../api/types";
  * How fast an app runs where people use it, reported to its server (`POST /api/app/client-vitals`, summed up into the
  * operator's `GET /vitals` and the usage report, nobody's id): the cold start to its first screen and to its first
  * rows, how late the JavaScript thread ran, the heap, the reads after each return to the app, and the socket's
- * reconnects. Each app says what only it knows (`VitalsHost`): the phone its `AppState`, the web its page's visibility.
+ * reconnects; the phone also sends its launch phase by phase (`StartupPhases`), once. Each app says what only it knows
+ * (`VitalsHost`): the phone its `AppState`, the web its page's visibility.
  */
 
 /** How often the stall probe asks the JavaScript thread for a turn: how late each turn comes is the thread's lag. */
@@ -22,6 +23,40 @@ export const SUSPENDED_MS = 60_000;
 export const RETURN_WINDOW_MS = 10_000;
 /** The first report waits this long after the launch for the first rows, then goes without them. */
 export const FIRST_ROWS_WAIT_MS = 15_000;
+/**
+ * An app that reports its launch's phases (`VitalsHost.startup`) sends its first report no sooner than this after its
+ * start: the requests it counts (`requestsFirst5s`) are then the whole window's, and the report itself stays out of the
+ * launch's own requests.
+ */
+export const STARTUP_WINDOW_MS = 5000;
+
+/**
+ * A phone's launch phase by phase, sent once with its first report: each time in milliseconds from the native start
+ * (`performance.rnStartupTiming.startTime`, else the bundle's first run), a field left out when it wasn't measured.
+ */
+export interface StartupPhases {
+  /** The JavaScript bundle started running. */
+  bundleStartMs?: number;
+  /** The launch splash's first frame was up (the native launch image handed over to it). */
+  firstFrameMs?: number;
+  /** The session and the workspace were known: the splash could leave. */
+  readyMs?: number;
+  /** The splash had left (its exit over). */
+  launchedMs?: number;
+  /** The first list with rows was on screen. */
+  firstRowsMs?: number;
+  /** The home's saved copy was found at launch, and its size and read time. */
+  snapshotHit?: boolean;
+  snapshotBytes?: number;
+  snapshotParseMs?: number;
+  /** The requests the app made in its first `STARTUP_WINDOW_MS`. */
+  requestsFirst5s?: number;
+  /** A start nobody waited through (launched in the background): its times aren't a person's wait. */
+  warm?: boolean;
+}
+
+/** A report with the launch's phases (`startup`, the first report only). */
+export type VitalsReport = ClientVitalsReport & { startup?: StartupPhases };
 
 /** In use; in between (a phone's notification shade: no return); away (hidden, in the background). */
 export type AppPresence = "front" | "between" | "away";
@@ -37,6 +72,8 @@ export interface VitalsHost {
   onPresence(listener: (presence: AppPresence) => void): () => void;
   /** What only this app measures, asked before each report: its keys replace the report's, `undefined` drops one. */
   own?(): Promise<Partial<ClientVitalsReport>>;
+  /** The launch's phases, asked once for the first report (which then waits out `STARTUP_WINDOW_MS`). */
+  startup?(): StartupPhases;
 }
 
 /** `values`' 95th percentile and worst, rounded; nothing for none. */
@@ -51,6 +88,7 @@ export function lagStats(values: readonly number[]): Pick<ClientVitalsReport, "j
 export function createVitals(host: VitalsHost) {
   const marks: { launched: boolean; coldStart: number | null; firstRows: number | null; reported: boolean } = {
     launched: false,
+    // The first screen in view: the splash beginning to leave, a page's first paint (`markInView`, `markLaunchedAt`).
     coldStart: null,
     firstRows: null,
     // One cold start, however many places the app opens since.
@@ -65,7 +103,7 @@ export function createVitals(host: VitalsHost) {
   };
 
   /** What every report carries: the lags since the last one, the heap now, the reconnects since the last one. */
-  const shared = (): Omit<ClientVitalsReport, "platform"> => {
+  const shared = (): Omit<VitalsReport, "platform"> => {
     const heap = host.heapBytes();
     const out = { ...lagStats(lags), ...(typeof heap === "number" && heap > 0 ? { heapBytes: Math.round(heap) } : {}) };
     lags = [];
@@ -80,9 +118,9 @@ export function createVitals(host: VitalsHost) {
    */
   const start = (api: ApiClient, queryClient: QueryClient): (() => void) => {
     // An older server has no such route: its 404 is dropped like any other failure.
-    const post = (report: Omit<ClientVitalsReport, "platform">) =>
+    const post = (report: Omit<VitalsReport, "platform">) =>
       void api.system.reportVitals?.({ platform: host.platform, ...report }).catch(() => undefined);
-    const send = (report: Omit<ClientVitalsReport, "platform">) => {
+    const send = (report: Omit<VitalsReport, "platform">) => {
       if (!host.own) return post(report);
       void host
         .own()
@@ -130,6 +168,7 @@ export function createVitals(host: VitalsHost) {
       send({
         ...(marks.coldStart !== null ? { coldStartMs: marks.coldStart } : {}),
         ...(marks.firstRows !== null ? { firstRowsMs: marks.firstRows } : {}),
+        ...(host.startup ? { startup: host.startup() } : {}),
         ...shared(),
       });
     };
@@ -138,8 +177,10 @@ export function createVitals(host: VitalsHost) {
     const waitForRows = () => {
       waiting = false;
       if (marks.reported || (!marks.launched && host.presence() === "away")) return;
-      const waited = host.now() - (host.startedAt() ?? 0) > FIRST_ROWS_WAIT_MS;
-      if (marks.launched && (marks.firstRows !== null || waited)) firstReport();
+      const since = host.now() - (host.startedAt() ?? 0);
+      const waited = since > FIRST_ROWS_WAIT_MS;
+      const windowOver = !host.startup || since >= STARTUP_WINDOW_MS;
+      if (marks.launched && (marks.firstRows !== null || waited) && windowOver) firstReport();
       else {
         waiting = true;
         later(waitForRows, 1000);
@@ -168,11 +209,18 @@ export function createVitals(host: VitalsHost) {
   };
 
   return {
+    /**
+     * The first screen is in view: the launch splash began to leave (its exit shows the app under it). The cold start
+     * (`coldStartMs`) ends here, the exit's own animation left out; an app without one ends it at `markLaunchedAt`.
+     */
+    markInView(now = host.now()) {
+      marks.coldStart ??= sinceStart(now);
+    },
     /** The app is in use: its launch screen left, or its first screen painted. */
     markLaunchedAt(now = host.now()) {
       if (marks.launched) return;
       marks.launched = true;
-      marks.coldStart = sinceStart(now);
+      marks.coldStart ??= sinceStart(now);
     },
     /** The first list with rows is on screen. */
     markFirstRows(now = host.now()) {

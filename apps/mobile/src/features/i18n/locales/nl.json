@@ -4,12 +4,17 @@
     "send": "Versturen"
   },
   "categories": {
-    "where": "Waar #{{channel}} staat",
-    "whereHelp": "Verandert voor iedereen. Wie er in het kanaal meedoet, blijft hetzelfde.",
-    "order": "Plek in de lijst",
     "up": "Omhoog",
     "down": "Omlaag",
     "channelPosition": "{{at}} van {{count}}."
+  },
+  "sections": {
+    "title": "Sectie",
+    "where": "Waar #{{channel}} voor jou staat",
+    "whereHelp": "Alleen jouw lijst verandert. Iedereen ordent zijn eigen secties.",
+    "none": "Geen sectie",
+    "order": "Plek in de sectie",
+    "tooLong": "Gebruik maximaal 40 tekens."
   },
   "blocks": {
     "send": "Versturen",
@@ -95,7 +100,6 @@
   },
   "tabs": {
     "chats": "Gesprekken",
-    "threads": "Threads",
     "agents": "Agents",
     "activity": "Postvak IN",
     "search": "Zoeken",
@@ -118,10 +122,10 @@
     "directChat": "Direct gesprek"
   },
   "approval": {
+    "cancelAheadTitle": "Deze geplande actie annuleren?",
+    "cancelAheadText": "Ze loopt niet op het geplande tijdstip. Wil je ze later uitvoeren, keur ze dan opnieuw goed als de agent erom vraagt.",
     "asksIn": "vraagt je goedkeuring · #{{channel}}",
     "asksYou": "vraagt je goedkeuring",
-    "expiresIn_one": "verloopt over {{count}} min",
-    "expiresIn_other": "verloopt over {{count}} min",
     "refuse": "Weigeren",
     "approve": "Goedkeuren",
     "hold": "Ingedrukt houden om goed te keuren",
@@ -140,6 +144,13 @@
       "why": "Waarom",
       "service": "Dienst",
       "nextTime": "Volgende keer"
+    },
+    "fromMailbox": "vanaf {{from}}",
+    "details": {
+      "does": "Wat {{name}} gaat doen",
+      "exact": "Alleen deze keer en met deze waarden. De exacte aanroep: `{{call}}`",
+      "from": "Waar het vandaan komt",
+      "asked": "Gevraagd"
     },
     "whyPlaceholderF": "Waarom? Optioneel, maar {{name}} leert ervan",
     "whyPlaceholderM": "Waarom? Optioneel, maar {{name}} leert ervan",
@@ -188,11 +199,11 @@
       "text": "Misschien is hij offline of buiten je netwerk. Je gesprekken verschijnen vanzelf zodra hij terug is.",
       "kept": "Je ziet wat al in de app stond."
     },
-    "pinned": "Vastgezet",
+    "favorites": "Favorieten",
     "recent": "Recent",
     "view": {
       "title": "Gesprekken tonen",
-      "sectors": "Afdelingen",
+      "sections": "Secties",
       "dms": "Directe berichten",
       "channels": "Kanalen"
     },
@@ -328,12 +339,16 @@
     "recording": "Opnemen",
     "discard": "Verwijderen",
     "send": "Versturen",
-    "seeAll": "Alles bekijken"
+    "seeAll": "Alles bekijken",
+    "nowPlaying": "Spraakbericht",
+    "nowPlayingFile": "Audio"
   },
   "chat": {
+    "followUpCancelTitle": "De opvolging van {{name}} {{when}} annuleren?",
     "someone": "Iemand",
     "handedTo": "Doorgegeven aan {{name}}",
     "handedTo_female": "Doorgegeven aan {{name}}",
+    "inBackground": "Op de achtergrond",
     "pairAsked": "{{from}} vroeg",
     "messageTo": "Bericht aan {{name}}",
     "messageIn": "Bericht in {{channel}}",
@@ -769,8 +784,7 @@
     "section": {
       "missions": "Missies",
       "threads": "Threads"
-    },
-    "splitEmpty": "Je threads openen hier."
+    }
   },
   "agents": {
     "title": "Agents",
@@ -930,6 +944,7 @@
       "admin_ask_create_agents": "{{names}} vraagt om agents te mogen maken",
       "admin_ask_webhook": "{{names}} vraagt je de {{service}}-webhook voor routines in te stellen",
       "admin_ask_voice": "{{names}} vraagt je spraakberichten aan te zetten",
+      "admin_ask_connector": "{{names}} vraagt je {{service}} te koppelen",
       "routine_paused_one": "Routine gepauzeerd",
       "routine_paused_other": "Routines gepauzeerd",
       "routine_stalled_one": "Routine wacht op de computer",
@@ -1142,7 +1157,6 @@
     "issues": "Taken",
     "issuesWithMe_one": "{{count}} bij jou",
     "issuesWithMe_other": "{{count}} bij jou",
-    "drive": "Drive",
     "connectors": "Connectors en MCP's",
     "preferences": "Voorkeuren",
     "editProfile": "Profiel bewerken",
@@ -1188,14 +1202,21 @@
     "teamServerFoot": "Je verlaat geen enkele workspace: de server van je team komt in je lijst, met je account daar.",
     "workspacesHoldHint": "Ingedrukt houden om van werkruimte te wisselen",
     "workspacesSheetFoot": "Je blijft bij allemaal ingelogd. De meldingen van elk komen hier binnen.",
-    "addWorkspaceTeamShort": "Naar de server van je team",
+    "addWorkspaceTeamShort": "Inloggen bij een server",
     "addWorkspaceTeamSubShort": "Adres of QR-code van de computer",
     "addWorkspaceFoot": "Je verlaat geen enkele werkruimte.",
-    "addAccount": "Inloggen bij een ander account",
-    "addAccountSub": "Op {{host}}, zonder dit te verlaten",
+    "addAccount": "Nog een account toevoegen",
+    "addAccountSub": "De login van iemand anders op {{host}}, naast die van jou",
     "accountNoWorkspace": "Nog geen werkruimte",
-    "teamServerLeadShort": "Wat je team in de browser opent.",
-    "teamServerQuestion": "Wat is het adres van je team?",
+    "teamServerLeadShort": "Hetzelfde dat je in de browser opent.",
+    "teamServerQuestion": "Wat is het adres van de server?",
+    "computerSignIn": {
+      "title": "Inloggen op een computer",
+      "stepOpen": "Open op de computer {{server}}.",
+      "stepCode": "Kies {{ask}} op de inlogpagina en typ deze code.",
+      "stepLink": "Stuur jezelf deze link en open hem op de computer.",
+      "share": "Link delen"
+    },
     "account": {
       "title": "Account",
       "save": "OK",
@@ -1204,8 +1225,6 @@
       "fromCamera": "Foto maken",
       "removePhoto": "Foto verwijderen",
       "noCamera": "Geen toegang tot de camera",
-      "photoSaved": "Foto opgeslagen",
-      "photoRemoved": "Foto verwijderd",
       "photoFailed": "De foto kon niet worden geüpload",
       "photoTooBig": "Die foto is te groot. Probeer een andere.",
       "name": "Naam",
@@ -1367,7 +1386,9 @@
       "priority": "Prioriteit",
       "assignee": "Wie doet het",
       "cancel": "Taak annuleren",
-      "canceled": "#{{number}} geannuleerd"
+      "canceled": "#{{number}} geannuleerd",
+      "cancelTitle": "Taak #{{number}} annuleren?",
+      "cancelText": "Ze verdwijnt uit de open taken. Je kunt haar later heropenen."
     },
     "nobody": "Niemand",
     "you": "Jij",
@@ -1506,7 +1527,40 @@
       "lastDay": "Laatste dag"
     }
   },
+  "calendar": {
+    "proposalBy": "Voorstel van {{name}}",
+    "confirm": "Bevestigen",
+    "due": "deadline",
+    "allDay": "hele dag",
+    "until": "tot {{time}}",
+    "nothingThatDay": "Niets gepland.",
+    "after": "Daarna",
+    "showWeek": "Alleen de week tonen",
+    "showMonth": "De maand tonen",
+    "day": "Dag",
+    "time": "Tijd",
+    "repeats": "Herhaalt",
+    "going": "Ga je?",
+    "participantsCount": "Deelnemers · {{count}}",
+    "timeRange": "{{from}} tot {{to}}",
+    "dayRange": "{{from}} t/m {{to}}",
+    "noAnswer": "nog geen antwoord",
+    "agentPrepares": "Maakt vooraf een samenvatting",
+    "task": "Taak",
+    "conversation": "Gesprek",
+    "deleteEvent": "Afspraak verwijderen",
+    "deleteAsk": "Deze afspraak verwijderen?",
+    "starts": "Begint",
+    "ends": "Eindigt",
+    "noRepeat": "Herhaalt niet",
+    "addPeople": "Persoon of agent toevoegen"
+  },
   "coding": {
+    "removeTitle": "{{name}} uit de sessie halen?",
+    "removeText": "Die persoon ziet de sessie en het gesprek niet meer. Om diegene terug te halen, typ je @ en de naam in het gesprek.",
+    "removeConfirm": "Uit de sessie halen",
+    "leaveTitle": "Sessie verlaten?",
+    "leaveText": "Ze verdwijnt uit je lijst. Om terug te komen, moet iemand uit de sessie je uitnodigen.",
     "pill": "{{who}}. Bekijk de code",
     "seeChanges": "Bekijk de wijzigingen",
     "project": "Project",
@@ -1531,9 +1585,24 @@
   "taskManager": {
     "loadFailed": "Kon de taken niet laden.",
     "gone": "Deze taak is er niet meer.",
-    "quiet": "Er loopt niets",
-    "doneToday_one": "{{count}} vandaag afgerond",
-    "doneToday_other": "{{count}} vandaag afgerond",
+    "title": "Bezig",
+    "sections": {
+      "you": "Wacht op jou",
+      "working": "Aan het werk",
+      "later": "Later"
+    },
+    "computerBusy": "{{name}} is bezet.",
+    "wantsOk": "Wil je akkoord",
+    "asked": "Heeft je een vraag gesteld",
+    "routine": "Routine",
+    "asks": "Wat {{name}} vraagt",
+    "approveNote": "{{name}} gaat verder zodra je goedkeurt.",
+    "answer": "Antwoorden in het gesprek",
+    "progress": "Voortgang",
+    "allSteps_one": "De stap bekijken",
+    "allSteps_other": "Alle {{count}} stappen bekijken",
+    "stopAll_one": "De taak stoppen",
+    "stopAll_other": "Alle {{count}} taken stoppen",
     "request": "Verzoek",
     "stopTitle": "“{{title}}” stoppen?",
     "stopBody": "{{name}} stopt nu en vertelt in het gesprek wat er tot nu toe is gedaan."
@@ -1957,8 +2026,9 @@
       "shareNote": "Een telefoon delen deelt nooit {{host}}.",
       "showHow": "Laat zien hoe",
       "name": "Naam",
-      "renamed": "Hernoemd naar {{name}}",
       "stop": "{{name}} stoppen",
+      "stopTitle": "{{name}} op {{device}} stoppen?",
+      "stopText": "Wat erop draait, stopt nu. Je kunt het later opnieuw vragen.",
       "stopped": "{{device}} is terug van {{name}}",
       "forget": "Deze telefoon vergeten",
       "forgetTitle": "{{name}} vergeten?",
@@ -2112,7 +2182,8 @@
       "allowOnce": "Eén keer toestaan",
       "always": "{{name}} altijd toestaan",
       "no": "Nee",
-      "stop": "Stoppen"
+      "stop": "Stoppen",
+      "stopTitle": "Stoppen met het gebruik van {{device}}?"
     },
     "wait": {
       "waiting": "Wachten op {{device}}",
@@ -2316,6 +2387,8 @@
     "failed": "Opslaan lukte niet. Probeer het opnieuw."
   },
   "ai": {
+    "dontRunTitle": "Dit verzoek niet uitvoeren?",
+    "dontRunText": "Het wordt geannuleerd en loopt niet wanneer de limiet terug is.",
     "yourPlan": "Je AI-abonnement",
     "plansSub": "Claude, ChatGPT, Gemini, GLM en anderen",
     "plansFoot": "Agents denken met je abonnement, geen API-sleutel nodig. Het logt in op de computer van de agent.",
@@ -2348,7 +2421,7 @@
     "stepOf": "{{step}} van {{total}}"
   },
   "crash": {
-    "title": "Er ging iets mis op dit scherm",
+    "text": "Probeer het opnieuw om verder te gaan.",
     "retry": "Opnieuw proberen"
   },
   "notFound": {

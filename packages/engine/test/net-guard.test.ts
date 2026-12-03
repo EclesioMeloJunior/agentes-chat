@@ -367,3 +367,93 @@ test("this server's own address on an allowed private network still isn't reacha
     allowOutbound();
   }
 });
+
+test("a custom MCP server's address: http:// and loopback only where the operator listed them", async () => {
+  const mcp = { localMcp: true } as const;
+  const code = (work: Promise<unknown>) => refusal(work).then((e) => (e as { code?: string } | null)?.code ?? null);
+  const at =
+    (...addresses: string[]) =>
+    async () =>
+      addresses;
+  // Nothing listed: no http://, no loopback, as before.
+  expect(await code(assertPublicHttpsUrl("http://192.168.1.20:8080/mcp", at(), mcp))).toBe("url.internal");
+  expect(await code(assertPublicHttpsUrl("http://localhost:3845/mcp", at("127.0.0.1"), mcp))).toBe("url.internal");
+  expect(await code(assertPublicHttpsUrl("http://mcp.example.com/mcp", at("93.184.216.34"), mcp))).toBe(
+    "url.http_not_listed",
+  );
+  expect(await code(assertPublicHttpsUrl("https://mcp.example.com/mcp", at("93.184.216.34"), mcp))).toBeNull();
+  try {
+    allowOutbound({
+      hosts: ["localhost", "*.lan.example.com"],
+      cidrs: ["192.168.1.0/24", "127.0.0.1", "169.254.0.0/16"],
+    });
+    expect(await code(assertPublicHttpsUrl("http://192.168.1.20:8080/mcp", at(), mcp))).toBeNull();
+    expect(await code(assertPublicHttpsUrl("http://127.0.0.1:3845/mcp", at(), mcp))).toBeNull();
+    expect(await code(assertPublicHttpsUrl("http://localhost:3845/mcp", at("127.0.0.1", "::1"), mcp))).toBeNull();
+    expect(await code(assertPublicHttpsUrl("http://nas.lan.example.com/mcp", at("192.168.1.30"), mcp))).toBeNull();
+    // Loopback the operator didn't write down, metadata: refused.
+    expect(await code(assertPublicHttpsUrl("http://127.0.0.2/mcp", at(), mcp))).toBe("url.internal");
+    expect(await code(assertPublicHttpsUrl("http://[::1]:3845/mcp", at(), mcp))).toBe("url.internal");
+    expect(await code(assertPublicHttpsUrl("http://169.254.169.254/latest/", at(), mcp))).toBe("url.internal");
+    expect(await code(assertPublicHttpsUrl("http://box.localhost/mcp", at("127.0.0.1"), mcp))).toBe("url.internal");
+    // http:// never reaches a public host, listed or not: what it carries would cross the internet in clear.
+    expect(await code(assertPublicHttpsUrl("http://pub.lan.example.com/", at("93.184.216.34"), mcp))).toBe(
+      "url.http_not_listed",
+    );
+    // Every other typed address keeps https:// and no loopback, the lists notwithstanding.
+    expect(await code(assertPublicHttpsUrl("http://192.168.1.20:8080/mcp", at()))).toBe("url.https_required");
+    expect(await code(assertPublicHttpsUrl("https://localhost/", at("127.0.0.1")))).toBe("url.internal");
+    expect(await code(assertPublicHttpsUrl("https://127.0.0.1/", at()))).toBe("url.internal");
+    allowOutbound({ hosts: ["localhost", "*.lan.example.com"], cidrs: ["::1"] });
+    expect(await code(assertPublicHttpsUrl("http://[::1]:3845/mcp", at(), mcp))).toBeNull();
+    expect(await code(assertPublicHttpsUrl("http://localhost:3845/mcp", at("127.0.0.1"), mcp))).toBeNull();
+    expect(await code(assertPublicHttpsUrl("http://127.0.0.1:3845/mcp", at(), mcp))).toBe("url.internal");
+    // A listed suffix whose DNS answers loopback isn't the operator naming this machine.
+    expect(await code(assertPublicHttpsUrl("http://evil.lan.example.com/", at("127.0.0.1"), mcp))).toBe("url.internal");
+    // A range, however wide, never opens loopback: only an address written alone does.
+    for (const cidrs of [["0.0.0.0/0"], ["::/0"], ["127.0.0.0/8"], ["0.0.0.0/0", "::/0"]]) {
+      allowOutbound({ cidrs });
+      expect(await code(assertPublicHttpsUrl("http://127.0.0.1/", at(), mcp))).toBe("url.internal");
+      expect(await code(assertPublicHttpsUrl("http://[::1]/", at(), mcp))).toBe("url.internal");
+      expect(await code(assertPublicHttpsUrl("http://evil.example.com:3000/", at("127.0.0.1"), mcp))).toBe(
+        "url.internal",
+      );
+    }
+    allowOutbound({ cidrs: ["0.0.0.0/0", "127.0.0.1/32", "::1/128"] });
+    expect(await code(assertPublicHttpsUrl("http://127.0.0.1/", at(), mcp))).toBeNull();
+    expect(await code(assertPublicHttpsUrl("http://[::1]/", at(), mcp))).toBeNull();
+    expect(await code(assertPublicHttpsUrl("http://127.0.0.2/", at(), mcp))).toBe("url.internal");
+  } finally {
+    allowOutbound();
+  }
+});
+
+test("the guarded fetch reaches a listed http:// MCP server over plain http, pinned, and refuses it once public", async () => {
+  const http = fakeHttps({ status: 200, body: "ok" });
+  let answer = "192.168.1.30";
+  const guarded = outboundFetch({
+    resolveHost: async () => [answer],
+    request: http.request,
+    localMcp: true,
+  });
+  const plain = outboundFetch({ resolveHost: async () => [answer], request: http.request });
+  try {
+    allowOutbound({ hosts: ["*.lan.example.com"], cidrs: ["127.0.0.1"] });
+    expect(await (await guarded("http://nas.lan.example.com/mcp")).text()).toBe("ok");
+    expect(http.sent[0]?.options).toMatchObject({ protocol: "http:", port: 80, hostname: "nas.lan.example.com" });
+    expect(http.sent[0]?.options.servername).toBeUndefined();
+    expect(http.sent[0]?.options.lookup).toBeDefined();
+    expect(await (await guarded("http://127.0.0.1:3845/mcp")).text()).toBe("ok");
+    expect(http.sent[1]?.options).toMatchObject({ protocol: "http:", port: "3845", hostname: "127.0.0.1" });
+    // The name moves onto a public address after it was checked: refused at connect time, nothing sent.
+    answer = "93.184.216.34";
+    expect(await refusal(guarded("http://nas.lan.example.com/mcp"))).toBeInstanceOf(OutboundAddressError);
+    // Without the MCP reach, http:// and loopback stay refused.
+    answer = "192.168.1.30";
+    expect(await refusal(plain("http://nas.lan.example.com/mcp"))).toBeInstanceOf(OutboundAddressError);
+    expect(await refusal(plain("https://127.0.0.1:3845/mcp"))).toBeInstanceOf(OutboundAddressError);
+    expect(http.sent).toHaveLength(2);
+  } finally {
+    allowOutbound();
+  }
+});

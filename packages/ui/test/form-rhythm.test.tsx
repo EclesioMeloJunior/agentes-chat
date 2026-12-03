@@ -54,10 +54,18 @@ describe("a form's rhythm", () => {
   });
 
   test("a Segmented straight in a form's column fills it too, and `block` does it anywhere", () => {
-    for (const box of [".ac-form > .ac-seg", ".ac-dialog__body > .ac-seg", ".ac-seg--block"])
+    for (const box of [".ac-form > .ac-seg", ".ac-dialog__body > .ac-seg:not(.ac-tabs--seg)", ".ac-seg--block"])
       expect(rule(box)).toContain("display: flex;");
+    for (const box of [".ac-field > .ac-seg", ".ac-form > .ac-seg", ".ac-dialog__body > .ac-seg:not(.ac-tabs--seg)"])
+      expect(rule(box)).toContain("width: auto;");
     render(<Segmented block label="Vista" value="a" onValueChange={() => {}} options={[{ value: "a", label: "A" }]} />);
     expect(screen.getByRole("radiogroup", { name: "Vista" }).className).toContain("ac-seg--block");
+  });
+
+  test("anywhere else a segmented control or segmented tabs keep their own width, in a dialog's body too", () => {
+    expect(rule(".ac-seg")).toContain("width: fit-content;");
+    expect(kit).not.toMatch(/\.ac-dialog__body > \.ac-seg(?!:not\(\.ac-tabs--seg\))/);
+    expect(rule(".ac-picker .ac-tabs--seg")).not.toContain("width:");
   });
 
   test('nothing stacks on a class with no rule: `className="stack"` once left a form with no gaps at all', () => {

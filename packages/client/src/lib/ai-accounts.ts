@@ -63,6 +63,31 @@ export const newestUsage = (logins: readonly { usage?: PlanUsage | null }[]) =>
   newest(logins.map((l) => l.usage ?? null));
 
 /**
+ * Where an account's agents go when it is removed, as the server picks it (`releaseAgents`): another account of its
+ * owner's on that computer, of its kind and plan, signed in and made for all agents, first in the order of use. Null:
+ * none, they go back to the computer's own sign-in or the API.
+ */
+export function nextAccountOf<A extends MachineAccount & { machineId: string }>(
+  gone: readonly (MachineAccount & { machineId: string })[],
+  all: readonly A[],
+): A | null {
+  const [a] = gone;
+  if (!a?.ownerId) return null;
+  const ids = new Set(gone.map((g) => g.id));
+  const next = all.filter(
+    (x) =>
+      !ids.has(x.id) &&
+      x.machineId === a.machineId &&
+      x.kind === a.kind &&
+      x.ownerId === a.ownerId &&
+      x.provider === a.provider &&
+      x.status === "active" &&
+      x.shared === true,
+  );
+  return next.sort(compareInOrder(null))[0] ?? null;
+}
+
+/**
  * The logins of one account together, as the server tells them apart: the same computer, owner, CLI and plan, and
  * the same email (any case) and Claude organization (one not said is any), or key's last 4. Never the label, which any rename can repeat.
  * A login whose email or key the viewer can't see (another person's) goes by the server's `sameAs`, or is a row of

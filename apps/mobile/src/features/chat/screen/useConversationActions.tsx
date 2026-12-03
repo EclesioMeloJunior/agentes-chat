@@ -18,7 +18,7 @@ import { chatHref, consultationHref } from "../../links/logic";
 import { ConversationSearch } from "../../search/ConversationSearch";
 import { hitTarget } from "../../search/logic";
 import { Face, OpensAgent } from "../../shared/Face";
-import { Tile } from "../../shared/parts";
+import { ChannelTile } from "../../shared/parts";
 import type { useSheet } from "../../shared/SheetHost";
 import { usePresenceWord } from "../../status/hooks";
 import { PersonStatusCard } from "../../status/StatusCard";
@@ -49,6 +49,7 @@ export function useConversationActions({
   threadId,
   focusId,
   quietFocus,
+  listUp,
   orgId,
   api,
   t,
@@ -73,6 +74,8 @@ export function useConversationActions({
    * the view, not lit, and quietly given up when it can't be reached.
    */
   quietFocus: boolean;
+  /** The list is mounted (a moment after the screen, `ChatScreen`'s `listUp`): a message found is scrolled to then. */
+  listUp: boolean;
   orgId: string;
   api: ReturnType<typeof useApi>;
   t: ReturnType<typeof useTranslation>["t"];
@@ -166,6 +169,7 @@ export function useConversationActions({
     if (!seek || !seekReady) return;
     const index = shownRows.findIndex((r) => r.kind === "message" && r.message.id === seek);
     if (index >= 0) {
+      if (!listUp) return;
       setSeek(null);
       letGo();
       if (quietSeek.current === seek) {
@@ -187,13 +191,29 @@ export function useConversationActions({
       const gone = error === undefined || (error instanceof ApiError && error.status === 404);
       toast({ title: gone ? t("channel.jumpMissing") : t("common.loadFailed"), icon: "x" });
     };
-    // A thread holds all it can show; a page read around it that still doesn't show it: deleted or not visible.
-    if (isThread || (around?.id === seek && around.done)) {
+    // A page read around it that still doesn't show it: deleted or not visible.
+    if (around?.id === seek && around.done) {
       // A cached page refreshing may still bring it.
       if (!seekRefreshing) missing();
       return;
     }
     if (around?.id === seek) return;
+    // A thread holds all of its thread: a message of the conversation outside it (a long work's report, posted where
+    // it was asked) opens in the conversation, at it, and only one there is nowhere says it is gone.
+    if (isThread) {
+      if (seekRefreshing) return;
+      setAround({ id: seek, done: false });
+      api.chat
+        .messages(orgId, channelId, { around: seek, limit: 1 })
+        .then((page) => {
+          setAround({ id: seek, done: true });
+          if (!page.some((m) => m.id === seek)) return missing();
+          setSeek(null);
+          router.push(chatHref(channelId, null, seek));
+        })
+        .catch(missing);
+      return;
+    }
     setAround({ id: seek, done: false });
     api.chat
       .messages(orgId, channelId, { around: seek, limit: SEEK_PAGE, onCards: cardsInto(qc, orgId) })
@@ -205,6 +225,7 @@ export function useConversationActions({
   }, [
     seek,
     seekReady,
+    listUp,
     seekRefreshing,
     shownRows,
     isThread,
@@ -327,7 +348,7 @@ export function useConversationActions({
                   <Face who={{ type: dm.with.type, id: dm.with.id }} size={36} live={false} />
                 </OpensAgent>
               ) : (
-                <Tile icon="hash" />
+                <ChannelTile channelId={channelId} />
               )
             }
             agentId={dmAgentId}

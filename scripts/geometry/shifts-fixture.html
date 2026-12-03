@@ -14,6 +14,9 @@
     frame its rows first show, Chromium lays them out twice (placeholders, then real sizes) and reports them moved from
     where the first pass put them, though that pass was never painted.
   - bad-shift--fresh: the same list scrolled to its end a frame late: its rows were painted, then moved.
+  - bad-shift--stack: notes stacked on a corner's foot in a flex column: a second one coming pushes the first up.
+  - good-shift--stack: each note stands on the foot, the older lifted over the newer by a transform (the kit's
+    `.ac-toasts`): no shift, though it moves the same.
   Read by `SCROLL` (scrolled up a wheel's worth a frame), as a browser with no scroll anchoring:
   - bad-scroll--edge: a list whose tall rows stand at a placeholder's height until they reach the screen, as Safari
     draws skipped rows: each grows as it crosses the top edge and pushes what is on screen down.
@@ -49,6 +52,26 @@
         later(() => {
           box.style.height = "160px";
           box.textContent = "Carregado";
+        });
+      } else if (twin?.endsWith("-shift--stack")) {
+        const good = twin === "good-shift--stack";
+        const stack = document.createElement("div");
+        stack.style.cssText = good
+          ? "position: fixed; right: 16px; bottom: 16px; width: 420px; height: 0"
+          : "position: fixed; right: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 8px";
+        const note = (text) => {
+          const el = document.createElement("div");
+          el.className = "box";
+          el.textContent = text;
+          el.style.cssText = `width: 400px; height: 100px; transition: transform 200ms${good ? "; position: absolute; right: 0; bottom: 0" : ""}`;
+          stack.append(el);
+          return el;
+        };
+        document.body.append(stack);
+        const first = note("Primeiro aviso");
+        later(() => {
+          note("Segundo aviso");
+          if (good) first.style.transform = "translateY(-108px)";
         });
       } else if (twin?.endsWith("-shift--overflow") || twin?.endsWith("-shift--fresh")) {
         later(() => {

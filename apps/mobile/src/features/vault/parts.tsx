@@ -1,22 +1,11 @@
 import { useRoles, type VaultAccess, type VaultScope } from "@agenteschat/client";
-import { type Ref, useMemo, useState } from "react";
+import { type Ref, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, TextInput, type TextInputInstance, type TextInputProps, View } from "react-native";
-import {
-  Button,
-  fieldText,
-  GROUPED_ROW,
-  GroupedField,
-  GroupedHeader,
-  GroupedList,
-  GroupedRow,
-  OPTION_ROW,
-  Text,
-} from "@/ui";
+import { fieldText, GROUPED_ROW, GroupedField, GroupedHeader, GroupedList, GroupedRow, Text } from "@/ui";
 import { AgentFace } from "../shared/Face";
 import { useColors, useDirectory, useOrgId } from "../shared/hooks";
-import { SheetTitle } from "../shared/PromptForm";
-import { ActionList, MONO } from "../shared/parts";
+import { MONO } from "../shared/parts";
 import { agentOn, type Names, toggleAgent } from "./logic";
 
 /*
@@ -198,57 +187,6 @@ export function AgentRows({
           />
         ))}
       </GroupedList>
-    </>
-  );
-}
-
-/**
- * The agents' switches in the request card's sheet (a short choice over the conversation): it keeps its own state
- * and tells the card each change.
- */
-export function AgentPickSheet({
-  initial,
-  onChange,
-  onDone,
-}: {
-  initial: Pick<VaultAccess, "allAgents" | "agentIds">;
-  onChange: (pick: Pick<VaultAccess, "allAgents" | "agentIds">) => void;
-  onDone: () => void;
-}) {
-  const { t } = useTranslation();
-  const agents = usePickableAgents();
-  const [pick, setPick] = useState(initial);
-  const change = (next: Pick<VaultAccess, "allAgents" | "agentIds">) => {
-    setPick(next);
-    onChange(next);
-  };
-  return (
-    <>
-      <SheetTitle title={t("mobile.vault.agents.title")} subtitle={t("mobile.vault.card.agentsText")} />
-      <ActionList
-        items={[
-          {
-            key: "all",
-            icon: "agent",
-            label: t("mobile.vault.access.allAgents"),
-            checked: pick.allAgents,
-            onPress: () => change({ ...pick, allAgents: !pick.allAgents }),
-          },
-          ...agents.map((a) => ({
-            key: a.id,
-            leading: <AgentFace agentId={a.id} size={OPTION_ROW.face} live={false} />,
-            label: a.name,
-            ...(a.role ? { hint: a.role } : {}),
-            checked: agentOn(pick, a.id),
-            disabled: pick.allAgents,
-            onPress: () => {
-              const on = pick.agentIds.includes(a.id);
-              change({ ...pick, agentIds: on ? pick.agentIds.filter((id) => id !== a.id) : [...pick.agentIds, a.id] });
-            },
-          })),
-        ]}
-      />
-      <Button variant="primary" wide label={t("mobile.common.done")} onPress={onDone} />
     </>
   );
 }

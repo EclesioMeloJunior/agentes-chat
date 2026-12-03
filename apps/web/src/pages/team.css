@@ -96,6 +96,21 @@
 .team-table__menu {
   width: 1%;
 }
+/* Picking agents to change them together: a column as wide as its box, 12px from the face, and a picked row
+   tinted. */
+.team-table .team-table__pick {
+  width: 1%;
+  padding-right: var(--space-1);
+  line-height: 0;
+}
+.team-table__row[data-picked] td {
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+}
+/* The selection bar (44px, 20px over the work area's foot) would cover the last row: the page's 32px foot plus
+   this keeps 16px between them. */
+.team-table-card:has(.team-table__row[data-picked]) {
+  margin-bottom: calc(var(--space-8) + var(--space-4));
+}
 /* Its rows are MediaRows (the kit's `.ac-mediarow`): Restaurar and Apagar go under the name by the card's width. */
 .team-archived {
   gap: 0;

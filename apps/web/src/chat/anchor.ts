@@ -32,6 +32,117 @@ export function anchorShift(rows: readonly RowResize[], scrollTop: number): numb
 export const anchorsScroll = () =>
   typeof CSS !== "undefined" && typeof CSS.supports === "function" && CSS.supports("overflow-anchor", "auto");
 
-/** Where `row` stands in `list`'s content (0 = its top): what scrolling never changes. */
+/** Where `row` stands in `list`'s content (0 = its top): what scrolling never changes, nor a held shift. */
 export const topInList = (list: HTMLElement, row: HTMLElement) =>
-  row.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop;
+  row.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop + (movers.get(list)?.held ?? 0);
+
+/** How long after a touch scroll's last scroll event its momentum is taken to be over. */
+export const SCROLL_QUIET_MS = 100;
+
+export interface ListMover {
+  /** Scrolls the list by `dy` (down when positive), now or once a touch scroll is quiet. */
+  by(dy: number): void;
+  /** What `by` still holds back: the list reads as scrolled this much further than its `scrollTop`. */
+  readonly held: number;
+}
+
+interface MoverEnv {
+  now(): number;
+  later(run: () => void, ms: number): unknown;
+  anchorsScroll(): boolean;
+}
+
+const browserEnv: MoverEnv = { now: () => performance.now(), later: (run, ms) => setTimeout(run, ms), anchorsScroll };
+const movers = new WeakMap<HTMLElement, ListMover>();
+
+/**
+ * Moves a list by hand without stopping the person's scroll. On iOS, writing `scrollTop` while a finger drags the
+ * list or its momentum runs stops it dead: the list stutters. Meanwhile the shift is held as a `translate` on its rows
+ * (`--anchor-held` under `data-anchor-held`, layout.css), which moves what is on screen just as far, and handed to
+ * `scrollTop` once no finger is down and no scroll came for `SCROLL_QUIET_MS`. Wheels, trackpads and keys move it at
+ * once, and so does every touch where the browser anchors scroll itself. One per list: its touch listeners go on with
+ * the first call, so call it as the list mounts.
+ */
+export function listMover(list: HTMLElement, env: MoverEnv = browserEnv): ListMover {
+  const known = movers.get(list);
+  if (known) return known;
+  // A finger is down, or the scroll it started still runs.
+  let touchScroll = false;
+  let fingers = false;
+  let lastMove = 0;
+  let waiting = false;
+  let held = 0;
+  const paint = () => {
+    if (held === 0) {
+      delete list.dataset.anchorHeld;
+      list.style.removeProperty("--anchor-held");
+    } else {
+      list.dataset.anchorHeld = "";
+      list.style.setProperty("--anchor-held", `${-held}px`);
+    }
+  };
+  const settle = () => {
+    waiting = false;
+    if (fingers) return;
+    const wait = lastMove + SCROLL_QUIET_MS - env.now();
+    if (wait > 0) {
+      waiting = true;
+      env.later(settle, wait);
+      return;
+    }
+    touchScroll = false;
+    if (held === 0) return;
+    // In one go with the translate, which goes first: scrollTop is clamped to the extent the rows span untranslated.
+    const dy = held;
+    held = 0;
+    paint();
+    list.scrollTop += dy;
+  };
+  const settleSoon = () => {
+    if (waiting) return;
+    waiting = true;
+    env.later(settle, SCROLL_QUIET_MS);
+  };
+  const lift = (e: Event) => {
+    fingers = ((e as TouchEvent).touches?.length ?? 0) > 0;
+    lastMove = env.now();
+    if (!fingers) settleSoon();
+  };
+  // With scroll anchoring (Chromium, Firefox) a write doesn't stop a fling, and a translate changing on the rows would
+  // suppress the browser's own adjustment in that frame: moved at once there, as ever.
+  if (!env.anchorsScroll()) {
+    list.addEventListener(
+      "touchstart",
+      () => {
+        fingers = true;
+        touchScroll = true;
+      },
+      { passive: true },
+    );
+    list.addEventListener("touchend", lift, { passive: true });
+    list.addEventListener("touchcancel", lift, { passive: true });
+    list.addEventListener(
+      "scroll",
+      () => {
+        if (touchScroll) lastMove = env.now();
+      },
+      { passive: true },
+    );
+  }
+  const mover: ListMover = {
+    by(dy) {
+      if (dy === 0) return;
+      if (!touchScroll) {
+        list.scrollTop += dy;
+        return;
+      }
+      held += dy;
+      paint();
+    },
+    get held() {
+      return held;
+    },
+  };
+  movers.set(list, mover);
+  return mover;
+}

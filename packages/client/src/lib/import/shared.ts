@@ -648,6 +648,8 @@ export const hostOf = (url: string) => {
 
 export interface DraftAgent {
   key: string;
+  /** Our export's right hand: an import lands what it brings on the workspace's own. */
+  builtin?: "right_hand";
   name: string;
   /** The source's own handle, when it has one that fits ours (else from the key or the name). */
   handle?: string;
@@ -660,6 +662,8 @@ export interface DraftAgent {
   seed?: string;
   appearance?: AgentAppearance;
   skills?: string[];
+  /** How much it asks (`BundleAgent.approvals`); none: it follows the workspace. */
+  approvals?: BundleAgent["approvals"];
 }
 
 export interface DraftNote {
@@ -761,6 +765,7 @@ export class Draft {
     const look = Object.fromEntries(Object.entries(a.appearance ?? {}).filter(([, v]) => v));
     this.agents.push({
       key,
+      ...(a.builtin ? { builtin: a.builtin } : {}),
       name,
       handle: handleOf(a.handle || key, name),
       role: (a.role ?? "").trim(),
@@ -768,6 +773,7 @@ export class Draft {
       model: a.model === undefined ? null : this.model(a.model),
       appearance: { ...lookFor(a.seed || key, a.color), ...look },
       skills: [...new Set(a.skills ?? [])],
+      ...(a.approvals ? { approvals: a.approvals } : {}),
     });
     return key;
   }

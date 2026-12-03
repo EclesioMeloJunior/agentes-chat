@@ -26,7 +26,8 @@
     overflow-x: hidden;
     padding-bottom: env(safe-area-inset-bottom, 0px);
   }
-  .shell__main--chat {
+  .shell__main--chat,
+  :root[data-keyboard] .shell__main {
     padding-bottom: 0;
   }
   /* A phone has no room for the sheet's margin: the page fills the screen, square, as before. */
@@ -209,6 +210,10 @@
   }
   .channel__composer {
     padding: 0 10px calc(env(safe-area-inset-bottom, 0px) + 10px);
+  }
+  /* The keyboard covers the home bar: no gap above it. */
+  :root[data-keyboard] .channel__composer {
+    padding-bottom: 10px;
   }
   .channel__notice {
     margin-right: 12px;

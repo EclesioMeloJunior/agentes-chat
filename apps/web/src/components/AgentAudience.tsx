@@ -1,8 +1,7 @@
-import type { Agent, AgentAudience, AudienceMode } from "@agenteschat/client";
+import type { AgentAudience, AudienceMode } from "@agenteschat/client";
 import { useAgents, useAiStatus, useRoles } from "@agenteschat/client";
 import {
   agentsReach,
-  audienceChip,
   audienceModeKey,
   audienceModeTextKey,
   type EditorsMode,
@@ -18,7 +17,6 @@ import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import {
   Avatar,
   Checkbox,
-  Chip,
   fold,
   HintLine,
   Icon,
@@ -39,7 +37,6 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
-import { usePersonalView } from "@/hooks/usePersonalView";
 import { RoleChecklist } from "./roles/RoleChecklist";
 
 /** A picture per choice: the whole workspace, the people you pick, only the person responsible. */
@@ -71,23 +68,6 @@ export function OnlyYouNote({ orgId, viewerId }: { orgId: string; viewerId: stri
         </InfoHint>
       </span>
     </p>
-  );
-}
-
-/**
- * Chip "Pessoal" / "Restrito" next to the agent's name (nothing when everyone can talk to it). Alone in a personal
- * workspace, nothing either: there is nobody else it could answer (ADR 0159).
- */
-export function AudienceChip({ agent }: { agent: Agent }) {
-  const { t } = useTranslation();
-  const { org, me } = useOrg();
-  const { solo } = usePersonalView();
-  const label = audienceChip(t, agent, { org, meId: me.user.id });
-  if (!label || solo) return null;
-  return (
-    <Chip icon="lock" className="audience-chip">
-      {label}
-    </Chip>
   );
 }
 

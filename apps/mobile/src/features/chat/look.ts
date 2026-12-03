@@ -17,11 +17,11 @@ import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import type { AgentColorName } from "@agenteschat/ui/agent/engine";
 import { wallpaperStrength } from "@agenteschat/ui/sky/wallpaper";
 import { createContext, useCallback, useContext, useMemo, useState } from "react";
-import { type LayoutChangeEvent, type StyleProp, StyleSheet, useWindowDimensions, type ViewStyle } from "react-native";
+import { type LayoutChangeEvent, type StyleProp, StyleSheet, type ViewStyle } from "react-native";
 import { useOrg } from "@/providers/org";
 import { useTheme } from "@/ui";
 import { cardEdge, type Scheme } from "@/ui/palette";
-import { useContentWidth } from "@/ui/pane";
+import { usePane } from "@/ui/pane";
 import { type Corners, RADIUS } from "@/ui/radius";
 import { BUBBLE_PART_CORNERS, MESSAGE_CARD_CORNERS, useBubblePart } from "../shared/bubble-part";
 import { BUBBLE_PAD_V } from "./bubble-cap";
@@ -38,6 +38,7 @@ import {
   quietInset,
   rowBodyInset,
 } from "./logic";
+import { useRowEnv } from "./row-env";
 import { wallpaperKey } from "./wallpaper-logic";
 
 /** How this conversation's rows are drawn (`chatLookOf`, as on the web's `MessageLook`). */
@@ -118,9 +119,10 @@ export const useRhythm = () => CHAT_RHYTHM[useRowLook().style];
  * Tamanho do texto and the conversation's look (its insets and faces).
  */
 export function useLayoutKey(): string {
-  const { fontScale } = useWindowDimensions();
-  // A conversation in a pane (ADR 0212) lays out at the pane's width, not the window's.
-  const width = useContentWidth();
+  // The window's, read once for every row (`RowEnv`); a conversation in a pane (ADR 0212) lays out at the pane's width.
+  const { width: windowWidth, fontScale } = useRowEnv();
+  const pane = usePane();
+  const width = pane ? pane.width : windowWidth;
   const { style, faces, text } = useRowLook();
   return `${Math.round(width)}:${fontScale}:${style}:${faces ? 1 : 0}:${text?.fontSize ?? 0}`;
 }

@@ -64,6 +64,8 @@ export const ptBR: PushStrings = {
   deviceJoinRequestBody: "Toque para deixar entrar ou recusar.",
   waitingTitle: "Tem algo esperando você",
   openBody: "Toque para abrir.",
+  cutBody: "Parou antes de terminar. Peça de novo para continuar.",
+  movedBody: "Isso vai levar um tempo, então sigo em segundo plano.",
   sentGif: "Mandou um GIF",
   sentSticker: "Mandou uma figurinha",
   sentVoice: "Mandou uma mensagem de voz",
@@ -80,6 +82,8 @@ export const ptBR: PushStrings = {
   deviceInUseBody: "Toque para parar.",
   deviceAccessTitle: (a, p, d) => (p ? `${a} (para ${p}) pede para usar seu ${d}` : `${a} pede para usar seu ${d}`),
   deviceAccessBody: "Toque para permitir uma vez, sempre, ou dizer não.",
+  talkRequestTitle: (p, a) => `${p} quer falar com ${a}`,
+  talkRequestBody: "Deixe responder esta vez, sempre, ou agora não.",
   deviceToolTitle: (a, d) => `${a} pede para você ligar uma ferramenta no seu ${d}`,
   deviceToolBody: "Toque para ligar com um clique.",
   deviceCliTitle: (a, d) => `${a} pede para você instalar um programa no seu ${d}`,
@@ -119,4 +123,5 @@ export const ptBR: PushStrings = {
   liveActivityWorkingStep: "Trabalhando",
   liveActivityQueuedStep: "Na fila",
   liveActivityDone: "Pronto",
+  liveActivityResumesAt: "roda às",
 };

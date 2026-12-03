@@ -1,4 +1,13 @@
-import { currentOf, keys, useAgentBrain, useAiAccounts, useApi, useModels, useSetupPreview } from "@agenteschat/client";
+import {
+  currentOf,
+  keys,
+  useAgentBrain,
+  useAgentsBulk,
+  useAiAccounts,
+  useApi,
+  useModels,
+  useSetupPreview,
+} from "@agenteschat/client";
 import {
   autonomyName,
   changes,
@@ -8,12 +17,13 @@ import {
   sortedResults,
   takers,
 } from "@agenteschat/client/lib/agent-setup";
+import { setupsBefore } from "@agenteschat/client/lib/agents-bulk";
 import { type AiChoice, aiChoiceRows, aiChoiceSetup } from "@agenteschat/client/lib/ai-choice";
 import { setupPlanOpens, setupPlanQuestion } from "@agenteschat/client/lib/audience";
 import { brainLine } from "@agenteschat/client/lib/brain";
 import { firstName } from "@agenteschat/client/lib/format";
 import { accountPlan } from "@agenteschat/client/lib/plans";
-import { isAuto } from "@agenteschat/client/lib/providers";
+import { AUTO, isAuto } from "@agenteschat/client/lib/providers";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -22,6 +32,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useOrg } from "@/providers/org";
 import { AgentAvatar, Button, GroupedFooter, GroupedList, GroupedRow, SkeletonList, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
+import { useBulkToast } from "../agents/bulk-toast";
 import { confirmQuestion } from "../chat/ReachLines";
 import { Gap } from "../settings/parts";
 import { LoadFailed } from "../shared/FirstUse";
@@ -41,6 +52,10 @@ import { setupWords } from "./logic";
  * each again.
  */
 
+/** Opens "Mudar IA" for the agents picked in Agentes (each on its own rules, all picked that can take it). */
+export const openAgentsAi = (agentIds: readonly string[]) =>
+  router.push(`/agents-ai?ids=${encodeURIComponent(agentIds.join(","))}` as never);
+
 /** Opens "Usar em outros agentes" for an agent's saved setup. */
 export const openAgentSetup = (agentId: string) => router.push(`/agent-setup/${agentId}` as never);
 
@@ -53,9 +68,12 @@ export const openKeyForAll = (machineId: string, accountId: string, model?: stri
 export function AgentSetupScreen({
   agentId,
   account,
+  agentIds,
 }: {
   /** The agent whose setup the others take (it is left out of the list). */
   agentId?: string;
+  /** Or only these agents, picked in Agentes ("Mudar IA"), starting on Automático. */
+  agentIds?: readonly string[];
   /** Or a plan account the others take, on its `model` when one is given. */
   account?: { id: string; machineId: string; model?: string | undefined };
 }) {
@@ -73,7 +91,11 @@ export function AgentSetupScreen({
   // "Levar a autonomia" off: the others keep their own.
   const [withAutonomy, setWithAutonomy] = useState(true);
   const view = brain.data && !withAutonomy ? { ...brain.data, autonomy: undefined } : brain.data;
-  const others = dir.agents.filter((a) => a.id !== agentId);
+  const others = agentIds
+    ? dir.agents.filter((a) => agentIds.includes(a.id))
+    : dir.agents.filter((a) => a.id !== agentId);
+  const bulk = useAgentsBulk(orgId);
+  const bulkToast = useBulkToast();
   const ai = useAiAccounts(orgId);
   const hub = ai.data?.hub ?? null;
   // An older server has no hub: the account is still in its plain list.
@@ -88,7 +110,9 @@ export function AgentSetupScreen({
     picked ??
     (login
       ? { brain: login.kind, account: login.id, machineId: login.machineId, model: account?.model ?? null }
-      : null);
+      : agentIds
+        ? { brain: "model", model: AUTO }
+        : null);
   const target = { kind: "agents" as const, agentIds: others.map((a) => a.id) };
   const base = view ? setupOfBrain(view) : null;
   const setup = choice ? { ...base, ...aiChoiceSetup(choice) } : base;
@@ -105,7 +129,7 @@ export function AgentSetupScreen({
   const [busy, setBusy] = useState(false);
   const results = sortedResults(preview.data ?? []);
   const can = takers(results);
-  const chosenSet = agentsPicked ?? new Set(account ? can : []);
+  const chosenSet = agentsPicked ?? new Set(account || agentIds ? can : []);
   const chosen = can.filter((id) => chosenSet.has(id));
   const setupText = pickedRow
     ? choiceText(t, pickedRow, i18n.language).label
@@ -142,11 +166,16 @@ export function AgentSetupScreen({
         autonomyOnly > 0 ? t("agentPage.work.brain.copy.autonomyOnly", { count: autonomyOnly }) : null,
         missed > 0 ? t("agentPage.work.brain.copy.missed", { count: missed }) : null,
       ].filter((line) => line !== null);
+      // Desfazer puts each agent it changed back on its own AI.
+      const back = setupsBefore(results);
       if (title)
         toast({
           title,
           ...(rest.length > 0 ? { subtitle: rest.join(" ") } : {}),
           icon: done + autonomyOnly > 0 ? "check" : "x",
+          ...(back.length > 0
+            ? { action: bulkToast.undo(() => bulk.mutateAsync({ type: "setups", changes: back })) }
+            : {}),
         });
       router.back();
     } catch {
@@ -168,7 +197,11 @@ export function AgentSetupScreen({
 
   return (
     <View style={[styles.screen, { backgroundColor: c.grouped }]}>
-      <PushedHeader title={t("agentPage.work.brain.copy.title")} solid={false} grouped />
+      <PushedHeader
+        title={agentIds ? t("team.list.bulk.ai") : t("agentPage.work.brain.copy.title")}
+        solid={false}
+        grouped
+      />
       <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={[styles.in, { paddingBottom: 24 }]}>
         {(agentId ? brain.isPending : ai.isLoading) ? (
           <SkeletonList rows={4} />

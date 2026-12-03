@@ -287,27 +287,10 @@ export function ConsultPairRow({
             </span>
             {handed && <span className="consult-pair__for">{t("chat.consultPair.forYou")}</span>}
           </span>
-          {/* The subject carries its own ·: when it has no room left, the dot goes with it. */}
-          {subject && (
-            <span className="consult-pair__subject">
-              <span className="consult-pair__sep" aria-hidden="true">
-                ·
-              </span>
-              {subject}
-            </span>
-          )}{" "}
+          {/* Its pieces stand apart by space alone, no "·" between them. */}
+          {subject && <span className="consult-pair__subject">{subject}</span>}{" "}
           {handed && where && (
-            <span className="consult-pair__where">
-              <span className="consult-pair__sep" aria-hidden="true">
-                ·
-              </span>
-              {t("chat.consultPair.askedIn", { channel: `#${where}` })}
-            </span>
-          )}{" "}
-          {(pair.word || pair.seconds !== null) && (
-            <span className="consult-pair__sep consult-pair__how" aria-hidden="true">
-              ·
-            </span>
+            <span className="consult-pair__where">{t("chat.consultPair.askedIn", { channel: `#${where}` })}</span>
           )}{" "}
           {pair.word && <span className="consult-pair__word">{t(pair.word.key, pair.word.values)}</span>}
           {pair.seconds !== null && (

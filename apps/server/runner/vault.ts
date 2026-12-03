@@ -21,6 +21,7 @@ import {
   sealSecret,
   type VaultUse,
   vaultAad,
+  vaultUsePurpose,
 } from "@agenteschat/adapters/secret-box";
 import { parseVaultRule, type VaultOriginRule } from "@agenteschat/adapters/vault/site";
 import { RunnerError } from "./errors";
@@ -79,6 +80,8 @@ export interface SiteSecret {
   name: string;
   /** Its origin (`https://host`). */
   site: string;
+  /** Asked as a one-time code: it may go into a plain text field too. */
+  code?: true;
   value: string | null;
   size: number;
   requestId: string;
@@ -237,7 +240,7 @@ export class VaultOpening {
   ) {}
 
   async open(keyId: string, box: SecretBox, use: VaultUse, label: string): Promise<string> {
-    const purpose = use.kind === "fill" ? `fill:${use.rule}` : `env:${use.name}`;
+    const purpose = vaultUsePurpose(use);
     const id = `${keyId}|${purpose}|${box.epk}|${box.iv}|${box.ct}`;
     const known = this.values.get(id);
     if (known !== undefined) return known;
@@ -544,7 +547,20 @@ export const fillMarkSelector = (mark: string) => `[${FILL_MARK_ATTR}="${mark}"]
 export function vaultFieldScript(want: VaultFieldWant, mark?: string): string {
   return `(() => {
   const el = document.activeElement;
-  const form = el && el.form ? el.form : null;
+  ${FIELD_FACTS}
+  const refusal = (${vaultFieldVerdict.toString()})(facts, ${JSON.stringify(want)});
+  if (refusal !== null) throw new Error(${JSON.stringify(FIELD_REFUSAL_MARK)} + refusal);
+  const mark = ${JSON.stringify(mark ?? null)};
+  if (mark !== null) el.setAttribute(${JSON.stringify(FILL_MARK_ATTR)}, mark);
+  return facts.origin;
+})()`;
+}
+
+/**
+ * The facts `vaultFieldVerdict` weighs, of the focused element `el` in the frame the script runs in, as `const facts`.
+ * Shared by `vaultFieldScript` and `vaultFrameScript`.
+ */
+const FIELD_FACTS = `const form = el && el.form ? el.form : null;
   const attr = (node, name) =>
     node && typeof node.getAttribute === "function" ? String(node.getAttribute(name) || "").trim().toLowerCase() : "";
   const list = location.ancestorOrigins;
@@ -577,12 +593,34 @@ export function vaultFieldScript(want: VaultFieldWant, mark?: string): string {
     origin: location.origin,
     ancestors: ancestors,
     top: window === top,
-  };
+  };`;
+
+/**
+ * A field inside a frame: `agent-browser`'s `eval` runs only in the page's top frame, which sees the frame element
+ * there (`in_frame`; measured on 0.42.0, `frame` switches its selectors and not its `eval`). So the runner runs this in
+ * an isolated world of each frame through Chrome's DevTools (`TrafficCounter.eachFrame`), where the page's own scripts
+ * can't patch what it reads either. Without `value` it answers, in a frame whose focused element is a field (not the
+ * body, not a frame), `{ focus, refusal }`: whether this frame holds the focus, and `vaultFieldVerdict`'s word (null:
+ * it may be typed there); null in any other frame. With `value`, in the one frame the runner chose, it checks again and
+ * types it as a person would (the field's text selected and replaced, so the page hears its input events), answering
+ * `{ typed }` or `{ refusal }`, never the value.
+ */
+export function vaultFrameScript(want: VaultFieldWant, value?: string): string {
+  return `(() => {
+  const el = document.activeElement;
+  if (!el || el === document.body || el === document.documentElement || /^I?FRAME$/.test(String(el.tagName || "").toUpperCase())) return null;
+  ${FIELD_FACTS}
   const refusal = (${vaultFieldVerdict.toString()})(facts, ${JSON.stringify(want)});
-  if (refusal !== null) throw new Error(${JSON.stringify(FIELD_REFUSAL_MARK)} + refusal);
-  const mark = ${JSON.stringify(mark ?? null)};
-  if (mark !== null) el.setAttribute(${JSON.stringify(FILL_MARK_ATTR)}, mark);
-  return facts.origin;
+  const value = ${JSON.stringify(value ?? null)};
+  if (value === null || refusal !== null) return { focus: document.hasFocus(), refusal: refusal };
+  if (typeof el.select === "function") el.select();
+  document.execCommand("insertText", false, value);
+  if (el.value !== value) {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, value);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  return { typed: el.value === value };
 })()`;
 }
 

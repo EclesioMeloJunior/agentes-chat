@@ -411,7 +411,7 @@ export function splitDelta(delta: string): { text: string; up: boolean; note?: s
 /**
  * A chat ```chart block (its JSON text, or the object) as a widget: `number` → kpi (the unit as prefix or suffix,
  * the delta split, the first series as its trend), `bar` and `pie` → bars, `line` → line (the first series; a
- * chart of several series keeps the first). The chart's title is the widget's. Null when the block isn't a chart the
+ * chart of several series keeps the first, a stacked bar chart each label's total). The chart's title is the widget's. Null when the block isn't a chart the
  * chat would draw.
  */
 export function chartBlockToWidgetSpec(chart: unknown): { title: string; spec: WidgetSpec } | null {
@@ -451,7 +451,17 @@ export function chartBlockToWidgetSpec(chart: unknown): { title: string; spec: W
       if (names && names.length === spark.length) candidate.sparkLabels = names;
     }
   } else if (type === "bar" || type === "pie") {
-    candidate = { kind: "bars", labels: raw.labels, values: first, unit, note: subtitle };
+    // A stacked chart's bars are each label's total: the widget keeps those, not the first part alone.
+    const totals =
+      type === "bar" && raw.stacked === true && series.length > 1 && Array.isArray(first)
+        ? first.map((_, i) =>
+            series.reduce(
+              (a: number, s) => a + (isObject(s) && Array.isArray(s.values) ? Number(s.values[i]) || 0 : 0),
+              0,
+            ),
+          )
+        : first;
+    candidate = { kind: "bars", labels: raw.labels, values: totals, unit, note: subtitle };
   } else if (type === "line") {
     candidate = { kind: "line", labels: raw.labels, values: first, unit, note: subtitle };
   } else return null;

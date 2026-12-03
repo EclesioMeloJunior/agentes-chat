@@ -49,3 +49,9 @@ message in the channel. Long agent text fills the channel that everyone reads.
 - No migration: two columns of ADR 0214 and a key in the message's meta.
 - A question or approval card a run asks after its first line is in the thread, as everything else of the turn; the
   thread line shows that it needs someone, and the card notifies as before.
+
+## Addendum (2026-12-02): a card in the thread follows the people it waits on
+
+A question or approval a run asks in a thread under an agent's message waited on a person who didn't follow that
+thread, so it never counted on their Threads tile. Now the people a card waits on follow its thread
+(`followThread`), as the asker does here, and an explicit mute stays. ADR 0029's addendum of 2026-12-02 has the rest.

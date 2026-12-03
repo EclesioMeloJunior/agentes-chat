@@ -7,16 +7,6 @@
  */
 
 /* ── In the channel ────────────────────────────────────────────────────── */
-.msg--context::before {
-  content: "";
-  position: absolute;
-  left: 4px;
-  top: 8px;
-  bottom: 8px;
-  width: 2px;
-  border-radius: 2px;
-  background: color-mix(in srgb, var(--ink) 18%, transparent);
-}
 .thread-marker {
   flex-wrap: wrap;
   gap: 6px 8px;
@@ -263,7 +253,6 @@ html:not([data-pointer]) .pins-pop__item:has(> .thread-pop__row:focus-visible) {
 /* A row of several asked agents: one choice each, between the dialog's head and the chosen exchange, on its sides. */
 .consult-dialog__choice {
   flex: none;
-  width: auto;
   margin: 0 var(--dialog-pad) var(--space-1);
 }
 /* The answer on its own, when the consulted agent's words in the DM are left out: under the messages, at their text. */
@@ -828,17 +817,26 @@ html:not([data-pointer]) .thsel-cap__handle:focus-visible,
   }
 }
 
-/* The message a thread belongs to, while that thread is open beside it and 700ms after it closes: a soft plate and a
-   2px mark on its left edge (a color fade, kept under reduced motion). */
+/* The message a thread belongs to, while that thread is open beside it and 700ms after it closes (a color fade, kept
+   under reduced motion), never a mark on its edge. In bubbles the bubble is the plate, as on hover: it goes a step
+   deeper (an ink veil over whatever its color) and the row stays clear, no box around the bubble. In the other looks
+   the row takes the soft plate. */
 .channel__messages .ac-msg:has(.thread-line) {
   transition:
     background-color 0.12s,
     box-shadow var(--dur-base) ease 520ms;
 }
-.channel__messages .ac-msg:has(.thread-line[aria-pressed="true"]) {
-  box-shadow:
-    inset 2px 0 0 var(--line-strong),
-    inset 0 0 0 100vmax var(--plate-soft);
+.channel__messages .ac-msg:not([data-look="bubbles"]):has(.thread-line[aria-pressed="true"]) {
+  box-shadow: inset 0 0 0 100vmax var(--plate-soft);
+  transition-delay: 0s;
+}
+.channel__messages .ac-msg[data-look="bubbles"]:has(.thread-line) .ac-msg__text {
+  transition:
+    filter 0.12s,
+    box-shadow var(--dur-base) ease 520ms;
+}
+.channel__messages .ac-msg[data-look="bubbles"]:has(.thread-line[aria-pressed="true"]) .ac-msg__text {
+  box-shadow: inset 0 0 0 100vmax color-mix(in srgb, var(--ink) 7%, transparent);
   transition-delay: 0s;
 }
 /*
@@ -953,18 +951,19 @@ html:not([data-pointer]) .thread-line:focus-visible {
 
 /*
  * Every side pane (`SidePanel`: a thread, search, an agent's page, a task's conversation or steps, Auditoria's details,
- * a DM's side on a narrow window): a card floating 10px in from the window's top, right and bottom, over a scrim that
- * dims the whole window, the sidebar included. It is `fixed` to the window, so its widths come from the window too.
+ * a DM's side on a narrow window): a card floating 8px in from the window's right and bottom, its top on the sheet's
+ * top line (`--sheet-top`, under the desktop app's bar by `--shell-top`), over a scrim that dims the whole window, the
+ * sidebar included. It is `fixed` to the window, so its widths come from the window too.
  * The thread view inside is the same as its page (header, messages, composer). Phones: the whole screen, no scrim.
  * The geometry guard's `floating` rule (scripts/geometry/rules.js) measures both.
  */
 .thread-panel {
   position: fixed;
   z-index: var(--z-dialog);
-  top: calc(10px + var(--window-top));
-  right: 10px;
-  bottom: 10px;
-  width: min(640px, calc(100vw - 20px));
+  top: calc(var(--shell-top, 0px) + var(--sheet-top));
+  right: var(--space-2);
+  bottom: var(--space-2);
+  width: min(640px, calc(100vw - 16px));
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -1003,7 +1002,7 @@ html:not([data-pointer]) .thread-line:focus-visible {
 }
 @media (max-width: 1100px) {
   .thread-panel {
-    width: min(560px, calc(100vw - 20px));
+    width: min(560px, calc(100vw - 16px));
   }
 }
 @media (max-width: 860px) {
@@ -1043,7 +1042,7 @@ html:not([data-pointer]) .thread-line:focus-visible {
 }
 /* The agent's page needs more room than a thread: wider, and its narrow rules follow this width. */
 .thread-panel--wide {
-  width: min(900px, calc(100vw - 20px));
+  width: min(900px, calc(100vw - 16px));
   container: agp-side / inline-size;
 }
 @media (max-width: 860px) {

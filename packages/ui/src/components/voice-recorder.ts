@@ -12,7 +12,7 @@ export interface VoiceTake {
 }
 
 /** What the app says in its own words when a recording doesn't go. */
-export type VoiceNotice = "tooShort" | "silent" | "blocked" | "noMic" | "failed" | "deleted" | "noPlayback";
+export type VoiceNotice = "tooShort" | "silent" | "blocked" | "noMic" | "failed" | "noPlayback";
 
 export type VoicePhase = "idle" | "starting" | "rec" | "paused";
 
@@ -291,19 +291,16 @@ export function useVoiceRecorder(options: VoiceRecorderOptions | undefined, wave
     else latest.current?.onTake(take);
   }, [idle]);
 
-  const discard = useCallback(
-    (say: boolean) => {
-      const rec = current.current;
-      if (!rec) {
-        if (opening.current) dropped.current = true;
-        return;
-      }
-      rec.cancel();
-      idle();
-      if (say) latest.current?.onNotice("deleted");
-    },
-    [idle],
-  );
+  // Deleting says nothing: the take leaving the composer is the answer, as a phone's chat apps do.
+  const discard = useCallback(() => {
+    const rec = current.current;
+    if (!rec) {
+      if (opening.current) dropped.current = true;
+      return;
+    }
+    rec.cancel();
+    idle();
+  }, [idle]);
 
   const start = useCallback(
     async (pressHeld: boolean) => {
@@ -423,7 +420,7 @@ export function useVoiceRecorder(options: VoiceRecorderOptions | undefined, wave
       if (e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
-        discard(true);
+        discard();
       } else if (e.key === "Enter" && !held) {
         e.preventDefault();
         e.stopPropagation();
@@ -494,7 +491,7 @@ export function useVoiceRecorder(options: VoiceRecorderOptions | undefined, wave
           if (pressTimer.current) clearTimeout(pressTimer.current);
           if (holding) {
             released.current = true;
-            discard(false);
+            discard();
           }
         };
         window.addEventListener("pointerup", up);

@@ -858,6 +858,8 @@ test.skipIf(!posix)(
       };
       expect(reply.final.type === "error" ? reply.final.code : "done").not.toBe("not_found");
       expect(existsSync(path.join(folder, path.basename(folder)))).toBe(false);
+      // Timed as a Claude Code turn is, answered or not: `codex exec` is never a process already open.
+      expect(reply.final).toMatchObject({ timings: { warm: false } });
     } finally {
       delete process.env.FAKE_DIR;
     }

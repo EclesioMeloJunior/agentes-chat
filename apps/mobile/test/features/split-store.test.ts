@@ -81,8 +81,8 @@ describe("what a split shows beside its list (ADR 0212)", () => {
   });
 
   test("the tab under the pushed screens, read off the tabs' navigator", () => {
-    const routes = [{ name: "(chats)" }, { name: "threads" }, { name: "agents" }];
-    expect(selectedTabOf({ index: 1, routes })).toBe("threads");
+    const routes = [{ name: "(chats)" }, { name: "drive" }, { name: "agents" }];
+    expect(selectedTabOf({ index: 1, routes })).toBe("drive");
     expect(selectedTabOf({ routes })).toBe("(chats)");
     expect(selectedTabOf({ index: 9, routes })).toBe("agents");
     expect(selectedTabOf({ index: 0, routes: [] })).toBeNull();

@@ -127,18 +127,21 @@ export function inConversation(
 }
 
 /**
- * What the app pushes over Conversas when it starts: the chosen channel, or the last conversation opened here, while
- * the person is still in it; null for Conversas itself.
+ * What the app pushes over Conversas when it starts: the chosen channel, or where the person was last on any device
+ * (`newest`, from `GET …/recents`, already checked by the server), else the last conversation opened here while they
+ * are still in it; null for Conversas itself.
  */
 export function startHref(
   choice: StartChoice | undefined,
   places: string | null,
   orgId: string,
   inChannel: (channelId: string) => boolean,
+  newest: string | null = null,
 ): string | null {
   const last = placesOf(places)[orgId];
   const lastChannel = typeof last === "string" ? chatChannelOf(last) : null;
-  const place = startPlace(choice, { last: lastChannel && inChannel(lastChannel) ? (last ?? null) : null, inChannel });
+  const here = lastChannel && inChannel(lastChannel) ? (last ?? null) : null;
+  const place = startPlace(choice, { last: newest ?? here, inChannel });
   if (place.kind === "channel") return `/chat/${place.channelId}`;
   return place.kind === "last" ? place.place : null;
 }
@@ -162,5 +165,5 @@ export function workspacesBeyond(
   return { others, servers };
 }
 
-/** Refer and earn shows only where the server has a referral service (ADR 0192). */
+/** Affiliates shows only where the server has a referral service (ADR 0192). */
 export const offersReferrals = (server: AuthConfig | undefined) => Boolean(server?.referralsUrl);

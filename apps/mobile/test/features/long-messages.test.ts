@@ -82,7 +82,7 @@ describe("long messages on the phone", () => {
 
   test("a failed message says why and offers one way out; the toast says the cause too", () => {
     const row = src("features/chat/MessageRow.tsx");
-    expect(row).toContain("{sendFailureText(t, m.sendFailure, i18n.language)}");
+    expect(row).toContain("{sendFailureText(t, m.sendFailure, language)}");
     expect(row).toContain('t(sendNeedsEdit(m.sendFailure) ? "channel.editSend" : "channel.retrySend")');
     const screen = chatScreenSource();
     expect(screen).toContain('if (!waits) toast({ title: errorText(t, error, i18n.language), icon: "x" });');

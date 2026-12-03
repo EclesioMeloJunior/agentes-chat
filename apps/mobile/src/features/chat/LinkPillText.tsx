@@ -1,12 +1,12 @@
 import { type LinkPill, linkPillLabel, linkPillText } from "@agenteschat/client/lib/link-pills";
 import { Image } from "expo-image";
-import { useTranslation } from "react-i18next";
 import { Text as RNText, StyleSheet } from "react-native";
 import { serverUrl } from "@/lib/server";
 import { Icon, type IconName } from "@/ui";
 import { openPage } from "../ai/parts";
 import { brandOf, iconUri } from "../connectors/logic";
 import { useColors } from "../shared/hooks";
+import { useRowEnv } from "./row-env";
 
 const KIND_ICON: Record<NonNullable<LinkPill["kind"]>, IconName> = {
   pull: "gitPull",
@@ -19,7 +19,7 @@ const KIND_ICON: Record<NonNullable<LinkPill["kind"]>, IconName> = {
  * a tap opens the page, as any link. The message sheet's "Copiar texto" copies the message as written, address and all.
  */
 export function LinkPillText({ href, pill }: { href: string; pill: LinkPill }) {
-  const { t } = useTranslation();
+  const { t } = useRowEnv();
   const c = useColors();
   const uri = iconUri(serverUrl(), pill.iconUrl);
   return (

@@ -14,7 +14,6 @@ const props = {
   grammar: { name: "Lia" },
   note: "Deixei aberto",
   onNote: () => {},
-  noteFirst: true,
   onBack: () => {},
   onCancel: () => {},
 };

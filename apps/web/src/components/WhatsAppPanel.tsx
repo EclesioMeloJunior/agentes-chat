@@ -19,7 +19,7 @@ import { useTranslation } from "react-i18next";
 import { useOrg } from "@/components/org-context";
 
 /*
- * The workspace's WhatsApp accounts for agents (ADR 0262 and its addendum on several accounts), in Settings ›
+ * The workspace's WhatsApp accounts for agents (ADR 0274 and its addendum on several accounts), in Settings ›
  * Connectors for who manages connectors, only where the server has the WhatsApp service: each linked phone under the
  * name people gave it, the QR to link one, read again every 2 s while it waits (`useWhatsApp`), and adding, renaming
  * and unlinking one without touching the others.

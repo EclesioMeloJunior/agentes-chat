@@ -241,6 +241,12 @@ export function cleanChart(value: unknown): SlideChart | undefined {
   } else if (series.length === 0) {
     return undefined;
   }
+  if (type === "bar") {
+    if (o.vertical === true) chart.vertical = true;
+    // A negative part has no place in a stack: those series sit side by side instead.
+    if (o.stacked === true && series.length > 1 && series.every((s) => s.values.every((v) => v >= 0)))
+      chart.stacked = true;
+  }
   return chart;
 }
 

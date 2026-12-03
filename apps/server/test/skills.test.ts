@@ -290,3 +290,25 @@ test("Agentes melhoram as skills sozinhos: on by default, who manages agents tur
   const back = await patch(owner, { agentsImprove: null });
   expect(await back.json()).toMatchObject({ agentsImprove: null, version: 1 });
 });
+
+test("a skill's new text: a new version on the one it was started from, refused with 409 past it, never by a member", async () => {
+  t = await createTestServer();
+  const owner = browser(t);
+  await signUp(owner, "owner@example.com");
+  const { orgId } = await seedOrg(owner);
+  const member = await joinByInvitation(t, owner, orgId, "member@example.com");
+  const created = await owner(`/api/app/organizations/${orgId}/skills`, {
+    json: { name: "deploy", description: "Deploys.", body: "# deploy" },
+  });
+  const { id } = (await created.json()) as { id: string };
+  const text = (b: typeof owner, json: unknown) =>
+    b(`/api/app/organizations/${orgId}/skills/${id}/text`, { method: "PUT", json });
+  const next = { description: "Deploys.", body: "# deploy\n\n1. Check CI.", version: 1 };
+
+  expect((await text(member, next)).status).toBe(403);
+  const saved = await text(owner, next);
+  expect(await saved.json()).toMatchObject({ version: 2, body: next.body, lastUpdate: { fromVersion: 1 } });
+  const stale = await text(owner, { ...next, body: "# deploy" });
+  expect(stale.status).toBe(409);
+  expect(await stale.json()).toMatchObject({ error: { code: "skill.changed_meanwhile" } });
+});

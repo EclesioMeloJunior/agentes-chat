@@ -1,5 +1,6 @@
 import { useAgentAccess, useCatalog, useTakeConnectionOffAgent } from "@agenteschat/client";
 import { type AccessResource, asksAt, LEVELS, type Level } from "@agenteschat/client/lib/access-levels";
+import { runCodeLocksShell } from "@agenteschat/client/lib/brain";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { can as orgCan } from "@agenteschat/client/lib/permissions";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
@@ -61,6 +62,8 @@ export function AccessTab({ part = "all" }: { part?: "all" | "basic" | "advanced
   const editable = can("levels");
   const level = (r: AccessResource) => draft.levels[r.id] ?? "none";
   const isGithub = (r: AccessResource) => r.kind === "connector" && r.connector === "github";
+  // Its CLI's own shell and files go with "Run code" (ADR 0252 addendum).
+  const locksShell = (r: AccessResource) => r.kind === "builtin" && runCodeLocksShell(r.area, agent.brain?.kind);
   const asksOf = (r: AccessResource) => asksAt(r, level(r)).map((x) => toolLabel(t, r, x));
   const needle = q.trim().toLowerCase();
   const shown = resources.filter((r) => {
@@ -105,6 +108,8 @@ export function AccessTab({ part = "all" }: { part?: "all" | "basic" | "advanced
               <Icon name="lock" size={14} />
               <span>{t("vault.tab.personal")}</span>
             </span>
+          ) : locksShell(r) ? (
+            t("access.lockedShell")
           ) : undefined
         }
         extra={changed ? <WasLine changeKey={key} /> : undefined}

@@ -159,7 +159,7 @@ describe("nothing typed: the take's keys as they were", () => {
     expect(out.sent).toEqual([]);
   });
 
-  test("Esc deletes it at once and says so; paused, Space listens", async () => {
+  test("Esc deletes it at once and says nothing; paused, Space listens", async () => {
     const out = setup();
     await record();
     await pause();
@@ -167,7 +167,7 @@ describe("nothing typed: the take's keys as they were", () => {
     expect(key(document.body, { key: " " })).toBe(false);
     key(document.body, { key: "Escape" });
     expect(take()).toBeNull();
-    expect(out.notices).toEqual(["deleted"]);
+    expect(out.notices).toEqual([]);
     expect(out.takes).toEqual([]);
   });
 
@@ -237,7 +237,7 @@ describe("text beside the take", () => {
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Apagar" })));
     expect(take()).toBeNull();
     expect(screen.queryByText(LABELS.askDiscard)).toBeNull();
-    expect(out.notices).toEqual(["deleted"]);
+    expect(out.notices).toEqual([]);
     expect(field().value).toBe("olha a tela");
     expect(out.takes).toEqual([]);
   });

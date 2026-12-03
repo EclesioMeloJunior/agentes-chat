@@ -25,16 +25,16 @@ test("a row's minor action, its time and its stop sit right after its words, nev
   expect(last(shipped, ".ac-typing__step", "max-width")).toBeUndefined();
 });
 
-test("a thread floats over the window like a dialog, 10px in, over a scrim; a phone keeps the whole-screen sheet", async () => {
+test("a thread floats over the window like a dialog, 8px in, over a scrim; a phone keeps the whole-screen sheet", async () => {
   const css = await sheets();
   const base = topLevel(css);
   const phone = atRule(css, "@media (max-width: 860px)");
   expect(last(base, ".thread-panel", "position")).toBe("fixed");
-  for (const edge of ["right", "bottom"]) expect(last(base, ".thread-panel", edge)).toBe("10px");
-  // Its top clears the Mac app's window buttons too (`--window-top`, 0 in a browser).
-  expect(last(base, ".thread-panel", "top")).toBe("calc(10px + var(--window-top))");
+  for (const edge of ["right", "bottom"]) expect(last(base, ".thread-panel", edge)).toBe("var(--space-2)");
+  // Its top is the sheet's, under the desktop app's bar too (`--shell-top`, unset in a browser).
+  expect(last(base, ".thread-panel", "top")).toBe("calc(var(--shell-top,0px) + var(--sheet-top))");
   // As wide as it always was (640px), from the window, rounded and lifted, no hairline of its own.
-  expect(last(base, ".thread-panel", "width")).toBe("min(640px,100vw - 20px)");
+  expect(last(base, ".thread-panel", "width")).toBe("min(640px,100vw - 16px)");
   expect(last(base, ".thread-panel", "border-radius")).toBe("var(--radius-section)");
   expect(last(base, ".thread-panel", "box-shadow")).toBe("var(--e3), var(--top)");
   expect(last(base, ".thread-panel", "border-left")).toBeUndefined();

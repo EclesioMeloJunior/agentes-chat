@@ -34,7 +34,7 @@ const pages = () =>
 
 describe("help pages", () => {
   test("every page in both languages, with the same sections in the same order and blocks of the same shape", () => {
-    expect(SLUGS.length).toBe(12);
+    expect(SLUGS.length).toBe(13);
     // Jev's key is a self-hosted server's own; who answers a message, every edition's.
     expect([HELP_PAGES.jev, HELP_PAGES["who-answers"]]).toEqual(["selfhost", "both"]);
     for (const slug of SLUGS) {
@@ -276,6 +276,54 @@ describe("help pages in every language", () => {
       const missing = keys.filter((k) => !text.includes(String(at(words, k) ?? at(STRINGS.en, k))));
       expect({ code, missing }).toEqual({ code, missing: [] });
     }
+  });
+
+  test("AI plans and accounts names the controls the app has, in each language's own words for them", () => {
+    const keys = [
+      "aiAccounts.page.connect",
+      "connectAi.team.title",
+      "connectAi.team.perAgent",
+      "agentPage.work.cell.brain",
+      "agentPage.work.brain.v2.alsoSwitch",
+      "aiAccounts.page.signInAgain",
+    ];
+    const at = (tree: unknown, key: string) =>
+      key
+        .split(".")
+        .reduce<unknown>((n, k) => (n && typeof n === "object" ? (n as Record<string, unknown>)[k] : undefined), tree);
+    for (const [code, pages] of Object.entries(HELP)) {
+      const text = linesOf(pages["ai-plans"] ?? helpDocument("ai-plans", "en")).join("\n");
+      const words = STRINGS[code as keyof typeof STRINGS];
+      const missing = keys.filter((k) => !text.includes(`**${String(at(words, k) ?? at(STRINGS.en, k))}`));
+      expect({ code, missing }).toEqual({ code, missing: [] });
+    }
+  });
+
+  test("every Settings › X a page names is a settings section the app shows, in that language's words", () => {
+    const at = (tree: unknown, key: string) =>
+      key
+        .split(".")
+        .reduce<unknown>((n, k) => (n && typeof n === "object" ? (n as Record<string, unknown>)[k] : undefined), tree);
+    const sections = Object.keys(en.settings.section);
+    const wrong: string[] = [];
+    for (const [code, pages] of Object.entries(HELP)) {
+      const words = STRINGS[code as keyof typeof STRINGS];
+      const say = (key: string) => String(at(words, key) ?? at(STRINGS.en, key));
+      const labels = new Set(sections.map((k) => say(`settings.section.${k}`)));
+      // The desktop app's own entry, "This {{device}}", with the help's word for the computer.
+      const [before = "", after = ""] = say("settings.thisDevice.title").split("{{device}}");
+      const title = say("settings.title");
+      for (const doc of Object.values(pages))
+        for (const line of linesOf(doc))
+          for (const m of line.matchAll(/\*\*([^*]+)\*\*/g)) {
+            const [root, first] = (m[1] ?? "").split("\u00a0›\u00a0");
+            if (root !== title || !first) continue;
+            const device =
+              first.startsWith(before) && first.endsWith(after) && first.length > before.length + after.length;
+            if (!labels.has(first) && !device) wrong.push(`${code}: ${m[1]}`);
+          }
+    }
+    expect(wrong).toEqual([]);
   });
 
   const shape = (b: HelpBlock) => (typeof b === "string" ? "p" : "list" in b ? `list:${b.list.length}` : "code");

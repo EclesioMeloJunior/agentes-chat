@@ -138,6 +138,16 @@ business step: its agents (bringing them from another app, or "Seguir sem agente
 for its first one, and connecting an AI, then the right hand's DM. On a billing hold the card's first row is "Ligue os
 seus agentes.", before the four rows above.
 
+## Amendment (2026-11-26): the personal onboarding asks its AI (§2)
+
+ADR 0162 (amended 2026-11-26), ADR 0264: after "For me", the personal onboarding no longer asks about the person or
+brings agents first. It asks how to start, in the person's own words: their AI (Claude, ChatGPT, Gemini or another)
+finds the tasks that take most of their time, at work or outside it, and proposes an agent for each, or they start
+from scratch with the right hand. A picked agent's first week follows, then the plan ("Hire <name>"), the team's photo
+once paid ("Welcome to your team"), and connecting an AI; there is still no name and no people step. Its count is four
+steps (how to start, asking its AI with the pick, the week, the plan), two from scratch. What the AI said about the
+person becomes the workspace's context when it has none, what the person wants help with (ADR 0264).
+
 ## Amendment (2026-11-26): group conversations by their names and their agents
 
 A personal workspace's group conversations read as conversations with people and agents, not as a team's channels.
@@ -168,3 +178,15 @@ A personal workspace's group conversations read as conversations with people and
   from an older server a group conversation stays a channel with its `#`, and the phone's field stays lower case with no
   spaces, as that server requires. An older phone app on a newer server shows the names as written, with a `#` before
   them, and creates groups as before.
+
+## Amendment (2026-11-29): every channel's face on the phone, its people too
+
+On the phone a channel no longer stands as a `#`: a blue tile with a big `#` was the loudest thing on the list and
+said nothing about the channel. Every channel, in both modes, shows who is in it in the group's face (`GroupFace`): its
+agents first, then its people, four at most and "+N" past them. The channel list carries each channel's first four
+people other than the reader and how many there are (`personIds`, `personCount`), beside its agents; a personal
+workspace's group has only its owner, so its face stays its agents. Wherever the phone shows a channel where a face
+would go (the home's rows and Favoritos, the switcher, Search, a channel's menu and options), it reads the face off the
+channel list (`ChannelTile` with its `channelId`); until the list knows it, a quiet tile with the people mark, never a
+`#`. The web keeps its `#` for a team's channels.
+

@@ -55,6 +55,7 @@ import {
   grantScopes,
   insertMessage,
   invokeToolForRun,
+  issueRunToolToken,
   listApprovals,
   listChannels,
   listMachineOutages,
@@ -93,6 +94,7 @@ import {
   type ToolSource,
   taskManager,
   transitionRun,
+  verifyRunToolToken,
 } from "../src";
 import { computerPrompt } from "../src/brains/prompt";
 import { SYSTEM_REFUSED } from "../src/brains/types";
@@ -1376,6 +1378,28 @@ test("a computer brain that fails after calls posts what it said after its last 
   expect(last?.meta.brainInterrupted).toMatchObject({ text: "Go isn't installed here, so I'm installing it now." });
   expect(last?.body).toContain("Go isn't installed here, so I'm installing it now.");
   expect(last?.body).not.toContain("Let me check whether Go is");
+});
+
+test("a computer brain cut off calls after its last words posts none of them: later calls already did what they said", async () => {
+  f = await setup({ reply: () => ({ chunks: ["Respondi pela API."] }) });
+  await computerAgent(f);
+  const { brain } = scriptedComputerBrain(async function* () {
+    yield { type: "text_delta", text: "The clone never started, so I'll start it again." };
+    yield { type: "tool_call", id: "b-1", name: "Bash", input: { command: "git clone" }, executed: { content: "ok" } };
+    yield { type: "tool_call", id: "b-2", name: "Bash", input: { command: "sleep 600" }, executed: { content: "ok" } };
+    yield { type: "error", code: "executor_crashed", message: "Claude Code exited", retryable: true };
+  });
+  const handlers = createJobHandlers({
+    ...f.jobDeps,
+    brains: { claude_code: () => brain },
+    machines: { status: async (id) => statusOf(id) },
+  });
+  await post(f, "@dev clone the repo");
+  await drainOutbox(f.db, handlers);
+
+  const last = (await timeline(f)).at(-1);
+  expect(last?.meta.brainInterrupted).toMatchObject({ text: "" });
+  expect(last?.body).not.toContain("start it again");
 });
 
 test("sent on after its turn, a computer brain that opens again with the same line and asks posts that line once", async () => {
@@ -2891,6 +2915,50 @@ test("a turn the computer dropped: the claim that picks it up again starts with 
       ?.stages.map((s) => s.stage)
       .slice(0, 2),
   ).toEqual(["waits", "claim"]);
+});
+
+test("a turn the computer dropped keeps its bridge token: the runner takes the held turn over still calling with it", async () => {
+  f = await setup();
+  const machineId = await computerAgent(f);
+  let online = true;
+  let token = "";
+  const checks: string[] = [];
+  const { brain } = scriptedComputerBrain((n) =>
+    (async function* () {
+      const [run] = await f.db.select().from(schema.agentRuns);
+      if (n > 0) {
+        // The held turn, taken over: its first token still acts for the run.
+        const check = await verifyRunToolToken(f.db, machineId, token);
+        checks.push(check.ok ? "ok" : check.error.code);
+        yield { type: "done", text: "Voltei." } as BrainEvent;
+        return;
+      }
+      token = await issueRunToolToken(f.db, { orgId: f.org.id, agentId: f.agent.id, machineId, runId: run?.id ?? "" });
+      online = false;
+      yield offline as BrainEvent;
+    })(),
+  );
+  const handlers = createJobHandlers({
+    ...f.jobDeps,
+    brains: { claude_code: () => brain },
+    machines: { status: async (id) => statusOf(id, { online }) },
+  });
+  await post(f, "@dev oi");
+  await drainOutbox(f.db, handlers);
+  // Parked on its computer: a call meanwhile hears to try again, never to end the turn.
+  expect(await verifyRunToolToken(f.db, machineId, token)).toMatchObject({
+    ok: false,
+    error: { code: "bridge.reconnecting" },
+  });
+  online = true;
+  await resumeRunsWaitingForMachine(f.db, machineId);
+  await drainOutbox(f.db, handlers);
+  expect(checks).toEqual(["ok"]);
+  // The run ended: every token of it dies.
+  expect(await verifyRunToolToken(f.db, machineId, token)).toMatchObject({
+    ok: false,
+    error: { code: "bridge.invalid_token" },
+  });
 });
 
 test("drops before the turn said or did anything don't use up the limit: the run goes on past it", async () => {

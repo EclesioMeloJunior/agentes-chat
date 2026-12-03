@@ -190,11 +190,29 @@ export function thumbRects<T extends { agentId: string; w: number }>(
   return out;
 }
 
+/**
+ * Number formatters by language and shape, made once: a chart writes a number per bar and tick, and building a
+ * formatter costs far more than using one.
+ */
+const numberFormats = new Map<string, Intl.NumberFormat>();
+function numberFormat(locale: string, digits: number, compact: boolean): Intl.NumberFormat {
+  const key = `${locale}|${digits}|${compact ? "c" : ""}`;
+  let format = numberFormats.get(key);
+  if (!format) {
+    format = new Intl.NumberFormat(
+      locale,
+      compact ? { notation: "compact", maximumFractionDigits: digits } : { maximumFractionDigits: digits },
+    );
+    numberFormats.set(key, format);
+  }
+  return format;
+}
+
 /** A widget's number as people read it: "18,420", "4.5", "0.25" in English (more decimals the smaller it is). */
 export function formatWidgetNumber(value: number, locale: string): string {
   const abs = Math.abs(value);
   const digits = abs < 10 ? 2 : abs < 1000 ? 1 : 0;
-  return new Intl.NumberFormat(locale, { maximumFractionDigits: digits }).format(value);
+  return numberFormat(locale, digits, false).format(value);
 }
 
 /** A value with its unit, as a chat chart writes it ("$9,200", "42%", "6 min"). */
@@ -608,7 +626,7 @@ export function barValueText(value: number, locale: string, slot: number): strin
   const full = formatWidgetNumber(value, locale);
   // About 7 points per character at the caption size, weight 700.
   if (full.length * 7 <= slot) return full;
-  return new Intl.NumberFormat(locale, { notation: "compact", maximumFractionDigits: 1 }).format(value);
+  return numberFormat(locale, 1, true).format(value);
 }
 
 // ── New widget: the card is the form ─────────────────────────────────────────

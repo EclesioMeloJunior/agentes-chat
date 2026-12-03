@@ -6,9 +6,14 @@ import appConfig, { LEGACY_REDIRECTS } from "../app.config";
 const APP = join(import.meta.dir, "..", "app");
 
 describe("legacy routes", () => {
-  test("the removed paths go to Conversas", () => {
-    expect(LEGACY_REDIRECTS.map((r) => r.source).sort()).toEqual(["/chats", "/home"]);
-    for (const r of LEGACY_REDIRECTS) expect(r.destination).toBe("/");
+  test("the removed paths go where they live now: Conversas, and the old Threads tab to its pushed list", () => {
+    expect(LEGACY_REDIRECTS.map((r) => r.source).sort()).toEqual(["/chats", "/home", "/threads"]);
+    for (const r of LEGACY_REDIRECTS)
+      expect({ source: r.source, to: r.destination }).toEqual({
+        source: r.source,
+        to: r.source === "/threads" ? "/conversations/threads" : "/",
+      });
+    expect(existsSync(join(APP, "(app)", "(main)", "conversations", "[kind].tsx"))).toBe(true);
   });
 
   test("Conversas is the app's `/` and no redirect shadows a real route", () => {

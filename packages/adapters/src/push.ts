@@ -46,10 +46,16 @@ export interface PushResult {
 /**
  * A Live Activity push (ADR 0210): an iPhone's activity started, updated or ended by the server, with Apple's
  * `liveactivity` push type. `to` is the activity's own push token (update, end) or the app's push-to-start token
- * (start), hex. Times are Unix seconds, as Apple reads them.
+ * (start), hex; with `channel`, the broadcast channel the activity listens on (update, end). Times are Unix seconds,
+ * as Apple reads them.
  */
 export interface LiveActivityMessage {
   to: string;
+  /**
+   * `to` is a broadcast channel's id (iOS 18+, ADR 0210 addendum of 2026-12-01): Apple's broadcast, which every
+   * activity listening on that channel gets.
+   */
+  channel?: boolean;
   event: "start" | "update" | "end";
   /**
    * What the activity shows: the app's layout (`name`) and its `props`, a JSON string (the shape expo-widgets
@@ -68,11 +74,21 @@ export interface LiveActivityMessage {
   attributesType?: string;
   attributes?: Record<string, unknown>;
   inputPushToken?: boolean;
+  /** With `start`, instead of a token of its own: the broadcast channel the activity listens on (iOS 18+). */
+  inputPushChannel?: string;
   /** 10: delivered now (a start, an end, a request waiting); 5: when it suits the phone's battery. */
   priority: 5 | 10;
   /** The app the tokens belong to (its bundle id) and whether it is a development build (ADR 0178). */
   apns?: { topic?: string; sandbox?: boolean };
 }
+
+/** What opening a Live Activity's broadcast channel gave (ADR 0210 addendum of 2026-12-01). */
+export type LiveActivityChannelResult =
+  | { ok: true; channel: string }
+  | { ok: false; retryable: boolean; error: string };
+
+/** The app a broadcast channel is opened for and the environment it lives in (ADR 0178): a channel stays in one. */
+export type ApnsTarget = { topic?: string; sandbox?: boolean };
 
 export interface PushSender {
   readonly id: string;
@@ -83,6 +99,17 @@ export interface PushSender {
    * none (the server answers them as `skipped`).
    */
   sendLiveActivity?(messages: LiveActivityMessage[]): Promise<PushResult[]>;
+  /**
+   * Opens a broadcast channel for one Live Activity (iOS 18+, ADR 0210 addendum of 2026-12-01): Apple's id for it.
+   * Never throws: a failure says whether it may work later. Absent: this sender opens none, and an activity gets a
+   * push token of its own instead.
+   */
+  openLiveActivityChannel?(target?: ApnsTarget): Promise<LiveActivityChannelResult>;
+  /**
+   * Closes one (Apple deletes it): `ok`, or `unregistered` when it was gone already; a failure that may pass is
+   * `retryable`. Never throws.
+   */
+  closeLiveActivityChannel?(channel: string, target?: ApnsTarget): Promise<PushResult>;
 }
 
 /** A request failure; `retryable` drives the outbox retry. */
@@ -126,6 +153,23 @@ export function createPhonePushSender(senders: { android?: PushSender | null; io
         skipped: true,
         error: "this server sends no Live Activity push",
       }));
+    },
+    // Their broadcast channels too: none opened where the iPhone's sender opens none.
+    async openLiveActivityChannel(target) {
+      const ios = of("ios");
+      if (ios?.openLiveActivityChannel) return ios.openLiveActivityChannel(target);
+      return { ok: false, retryable: false, error: "this server opens no Live Activity channel" };
+    },
+    async closeLiveActivityChannel(channel, target) {
+      const ios = of("ios");
+      if (ios?.closeLiveActivityChannel) return ios.closeLiveActivityChannel(channel, target);
+      return {
+        token: channel,
+        ok: false,
+        unregistered: false,
+        skipped: true,
+        error: "this server closes no Live Activity channel",
+      };
     },
     async send(messages) {
       const out = new Array<PushResult>(messages.length);
@@ -184,13 +228,21 @@ export function createPhonePushSender(senders: { android?: PushSender | null; io
  * Test sender: records every message, never sends. Tokens in `unregistered`
  * come back unregistered at once; tokens in `failing` as a failure that can be
  * retried (as FCM's and APNs' 429 and 5xx). Live Activity pushes (ADR 0210) are
- * recorded in `liveActivities`, under the same rules.
+ * recorded in `liveActivities`, under the same rules (a broadcast channel's id
+ * counts as its token). It opens broadcast channels (`btoa("channel-1")`…, open in
+ * `channels`, closed ones in `closed`) unless `channels: false`, or while
+ * `refuseChannels` says why not.
  */
-export function createFakePushSender(options: { unregistered?: Iterable<string>; failing?: Iterable<string> } = {}) {
+export function createFakePushSender(
+  options: { unregistered?: Iterable<string>; failing?: Iterable<string>; channels?: boolean } = {},
+) {
   const sent: PushMessage[] = [];
   const liveActivities: LiveActivityMessage[] = [];
   const unregistered = new Set(options.unregistered ?? []);
   const failing = new Set(options.failing ?? []);
+  const channels = new Set<string>();
+  const closed: string[] = [];
+  let opened = 0;
   const answer = <M extends { to: string }>(m: M, into: M[]): PushResult => {
     if (unregistered.has(m.to)) return { token: m.to, ok: false, unregistered: true, error: "DeviceNotRegistered" };
     if (failing.has(m.to))
@@ -203,18 +255,42 @@ export function createFakePushSender(options: { unregistered?: Iterable<string>;
     liveActivities: LiveActivityMessage[];
     unregistered: Set<string>;
     failing: Set<string>;
+    channels: Set<string>;
+    closed: string[];
+    refuseChannels: { retryable: boolean; error: string } | null;
   } = {
     id: "fake",
     sent,
     liveActivities,
     unregistered,
     failing,
+    channels,
+    closed,
+    refuseChannels: null,
     async send(messages) {
       return messages.map((m) => answer(m, sent));
     },
     async sendLiveActivity(messages) {
       return messages.map((m) => answer(m, liveActivities));
     },
+    ...(options.channels === false
+      ? {}
+      : {
+          async openLiveActivityChannel(): Promise<LiveActivityChannelResult> {
+            if (sender.refuseChannels) return { ok: false, ...sender.refuseChannels };
+            // Base64, as Apple's ids are.
+            const channel = btoa(`channel-${++opened}`);
+            channels.add(channel);
+            return { ok: true, channel };
+          },
+          async closeLiveActivityChannel(channel: string): Promise<PushResult> {
+            if (failing.has(channel))
+              return { token: channel, ok: false, unregistered: false, retryable: true, error: "unavailable" };
+            if (!channels.delete(channel)) return { token: channel, ok: false, unregistered: true, error: "gone" };
+            closed.push(channel);
+            return { token: channel, ok: true, unregistered: false };
+          },
+        }),
   };
   return sender;
 }

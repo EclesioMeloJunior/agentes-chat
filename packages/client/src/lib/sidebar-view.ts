@@ -10,7 +10,6 @@ export const AGENT_SORTS = ["workspace", "mine", "working"] as const satisfies r
 /** The view of someone who never changed it. */
 export const SIDEBAR_VIEW_DEFAULT: SidebarView = {
   agentSort: "workspace",
-  showAllAgents: false,
   pins: null,
   favorites: null,
   sections: null,

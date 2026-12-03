@@ -1,6 +1,5 @@
 import type { ReplyRef } from "@agenteschat/client";
 import { quoteText } from "@agenteschat/client/lib/media";
-import { useTranslation } from "react-i18next";
 import { Pressable, StyleSheet, View } from "react-native";
 import { Icon, Text, TOUCH } from "@/ui";
 import { RADIUS } from "@/ui/radius";
@@ -9,6 +8,7 @@ import { useColors } from "../shared/hooks";
 import { COMPACT_FACE, MSG_INSET, ROW_BODY_INSET, rowBodyInset } from "./logic";
 import type { RowLook } from "./look";
 import { useRowDirectory } from "./row-data";
+import { useRowEnv } from "./row-env";
 
 /** The quote's line (`styles.line`), and the reply bar's × glyph. */
 const LINE = 20;
@@ -25,7 +25,7 @@ export function QuoteLine({
   /** On my solid bubble. */
   ink?: string;
 }) {
-  const { t } = useTranslation();
+  const { t } = useRowEnv();
   const dir = useRowDirectory();
   const color = ink ? { color: ink } : undefined;
   if (reply.deleted) {
@@ -110,7 +110,7 @@ export function QuotePlate({
 
 /** "Respondendo a Ana" above the field; its × drops it. */
 export function QuoteBar({ name, onCancel }: { name: string; onCancel: () => void }) {
-  const { t } = useTranslation();
+  const { t } = useRowEnv();
   const c = useColors();
   return (
     <View style={[styles.bar, { backgroundColor: c.sunken }]}>

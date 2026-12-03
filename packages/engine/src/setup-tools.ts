@@ -23,6 +23,7 @@ import { createChannel, listChannels, namesChannel, typedChannelName } from "./c
 import { findMember } from "./chat-tools";
 import { CONNECTOR_CATALOG } from "./connectors/catalog";
 import { connectorListing, type ServerCatalog } from "./connectors/listing";
+import type { ServerProbe } from "./connectors/oauth-mcp";
 import { MCP_PRESETS, presetForServer } from "./connectors/presets";
 import { CONNECTOR_NAMES } from "./connectors/sites";
 import { cardPlace, NO_PERSON_READS } from "./consultations";
@@ -38,8 +39,10 @@ import type { ContextDeps } from "./context/summaries";
 import { publishMessageCreated } from "./events";
 import { editDistance, firstOf } from "./format";
 import { insertMessage, messageView, parseMentionHandles } from "./messages";
+import { adminsOf } from "./notification-producers";
 import { can, getMembership } from "./organizations";
 import type { RolePermission } from "./permissions";
+import { offerProxyTool } from "./proxy-card";
 import { personBehindCall, relayedRefusal, relayedRequest } from "./requester";
 import { isRightHand } from "./right-hand";
 import { queueRightHandLook } from "./right-hand-approvals";
@@ -204,12 +207,24 @@ export interface ActionCard {
 
 /**
  * "Conectar Linear" or "Adicionar MCP": its button opens the app's own connect dialog, at the catalog entry (`connector`)
- * or at "connect by address" with `url` filled in (none: the person types it). Done from live data: a connection to it.
+ * or at "connect by address" with `url` filled in (none: the person types it). A server by address says how it signs
+ * in and the scopes it asks, when it answered in time. Done from live data (a connection to it); `connectedAt` and
+ * `connectionId` once a connection settled it (`settleConnectCards`), which woke the agent.
  */
 export interface ConnectAppCard {
   kind: "connect_app";
   forUserId: string | null;
-  params: { connector?: string; url?: string; why: string };
+  params: {
+    connector?: string;
+    url?: string;
+    signIn?: "oauth" | "key" | "open";
+    scopes?: string[];
+    /** Up to three people who may connect it for the team, when the person who asked may not. */
+    deciderIds?: string[];
+    why: string;
+  };
+  connectedAt?: string;
+  connectionId?: string;
 }
 
 /** "Convidar pessoas": its button opens the app's invite dialog with the addresses filled in, as members. */
@@ -358,6 +373,23 @@ const MAILBOX_NAMES = new Set([
 ]);
 const DATABASE_NAMES = new Set(["database", "db", "postgres", "postgresql", "banco", "bancodedados"]);
 
+/** How long a Connect card waits for its server to say how it signs in. */
+export const CARD_PROBE_MS = 2_500;
+
+/**
+ * What a Connect card says of a server by address: how it signs in, and the OAuth scopes it asks (at most 12). Null
+ * when it didn't answer in `CARD_PROBE_MS` or couldn't be read: its dialog finds out.
+ */
+async function signInOf(probe: (url: string) => Promise<ServerProbe>, url: string) {
+  const answer = await Promise.race([
+    probe(url).catch(() => null),
+    new Promise<null>((done) => setTimeout(() => done(null), CARD_PROBE_MS)),
+  ]);
+  if (!answer) return null;
+  if (answer.kind === "oauth") return { signIn: "oauth" as const, scopes: answer.scopes.slice(0, 12) };
+  return { signIn: answer.kind === "open" ? ("open" as const) : ("key" as const) };
+}
+
 /** An MCP server's address as a card may carry it: https, with no user or password in it. */
 export function mcpAddress(raw: string): string | null {
   try {
@@ -465,12 +497,14 @@ export function createSetupToolSource(deps: {
   catalog?: ServerCatalog;
   /** The server's address and secret, for the invitations the right hand's actions send. */
   server?: ServerLinks;
+  /** Asks an MCP server by address how it signs in (`probeMcpServer`), for its Connect card. */
+  probe?: (url: string) => Promise<ServerProbe>;
 }): ToolSource {
   const tools: ToolDefinition[] = [
     {
       name: OFFER_CONNECT_AI_TOOL,
       description:
-        "Offer to connect an AI with a card in this conversation: its Connect button opens the app's own dialog at that step (a Claude plan, a ChatGPT plan or an API key) for the agents you name. Use it when a person asks to connect or switch an AI ('usar meu plano do Claude', 'add my OpenAI key'), or when an agent has none. A person connects it in the dialog: never ask for keys, passwords or sign-in codes in the chat.",
+        "Offer to connect an AI with a card in this conversation: its Connect button opens the app's own dialog (at a Claude plan, a ChatGPT plan or an API key when you name one; every other plan from its first step) for the agents you name. Use it when a person asks to connect an AI ('usar meu plano do Claude', 'add my OpenAI key'), or when an agent has none. A plan already connected needs no card: one sign-in thinks for every agent its owner gives it, so move agents onto it with propose_settings_change (`ai_account`, or a model of its maker). A person connects it in the dialog: never ask for keys, passwords or sign-in codes in the chat.",
       scope: SETUP_SCOPE,
       inputSchema: {
         type: "object",
@@ -479,7 +513,7 @@ export function createSetupToolSource(deps: {
             type: "string",
             enum: Object.keys(STEPS),
             description:
-              "A Claude plan (Pro, Max, Ultra, Team, Enterprise), a ChatGPT plan (Plus, Pro, Business, Enterprise) or an API key. Gemini works only with an API key: Google's plans can't be used in other products. Leave it out when the person didn't say: the card offers them all.",
+              "A Claude plan (Pro, Max, Ultra, Team, Enterprise), a ChatGPT plan (Plus, Pro, Business, Enterprise) or an API key. Leave it out for any other plan (a Google AI plan for Gemini, Grok, Cursor and the rest) or when the person didn't say: the card then offers them all.",
           },
           provider: {
             type: "string",
@@ -491,7 +525,7 @@ export function createSetupToolSource(deps: {
             items: { type: "string", minLength: 1, maxLength: 64 },
             maxItems: 10,
             description:
-              "@handles of the agents to connect (a plan thinks for one agent). Default: you, for a plan; for a key, none (keys are the organization's).",
+              "@handles of the agents that think with it once connected (one plan sign-in serves all of them). Default: you, for a plan; for a key, none (keys are the organization's).",
           },
           why: {
             type: "string",
@@ -996,6 +1030,8 @@ export function createSetupToolSource(deps: {
               isError: true,
             };
           }
+          // How it signs in and what it asks, read while the rest is checked: a server slow to answer only loses it.
+          const signIn = url && !preset && deps.probe ? signInOf(deps.probe, url) : Promise.resolve(null);
           const at = await cardPlace(ctx);
           if (!at) return NOBODY_READS;
           const forUserId = await personBehindCall(ctx);
@@ -1015,10 +1051,18 @@ export function createSetupToolSource(deps: {
           }
           const full = await cardsLeft(ctx, true);
           if (full) return full;
+          // Who may connect it for the team, named on the card for whoever can't (they ask them from there).
+          const deciders = acts === "person" ? [] : (await adminsOf(ctx, ctx.orgId, "manage_connectors")).slice(0, 3);
           const card: ConnectAppCard = {
             kind: "connect_app",
             forUserId,
-            params: { ...(known ? { connector: known.id } : {}), ...(url && !preset ? { url } : {}), why },
+            params: {
+              ...(known ? { connector: known.id } : {}),
+              ...(url && !preset ? { url } : {}),
+              ...((await signIn) ?? {}),
+              ...(deciders.length ? { deciderIds: deciders } : {}),
+              why,
+            },
           };
           const name = known?.label ?? (url ? new URL(url).host : null);
           const message = await insertMessage(ctx.db, {
@@ -1030,7 +1074,7 @@ export function createSetupToolSource(deps: {
           });
           if (deps.pubsub) await publishMessageCreated(deps.pubsub, messageView(message));
           return {
-            content: `Posted the card to connect ${name ?? "an MCP server"}: a person signs in or adds its key in the app's dialog, then picks its tools and which agents use it.${acts === "person" ? "" : own ? " The person who asked connects it as their own: their agents use it when they ask, in their own conversation with them. Connecting it for the whole team is an admin's." : " The person who asked can't connect apps: an admin here does it from the card. Say so, and offer to ask one."} Don't ask for keys or tokens here, and don't say it's connected until you can use its tools.`,
+            content: `Posted the card to connect ${name ?? "an MCP server"}: a person signs in or adds its key in the app's dialog, then picks its tools and which agents use it. Once it is connected you get a notice here: go on then with what needs it.${acts === "person" ? "" : own ? " The person who asked connects it as their own: their agents use it when they ask, in their own conversation with them. Connecting it for the whole team is an admin's." : " The person who asked can't connect apps: an admin here does it from the card. Say so, and offer to ask one."} Don't ask for keys or tokens here, and don't say it's connected until you can use its tools.`,
             data: { actionCard: { messageId: message.id } },
           };
         } catch (error) {
@@ -1089,7 +1133,7 @@ export function createSetupToolSource(deps: {
   ];
   // Any agent that may set the team up proposes teammates' settings too: the right hand decides another agent's card
   // for the person who asked (ADR 0139), never its own.
-  const all = [...tools, settingsTool(deps)];
+  const all = [...tools, offerProxyTool(deps, SETUP_SCOPE), settingsTool(deps)];
   // The right hand changes its own settings with the card above; every other agent asks for its own here.
   const others = [...all, settingsTool(deps, true)];
   // The right hand's own invite card takes the place of the dialog's.
@@ -1825,7 +1869,7 @@ const CHANGE_PROPERTIES = {
     minLength: 1,
     maxLength: 200,
     description:
-      "A model id, or \"auto\". On a plan only its maker's models run (Claude's on a Claude plan, GPT on ChatGPT, Gemini on Gemini): another maker's needs an ai_account of that maker first, in its own card.",
+      "A model id, or \"auto\". On a plan only its maker's models run (Claude's on a Claude plan, GPT on ChatGPT, Gemini on Gemini): another maker's moves the agent onto its owner's sign-in of that maker in the same row; with none connected, offer_connect_ai first.",
   },
   effort: {
     type: "string",
@@ -1837,7 +1881,8 @@ const CHANGE_PROPERTIES = {
     type: "string",
     minLength: 1,
     maxLength: 200,
-    description: "A Claude or ChatGPT plan signed in on a computer, by its name: only its owner gives it.",
+    description:
+      "A plan signed in on a computer (Claude, ChatGPT, Gemini, Grok and the others), by its name: only its owner gives it, to as many of their agents as they like.",
   },
   budget_usd: {
     type: "number",

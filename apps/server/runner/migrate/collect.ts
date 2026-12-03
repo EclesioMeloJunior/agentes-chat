@@ -160,6 +160,16 @@ export function walk(
   return found;
 }
 
+/** Only where a server answers: a path, a query or a user in an address can hold its key. */
+export function originOf(url: string): string {
+  try {
+    const u = new URL(url);
+    return u.protocol === "http:" || u.protocol === "https:" ? u.origin : "";
+  } catch {
+    return "";
+  }
+}
+
 /** `~` and `~/…` as the person's home. */
 export function expandHome(value: string, home: string): string {
   if (value === "~") return home;

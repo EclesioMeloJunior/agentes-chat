@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { eq, schema } from "@agenteschat/db";
+import { eq, rowsOf, schema, sql } from "@agenteschat/db";
 import type { ModelRequest } from "@agenteschat/providers";
 import {
   addChannelMember,
@@ -8,6 +8,7 @@ import {
   createAgentRuns,
   deliverNoticeToRun,
   drainOutbox,
+  endedInboxesQuery,
   holdsMessages,
   insertMessage,
   operatorRunTrace,
@@ -245,6 +246,17 @@ describe("ending a run hands its unread messages on", () => {
     const all = await runs();
     expect(all).toHaveLength(1);
     expect(all[0]?.pendingMessageIds).toEqual([]);
+  });
+
+  test("the sweeper's read stays on the partial index agent_runs_inbox_idx", async () => {
+    f = await setup();
+    // The plan, not a time: it runs every 30 s on every replica, and a predicate that leaves the index's own
+    // expression scans every ended run.
+    const query = endedInboxesQuery(f.db, new Date(), 100);
+    const plan = rowsOf<{ "QUERY PLAN": string }>(await f.db.execute(sql`explain ${query.getSQL()}`))
+      .map((row) => row["QUERY PLAN"])
+      .join("\n");
+    expect(plan).toContain("agent_runs_inbox_idx");
   });
 
   test("the agent's own fast reply is context only: the person's message is the trigger, alone it starts nothing", async () => {

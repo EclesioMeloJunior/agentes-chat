@@ -40,7 +40,7 @@ import {
   requesterDecidesLine,
 } from "@agenteschat/client/lib/approval-words";
 import { fromServer, itemName } from "@agenteschat/client/lib/connected";
-import { daysBetween, formatTime, nextLabel, relativeTime, timeLeft } from "@agenteschat/client/lib/format";
+import { daysBetween, formatTime, nextLabel, relativeTime, whenAt } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { connectorName } from "@agenteschat/client/lib/scopes";
 import { formatDuration, type ToolItem, toolItemsSaved, toolPhrase, workFromSteps } from "@agenteschat/client/lib/work";
@@ -52,7 +52,6 @@ import {
   cx,
   DetailsDialog,
   Disclosure,
-  ExpiryFuse,
   type Fact,
   FactStrip,
   Icon,
@@ -109,9 +108,6 @@ import { inlineWords, Markdown } from "@/lib/markdown";
 import { useToast } from "@/lib/toast";
 import "./approvals.css";
 
-const TTL_MS = 24 * 3_600_000;
-const URGENT_MS = 3_600_000;
-
 /** Each request's place on its card (`approvalLine`), for the rows and the review under them. */
 const LinesContext = createContext<ReadonlyMap<string, LinePlace>>(new Map());
 const useLinePlace = (a: Approval) => useContext(LinesContext).get(a.id);
@@ -135,7 +131,7 @@ export function sortOpen(list: Approval[]) {
 const decidedAt = (a: Approval) => a.decidedAt ?? (a.status === "expired" ? a.expiresAt : a.createdAt);
 
 /** A GitHub PR the action points at, when its values say so. */
-function prLink(a: Approval) {
+export function prLink(a: Approval) {
   if (a.connector !== "github") return null;
   const p = a.params ?? {};
   const pr = p.pullNumber ?? p.pull_number ?? p.pr ?? p.number;
@@ -170,7 +166,7 @@ type ApprovalVia = {
 };
 
 /** What an approval goes through: a mailbox, a server connected by address, a catalog connector, or the app itself. */
-function useApprovalVia(approval: Approval): ApprovalVia {
+export function useApprovalVia(approval: Approval): ApprovalVia {
   const { t } = useTranslation();
   const { org } = useOrg();
   const catalog = useCatalog();
@@ -245,9 +241,12 @@ export function ExactAction({
   approval,
   max,
   bare,
+  without,
 }: {
   approval: Approval;
   max?: number;
+  /** A value shown on its own above (the text a request writes): left out of the rows, kept in the technical details. */
+  without?: string;
   /** Without the connector line and "Só lê" (the review's facts say both). */
   bare?: boolean;
 }) {
@@ -255,7 +254,10 @@ export function ExactAction({
   // An email shows as the email itself (folded in lists, whole in the details).
   if (approval.email) return <EmailLetter email={approval.email} full={!max} />;
   const full = max === undefined;
-  const values = approvalValues(approval, full ? { long: true } : { max });
+  const omitted = without
+    ? approvalValues({ ...approval, params: { [without]: approval.params?.[without] } }, { long: true })[0]?.[0]
+    : undefined;
+  const values = approvalValues(approval, full ? { long: true } : { max }).filter(([label]) => label !== omitted);
   return (
     <div className="ap-exact">
       {!bare && (
@@ -291,15 +293,6 @@ export function ExactAction({
       )}
     </div>
   );
-}
-
-/** The time a decision has left ("23 h para decidir", "expira em 12 min"): an approval's, or any request's. */
-export function expiryText(t: TFunction, a: Pick<Approval, "expiresAt">) {
-  const left = timeLeft(t, a.expiresAt);
-  if (!left) return t("approval.expired");
-  return new Date(a.expiresAt).getTime() - Date.now() <= URGENT_MS
-    ? t("approvals.leftUrgent", { time: left })
-    : t("approvals.left", { time: left });
 }
 
 /** Approve: one click, or a hold for high risk (let go early and nothing happens). */
@@ -656,7 +649,10 @@ export function RefuseBox({ approval, agent, onCancel }: { approval: Approval; a
   );
 }
 
-/** Where a list row of a request goes: its agent, what it wants in one line, where and when, its time left. */
+/**
+ * Where a list row of a request goes: its agent, what it wants in one line, where and when it was asked, and who it
+ * waits for when that isn't the viewer. Nothing counts down on it (ADR 0273).
+ */
 function ReqRow({ approval: a, selected, onOpen }: { approval: Approval; selected: boolean; onOpen: () => void }) {
   const { t, i18n } = useTranslation();
   const { org, me } = useOrg();
@@ -666,7 +662,6 @@ function ReqRow({ approval: a, selected, onOpen }: { approval: Approval; selecte
   const p = usePhase(a);
   const place = useLinePlace(a);
   const via = useApprovalVia(a);
-  const leftMs = new Date(a.expiresAt).getTime() - Date.now();
   // Its owner by name, a person's or a role's (ADR 0085, addendum of 2026-11-21): "Waiting for Engineering".
   const waits = approvalWaitsFor(a, dir.ownerName(approvalOwnerOf(a, agent)));
   const where = approvalTarget(a) ?? via.name;
@@ -674,13 +669,11 @@ function ReqRow({ approval: a, selected, onOpen }: { approval: Approval; selecte
   const live = p === "waiting" || p === "queued" || p === "running";
   const end =
     p === "waiting" ? (
-      <span className={cx("ap-li__left", leftMs <= URGENT_MS && "is-urgent")}>
-        {a.canDecide
-          ? (timeLeft(t, a.expiresAt) ?? t("approval.expired"))
-          : waits
-            ? t("approval.waitingFor", { name: waits })
-            : t("approval.waitingAdmin")}
-      </span>
+      a.canDecide ? null : (
+        <span className="ap-li__left">
+          {waits ? t("approval.waitingFor", { name: waits }) : t("approval.waitingAdmin")}
+        </span>
+      )
     ) : (
       <PhaseMark approval={a} />
     );
@@ -731,7 +724,6 @@ function ReqRow({ approval: a, selected, onOpen }: { approval: Approval; selecte
           </span>
         </span>
       </span>
-      {p === "waiting" && <ExpiryFuse left={Math.max(0, leftMs) / TTL_MS} color={colorOf(agent)} />}
     </button>
   );
 }
@@ -783,7 +775,6 @@ function ReviewBody({ approval: a, channel }: { approval: Approval; channel: str
   const text = approvalText(a);
   const why = approvalWords(a);
   const pr = prLink(a);
-  const leftMs = new Date(a.expiresAt).getTime() - Date.now();
   const owner = approvalOwnerOf(a, agent);
   const waits = approvalWaitsFor(a, dir.ownerName(owner));
   // A role answers for it (ADR 0085, addendum of 2026-11-21): who can decide reads that anyone holding it may, and the
@@ -813,12 +804,12 @@ function ReviewBody({ approval: a, channel }: { approval: Approval; channel: str
           key: "when",
           icon: a.canDecide ? "clock" : "person",
           label: a.canDecide ? t("approvals.review.deadline") : t("approvals.review.decides"),
+          // Until when it is valid, never the time left (ADR 0273).
           value: a.canDecide
-            ? (timeLeft(t, a.expiresAt) ?? t("approval.expired"))
+            ? whenAt(t, i18n.language, a.expiresAt)
             : waits
               ? t("approval.waitingFor", { name: waits })
               : t("approval.waitingAdmin"),
-          tone: a.canDecide && leftMs <= URGENT_MS ? "waiting" : undefined,
         }
       : {
           key: "when",

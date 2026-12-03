@@ -191,14 +191,16 @@
 .imp-choice .imp-row__lead {
   min-height: 20px;
 }
-.imp-choice .imp-row > .ac-check {
+.imp-choice .imp-row > .ac-check,
+.imp-choice .imp-row > .ac-radio {
   margin-top: 1px;
 }
 /* A row with a face: its first line is the face's height (24px), the box and the name on its middle. */
 .imp-choice .imp-row:has(> .imp-row__lead > .ac-avatar) .imp-row__title {
   line-height: 24px;
 }
-.imp-choice .imp-row:has(> .imp-row__lead > .ac-avatar) > .ac-check {
+.imp-choice .imp-row:has(> .imp-row__lead > .ac-avatar) > .ac-check,
+.imp-choice .imp-row:has(> .imp-row__lead > .ac-avatar) > .ac-radio {
   margin-top: 3px;
 }
 /* A row for several things: the box, then the rest one button that opens their list, its arrow on the title's line. */

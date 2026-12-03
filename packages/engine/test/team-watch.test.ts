@@ -14,6 +14,7 @@ import {
   wakeSnoozedNotifications,
 } from "../src";
 import { APPROVALS_DIGEST_JOB, approvalsDigestLane } from "../src/approvals-digest";
+import { stampSignOuts } from "../src/machine-access";
 import { OUTSIDE_RUN_ERRORS, outsideRoutineFailure, ROUTINE_RETRY_AFTER_MS } from "../src/routine-ledger";
 import {
   enqueueTeamWatches,
@@ -756,6 +757,146 @@ describe("what it tells", () => {
   });
 });
 
+describe("a computer's own sign-in (ADR 0177 addendum)", () => {
+  /** A computer up now whose own Claude Code sign-in went out `outFor` ago, and the agent thinking there with it. */
+  const signedOut = async (outFor = HOUR, values: Partial<typeof schema.machines.$inferInsert> = {}) => {
+    const machine = await computer({
+      lastSeenAt: NOW,
+      online: true,
+      executors: { claude: { version: "2.1.0", loggedIn: false, outSince: ago(outFor).toISOString() } },
+      ...values,
+    });
+    await f.db
+      .update(schema.agents)
+      .set({ brain: "claude_code", machineId: machine.id })
+      .where(eq(schema.agents.id, f.agent.id));
+    return machine;
+  };
+
+  test("tells who paired the computer once, naming the CLI and the computer, and leaves when it is back", async () => {
+    f = await setup({ rightHand: true });
+    const admin = await addMember(f.db, f.org.id, "admin", "bia");
+    const mac = await signedOut();
+    await watch();
+    await watch();
+    expect(await rows()).toHaveLength(1);
+    expect((await rows())[0]).toMatchObject({
+      userId: f.owner.id,
+      waiting: true,
+      source: { machineId: mac.id },
+      latest: {
+        reason: "sign_in",
+        names: ["Claude Code no Mac da Ana"],
+        text: "O login de Claude Code no Mac da Ana acabou.",
+      },
+    });
+    expect((await rows()).some((r) => r.userId === admin.id)).toBe(false);
+
+    await f.db
+      .update(schema.machines)
+      .set({ executors: { claude: { version: "2.1.0", loggedIn: true } } })
+      .where(eq(schema.machines.id, mac.id));
+    await watch(new Date(NOW.getTime() + 10 * MIN));
+    expect((await rows())[0]?.doneAt).not.toBeNull();
+    expect(f.provider.calls).toHaveLength(0);
+  });
+
+  test("with the switch off or no right hand it is still told, with nobody's name on it; a plan's sign-in is not", async () => {
+    f = await setup({ rightHand: true });
+    await setSwitch(false);
+    await plan();
+    await signedOut();
+    expect(await enqueueTeamWatches(f.db, NOW)).toBe(1);
+    await watch();
+    const all = await rows();
+    expect(all).toHaveLength(1);
+    expect(all[0]).toMatchObject({ actors: [], latest: { names: ["Claude Code no Mac da Ana"] } });
+    await f.close();
+
+    f = await setup();
+    await signedOut();
+    expect(await enqueueTeamWatches(f.db, NOW)).toBe(1);
+    await watch();
+    expect(await rows()).toHaveLength(1);
+  });
+
+  test("a managed computer, with nobody who paired it, goes to who may set the workspace up", async () => {
+    f = await setup({ rightHand: true });
+    await signedOut(HOUR, { kind: "managed", pairedByUserId: null });
+    await watch();
+    expect((await rows())[0]?.userId).toBe(f.owner.id);
+  });
+
+  test("nothing while the computer is away, before the grace, or with no agent thinking there on that sign-in", async () => {
+    f = await setup({ rightHand: true });
+    // Away: its last word can't be checked.
+    const away = await signedOut(HOUR, { lastSeenAt: ago(2 * HOUR), online: false });
+    await watch();
+    expect(await rows()).toHaveLength(0);
+    expect(await enqueueTeamWatches(f.db, NOW)).toBe(0);
+    await f.db.update(schema.machines).set({ deletedAt: NOW }).where(eq(schema.machines.id, away.id));
+
+    // A blip.
+    const blip = await signedOut(5 * MIN);
+    await watch();
+    expect(await rows()).toHaveLength(0);
+
+    // Its agent thinks with an account of its own there, or another CLI, or was archived.
+    await f.db
+      .update(schema.machines)
+      .set({ executors: { claude: { version: "2.1.0", loggedIn: false, outSince: ago(HOUR).toISOString() } } })
+      .where(eq(schema.machines.id, blip.id));
+    const accountId = await plan({ status: "active" });
+    await f.db.update(schema.agents).set({ brainAccountId: accountId }).where(eq(schema.agents.id, f.agent.id));
+    await watch();
+    expect(await rows()).toHaveLength(0);
+    await f.db
+      .update(schema.agents)
+      .set({ brainAccountId: null, brain: "codex" })
+      .where(eq(schema.agents.id, f.agent.id));
+    await watch();
+    expect(await rows()).toHaveLength(0);
+    await f.db
+      .update(schema.agents)
+      .set({ brain: "claude_code", archivedAt: NOW })
+      .where(eq(schema.agents.id, f.agent.id));
+    await watch();
+    expect(await rows()).toHaveLength(0);
+  });
+
+  test("a failed run that already said it gets no second row", async () => {
+    f = await setup({ rightHand: true });
+    await signedOut();
+    await runFailed(f.agent.id, "not_logged_in");
+    await watch();
+    expect(await rows()).toHaveLength(0);
+  });
+
+  test("the stamp: set when the sign-in goes out, kept while it stays out, dropped when it is back", () => {
+    const t1 = new Date("2026-11-11T10:00:00Z");
+    const t2 = new Date("2026-11-11T11:00:00Z");
+    const out = stampSignOuts<schema.MachineExecutors>(
+      null,
+      { claude: { version: "2", loggedIn: false }, codex: { version: "1" } },
+      t1,
+    );
+    expect(out.claude).toEqual({ version: "2", loggedIn: false, outSince: t1.toISOString() });
+    expect(out.codex).toEqual({ version: "1" });
+    const still = stampSignOuts<schema.MachineExecutors>(out, { claude: { version: "2", loggedIn: false } }, t2);
+    expect(still.claude?.outSince).toBe(t1.toISOString());
+    // A runner's own `outSince` is never trusted.
+    const back = stampSignOuts<schema.MachineExecutors>(
+      still,
+      { claude: { version: "2", loggedIn: true, outSince: t1.toISOString() } },
+      t2,
+    );
+    expect(back.claude).toEqual({ version: "2", loggedIn: true });
+    expect(
+      stampSignOuts<schema.MachineExecutors>(back, { claude: { version: "2", loggedIn: false } }, t2).claude?.outSince,
+    ).toBe(t2.toISOString());
+  });
+});
+
 describe("what it fixes", () => {
   const DOWN = "provider_error: down@Claude: 529 overloaded";
   const ledger = () => ({ db: f.db, pubsub: f.pubsub });
@@ -1189,5 +1330,9 @@ describe("what it reminds of", () => {
         text: "The sign-in for Work ended.",
       }),
     ).toEqual({ title: "Lodi", body: "The sign-in for Work ended." });
+    // A computer's own sign-in told with no right hand: nobody's name, never "Someone".
+    expect(
+      renderPush("en", { kind: "team_watch", waiting: true, text: "The sign-in for Claude Code on Mac ended." }),
+    ).toEqual({ title: "Something is waiting for you", body: "The sign-in for Claude Code on Mac ended." });
   });
 });

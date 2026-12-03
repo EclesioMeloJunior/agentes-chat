@@ -91,34 +91,49 @@ const shown = (el: Element) => {
 };
 
 describe("the parts' headers", () => {
-  test("Canais holds the channels in no sector; a sector's channels show in it, after the agents", async () => {
+  test("Canais holds every channel, a sector's too: sectors leave the list (ADR 0260)", async () => {
     await go(withSector());
     const titles = [...nav().querySelectorAll(".sidebar__section--part .sidebar__section-toggle")].map(
       (b) => b.textContent,
     );
-    expect(titles).toEqual(["Canais", "Agentes", "Mensagens diretas"]);
+    expect(titles).toEqual(["Canais", "Mensagens diretas"]);
     const canais = head("Canais").closest(".sidebar__section") as HTMLElement;
     expect(within(canais).getByRole("link", { name: /general/ })).toBeTruthy();
-    expect(within(canais).queryByRole("link", { name: /eng/ })).toBeNull();
-    const sector = head("Engenharia").closest(".sidebar__section") as HTMLElement;
-    expect(within(sector).getByRole("link", { name: /eng/ })).toBeTruthy();
+    expect(within(canais).getByRole("link", { name: /eng/ })).toBeTruthy();
+    expect(within(nav()).queryByRole("button", { name: "Engenharia" })).toBeNull();
     expect(nav().querySelector(".sidebar__divider")).toBeNull();
   });
 
-  test("Mensagens diretas lists the people I talked to, latest first; an agent's DM is its row in Agentes", async () => {
+  test("Mensagens diretas lists people and agents together, the latest DM first, then everyone else by name", async () => {
     await go(withDms());
     const dms = head("Mensagens diretas").closest(".sidebar__section") as HTMLElement;
     const names = [...dms.querySelectorAll("a.sidebar__item .sidebar__item-label")].map((l) => l.textContent);
-    expect(names).toEqual(["João"]);
-    const agents = head("Agentes").closest(".sidebar__section") as HTMLElement;
-    expect(within(agents).getByRole("link", { name: /^Ada/ })).toBeTruthy();
-    // A DM's unread count is the red one, as on Discord.
+    expect(names).toEqual(["João", "Ada", "Atlas"]);
+    // Agents say what they do with their role as a tag after the name, people with none.
+    const ada = within(dms).getByRole("link", { name: /^Ada/ });
+    expect(ada.querySelector(".sidebar__kind")?.textContent).toBe("Dev");
+    expect(within(dms).getByRole("link", { name: /João/ }).querySelector(".sidebar__kind")).toBeNull();
+    // A DM's unread count is the red one, on the face's corner.
     const joao = within(dms).getByRole("link", { name: /João/ });
     expect(joao.getAttribute("data-unread")).toBe("true");
-    expect(within(joao).getByRole("img", { name: "2 mensagens não lidas" }).textContent).toBe("2");
+    expect(within(joao).getByText("2 mensagens não lidas")).toBeTruthy();
+    expect(joao.querySelector(".ac-avatar .sidebar__face-count.ac-count")?.textContent).toBe("2");
     // Closed, the part keeps its unread total on its header.
     await click(within(nav()).getByRole("button", { name: "Mensagens diretas" }));
     expect(within(head("Mensagens diretas")).getByRole("img", { name: "2 mensagens não lidas" })).toBeTruthy();
+  });
+
+  test("an agent with no role keeps the quiet IA tag", async () => {
+    const state = withDms();
+    const atlas = state.agents.find((a) => a.id === ATLAS_ID);
+    if (atlas) atlas.role = " ";
+    await go(state);
+    const dms = head("Mensagens diretas").closest(".sidebar__section") as HTMLElement;
+    const tag = within(dms)
+      .getByRole("link", { name: /^Atlas/ })
+      .querySelector(".sidebar__kind");
+    expect(tag?.textContent).toBe("IA");
+    expect(tag?.getAttribute("title")).toBe("Agente de IA");
   });
 
   test("a DM opened with a person is listed before any message", async () => {
@@ -133,16 +148,17 @@ describe("the parts' headers", () => {
     expect(within(dms).getByRole("link", { name: /João/ })).toBeTruthy();
   });
 
-  test("no conversation with a person yet: a line says where they go; the agents' groups are under Agentes", async () => {
+  test("no conversation yet: everyone in the workspace is listed all the same, a new person at once", async () => {
     const state = seedState();
     state.agentGroups = [{ id: "00000000-0000-4000-8000-0000000000e1", name: "Integrations", agentIds: [ADA_ID] }];
     await go(state);
     const dms = head("Mensagens diretas").closest(".sidebar__section") as HTMLElement;
-    expect(dms.querySelectorAll("a.sidebar__item").length).toBe(0);
-    expect(dms.textContent).toContain("Suas conversas com pessoas aparecem aqui.");
-    const group = head("Integrations").closest(".sidebar__section") as HTMLElement;
-    expect(within(group).getByRole("link", { name: /^Ada/ })).toBeTruthy();
-    expect(nav().querySelector(".sidebar__see-all")).toBeNull();
+    expect([...dms.querySelectorAll("a.sidebar__item .sidebar__item-label")].map((l) => l.textContent)).toEqual([
+      "Ada",
+      "Atlas",
+      "João",
+    ]);
+    expect(within(nav()).queryByRole("button", { name: "Integrations" })).toBeNull();
   });
 
   test("closed, Canais hides its channels, but the open one", async () => {
@@ -153,17 +169,16 @@ describe("the parts' headers", () => {
     expect(shown(nav().querySelector('a.sidebar__item[title="#general"]') as Element)).toBe(false);
   });
 
-  test("no Criar agente row, not even with no agents yet: Agentes' + has it (always shown on touch screens)", async () => {
+  test("Convidar pessoas and Novo agente close Mensagens diretas for who may; a member who may neither has neither", async () => {
     await go();
-    expect(nav().querySelector(".sidebar__create")).toBeNull();
-    expect(labels(await openPlus("Novo agente ou setor"))).toEqual(["Criar agente", "Novo setor"]);
+    const dms = head("Mensagens diretas").closest(".sidebar__section") as HTMLElement;
+    expect(within(dms).getByRole("button", { name: "Convidar pessoas" })).toBeTruthy();
+    await click(within(dms).getByRole("button", { name: "Novo agente" }));
+    expect(screen().getByRole("dialog", { name: "Novo agente" })).toBeTruthy();
     cleanup();
-    const state = seedState();
-    state.agents = [];
-    await go(state);
-    expect(nav().querySelector(".sidebar__create")).toBeNull();
-    expect(within(nav()).queryByRole("link", { name: "Criar o primeiro agente" })).toBeNull();
-    expect(labels(await openPlus("Novo agente ou setor"))).toEqual(["Criar agente", "Novo setor"]);
+    await go(asMember());
+    const theirs = head("Mensagens diretas").closest(".sidebar__section") as HTMLElement;
+    expect(within(theirs).queryByRole("button", { name: "Novo agente" })).toBeNull();
   });
 });
 
@@ -180,21 +195,15 @@ describe("one + per part", () => {
     expect(labels(await openPlus("Novo canal"))).toEqual(["Novo canal"]);
   });
 
-  test("Agentes: Criar agente opens the new agent's dialog over the page (ADR 0164); Equipe is a tool row of its own", async () => {
-    const { router } = await go();
+  test("Equipe is a tile of the column of its own", async () => {
+    await go();
     expect(
-      within(nav().querySelector(".sidebar__tools") as HTMLElement).getByRole("link", { name: "Equipe" }),
+      within(within(nav()).getByRole("toolbar", { name: "Ferramentas" })).getByRole("link", { name: "Equipe" }),
     ).toBeTruthy();
-    const before = router.state.location.pathname;
-    const menu = await openPlus("Novo agente ou setor");
-    await click(within(menu).getByRole("menuitem", { name: "Criar agente" }));
-    expect(screen().getByRole("dialog", { name: "Novo agente" })).toBeTruthy();
-    expect(router.state.location.pathname).toBe(before);
   });
 
-  test("Mensagens diretas' + is Nova mensagem, opening Ir para…; a member who may not create agents has no Agentes +", async () => {
+  test("Mensagens diretas' + is Nova mensagem, opening Ir para…", async () => {
     await go(asMember());
-    expect(within(head("Agentes")).queryByRole("button", { name: "Novo agente ou setor" })).toBeNull();
     let asked = 0;
     const count = () => asked++;
     window.addEventListener("agentes:palette", count);
@@ -205,7 +214,7 @@ describe("one + per part", () => {
 });
 
 describe("the sidebar's own menu, on its empty space", () => {
-  test("customize, create, Equipe and the order; Personalizar opens its dialog", async () => {
+  test("customize, create, invite and Equipe; Personalizar opens its dialog", async () => {
     await go();
     const event = await rightClick(scroll());
     expect(event.defaultPrevented).toBe(true);
@@ -213,13 +222,9 @@ describe("the sidebar's own menu, on its empty space", () => {
       "Personalizar a barra lateral",
       "Novo canal",
       "Criar agente",
-      "Novo setor",
+      "Convidar pessoas",
       "Equipe",
-      "Restaurar ordem padrão",
     ]);
-    expect(
-      within(appMenu()).getByRole("menuitem", { name: "Restaurar ordem padrão" }).hasAttribute("data-disabled"),
-    ).toBe(true);
     await click(within(appMenu()).getByRole("menuitem", { name: "Personalizar a barra lateral" }));
     expect(screen().getByRole("dialog", { name: "Personalizar a barra lateral" })).toBeTruthy();
   });
@@ -227,18 +232,13 @@ describe("the sidebar's own menu, on its empty space", () => {
   test("a member's lists only what they may do", async () => {
     await go(asMember());
     await rightClick(scroll());
-    expect(labels(appMenu())).toEqual([
-      "Personalizar a barra lateral",
-      "Novo canal",
-      "Equipe",
-      "Restaurar ordem padrão",
-    ]);
+    expect(labels(appMenu())).toEqual(["Personalizar a barra lateral", "Novo canal", "Equipe"]);
   });
 
   test("rows and headers keep their own menus, and a tool's link keeps the browser's", async () => {
     await go();
-    await rightClick(head("Mensagens diretas"));
-    expect(labels(appMenu())).toContain("Mover para cima");
+    await rightClick(channelRow("general").querySelector("a.sidebar__item") as Element);
+    expect(labels(appMenu())).toContain("Nova seção");
     expect(labels(appMenu())).not.toContain("Personalizar a barra lateral");
     await act(async () => fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" }));
     await settle(2);
@@ -255,7 +255,7 @@ describe("the sidebar's own menu, on its empty space", () => {
       screen()
         .queryAllByRole("menuitem")
         .map((i) => i.textContent)
-        .filter((l) => l === "Personalizar a barra lateral" || l === "Mover para cima");
+        .filter((l) => l === "Personalizar a barra lateral" || l === "Nova seção");
     await go(withSector());
     const menu = await openPlus("Novo canal");
     const item = within(menu).getByRole("menuitem", { name: "Novo canal" });
@@ -266,8 +266,7 @@ describe("the sidebar's own menu, on its empty space", () => {
     expect(ours()).toEqual([]);
     await act(async () => fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" }));
     await settle(2);
-    await rightClick(nav().querySelector('a.sidebar__item[title="#general"]') as Element);
-    await click(within(appMenu()).getByRole("menuitem", { name: "Novo setor com #general" }));
+    await click(within(await openPlus("Novo canal")).getByRole("menuitem", { name: "Novo canal" }));
     const dialog = screen().getByRole("dialog");
     await rightClick(within(dialog).getAllByRole("button")[0] as Element);
     expect(ours()).toEqual([]);
@@ -341,7 +340,7 @@ describe("a row's buttons on hover or focus", () => {
   });
 });
 
-describe("unread marks, Discord's way", () => {
+describe("unread marks: bold, red counts for mentions alone", () => {
   const RANDOM = "00000000-0000-4000-8000-0000000000c9";
   const withRandom = (state: State = seedState()) => {
     state.channels.push({
@@ -355,7 +354,7 @@ describe("unread marks, Discord's way", () => {
     return state;
   };
 
-  test("something new lights the row with how many wait in a quiet count, a mention of me gets the red one, muted never lights", async () => {
+  test("something new makes the row bold with no count, a mention of me gets the red one, muted never lights", async () => {
     const state = withRandom();
     for (const c of state.channels) {
       if (c.id === ENG_ID) Object.assign(c, { unreadCount: 4, mentionCount: 0 });
@@ -365,11 +364,8 @@ describe("unread marks, Discord's way", () => {
     const link = (name: string) => nav().querySelector(`a.sidebar__item[title="#${name}"]`) as HTMLElement;
     expect(link("eng").dataset.kind).toBe("channel");
     expect(link("eng").dataset.unread).toBe("true");
-    // A group conversation says how many messages wait, like a DM, in the neutral count: red stays for mentions.
-    const quiet = link("eng").querySelector(".sidebar__unread") as HTMLElement;
-    expect(quiet.textContent).toBe("4");
-    expect(quiet.classList.contains("sidebar__unread--quiet")).toBe(true);
-    expect(quiet.getAttribute("aria-label")).toBe("4 mensagens não lidas");
+    // No count for a channel's messages (ADR 0260 §7): a count is red, for mentions and DMs only.
+    expect(link("eng").querySelector(".sidebar__unread")).toBeNull();
     const count = link("random").querySelector(".sidebar__unread") as HTMLElement;
     expect(count.textContent).toBe("2");
     expect(count.classList.contains("sidebar__unread--quiet")).toBe(false);

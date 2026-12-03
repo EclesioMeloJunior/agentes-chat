@@ -11,7 +11,6 @@ import {
   desktopSocketUrl,
   desktopStatusState,
   desktopSwitch,
-  handoffWantsWords,
   useBrowserHandoffMutations,
   useDesktopStatus,
 } from "@agenteschat/client";
@@ -755,7 +754,6 @@ export function DesktopView({
           grammar={g}
           note={backNote}
           onNote={setBackNote}
-          noteFirst={handoffWantsWords(handoff)}
           pending={actions.done.isPending}
           locked={actions.failed.isPending}
           onBack={finish}

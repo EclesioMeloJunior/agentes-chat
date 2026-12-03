@@ -1,6 +1,8 @@
-import { channelsQuery, keys } from "@agenteschat/client";
+import { channelsQuery, keys, recentsQuery } from "@agenteschat/client";
 import { noAnswer } from "@agenteschat/client/lib/errors";
 import { startPlace } from "@agenteschat/client/lib/home";
+import { targetPath } from "@agenteschat/client/lib/notifications";
+import { recentTarget } from "@agenteschat/client/lib/recents";
 import { rightHandOf } from "@agenteschat/client/lib/right-hand";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { channelOfPath, isChatPath, lastPlace, opensWorkspace } from "@/lib/start";
@@ -49,7 +51,16 @@ export const Route = createFileRoute("/org/$orgId/")({
         });
       throw redirect(home);
     }
-    const place = startPlace(choice, { last, inChannel });
+    // "Onde você parou" is where the person was last on any device (`GET …/recents`), so a new device lands there
+    // too; this browser's own last page only when the server has none (nothing in 30 days, or an older server).
+    const newest =
+      choice.page === "last"
+        ? await context.queryClient
+            .ensureQueryData(recentsQuery(context.api, params.orgId))
+            .then(([p]) => (p ? targetPath(params.orgId, recentTarget(p)) : null))
+            .catch(() => null)
+        : null;
+    const place = startPlace(choice, { last: newest ?? last, inChannel });
     if (place.kind === "channel")
       throw redirect({ to: "/org/$orgId/c/$channelId", params: { orgId: params.orgId, channelId: place.channelId } });
     if (place.kind === "last") throw redirect({ href: place.place });

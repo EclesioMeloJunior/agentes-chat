@@ -8,7 +8,6 @@ import {
 } from "@agenteschat/tokens";
 import { accentPalette, accentSky, isAccentHex } from "@agenteschat/tokens/accent";
 import { setSkyColors } from "@agenteschat/ui/agent/engine";
-import type { TileTint } from "./icons.sf";
 
 /**
  * The phone app's colors (pure: no React Native import, so it is unit-tested). The design system's tokens,
@@ -43,29 +42,7 @@ export interface AppColors extends ThemeColors {
   rowLit: string;
   /** A tonal fill a finger presses: a secondary button's, a segmented control's track (the system's gray, stronger in dark). */
   tonal: string;
-  /** The Settings tiles' colors, one per subject (`TILE_TINTS`); the same in both themes, as the system's are. */
-  tiles: Record<TileTint, string>;
 }
-
-/**
- * The system's Settings tiles: its named colors in their light values, kept in dark too (the system's own tiles don't
- * change with the theme). The agent's tile is the brand's blue.
- */
-const TILES: Record<TileTint, string> = {
-  red: "#ff3b30",
-  orange: "#ff9500",
-  yellow: "#ffcc00",
-  green: "#34c759",
-  teal: "#30b0c7",
-  cyan: "#32ade6",
-  blue: "#007aff",
-  indigo: "#5856d6",
-  purple: "#af52de",
-  pink: "#ff2d55",
-  brown: "#a2845e",
-  gray: "#8e8e93",
-  agent: lightTokens.agent,
-};
 
 /** Light, native: what changes from the tokens. */
 const NATIVE_LIGHT: Partial<ThemeColors> = {
@@ -109,7 +86,6 @@ export function appColors(scheme: Scheme): AppColors {
       label3: "rgba(235, 235, 245, 0.3)",
       rowLit: "#3a3a3c",
       tonal: "rgba(127, 127, 127, 0.24)",
-      tiles: TILES,
     };
   }
   const base = { ...lightTokens, ...NATIVE_LIGHT };
@@ -128,7 +104,6 @@ export function appColors(scheme: Scheme): AppColors {
     label3: "rgba(60, 60, 67, 0.3)",
     rowLit: "#d1d1d6",
     tonal: "rgba(120, 120, 128, 0.14)",
-    tiles: TILES,
   };
 }
 

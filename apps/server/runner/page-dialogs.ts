@@ -1,6 +1,6 @@
 /**
  * A page's own dialogs (`alert`, `confirm`, `prompt` and the browser's "Leave site?"), answered on the runner's
- * DevTools connection to the agent's Chrome (ADR 0040 §21). While one is open the page runs
+ * DevTools connection to the agent's Chrome (ADR 0040 §22). While one is open the page runs
  * nothing, so every command sent to it waits: measured on agent-browser 0.42 with `--cdp`, an `open` away from a page
  * with a `beforeunload` handler and an `alert` both left the browser unanswering until Chrome was closed, and nothing
  * told the agent why.

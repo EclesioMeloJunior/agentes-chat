@@ -24,7 +24,7 @@ export interface OwnOAuthClient {
 
 /** The server's authorization server and its metadata; refused when it doesn't sign in with OAuth. */
 async function issuerOf(deps: McpOAuthDeps, serverUrl: string) {
-  const url = await assertPublicHttpsUrl(serverUrl.trim(), deps.resolveHost);
+  const url = await assertPublicHttpsUrl(serverUrl.trim(), deps.resolveHost, { localMcp: true });
   const probe = await probeMcpServer(deps, url.toString());
   if (probe.kind !== "oauth") throw new ValidationError("This server doesn't sign in with OAuth", "connector.no_oauth");
   const meta = await authServerMetadata(deps, probe.issuer);

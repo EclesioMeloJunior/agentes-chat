@@ -10,7 +10,7 @@ import type { GifMedia } from "./media";
 import type { AgentGifPoster } from "./media-tools";
 import { insertMessage, type Message, unreachedAgents, unreachedNote, unreachedPeople } from "./messages";
 import { runReadOutsideById } from "./outside";
-import { isRightHandId } from "./right-hand";
+import { locksTurn } from "./right-hand";
 import type { RoutineBrief } from "./routine-brief";
 import { personCanPost } from "./routine-state";
 import { type AgentRun, addRunStep } from "./runs";
@@ -246,6 +246,20 @@ export async function handOffHolds(db: Executor, run: { id: string; orgId: strin
 type RunRow = typeof agentRuns.$inferSelect;
 type RunTranscript = { continuation?: { count?: number }; request?: string; harnessTried?: string[] };
 
+const agentForLock = async (db: Executor, orgId: string, agentId: string) =>
+  (
+    await db
+      .select({
+        id: schema.agents.id,
+        orgId: schema.agents.orgId,
+        builtin: schema.agents.builtin,
+        brain: schema.agents.brain,
+        machineId: schema.agents.machineId,
+      })
+      .from(schema.agents)
+      .where(and(eq(schema.agents.orgId, orgId), eq(schema.agents.id, agentId)))
+  )[0] ?? null;
+
 /**
  * What the resourcefulness judge reads of a run (ADR 0109): the task (Continuar's request, else the message or the
  * routine's instructions that started it), its general means and every call it tried.
@@ -259,9 +273,10 @@ async function runEvidence(deps: ResourcefulDeps, ctx: ToolContext, run: RunRow)
     ?.list(ctx)
     .catch(() => []);
   const names = new Set((listed ?? []).map((x) => x.name));
-  // The right hand's turn is locked (`RIGHT_HAND_TURN`): a nudge toward shell or files would get it killed.
+  // A locked turn (`locksTurn`): a nudge toward shell or files would get it killed.
   const own =
-    ctx.bridge && !(await isRightHandId(ctx.db, ctx.orgId, ctx.agentId))
+    ctx.bridge &&
+    !(await locksTurn(ctx.db, await agentForLock(ctx.db, ctx.orgId, ctx.agentId), { orgId: ctx.orgId, runId: run.id }))
       ? ["your computer's own tools: shell and files"]
       : [];
   const teammates = reachesTeammates(names) ? await teammateMeans(ctx).catch(() => []) : [];

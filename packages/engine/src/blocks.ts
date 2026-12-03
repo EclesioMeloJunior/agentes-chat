@@ -1,6 +1,7 @@
 import type { PubSub } from "@agenteschat/adapters";
 import { and, count, type Database, eq, inArray, isNotNull, isNull, lt, schema } from "@agenteschat/db";
 import type { BlockSpec } from "@agenteschat/ui/blocks/spec";
+import { type ApprovalView, listApprovals } from "./approvals";
 import {
   type ArtifactContent,
   type ArtifactDeps,
@@ -673,19 +674,28 @@ export function createBlockToolSource(deps: ArtifactDeps): ToolSource {
 const CARD_KINDS = ["block", "poll", "choices"] as const;
 /** The most cards one page brings: a page of messages carries a few. */
 const MAX_PAGE_CARDS = 40;
+/** The most attached files (pictures, PDFs…) one page brings the details of, the newest first. */
+const MAX_PAGE_FILES = 40;
+/** The most approval cards one page brings, the newest first. */
+const MAX_PAGE_APPROVALS = 40;
 
 export interface MessageCards {
   artifacts: ArtifactDetailView[];
   polls: PollView[];
   choices: ChoicesView[];
   blocks: BlockStateView[];
+  /** The approvals the messages' cards ask for (`meta.approvalId`), as `getApproval` gives each. */
+  approvals: ApprovalView[];
 }
 
 /**
  * What a page of messages needs to draw its cards whole on the first paint (`include=cards`, one round trip): each
  * live block, vote and question card the messages carry (`meta.artifacts`), at the version they show, with the
- * block's state, the vote's marks and the card's answer. One the person can't read is left out: its card asks for it
- * and says so, as before.
+ * block's state, the vote's marks and the card's answer; the details of the files they attach (a picture's tile, a
+ * PDF's line), the newest first; and the approvals their cards ask for (`meta.approvalId`). Each file as its own
+ * read gives it, each approval as `getApproval` does: the apps keep them where those reads go, so a conversation's
+ * files and approvals cost no request each. One the person can't read is left out: its card asks for it and says so,
+ * as before.
  */
 export async function messageCards(
   deps: ArtifactDeps,
@@ -694,7 +704,12 @@ export async function messageCards(
   messages: { meta?: Record<string, unknown> | null }[],
 ): Promise<MessageCards> {
   const shown = new Map<string, { id: string; version?: number }>();
-  for (const m of messages) {
+  const approvalIds: string[] = [];
+  // The newest first: past a page's bounds, the messages a conversation opens on keep theirs.
+  for (const m of [...messages].reverse()) {
+    const approvalId = m.meta?.approvalId;
+    if (typeof approvalId === "string" && UUID.test(approvalId) && !approvalIds.includes(approvalId))
+      approvalIds.push(approvalId);
     const refs = m.meta?.artifacts;
     if (!Array.isArray(refs)) continue;
     for (const r of refs as { id?: unknown; version?: unknown; deleted?: unknown }[]) {
@@ -703,22 +718,36 @@ export async function messageCards(
       shown.set(`${r.id}@${version ?? ""}`, { id: r.id, version });
     }
   }
-  const out: MessageCards = { artifacts: [], polls: [], choices: [], blocks: [] };
-  if (shown.size === 0) return out;
+  const out: MessageCards = { artifacts: [], polls: [], choices: [], blocks: [], approvals: [] };
+  const approvalsRead =
+    approvalIds.length > 0
+      ? listApprovals(deps.db, userId, orgId, { ids: approvalIds.slice(0, MAX_PAGE_APPROVALS) }).catch((err) => {
+          // Not for this person: each card asks for its own and says so.
+          if (err instanceof NotFoundError || err instanceof ForbiddenError) return [];
+          throw err;
+        })
+      : Promise.resolve([]);
+  if (shown.size === 0) {
+    out.approvals = await approvalsRead;
+    return out;
+  }
   const rows = await deps.db
-    .select({ id: schema.artifacts.id })
+    .select({ id: schema.artifacts.id, kind: schema.artifacts.kind })
     .from(schema.artifacts)
     .where(
       and(
         eq(schema.artifacts.orgId, orgId),
         inArray(schema.artifacts.id, [...new Set([...shown.values()].map((r) => r.id))]),
-        inArray(schema.artifacts.kind, [...CARD_KINDS]),
+        inArray(schema.artifacts.kind, [...CARD_KINDS, "file"]),
       ),
     );
-  const cards = new Set(rows.map((r) => r.id));
-  const wanted = [...shown.values()].filter((r) => cards.has(r.id)).slice(0, MAX_PAGE_CARDS);
-  await Promise.all(
-    wanted.map(async ({ id, version }) => {
+  const kinds = new Map(rows.map((r) => [r.id, r.kind]));
+  const refs = [...shown.values()];
+  const cards = refs.filter((r) => CARD_KINDS.includes(kinds.get(r.id) as (typeof CARD_KINDS)[number]));
+  const files = refs.filter((r) => kinds.get(r.id) === "file").slice(0, MAX_PAGE_FILES);
+  const [approvalViews] = await Promise.all([
+    approvalsRead,
+    ...[...cards.slice(0, MAX_PAGE_CARDS), ...files].map(async ({ id, version }) => {
       try {
         const a = await getArtifact(deps, { type: "person", userId }, orgId, id, version);
         if (a.kind === "poll") out.polls.push(await getPoll(deps, userId, orgId, id));
@@ -730,6 +759,7 @@ export async function messageCards(
         if (!(err instanceof NotFoundError || err instanceof ForbiddenError)) throw err;
       }
     }),
-  );
+  ]);
+  out.approvals = approvalViews;
   return out;
 }

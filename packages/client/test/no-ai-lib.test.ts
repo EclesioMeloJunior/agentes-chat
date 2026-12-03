@@ -44,6 +44,7 @@ import {
   noAiCardOf,
   noAiCardShown,
   noAiLineKey,
+  noAiLockedLine,
   noAiReceiptLine,
   noAiStatusKey,
   onlyOwnerReplies,
@@ -134,6 +135,17 @@ const MAC: AiComputer = {
 
 const gate = (patch: Partial<Parameters<typeof planGate>[0]> = {}) =>
   planGate({ choice: "claude", edition: "selfhost", setup: null, brain: brain(), computer: MAC, ...patch });
+
+test("noAiLockedLine: who connects an agent's AI names its owner, or the role that owns it, or the admins", () => {
+  expect(noAiLockedLine(enT, { name: "Leo" }, "Ana Souza")).toBe(
+    "Who connects Leo's AI: an admin, with an API key, or Ana, with their own plan.",
+  );
+  expect(noAiLockedLine(enT, { name: "Leo", ownerRoleId: "r1" }, "Support Team")).toBe(
+    "Who connects Leo's AI: an admin or whoever holds Support Team.",
+  );
+  // A role not loaded yet, or no owner: the admins.
+  expect(noAiLockedLine(enT, { name: "Leo", ownerRoleId: "r1" }, undefined)).toBe("Only an admin can connect an AI.");
+});
 
 describe("planGate: what a plan's panel can do now", () => {
   test("the Cloud's computer on its way (preparing, a capacity wait, a problem) waits in place, before anything loads", () => {
@@ -353,13 +365,18 @@ describe("the Cloud's plan gate tells the truth", () => {
     expect(late).toEqual({ state: "unsupported", reason: "not_installed", overdue: true });
     expect(gateRechecks(late, "cloud")).toBe(false);
     const line = cloudLine(late);
-    expect(line?.text).toContain("won't change by itself");
+    // Missing there is ours to install: said as such, never as the person's plan or as something on its way.
+    expect(line?.text).toContain("isn't installed on Acme");
+    expect(line?.text).toContain("on our side");
     expect(line?.text).not.toContain("being installed");
     expect(line?.rechecks).toBe(false);
+    expect(cloudLine({ state: "unsupported", reason: "cant_start", overdue: true })?.text).toContain(
+      "won't change by itself",
+    );
   });
 
   test("every plan's program gets the same honest line", () => {
-    for (const kind of ["claude_code", "codex", "cursor", "opencode", "grok", "antigravity"] as const) {
+    for (const kind of ["claude_code", "codex", "cursor", "opencode", "grok", "antigravity", "devin"] as const) {
       const line = cloudLine({ state: "unsupported", reason: "not_installed", overdue: true }, kind);
       expect(line?.text).toContain("Acme");
       expect(line?.text).toContain("API key");
@@ -991,6 +1008,11 @@ describe("a card says the real cause, not that the agent has no AI", () => {
     expect(connectsPlanFor({ ownerUserId: "u-joao", builtin: "right_hand" }, "u-bia")).toBe(true);
     expect(connectsPlanFor(undefined, "u-bia")).toBe(false);
     expect(connectsPlanFor(joaos, null)).toBe(false);
+    // An agent a role answers for: whoever holds the role connects it, as the server says (`owns`).
+    const support = { ownerUserId: null, ownerRoleId: "r-support", owns: true };
+    expect(connectsPlanFor(support, "u-bia")).toBe(true);
+    expect(mayConnectAi(support, "u-bia", { permissions: [] })).toBe(true);
+    expect(connectsPlanFor({ ...support, owns: false }, "u-bia")).toBe(false);
   });
 
   test("Connect is for who can: the agent's owner, who manages it or keys, nobody else", () => {

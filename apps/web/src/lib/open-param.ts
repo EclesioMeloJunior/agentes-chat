@@ -80,6 +80,20 @@ export function threadSearch(search: Record<string, unknown>): { thread?: string
   };
 }
 
+/** A thread in its conversation: the conversation at `anchor` (`threadAnchor`), the thread in the panel beside it. */
+export function threadInConversationSearch(
+  threadId: string,
+  anchor: string | null,
+  at: { focus?: string; reply?: boolean } = {},
+) {
+  return {
+    ...(anchor ? { m: anchor } : {}),
+    thread: threadId,
+    ...(at.reply ? { reply: true as const } : {}),
+    ...(at.focus ? { tm: at.focus } : {}),
+  };
+}
+
 /**
  * The thread in a conversation's panel, kept in the URL (`?thread=…`) so a reload, a shared link and Back and Forward
  * keep it. Unlike `useOpenParam` each change is a history entry, so Back closes what was just opened; `replace` is for
@@ -108,7 +122,7 @@ export function useThreadPanel(
           const { thread: _thread, reply: _reply, tm: _tm, ...rest } = prev;
           if (!next) return rest;
           return {
-            ...withoutAgentPanel(rest),
+            ...withoutFilePanel(withoutAgentPanel(rest)),
             thread: next.id,
             ...(next.reply ? { reply: true } : {}),
             ...(next.focus ? { tm: next.focus } : {}),
@@ -166,10 +180,67 @@ export function useAgentPanel(
           if (!next) return rest;
           const { thread: _thread, reply: _reply, tm: _tm, ...others } = rest;
           return {
-            ...others,
+            ...withoutFilePanel(others),
             agent: next.agentId,
             ...(next.tab && next.tab !== "overview" ? { agentTab: next.tab } : {}),
           };
+        }) as never,
+      });
+    },
+    [enabled, navigate, router],
+  );
+  return [place, set];
+}
+
+/** A live file open in the panel beside a conversation (ADR 0199): the file, and the saved version it opened at. */
+export interface FilePanelPlace {
+  fileId: string;
+  version?: number;
+}
+
+/** `validateSearch` for a conversation: the live file docked beside it (`file`) and its version (`fileV`). */
+export function filePanelSearch(search: Record<string, unknown>): { file?: string; fileV?: number } {
+  if (typeof search.file !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(search.file)) return {};
+  const v = search.fileV;
+  return { file: search.file, ...(typeof v === "number" && Number.isInteger(v) && v > 0 ? { fileV: v } : {}) };
+}
+
+/** `validateSearch` for a conversation's panel: the thread, the agent's page or the live file beside it. */
+export function panelSearch(
+  search: Record<string, unknown>,
+): ReturnType<typeof threadSearch> & ReturnType<typeof agentPanelSearch> & ReturnType<typeof filePanelSearch> {
+  return { ...threadSearch(search), ...agentPanelSearch(search), ...filePanelSearch(search) };
+}
+
+function withoutFilePanel(search: Record<string, unknown>) {
+  const { file: _file, fileV: _v, ...rest } = search;
+  return rest;
+}
+
+/**
+ * The live file opened from a preview in a conversation, in the panel beside it, kept in the URL (`?file=…`) as
+ * `useAgentPanel` keeps an agent's page: Back closes it, a reload keeps it. One panel at a time: it takes the thread and
+ * the agent's page out, and either of them takes it out. `enabled` false (a thread in a panel): always empty.
+ */
+export function useFilePanel(enabled: boolean): [FilePanelPlace | null, (next: FilePanelPlace | null) => void] {
+  const search = useRouterState({ select: (s) => s.location.search }) as Record<string, unknown>;
+  const router = useRouter();
+  const navigate = useNavigate();
+  const place = useMemo<FilePanelPlace | null>(() => {
+    const { file, fileV } = filePanelSearch(search);
+    return enabled && file ? { fileId: file, ...(fileV ? { version: fileV } : {}) } : null;
+  }, [enabled, search]);
+  const set = useCallback(
+    (next: FilePanelPlace | null) => {
+      if (!enabled) return;
+      if (!next && !filePanelSearch(router.state.location.search as Record<string, unknown>).file) return;
+      void navigate({
+        to: ".",
+        search: ((prev: Record<string, unknown>) => {
+          const rest = withoutFilePanel(prev);
+          if (!next) return rest;
+          const { thread: _thread, reply: _reply, tm: _tm, ...others } = withoutAgentPanel(rest);
+          return { ...others, file: next.fileId, ...(next.version ? { fileV: next.version } : {}) };
         }) as never,
       });
     },

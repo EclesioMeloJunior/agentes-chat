@@ -116,6 +116,10 @@ export interface SlideChart {
   series: { name: string; values: number[] }[];
   value?: number;
   delta?: string;
+  /** `bar`: columns going up, instead of rows going right. */
+  vertical?: boolean;
+  /** `bar` of several series: one on top of another, instead of side by side. */
+  stacked?: boolean;
 }
 
 export interface SlideTable {

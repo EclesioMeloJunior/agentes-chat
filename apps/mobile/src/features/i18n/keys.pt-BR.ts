@@ -13,12 +13,17 @@ export const featureKeysPtBR = {
     send: "Enviar",
   },
   categories: {
-    where: "Onde #{{channel}} aparece",
-    whereHelp: "Muda para todo mundo. Quem participa do canal continua igual.",
-    order: "Lugar na lista",
     up: "Subir",
     down: "Descer",
     channelPosition: "{{at}}º de {{count}}.",
+  },
+  sections: {
+    title: "Seção",
+    where: "Onde #{{channel}} fica para você",
+    whereHelp: "Só a sua lista muda. Cada pessoa arruma as próprias seções.",
+    none: "Sem seção",
+    order: "Lugar na seção",
+    tooLong: "Use até 40 caracteres.",
   },
   blocks: {
     send: "Mandar",
@@ -106,7 +111,6 @@ export const featureKeysPtBR = {
   },
   tabs: {
     chats: "Conversas",
-    threads: "Threads",
     agents: "Agentes",
     activity: "Caixa",
     search: "Buscar",
@@ -129,10 +133,11 @@ export const featureKeysPtBR = {
     directChat: "Conversa direta",
   },
   approval: {
+    /** The system alert before withdrawing an action approved ahead. */
+    cancelAheadTitle: "Cancelar esta ação agendada?",
+    cancelAheadText: "Ela não roda na hora marcada. Para fazer depois, aprove de novo quando o agente pedir.",
     asksIn: "pede sua aprovação · #{{channel}}",
     asksYou: "pede sua aprovação",
-    expiresIn_one: "expira em {{count}} min",
-    expiresIn_other: "expira em {{count}} min",
     refuse: "Recusar",
     approve: "Aprovar",
     hold: "Segure para aprovar",
@@ -152,6 +157,16 @@ export const featureKeysPtBR = {
       why: "Por quê",
       service: "Serviço",
       nextTime: "Da próxima vez",
+    },
+    /** Under an email's title on its card and its screen: the mailbox it goes from. */
+    fromMailbox: "de {{from}}",
+    /** "Request details", pushed from the request's screen: what it runs with and where it came from. */
+    details: {
+      does: "O que {{name}} vai fazer",
+      /** Under the values: the exact call, between backticks so it reads as code. */
+      exact: "Só desta vez e com estes valores. A chamada exata: `{{call}}`",
+      from: "De onde veio",
+      asked: "Pedido",
     },
     whyPlaceholderF: "Por quê? Opcional, mas a {{name}} aprende com isso",
     whyPlaceholderM: "Por quê? Opcional, mas o {{name}} aprende com isso",
@@ -200,13 +215,13 @@ export const featureKeysPtBR = {
       text: "Ele pode estar fora do ar ou fora da sua rede. Suas conversas aparecem sozinhas quando ele voltar.",
       kept: "Mostrando o que já estava no app.",
     },
-    /** Conversas' strip of what the person pinned (the web sidebar's pins), under Início's widgets. */
-    pinned: "Fixados",
+    /** Conversas' strip of the person's Favoritos (the web sidebar's, ADR 0260), under Início's widgets. */
+    favorites: "Favoritos",
     /** Conversas' one list: every chat by its latest activity, with no grouping. */
     recent: "Recentes",
     view: {
       title: "Ver as conversas",
-      sectors: "Setores",
+      sections: "Seções",
       dms: "Mensagens diretas",
       channels: "Canais",
     },
@@ -349,11 +364,18 @@ export const featureKeysPtBR = {
     discard: "Apagar",
     send: "Enviar",
     seeAll: "Ver tudo",
+    nowPlaying: "Mensagem de voz",
+    nowPlayingFile: "Áudio",
   },
   chat: {
+    /** The system alert before cancelling an agent's scheduled return (`when`: "amanhã às 9:00"). */
+    followUpCancelTitle: "Cancelar o retorno do {{name}} {{when}}?",
+    followUpCancelTitle_female: "Cancelar o retorno da {{name}} {{when}}?",
     someone: "Alguém",
     handedTo: "Passado para o {{name}}",
     handedTo_female: "Passado para a {{name}}",
+    /** The agent's own long work, as a bubble under the reply that started it. */
+    inBackground: "Em segundo plano",
     pairAsked: "{{from}} perguntou",
     messageTo: "Mensagem para {{name}}",
     messageIn: "Mensagem em {{channel}}",
@@ -796,8 +818,6 @@ export const featureKeysPtBR = {
       missions: "Missões",
       threads: "Threads",
     },
-    /** On a large screen (the iPhone Duo open), where the open thread stands beside the list while there is none yet. */
-    splitEmpty: "Suas threads abrem aqui.",
   },
   agents: {
     title: "Agentes",
@@ -977,6 +997,7 @@ export const featureKeysPtBR = {
       admin_ask_create_agents: "{{names}} pede para poder criar agentes",
       admin_ask_webhook: "{{names}} pede para ligar o webhook do {{service}} para rotinas",
       admin_ask_voice: "{{names}} pede para ligar as mensagens de voz",
+      admin_ask_connector: "{{names}} pede para você conectar {{service}}",
       routine_paused_one: "Rotina pausada",
       routine_paused_other: "Rotina pausada",
       routine_stalled_one: "Rotina esperando o computador",
@@ -1192,7 +1213,6 @@ export const featureKeysPtBR = {
     issues: "Tarefas",
     issuesWithMe_one: "{{count}} com você",
     issuesWithMe_other: "{{count}} com você",
-    drive: "Drive",
     connectors: "Conectores e MCPs",
     preferences: "Preferências",
     editProfile: "Editar perfil",
@@ -1242,17 +1262,24 @@ export const featureKeysPtBR = {
     /** The sheet from holding the workspace's mark in the bar, and its shorter words (ADR 0154). */
     workspacesHoldHint: "Segure para trocar de workspace",
     workspacesSheetFoot: "Você fica conectado em todos. Os avisos de cada um chegam aqui.",
-    addWorkspaceTeamShort: "Entrar no servidor da equipe",
+    addWorkspaceTeamShort: "Entrar em um servidor",
     addWorkspaceTeamSubShort: "Endereço ou QR code do computador",
     addWorkspaceFoot: "Você não sai de nenhum workspace.",
     /** Another account on the server the app is on, signed in beside this one (ADR 0183). */
-    addAccount: "Entrar com outra conta",
-    addAccountSub: "Em {{host}}, sem sair desta",
+    addAccount: "Adicionar outra conta",
+    addAccountSub: "O login de outra pessoa em {{host}}, junto com o seu",
     /** In Workspaces, under an account of this phone that has no workspace. */
     accountNoWorkspace: "Sem workspace ainda",
-    teamServerLeadShort: "O que o time abre no navegador.",
+    teamServerLeadShort: "O mesmo que você abre no navegador.",
     /** A tela do servidor da equipe: a pergunta é o título, em duas linhas, na régua do login. */
-    teamServerQuestion: "Qual é o endereço da sua equipe?",
+    teamServerQuestion: "Qual é o endereço do servidor?",
+    computerSignIn: {
+      title: "Entrar em um computador",
+      stepOpen: "No computador, abra {{server}}.",
+      stepCode: "Escolha {{ask}} na página de entrada e digite este código.",
+      stepLink: "Mande este link para você e abra no computador.",
+      share: "Compartilhar o link",
+    },
     account: {
       title: "Conta",
       save: "OK",
@@ -1261,8 +1288,6 @@ export const featureKeysPtBR = {
       fromCamera: "Tirar foto",
       removePhoto: "Remover foto",
       noCamera: "Sem acesso à câmera",
-      photoSaved: "Foto salva",
-      photoRemoved: "Foto removida",
       photoFailed: "Não deu para enviar a foto",
       photoTooBig: "Foto grande demais. Tente outra.",
       name: "Nome",
@@ -1427,6 +1452,9 @@ export const featureKeysPtBR = {
       assignee: "Quem faz",
       cancel: "Cancelar tarefa",
       canceled: "#{{number}} cancelada",
+      /** The system alert before cancelling a task from its menu. */
+      cancelTitle: "Cancelar a tarefa #{{number}}?",
+      cancelText: "Ela sai das tarefas abertas. Dá para reabrir depois.",
     },
     nobody: "Ninguém",
     you: "Você",
@@ -1559,8 +1587,47 @@ export const featureKeysPtBR = {
       lastDay: "Último dia",
     },
   },
+  // Calendário (the web's words are `calendar.*`; these are the phone's own).
+  calendar: {
+    // The chosen day's rows under the month.
+    proposalBy: "Proposta do {{name}}",
+    proposalBy_female: "Proposta da {{name}}",
+    confirm: "Confirmar",
+    due: "prazo",
+    allDay: "dia todo",
+    until: "até {{time}}",
+    nothingThatDay: "Nada marcado.",
+    after: "Depois",
+    showWeek: "Mostrar só a semana",
+    showMonth: "Mostrar o mês",
+    // An event's page.
+    day: "Dia",
+    time: "Horário",
+    repeats: "Repete",
+    going: "Você vai?",
+    participantsCount: "Participantes · {{count}}",
+    timeRange: "{{from}} às {{to}}",
+    dayRange: "{{from}} a {{to}}",
+    noAnswer: "não respondeu",
+    agentPrepares: "Prepara um resumo antes",
+    task: "Tarefa",
+    conversation: "Conversa",
+    deleteEvent: "Apagar evento",
+    deleteAsk: "Apagar este evento?",
+    // Novo evento.
+    starts: "Começa",
+    ends: "Termina",
+    noRepeat: "Não repete",
+    addPeople: "Adicionar pessoa ou agente",
+  },
   // Código (ADR 0215; the rest of its words are the web's, `codeSessions.*`).
   coding: {
+    /** The system alerts before taking someone out of a code session, or leaving it. */
+    removeTitle: "Tirar {{name}} da sessão?",
+    removeText: "Deixa de ver a sessão e a conversa dela. Para chamar de novo, escreva @ e o nome na conversa.",
+    removeConfirm: "Tirar da sessão",
+    leaveTitle: "Sair da sessão?",
+    leaveText: "Ela some da sua lista. Para voltar, alguém da sessão precisa te chamar.",
     pill: "{{who}}. Ver o código",
     seeChanges: "Ver as mudanças",
     project: "Projeto",
@@ -1586,11 +1653,37 @@ export const featureKeysPtBR = {
   taskManager: {
     loadFailed: "Não deu para carregar as tarefas.",
     gone: "Essa tarefa não está mais aqui.",
-    /** Under the title when nothing runs or waits. */
-    quiet: "Nada em andamento",
-    /** In the line under an agent's tasks: how many it finished today. */
-    doneToday_one: "{{count}} feita hoje",
-    doneToday_other: "{{count}} feitas hoje",
+    /** The task manager's title, and the Agentes row that opens it. */
+    title: "Em andamento",
+    /** The task manager's sections (and an agent's tasks'), by how each task stands. */
+    sections: {
+      you: "Esperando você",
+      working: "Trabalhando",
+      later: "Mais tarde",
+    },
+    /** Said once over "Mais tarde": a computer whose line holds some of its tasks (`name`: the computer's own). */
+    computerBusy: "{{name}} está ocupado.",
+    /** A task's second line while it waits on you: a request (its words follow after " · "), a question. */
+    wantsOk: "Quer seu ok",
+    asked: "Fez uma pergunta para você",
+    /** Before what a routine's run does now: "Rotina · escrevendo o resumo". */
+    routine: "Rotina",
+    /** The group over what it asks of you, on a task's screen. */
+    asks: "O que o {{name}} pede",
+    asks_female: "O que a {{name}} pede",
+    /** Under a request's buttons, on a task's screen. */
+    approveNote: "O {{name}} segue assim que você aprovar.",
+    approveNote_female: "A {{name}} segue assim que você aprovar.",
+    /** A question it asked you: answered where it asked it. */
+    answer: "Responder na conversa",
+    /** A long work's plan on a task's screen; its value is "9 de 14 feitos". */
+    progress: "Andamento",
+    /** Under a task's last steps: all of them, in place. */
+    allSteps_one: "Ver o passo",
+    allSteps_other: "Ver os {{count}} passos",
+    /** The red row at the end of an agent's tasks (asked first). */
+    stopAll_one: "Parar a tarefa",
+    stopAll_other: "Parar as {{count}} tarefas",
     /** The group over who asked for the task, on its screen. */
     request: "Pedido",
     /** The system alert before stopping one task from its screen. */
@@ -2011,8 +2104,10 @@ export const featureKeysPtBR = {
       shareNote: "Compartilhar um celular nunca compartilha o {{host}}.",
       showHow: "Mostrar como",
       name: "Nome",
-      renamed: "Agora se chama {{name}}",
       stop: "Parar {{name}}",
+      /** The system alert before stopping who uses the phone now. */
+      stopTitle: "Parar {{name}} no {{device}}?",
+      stopText: "O que está rodando nele para agora. Dá para pedir de novo depois.",
       stopped: "{{device}} voltou de {{name}}",
       forget: "Esquecer este celular",
       forgetTitle: "Esquecer {{name}}?",
@@ -2173,6 +2268,8 @@ export const featureKeysPtBR = {
       always: "Sempre permitir {{name}}",
       no: "Não",
       stop: "Parar",
+      /** The system alert before stopping an agent on this person's phone, from the inbox. */
+      stopTitle: "Parar o uso do {{device}}?",
     },
     wait: {
       waiting: "Esperando {{device}}",
@@ -2385,6 +2482,9 @@ export const featureKeysPtBR = {
     failed: "Não deu para salvar. Tente de novo.",
   },
   ai: {
+    /** The system alert before "Não rodar" drops a request waiting for a limit. */
+    dontRunTitle: "Não rodar este pedido?",
+    dontRunText: "Ele é cancelado e não roda quando o limite voltar.",
     yourPlan: "Seu plano de IA",
     plansSub: "Claude, ChatGPT, Gemini, GLM e outros",
     plansFoot: "Os agentes pensam com o seu plano, sem chave de API. Ele entra pelo computador do agente.",
@@ -2419,7 +2519,7 @@ export const featureKeysPtBR = {
     stepOf: "{{step}} de {{total}}",
   },
   crash: {
-    title: "Algo deu errado nesta tela",
+    text: "Tente de novo para continuar.",
     retry: "Tentar de novo",
   },
   notFound: {

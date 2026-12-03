@@ -142,7 +142,9 @@ export type BrowserLiveMessage =
       byUserId?: string;
       at?: string;
     }
-  | { type: "error"; agentId: string; code: string };
+  | { type: "error"; agentId: string; code: string }
+  /** What was selected on the page when the person's copy or cut keys reached it (`copiesSelection`). */
+  | { type: "browser.copied"; agentId: string; text: string };
 
 /** What the view says for an `error` code about a person's clicks or keys, which otherwise just vanish; else null. */
 export function inputProblem(code: string | null) {
@@ -229,6 +231,8 @@ export function parseBrowserLiveMessage(v: unknown): BrowserLiveMessage | null {
       };
     case "error":
       return typeof v.code === "string" ? { type: "error", agentId: v.agentId, code: v.code } : null;
+    case "browser.copied":
+      return typeof v.text === "string" ? { type: "browser.copied", agentId: v.agentId, text: v.text } : null;
     default:
       return null;
   }
@@ -252,6 +256,8 @@ export interface BrowserLiveOptions {
   onEnded?(reason: "stopped" | "closed" | "error", message?: string, by?: { userId?: string; at?: string }): void;
   /** `forbidden`, `not_found`, `not_in_control`, `input_failed`, `no_field`, `too_many_browsers`, `rate_limited`. */
   onError?(code: string): void;
+  /** The page's selection, after the person's copy or cut keys (empty: nothing was selected). */
+  onCopied?(text: string): void;
   timers?: Pick<Timers, "setTimeout" | "clearTimeout">;
   backoffMs?: number[];
   /**
@@ -446,6 +452,9 @@ export function createBrowserLiveConnection(options: BrowserLiveOptions): Browse
           options.onError?.(m.code);
           // Too many browsers watched on this socket: in again once another view leaves.
           if (m.code === "too_many_browsers") retryLater();
+          return;
+        case "browser.copied":
+          options.onCopied?.(m.text);
           return;
       }
     },

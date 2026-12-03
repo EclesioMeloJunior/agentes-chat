@@ -1,3 +1,4 @@
+import { useRecents } from "@agenteschat/client";
 import {
   dedupe,
   formatSearch,
@@ -21,6 +22,7 @@ import { STORED } from "@/lib/storage";
 import { LargeTitleScreen, SCREEN_X, SearchField, SectionHeader, useReducedMotion } from "@/ui";
 import { ConversationRowView } from "../chats/ConversationRowView";
 import { kindOf } from "../chats/logic";
+import { RecentPlaceRow } from "../chats/RecentPlaceRow";
 import { useOrgId, usePullRefresh } from "../shared/hooks";
 import { useConversations } from "../shared/queries";
 import { useRecentSearches, useSearchDirectory } from "./hooks";
@@ -28,7 +30,7 @@ import { searchQueryRoot, typeSearch } from "./logic";
 import { FilterChips, FilteredResults, FilterWords, OperatorPicker, RecentSearches } from "./SearchFilters";
 import { SearchResults } from "./SearchResults";
 
-/** Conversations the empty search lists ("Recentes"). */
+/** Places the empty search lists ("Onde você esteve"), or conversations from a server without them. */
 const RECENT = 6;
 
 /**
@@ -37,7 +39,8 @@ const RECENT = 6;
  * away and the field rises into the navigation with "Cancelar", as the system's search bar does. The tab opens with
  * the keyboard down (the field takes the focus when the person taps it), so the recent searches and conversations
  * under it are in sight. Empty: the recent searches first, then the filters in words (De, Em, Com arquivo, Data:
- * each starts its operator, ADR 0123), then the recent conversations. With words: the results in place, grouped with
+ * each starts its operator, ADR 0123), then where I was on any device (`GET …/recents`; an older server: the recent
+ * conversations). With words: the results in place, grouped with
  * their counts. Typed operators become chips under the field, with a picker while one is typed; with chips it finds
  * messages only, by channel, with a sort. A pull asks for the conversations and the results again. Recent searches
  * are kept per workspace on this phone.
@@ -55,8 +58,13 @@ export function SearchScreen() {
   const [sort, setSort] = useState<SearchSort | null>(null);
   const field = useRef<TextInputInstance>(null);
   const orgId = useOrgId();
+  const places = useRecents(orgId);
   const pull = usePullRefresh(() =>
-    Promise.all([list.refetch(), qc.refetchQueries({ queryKey: searchQueryRoot(orgId), type: "active" })]),
+    Promise.all([
+      list.refetch(),
+      places.refetch(),
+      qc.refetchQueries({ queryKey: searchQueryRoot(orgId), type: "active" }),
+    ]),
   );
   const directory = useSearchDirectory();
   const searchingWords = useMemo(() => searchWords(t), [t]);
@@ -156,7 +164,14 @@ export function SearchScreen() {
           <View>
             <RecentSearches recent={recent} onPick={pickRecent} onClear={() => saveRecent([])} />
             <FilterWords onPick={startOp} />
-            {list.rows.length > 0 ? (
+            {places.data && places.data.length > 0 ? (
+              <View>
+                <SectionHeader title={t("recents.palette")} />
+                {places.data.slice(0, RECENT).map((p, i) => (
+                  <RecentPlaceRow key={`${p.channelId}:${p.threadId ?? ""}`} place={p} divider={i > 0} />
+                ))}
+              </View>
+            ) : places.isLoading ? null : list.rows.length > 0 ? (
               <View>
                 <SectionHeader title={t("mobile.find.conversations")} />
                 {list.rows

@@ -42,6 +42,7 @@ import {
   CHROMIUM_LINUX,
   chromeExitCause,
   chromeExitText,
+  copiesSelection,
   DESKTOP_SIZE,
   type MachineReplies,
   type MachineRequest,
@@ -54,7 +55,7 @@ import {
   type VaultTypeRefusal,
 } from "@agenteschat/adapters/machine-protocol";
 import type { ControlBrowser, ControlBrowserDoing } from "@agenteschat/adapters/runner-control";
-import { SECRET_NAME } from "@agenteschat/adapters/secret-box";
+import { CODE_VALUE, SECRET_NAME } from "@agenteschat/adapters/secret-box";
 import { vaultRuleLabel, vaultRuleMatches } from "@agenteschat/adapters/vault/site";
 import type { BrowserPorts } from "./browser-ports";
 import { type CrashedPage, countChromeTraffic, emulationCommands, type TrafficCounter } from "./browser-traffic";
@@ -103,6 +104,7 @@ import {
   VaultOpening,
   VaultRefusal,
   vaultFieldScript,
+  vaultFrameScript,
 } from "./vault";
 
 /**
@@ -1314,6 +1316,12 @@ export function hitCheckScript(at: Point, box: Box, typing: boolean): string {
  */
 const TAKES_TEXT = `(() => { let e = document.activeElement; while (e && e.shadowRoot && e.shadowRoot.activeElement) e = e.shadowRoot.activeElement; return !!e && (document.designMode === "on" || /^(I?FRAME|OBJECT|EMBED)$/.test(e.tagName) || ${TEXT_FIELD}); })()`;
 
+/**
+ * What the person's copy or cut keys take on the page: the focused field's selected text (never a password field's,
+ * which the page itself won't copy), else the page's selection, through shadow roots and same-origin frames.
+ */
+const SELECTED_TEXT = `(() => { let d = document; let e = d.activeElement; for (;;) { while (e && e.shadowRoot && e.shadowRoot.activeElement) e = e.shadowRoot.activeElement; const inner = e && /^I?FRAME$/.test(e.tagName) ? e.contentDocument : null; if (!inner) break; d = inner; e = d.activeElement; } if (e && e.type === "password") return ""; const text = e && typeof e.selectionStart === "number" && typeof e.value === "string" ? e.value.slice(e.selectionStart, e.selectionEnd) : String(d.getSelection() ?? ""); return text.slice(0, ${BROWSER_LIMITS.copiedText}); })()`;
+
 /** Whether the focus is on a field, before keys go out: anywhere else they would be the page's shortcuts. */
 const FOCUSED_FIELD = `(() => { const e = document.activeElement; if (!e || !${TEXT_FIELD}) throw new Error("agentes:not_text"); return true; })()`;
 
@@ -1717,7 +1725,7 @@ export interface BrowserManagerOptions {
   /** Sends a frame on the current connection; false when it is down. */
   send: (frame: RunnerFrame) => boolean;
   /** A secret delivered to the agent (ADR 0027), by name, with the one site it was sealed to, or null. */
-  secret: (agent: AgentScope, name: string) => Promise<{ value: string; site: string | null } | null>;
+  secret: (agent: AgentScope, name: string) => Promise<{ value: string; site: string | null; code?: true } | null>;
   /** The Vault's keys and redaction in this process (ADR 0144; default: the process's own, `runnerVault`). */
   vault?: RunnerVault;
   /** System mode: root preguards this UID's fixed CDP and stream listener ports. */
@@ -4287,7 +4295,9 @@ export class BrowserManager {
   /**
    * `agentes:type_secret [ref, NAME, site, ...moreRefs]`: types a secret delivered with `request_secret` into a
    * password or one-time-code field. The value goes to `agent-browser` on stdin (never on a command line) and never
-   * back. Protocol 45 (ADR 0144): with more refs, a code goes one character per field, in order (`typeCode`).
+   * back. Protocol 45 (ADR 0144): with more refs, a code goes one character per field, in order (`typeCode`). A
+   * secret asked as a code also goes whole into one text, tel or number field (`typeCode`'s checks): sign-in pages
+   * often render a code field as one plain text input. A password never does.
    */
   private async typeSecret(
     agent: AgentScope,
@@ -4354,6 +4364,10 @@ export class BrowserManager {
     const type = await attr("type");
     const autocomplete = type === "password" ? "" : await attr("autocomplete");
     if (type !== "password" && !/\b(current-password|new-password|one-time-code)\b/.test(autocomplete)) {
+      // `code` rides outside the AAD, so it isn't trusted alone: only a value shaped like the card's code goes here.
+      if (held.code && CODE_VALUE.test(value)) {
+        return this.typeCode(actor, session, name, value, refs, site, timeoutMs, signal);
+      }
       return {
         success: false,
         data: null,
@@ -4396,7 +4410,7 @@ export class BrowserManager {
     timeoutMs: number,
     signal?: AbortSignal,
   ): Promise<BrowserAnswer> {
-    const chars = Array.from(value);
+    const chars = refs.length === 1 ? [value] : Array.from(value);
     if (chars.length !== refs.length) {
       return {
         success: false,
@@ -4488,9 +4502,15 @@ export class BrowserManager {
     const guard = await this.guardBeforeTyping(session, value);
     if (!guard) return refused("unguarded", UNGUARDED);
     const result = await this.fillChecked(session, [{ ref, text: value }], want, timeoutMs, signal);
+    // The top frame saw the frame the field is in: checked and typed in that frame itself.
+    const framed = !result.ok && result.verdict === "in_frame" ? await this.fillInFrame(session, want, value) : null;
+    if (framed === "typed") {
+      this.typed(session, actor, VAULT_PASSWORD, value);
+      return { success: true, data: { typed: "vault", into: ref, origin: top } };
+    }
     if (!result.ok) {
       guard.release();
-      switch (result.verdict) {
+      switch (framed ?? result.verdict) {
         case "wrong_site":
           return refused(
             "wrong_site",
@@ -4499,7 +4519,7 @@ export class BrowserManager {
         case "in_frame":
           return refused(
             "in_frame",
-            `${ref} is inside an embedded frame, where a Vault login isn't typed. It wasn't typed.`,
+            `${ref} is inside an embedded frame where its field couldn't be checked. It wasn't typed.`,
           );
         case "not_password_field":
         case "not_code_field":
@@ -4515,6 +4535,30 @@ export class BrowserManager {
     }
     this.typed(session, actor, VAULT_PASSWORD, value);
     return { success: true, data: { typed: "vault", into: ref, origin: top } };
+  }
+
+  /**
+   * A Vault login for a field inside a frame (`vaultFrameScript`), once `ref` has the focus: the frame whose focused
+   * element is a field is found through this Chrome's DevTools (the one that holds the focus, when several have one),
+   * checked there by the same rule and typed there. `typed`, or the verdict that refused it; null when no single frame
+   * has a focused field, or this Chrome has no DevTools socket of ours.
+   */
+  private async fillInFrame(
+    session: Session,
+    want: VaultFieldWant,
+    value: string,
+  ): Promise<VaultFieldVerdict | "typed" | null> {
+    const counter = session.chrome ? this.counters.get(session.chrome) : undefined;
+    if (!counter) return null;
+    const found = (await counter.eachFrame(vaultFrameScript(want))).filter((f) => isRecord(f.value));
+    const focused = found.filter((f) => isRecord(f.value) && f.value.focus === true);
+    const [one, other] = focused.length > 0 ? focused : found;
+    if (!one || other) return null;
+    const asked = isRecord(one.value) ? fieldRefusalOf(`${FIELD_REFUSAL_MARK}${String(one.value.refusal)}`) : null;
+    if (asked) return asked;
+    const done = await counter.inFrame(one.at, vaultFrameScript(want, value));
+    if (!isRecord(done)) return null;
+    return done.typed === true ? "typed" : fieldRefusalOf(`${FIELD_REFUSAL_MARK}${String(done.refusal)}`);
   }
 
   /**
@@ -5324,12 +5368,22 @@ export class BrowserManager {
       let failed = 0;
       let asked = false;
       let nowhere = false;
+      let copied: string | undefined;
       for (const e of parsed) {
         const wait = driving() ? dragDelay(e, stream.input, this.now(), until) : 0;
         if (wait > 0) await new Promise((r) => setTimeout(r, wait));
         if (!driving()) {
           failed += 1;
           continue;
+        }
+        // Before the keys: a cut takes the selection away.
+        if (copiesSelection(e)) {
+          const seen = await this.toPage(session, stream, { action: "evaluate", script: SELECTED_TEXT });
+          // Capped here as well: the script runs in the page's own world, where the page can replace `slice`.
+          copied =
+            isRecord(seen?.data) && typeof seen.data.result === "string"
+              ? seen.data.result.slice(0, BROWSER_LIMITS.copiedText)
+              : "";
         }
         let ok = true;
         for (const command of relayCommands(e, stream.input)) {
@@ -5348,7 +5402,12 @@ export class BrowserManager {
         stream.framed = false;
         void this.firstFrame(session, stream);
       }
-      return { accepted, ...(failed > 0 ? { failed } : {}), ...(nowhere ? { nowhere } : {}) };
+      return {
+        accepted,
+        ...(failed > 0 ? { failed } : {}),
+        ...(nowhere ? { nowhere } : {}),
+        ...(copied !== undefined ? { copied } : {}),
+      };
     });
     stream.inputQueue = run.catch(() => undefined);
     return run;

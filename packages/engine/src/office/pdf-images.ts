@@ -4,7 +4,8 @@ import { deflateSync, inflateSync } from "node:zlib";
  * Pictures as PDF image objects (ADR 0198), in pure TypeScript: a JPEG goes in as it is (DCT, the reader decodes it),
  * with its size, color space and EXIF turn read from its markers; a PNG is decoded (every color type, bit depth,
  * filter and interlacing) into 8-bit RGB with its transparency as a separate soft mask, both deflated; a GIF's first
- * frame likewise. Anything else (WebP has no decoder here), or a picture past `PIXELS_MAX`, isn't drawn.
+ * frame likewise. A WebP goes through Bun's decoder into a PNG first (`pdfPicture`). Anything else, or a picture past
+ * `PIXELS_MAX`, isn't drawn.
  */
 
 /** The most pixels a PNG or a GIF is decoded to (its RGB and its mask held at once). */
@@ -484,4 +485,20 @@ export function pdfImage(bytes: Uint8Array): PdfImage | null {
   } catch {
     return null;
   }
+}
+
+const isWebp = (b: Uint8Array) =>
+  b.length > 12 &&
+  String.fromCharCode(...b.subarray(0, 4)) === "RIFF" &&
+  String.fromCharCode(...b.subarray(8, 12)) === "WEBP";
+
+/** `pdfImage`, a WebP (pages' pictures often are) turned into a PNG first; null when it can't be drawn. */
+export async function pdfPicture(bytes: Uint8Array): Promise<PdfImage | null> {
+  const direct = pdfImage(bytes);
+  if (direct || !isWebp(bytes)) return direct;
+  const png = await new Bun.Image(bytes, { maxPixels: PIXELS_MAX })
+    .png()
+    .bytes()
+    .catch(() => null);
+  return png ? pdfImage(png) : null;
 }

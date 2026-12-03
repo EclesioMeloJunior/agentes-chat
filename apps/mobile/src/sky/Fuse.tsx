@@ -11,7 +11,7 @@ export interface FuseProps {
   style?: StyleProp<ViewStyle>;
 }
 
-/** A request's fuse burning down to its expiry, in the asking agent's color. */
+/** A fuse burning down to a moment (the next try to reach the server), in a color of the sky. */
 export function Fuse({ color, remaining, style }: FuseProps) {
   const { colors } = useTheme();
   return (

@@ -1,5 +1,5 @@
 /**
- * WhatsApp for agents (ADR 0262): a workspace's linked phones, its accounts, as whoever manages connectors sees, links,
+ * WhatsApp for agents (ADR 0274): a workspace's linked phones, its accounts, as whoever manages connectors sees, links,
  * names and unlinks them (addendum on several accounts: a row of `whatsapp_accounts` each, its id the session's name in
  * the service); `send_whatsapp`, the tool of the `whatsapp:send` scope, to a number or to a group a phone is in; and
  * `read_whatsapp`, the tool of `whatsapp:read`, which lists those groups and reads what one said lately (addendum of
@@ -120,7 +120,7 @@ const accountRows = (db: Database, orgId: string): Promise<Account[]> =>
 /**
  * A workspace's accounts, oldest first. One that linked a phone before accounts were rows has a session named by the
  * workspace's own id and no row: the first read of a workspace with no account asks the service for that session and,
- * when it is there, writes its row with that id, so the phone stays paired (ADR 0262, addendum on several accounts).
+ * when it is there, writes its row with that id, so the phone stays paired (ADR 0274, addendum on several accounts).
  * `thorough`, for the screens that manage accounts, asks for it whenever no row has that id, so a session the service
  * hadn't resumed yet when another account was added still gets its row.
  */
@@ -311,7 +311,7 @@ const aboutMinutes = (seconds: number | null) => {
 };
 
 /**
- * A send the service took: gone, or still in its queue (ADR 0262, addendum on pacing), which a run must not send
+ * A send the service took: gone, or still in its queue (ADR 0274, addendum on pacing), which a run must not send
  * again.
  */
 function sentLine(sent: WhatsAppSent, what: string, where: string) {
@@ -547,7 +547,7 @@ const hasImage = (input: Record<string, unknown>) => typeof input.image === "str
 const namedAccount = (input: Record<string, unknown>) =>
   typeof input.account === "string" && input.account.trim() ? shownName(input.account.trim()) : null;
 
-/** The picture of a send (ADR 0262, pictures): a Drive file the run's agent reads, a JPEG or PNG up to 5 MB. */
+/** The picture of a send (ADR 0274, pictures): a Drive file the run's agent reads, a JPEG or PNG up to 5 MB. */
 async function pictureFor(
   artifacts: ArtifactDeps | undefined,
   ctx: ToolContext,

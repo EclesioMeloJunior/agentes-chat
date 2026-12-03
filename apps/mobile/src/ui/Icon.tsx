@@ -22,6 +22,11 @@ export interface IconProps {
   filled?: boolean;
   /** The system symbol's weight (iOS, default regular): semibold for the marks at a row's end, as the system's. */
   weight?: IconWeight;
+  /**
+   * Our own line icon on every platform, never the system's symbol: where the app speaks in its own drawing (an icon's
+   * tile, on the agents' dither).
+   */
+  own?: boolean;
 }
 
 const IOS = Platform.OS === "ios";
@@ -56,12 +61,12 @@ const boxOf = (size: number, weight: IconWeight) => {
  * Symbols, Rounded: `icons.material.ts`), the ones every Android app shows, drawn from their path data. Our line icon
  * where the system has none (the agent, the waiting fuse) or if a symbol can't be drawn on an older iOS.
  */
-export function Icon({ name, size = 20, color, filled = false, weight = "regular" }: IconProps) {
+export function Icon({ name, size = 20, color, filled = false, weight = "regular", own = false }: IconProps) {
   const { colors } = useTheme();
   const tint = color ?? colors.ink2;
-  const symbol = IOS ? sfSymbolOf(name, filled) : null;
+  const symbol = IOS && !own ? sfSymbolOf(name, filled) : null;
   const [failed, setFailed] = useState(false);
-  const material = ANDROID ? materialPathOf(name, filled) : null;
+  const material = ANDROID && !own ? materialPathOf(name, filled) : null;
   if (material)
     return (
       <Svg width={size} height={size} viewBox={MATERIAL_VIEWBOX} accessible={false}>

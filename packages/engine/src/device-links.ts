@@ -56,8 +56,8 @@ export interface ConnectLinkState {
 
 const nowOf = (deps: { now?: () => Date }) => deps.now?.() ?? new Date();
 
-/** Uniform over the unambiguous alphabet, shown as `ABCD-EFGH`. */
-function generateConnectCode() {
+/** Uniform over the unambiguous alphabet, shown as `ABCD-EFGH` (also the typed sign-in code, `auth.ts`). */
+export function generateConnectCode() {
   let code = "";
   for (let i = 0; i < CONNECT_CODE_LENGTH; i++) code += USER_CODE_ALPHABET[randomInt(USER_CODE_ALPHABET.length)];
   return `${code.slice(0, 4)}-${code.slice(4)}`;

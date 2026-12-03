@@ -23,6 +23,13 @@ export function engineOfBrain(brain: BrainKind | string | null | undefined): Eng
       : "agent";
 }
 
+/**
+ * Whether a built-in area's level is "Run code" for an agent that thinks with a coding CLI on its computer: turned off,
+ * its turns are locked to agentes.chat's tools, with no shell or files of the CLI's own (ADR 0252 addendum).
+ */
+export const runCodeLocksShell = (area: string | null | undefined, brain: BrainKind | string | null | undefined) =>
+  area === "sandbox" && engineOfBrain(brain) !== "agent";
+
 /** A mission's executor (claude, codex, agent) as its engine. */
 export function engineOfExecutor(executor: string | null | undefined): EngineKind {
   return executor === "claude" ? "claude_code" : executor === "codex" ? "codex" : "agent";

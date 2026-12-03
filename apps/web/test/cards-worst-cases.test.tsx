@@ -43,16 +43,19 @@ describe("a request card at its worst", () => {
     await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(worst("pending")) });
     await settle(4);
     const card = screen().getByRole("group", { name: "Pedido de aprovação" });
-    expect(card.querySelector(".rq__lead code.ac-inlinecode")?.textContent).toBe(
+    expect(card.querySelector(".rq__why code.ac-inlinecode")?.textContent).toBe(
       "bun test apps/web/test/request-card.test.tsx",
     );
-    expect(card.querySelector(".rq__lead strong")?.textContent).toBe("aprovação");
-    const more = card.querySelector(".rq__wt > .rq__more") as HTMLElement;
+    expect(card.querySelector(".rq__why strong")?.textContent).toBe("aprovação");
+    const more = card.querySelector(":scope > .rq__more") as HTMLElement;
     expect(more).toBeTruthy();
     await act(async () => fireEvent.click(more));
     await settle(3);
+    // The text it will write stands on its own over the decision (ADR 0273); the other values are rows, a long one
+    // on a row of its own.
+    expect(card.querySelector(".rq-change")?.textContent).toContain(LONG_VALUE);
     const rows = [...card.querySelectorAll(".ap-exact__rows > div")] as HTMLElement[];
-    expect(rows.find((r) => r.textContent?.includes(LONG_VALUE))?.hasAttribute("data-long")).toBe(true);
+    expect(rows.find((r) => r.textContent?.includes(LONG_ADDRESS))?.hasAttribute("data-long")).toBe(true);
   });
 
   test("approved ahead: when it runs is a quiet line under who approved, never the card's time", async () => {
@@ -138,7 +141,7 @@ describe("an email to an address that never breaks on its own", () => {
     await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
     await settle(4);
     const card = screen().getByRole("group", { name: "Pedido de aprovação" });
-    expect(card.querySelector(".rq__wt b")?.textContent).toContain(LONG_ADDRESS);
+    expect(card.querySelector(".rq__heading b")?.textContent).toContain(LONG_ADDRESS);
   });
 });
 

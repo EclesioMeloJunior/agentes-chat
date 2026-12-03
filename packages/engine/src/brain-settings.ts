@@ -389,6 +389,9 @@ const ONE_MAKER: Partial<Record<BrainKind, string>> = {
   antigravity: "gemini",
   grok: "xai",
 };
+/** The CLI that runs a maker's models alone (`ONE_MAKER` read backwards): null for a maker none does. */
+export const brainOfMaker = (maker: string) =>
+  (Object.entries(ONE_MAKER).find(([, m]) => m === maker)?.[0] as ComputerBrainKind | undefined) ?? null;
 /** The plan a maker's models think on, for the refusal's words. */
 const PLAN_OF_MAKER: Record<string, string> = { anthropic: "Claude", openai: "ChatGPT", gemini: "Gemini", xai: "Grok" };
 
@@ -757,6 +760,12 @@ interface BrainAccounts {
 const NO_ACCOUNTS: BrainAccounts = { accounts: [], canManageAccounts: false, accountsSupported: false };
 
 /**
+ * Whose plans may think for the agent: its owner's, or with no one person as its owner (none, or a role several hold),
+ * the plans that serve whoever is choosing.
+ */
+const planPersonOf = (agent: Pick<Agent, "ownerUserId">, userId: string) => agent.ownerUserId ?? userId;
+
+/**
  * The accounts on the agent's computer it may think with: its owner's, every one that serves the whole workspace
  * (ADR 0059 §3), and the one it uses; and whether the caller adds one there for it (`manages`: who manages the agent).
  */
@@ -764,9 +773,10 @@ async function brainAccounts(
   db: Database,
   userId: string,
   orgId: string,
-  agent: Pick<Agent, "ownerUserId" | "brainAccountId" | "builtin">,
+  agent: Pick<Agent, "ownerUserId" | "ownerRoleId" | "brainAccountId" | "builtin">,
   machine: Pick<MachineRow, "id" | "protocol" | "pairedByUserId" | "kind"> | null,
   manages = false,
+  roleIds: readonly string[] = [],
 ): Promise<BrainAccounts> {
   if (!machine) return NO_ACCOUNTS;
   const supported = machine.protocol >= ACCOUNTS_PROTOCOL;
@@ -775,7 +785,7 @@ async function brainAccounts(
     accountsServing(
       db,
       orgId,
-      agent.ownerUserId,
+      planPersonOf(agent, userId),
       accounts.map((a) => a.id),
     ),
     agent.brainAccountId
@@ -790,7 +800,7 @@ async function brainAccounts(
     accounts: accounts
       .filter((a) => serving.has(a.id) || a.id === agent.brainAccountId)
       .map((a) => ({ ...a, usable: serving.has(a.id) })),
-    canManageAccounts: supported && (manages || agent.ownerUserId === userId) && mayAddAccounts(machine, userId),
+    canManageAccounts: supported && (manages || ownsAgent(agent, userId, roleIds)) && mayAddAccounts(machine, userId),
     accountsSupported: supported,
   };
 }
@@ -879,6 +889,8 @@ function view(
   machines: BrainMachineOptions[],
   accounts: BrainAccounts,
   userId: string,
+  roleIds: readonly string[] = [],
+  admin = false,
 ): AgentBrainView {
   const brain = brainOf(agent.brain);
   const { replyOwnerOnly, ...listed } = accounts;
@@ -906,7 +918,9 @@ function view(
     onlyOwner: isRightHand(agent)
       ? !agent.planForOthers
       : !answersOthers(audienceOf(agent), agent.ownerUserId) || (brain !== "model" && replyOwnerOnly === true),
-    canUsePlans: agent.ownerUserId === userId,
+    // The plan's person (`planPersonOf`) is the caller when the agent has no one person as its owner: then an admin
+    // outside its owner role signs their own plan in for it too, as `nextBrainAccount` lets them.
+    canUsePlans: planPersonOf(agent, userId) === userId && (admin || ownsAgent(agent, userId, roleIds)),
     // Every plan that serves the workspace is listed for whoever chooses (ADR 0059 §3): no permission lends one.
     canUseOthersPlans: true,
     ownSignIn: Boolean(machine?.pairedByUserId) && machine?.pairedByUserId === agent.ownerUserId,
@@ -1304,13 +1318,14 @@ export async function getAgentBrain(
   const access = await agentBrainAccess(deps.db, userId, orgId, agentId, scope);
   if (access.scope === "mine") return personalView(deps.db, userId, orgId, access.agent);
   const { admin } = access;
+  const { roleIds } = access.membership;
   const agent = await settingsAgent(deps.db, access.agent, userId);
   const machineLook = agentMachine(deps.db, orgId, agent.machineId);
   const { providerCredentials } = schema;
   const [machine, machines, accounts, keys, inUse] = await Promise.all([
     machineLook,
     candidateMachines(deps.db, userId, orgId, admin, agent.machineId),
-    machineLook.then((m) => brainAccounts(deps.db, userId, orgId, agent, m, admin)),
+    machineLook.then((m) => brainAccounts(deps.db, userId, orgId, agent, m, admin, roleIds)),
     deps.db
       .select({ id: providerCredentials.id, provider: providerCredentials.provider })
       .from(providerCredentials)
@@ -1318,7 +1333,7 @@ export async function getAgentBrain(
     brainOf(agent.brain) === "model" ? keyInUse(deps.db, agent) : null,
   ]);
   return {
-    ...view(agent, machine, machines, accounts, userId),
+    ...view(agent, machine, machines, accounts, userId, roleIds, admin),
     keys,
     keyId: inUse?.id ?? null,
     ...(access.scope ? { workspaceAi: await workspaceAi(deps.db, access.agent, userId) } : {}),
@@ -1415,6 +1430,7 @@ export async function setAgentBrain(
 ): Promise<AgentBrainView> {
   const access = await agentBrainAccess(deps.db, userId, orgId, agentId, input.scope);
   const { admin, membership } = access;
+  const { roleIds } = membership;
   if (access.scope === "mine") return setPersonalBrain(deps, userId, orgId, access.agent, input);
   const rightHand = isRightHand(access.agent);
   const agent = await settingsAgent(deps.db, access.agent, userId, input.account);
@@ -1463,6 +1479,7 @@ export async function setAgentBrain(
   const next = await nextBrainAccount(deps.db, userId, orgId, agent, brain, changed, machine, input.account, {
     move: input.moveAccount === true,
     admin,
+    roleIds,
   });
   const account = next.id;
   // On a plan the right hand thinks with an account, never a computer's own sign-in: that names its computer.
@@ -1529,7 +1546,7 @@ export async function setAgentBrain(
         ),
       );
   }
-  const accounts = await brainAccounts(deps.db, userId, orgId, agent, machine, admin);
+  const accounts = await brainAccounts(deps.db, userId, orgId, agent, machine, admin, roleIds);
   const thinks =
     changed ||
     model !== agent.brainModel ||
@@ -1539,7 +1556,7 @@ export async function setAgentBrain(
     contextTokens !== agent.contextTokens ||
     planForOthers !== agent.planForOthers ||
     pinned !== agent.brainAccountPinned;
-  if (!thinks && !audience) return view(agent, machine, machines, accounts, userId);
+  if (!thinks && !audience) return view(agent, machine, machines, accounts, userId, roleIds, admin);
   const { row, released } = await deps.db.transaction(async (tx) => {
     // A login made for one agent thinks for one: the check is taken again under its row's lock, so two agents
     // picking it at once can't both have it.
@@ -1704,9 +1721,9 @@ export async function setAgentBrain(
   const shownMachine = shown.machineId === machine?.id ? machine : await agentMachine(deps.db, orgId, shown.machineId);
   const fresh =
     account !== agent.brainAccountId || shownMachine !== machine
-      ? await brainAccounts(deps.db, userId, orgId, shown, shownMachine, admin)
+      ? await brainAccounts(deps.db, userId, orgId, shown, shownMachine, admin, roleIds)
       : accounts;
-  return view(shown, shownMachine, machines, fresh, userId);
+  return view(shown, shownMachine, machines, fresh, userId, roleIds, admin);
 }
 
 /**
@@ -1721,12 +1738,12 @@ async function nextBrainAccount(
   db: Database,
   userId: string,
   orgId: string,
-  agent: Pick<Agent, "id" | "brainAccountId" | "ownerUserId">,
+  agent: Pick<Agent, "id" | "brainAccountId" | "ownerUserId" | "ownerRoleId">,
   brain: BrainKind,
   changed: boolean,
   machine: MachineRow | null,
   input: unknown,
-  options: { move: boolean; admin: boolean },
+  options: { move: boolean; admin: boolean; roleIds?: readonly string[] },
 ): Promise<{ id: string | null; lent?: boolean; from?: { accountId: string; agentId: string } }> {
   const kept = changed ? null : agent.brainAccountId;
   if (input === undefined) {
@@ -1747,10 +1764,10 @@ async function nextBrainAccount(
     });
   }
   if (wanted === kept) return { id: kept };
-  const owner = agent.ownerUserId;
-  const chooses = options.admin || owner === userId;
+  const chooses = options.admin || ownsAgent(agent, userId, options.roleIds ?? []);
+  const owner = planPersonOf(agent, userId);
   if (wanted === null) {
-    if (machine && !(chooses && owner !== null && machine.pairedByUserId === owner)) {
+    if (machine && !(chooses && machine.pairedByUserId === owner)) {
       throw new ForbiddenError(
         "The computer's own sign-in thinks only for the agents of whoever connected that computer",
         "account.not_owner",
@@ -1765,7 +1782,7 @@ async function nextBrainAccount(
     });
   }
   const lent = row.createdBy !== owner;
-  if (!chooses || owner === null || !(await accountServes(db, orgId, row.id, owner))) {
+  if (!chooses || !(await accountServes(db, orgId, row.id, owner))) {
     throw new ForbiddenError("This plan thinks only for its owner's agents", "account.not_owner");
   }
   // Made for all of its owner's agents there (protocol 29): it thinks for this one too.

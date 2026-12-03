@@ -191,7 +191,7 @@ describe("the pair row before the reply that asked (ConsultPairRow)", () => {
     expect(r.querySelector(".consult-pair__time")?.textContent).toMatch(/^\d+ s$/);
     expect(r.querySelector(".consult-pair__row--live")).not.toBeNull();
     // A one-sentence question is its own subject.
-    expect(r.querySelector(".consult-pair__subject")?.textContent).toBe(`·${QUESTION}`);
+    expect(r.querySelector(".consult-pair__subject")?.textContent).toBe(QUESTION);
     expect(r.textContent).not.toContain(ANSWER);
     // The reply under it shows its face and name again (not grouped under the message above).
     expect(asked().classList.contains("ac-msg--grouped")).toBe(false);
@@ -202,13 +202,13 @@ describe("the pair row before the reply that asked (ConsultPairRow)", () => {
     await open(withTalk(withAsk([c]), c));
     const r = row() as HTMLElement;
     const subject = "Investigue as notificações duplicadas.";
-    expect(r.querySelector(".consult-pair__subject")?.textContent).toBe(`·${subject}`);
-    // Names first, then · subject · word and time.
+    expect(r.querySelector(".consult-pair__subject")?.textContent).toBe(subject);
+    // Names first, then the subject, the word and the time, apart by space alone.
     const parts = [...r.querySelectorAll(".consult-pair__name, .consult-pair__subject, .consult-pair__word")].map(
       (n) => n.textContent,
     );
-    expect(parts).toEqual(["Ada", "Atlas", `·${subject}`, "perguntando"]);
-    expect(r.querySelectorAll(".consult-pair__sep")).toHaveLength(2);
+    expect(parts).toEqual(["Ada", "Atlas", subject, "perguntando"]);
+    expect(r.textContent).not.toContain("·");
     await act(async () => fireEvent.click(rowButton()));
     await settle(3);
     const side = panel() as HTMLElement;
@@ -286,13 +286,11 @@ describe("the pair row before the reply that asked (ConsultPairRow)", () => {
     const r = row() as HTMLElement;
     // The question stays whole: the row shows its subject (`consultSubject`) and the line's CSS cuts that.
     const subject = r.querySelector(".consult-pair__subject")?.textContent ?? "";
-    expect(long.startsWith(subject.replace(/^·|…$/g, ""))).toBe(true);
+    expect(long.startsWith(subject.replace(/…$/g, ""))).toBe(true);
     expect(rowButton().getAttribute("aria-description")).toBe(long);
     // Names, the count and the time are their own pieces beside it, never inside what gives way.
     const pieces = [...rowButton().children].map((e) => e.className.split(" ")[0]);
-    // The subject carries its own ·, so a subject with no room left leaves no lone dot behind.
-    expect(pieces.slice(0, 3)).toEqual(["consult-pair__lead", "consult-pair__subject", "consult-pair__sep"]);
-    expect(r.querySelector(".consult-pair__subject > .consult-pair__sep")?.textContent).toBe("·");
+    expect(pieces.slice(0, 3)).toEqual(["consult-pair__lead", "consult-pair__subject", "consult-pair__word"]);
     expect(
       r.querySelector(".consult-pair__subject .consult-pair__word, .consult-pair__subject .consult-pair__time"),
     ).toBeNull();

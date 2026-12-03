@@ -9,13 +9,15 @@ import { KeyboardProvider } from "react-native-keyboard-controller";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { frameClock } from "@/agent/clock";
 import { WorkspaceRowData } from "@/features/chat/row-data";
+import { RowEnvProvider } from "@/features/chat/row-env";
 import { PickerHost } from "@/features/shared/PickerSheet";
-import { createApi } from "@/lib/api";
+import { afterLaunch } from "@/lib/after-launch";
+import { createApi, refreshCookieOnRefusal } from "@/lib/api";
 import { authClient } from "@/lib/auth";
 import { outboxStoreFor } from "@/lib/outbox";
 import { startPerfReports } from "@/lib/perf";
 import { usePlace } from "@/lib/server";
-import { snapshotStoreFor } from "@/lib/snapshot";
+import { savedSnapshotFor, snapshotStoreFor } from "@/lib/snapshot";
 import { hintTouches } from "@/ui/hints";
 import { ToastHost } from "@/ui/Toast";
 import { DuoProvider } from "@/ui/TwoPane";
@@ -45,27 +47,37 @@ const SNAPSHOT_EVERY_MS = 60_000;
 export function AppProviders({ children }: { children: ReactNode }) {
   // The place: a server, or one of its accounts (ADR 0183).
   const server = usePlace();
-  // Each place gets its own cache, API client and auth client, so no data or session crosses servers or accounts.
-  const scope = useMemo(
-    () => ({ server, queryClient: createQueryClient(), api: createApi(server), auth: authClient(server) }),
-    [server],
-  );
+  // Each place gets its own cache, API client and auth client, so no data or session crosses servers or accounts. The
+  // last lists and chats saved on this phone go into the cache before the first frame: the home draws from them as it
+  // mounts. Each restored list keeps when it was fetched, so only the ones past their `staleTime` read again as they
+  // mount; the rest of what is on screen reads again once the app is in view (`revalidateRestored`).
+  const scope = useMemo(() => {
+    const queryClient = createQueryClient();
+    const snapshot = createSnapshot(queryClient, snapshotStoreFor(server), {
+      saveAfterMs: SNAPSHOT_EVERY_MS,
+      revalidate: "stale",
+    });
+    const saved = savedSnapshotFor(server);
+    if (saved) snapshot.restoreSaved(saved);
+    return { server, queryClient, snapshot, api: createApi(server), auth: authClient(server) };
+  }, [server]);
 
   useEffect(() => bindFocusToAppState(), []);
   // How fast the app runs here, for its server: per place, as its reads count in that place's cache.
   useEffect(() => startPerfReports(scope.api, scope.queryClient), [scope]);
-  // The last lists and chats saved on this phone show at once; everything revalidates as usual. A save turns every
-  // list into one string on the thread that also moves the screens: while the app is in use, at most every
-  // `SNAPSHOT_EVERY_MS` at a quiet moment; in full as the app leaves the screen (iOS's app switcher passes through
-  // `inactive`, where a swipe kills it with no `background`). Leaving a server clears its cache, and with it the
-  // saved snapshot.
+  // A request refused for its session reads the stored cookie again (it may have been renewed meanwhile).
+  useEffect(() => refreshCookieOnRefusal(scope.queryClient, scope.server), [scope]);
+  // A save turns the lists that changed into text on the thread that also moves the screens: while the app is in use,
+  // at most every `SNAPSHOT_EVERY_MS` at a quiet moment; as the app leaves the screen, whatever changed since (iOS's
+  // app switcher passes through `inactive`, where a swipe kills it with no `background`). Leaving a server clears its
+  // cache, and with it the saved snapshot.
   useEffect(() => {
-    const { queryClient } = scope;
-    const snapshot = createSnapshot(queryClient, snapshotStoreFor(scope.server), { saveAfterMs: SNAPSHOT_EVERY_MS });
+    const { queryClient, snapshot } = scope;
     const stop = snapshot.start();
     // What waits for the connection outlives the app being closed, and shows again in its conversation.
     const stopOutbox = outbox.keep(queryClient, outboxStoreFor(scope.server));
-    void snapshot.restore().then(() => outbox.show(queryClient));
+    outbox.show(queryClient);
+    const stopRevalidate = afterLaunch(() => void snapshot.revalidateRestored());
     // Once per stay away (`inactive` and then `background` save once), and only after the app was in use: a launch
     // that passes through `inactive` saves nothing.
     let saved = AppState.currentState !== "active";
@@ -79,6 +91,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
     return () => {
       // Another server (ADR 0154): this one's snapshot and waiting messages stay in its own files. They let go of
       // them before the cache clears, which would otherwise empty both as if the person had signed out.
+      stopRevalidate();
       stopOutbox();
       stop();
       queryClient.clear();
@@ -107,19 +120,22 @@ export function AppProviders({ children }: { children: ReactNode }) {
                   <ApiProvider client={scope.api}>
                     <SessionProvider auth={scope.auth} server={server}>
                       <OrgProvider>
-                        {/* What every row reads alike (the directory, who I am), read once for the app. */}
+                        {/* What every row reads alike (the directory, who I am, the words and the window), read once
+                            for the app. */}
                         <WorkspaceRowData>
-                          <AppTextSize>
-                            <RealtimeProvider>
-                              <PushProvider>
-                                <ToastHost>
-                                  {children}
-                                  {/* Every picker (`pickOne`) and Android's action menus, in the app's sheet, once for the whole app. */}
-                                  <PickerHost />
-                                </ToastHost>
-                              </PushProvider>
-                            </RealtimeProvider>
-                          </AppTextSize>
+                          <RowEnvProvider>
+                            <AppTextSize>
+                              <RealtimeProvider>
+                                <PushProvider>
+                                  <ToastHost>
+                                    {children}
+                                    {/* Every picker (`pickOne`) and Android's action menus, in the app's sheet, once for the whole app. */}
+                                    <PickerHost />
+                                  </ToastHost>
+                                </PushProvider>
+                              </RealtimeProvider>
+                            </AppTextSize>
+                          </RowEnvProvider>
                         </WorkspaceRowData>
                       </OrgProvider>
                     </SessionProvider>

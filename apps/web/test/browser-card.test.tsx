@@ -276,7 +276,7 @@ describe("a help request opens the agent's browser in its card", () => {
     expect(state.calls.filter((c) => c.method === "browser.done").map((c) => c.args)).toEqual([[ORG_ID, HANDOFF_ID]]);
   });
 
-  test("a request that asked the person something has its note open, with the keys still on the page", async () => {
+  test("a request that asked the person something starts with its note closed, under a line on where codes go", async () => {
     const { state, handoff } = seedRequest();
     const asked: BrowserHandoff = {
       ...handoff,
@@ -289,12 +289,9 @@ describe("a help request opens the agent's browser in its card", () => {
     await renderPage(<BrowserCard agentId={ADA_ID} name="Ada" handoff={asked} canTakeOver />, { api, org: true });
     await settle(6);
     const card = document.querySelector(".brw-ac") as HTMLElement;
-    const note = within(card).getByRole("textbox", { name: "Recado para a Ada" });
-    expect(document.activeElement === note).toBe(false);
-    expect(within(card).queryByRole("button", { name: "Deixar um recado" })).toBeNull();
-    // The answer is its reason to be open: Esc leaves it.
-    await act(async () => fireEvent.keyDown(note, { key: "Escape" }));
-    expect(within(card).getByRole("textbox", { name: "Recado para a Ada" })).toBeTruthy();
+    expect(within(card).queryByRole("textbox", { name: "Recado para a Ada" })).toBeNull();
+    expect(within(card).getByRole("button", { name: "Deixar um recado" })).toBeTruthy();
+    expect(card.querySelector(".brw-ac__hint")?.textContent).toBe("Códigos e senhas vão direto no campo da página.");
   });
 
   test("a note left from an earlier turn shows, but takes no keys: Enter there would hand back", async () => {
@@ -306,7 +303,6 @@ describe("a help request opens the agent's browser in its card", () => {
         grammar={{ name: "Ada", context: "female" }}
         note="Deixei aberto"
         onNote={() => {}}
-        noteFirst={false}
         pending={false}
         onBack={() => {}}
       />,
@@ -746,6 +742,87 @@ describe("the card in the message", () => {
       if (real) Object.defineProperty(navigator, "clipboard", real);
       else delete (navigator as { clipboard?: unknown }).clipboard;
     }
+  });
+
+  test("copy keys on the page put what it had selected in the person's clipboard, or offer it when the browser won't", async () => {
+    const { page, socket, frames, flushed } = await inControlOfPage("dialog");
+    const real = { clipboard: Object.getOwnPropertyDescriptor(navigator, "clipboard"), item: globalThis.ClipboardItem };
+    const written: string[] = [];
+    let refuses = false;
+    class Item {
+      constructor(readonly data: Record<string, Promise<Blob>>) {}
+    }
+    Object.defineProperty(globalThis, "ClipboardItem", { configurable: true, writable: true, value: Item });
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        write: async ([item]: Item[]) => {
+          if (refuses) throw new Error("NotAllowedError");
+          const blob = await item?.data["text/plain"];
+          written.push((await blob?.text()) ?? "");
+        },
+        writeText: async (text: string) => void written.push(text),
+      },
+    });
+    try {
+      // Ctrl+C goes to the page as keys, and the write starts in the key's own event.
+      await act(async () => page.focus());
+      await act(async () => void fireEvent.keyDown(page, { key: "c", code: "KeyC", ctrlKey: true }));
+      await flushed();
+      expect(frames().flat()).toContainEqual({ kind: "key", type: "keyDown", key: "c", code: "KeyC", modifiers: 2 });
+      await act(async () => socket.push({ type: "browser.copied", agentId: ADA_ID, text: "Pedido 1234" }));
+      await settle(2);
+      expect(written).toEqual(["Pedido 1234"]);
+      expect(toast()).toContain("Copiado do computador da Ada");
+      // The browser kept the write out: the toast offers the text, and its Copiar writes it.
+      refuses = true;
+      await act(async () => void fireEvent.keyDown(page, { key: "x", code: "KeyX", ctrlKey: true }));
+      await act(async () => socket.push({ type: "browser.copied", agentId: ADA_ID, text: "Pedido 5678" }));
+      await settle(2);
+      const offer = [...document.querySelectorAll(".ac-toast")].at(-1) as HTMLElement;
+      expect(offer.textContent).toContain("Pedido 5678");
+      await act(async () => fireEvent.click(within(offer).getByRole("button", { name: "Copiar" })));
+      await settle(2);
+      expect(written).toEqual(["Pedido 1234", "Pedido 5678"]);
+    } finally {
+      if (real.clipboard) Object.defineProperty(navigator, "clipboard", real.clipboard);
+      else delete (navigator as { clipboard?: unknown }).clipboard;
+      Object.defineProperty(globalThis, "ClipboardItem", { configurable: true, writable: true, value: real.item });
+    }
+  });
+
+  test("a note shaped like a code isn't sent: it is typed in the page, or sent only when the person insists", async () => {
+    const { card, frames, state } = await inControlOfPage();
+    const foot = card.querySelector(".brw-ac__back") as HTMLElement;
+    const done = () => state.calls.filter((c) => c.method === "browser.done");
+    const write = async (words: string) => {
+      const add = within(foot).queryByRole("button", { name: "Deixar um recado" });
+      if (add) await act(async () => fireEvent.click(add));
+      const note = within(foot).getByRole("textbox", { name: "Recado para a Ada" });
+      await act(async () => fireEvent.change(note, { target: { value: words } }));
+    };
+    const main = () => foot.querySelector(".brw-ac__ways .ac-btn--primary") as HTMLButtonElement;
+    await write("482913");
+    await act(async () => fireEvent.click(main()));
+    await settle(2);
+    expect(done()).toEqual([]);
+    expect(within(foot).getByRole("alert").textContent).toBe(
+      "Isso parece um código ou uma senha. O recado não entra no campo: digite direto nele.",
+    );
+    await act(async () => fireEvent.click(within(foot).getByRole("button", { name: "Digitar na página" })));
+    await settle(2);
+    expect(frames()).toEqual([[{ kind: "text", text: "482913" }]]);
+    expect(within(foot).queryByRole("textbox", { name: "Recado para a Ada" })).toBeNull();
+    expect(done()).toEqual([]);
+    // Sent anyway only when the person says so.
+    await write("A1b2c3x9");
+    await act(async () => fireEvent.click(main()));
+    await settle(2);
+    expect(done()).toEqual([]);
+    await act(async () => fireEvent.click(within(foot).getByRole("button", { name: "Enviar mesmo assim" })));
+    await settle(4);
+    expect(done()).toHaveLength(1);
+    expect(JSON.stringify(done()[0]?.args)).toContain("A1b2c3x9");
   });
 
   test("its Chrome on the agent's desktop: Ver a tela inteira over the page, and in the frame's top in control", async () => {

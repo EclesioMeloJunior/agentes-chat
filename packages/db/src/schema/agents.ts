@@ -80,6 +80,26 @@ export const providerCredentials = pgTable(
 );
 
 /**
+ * The most a workspace key may make a model write, where the catalog doesn't know it: as the provider's model list told
+ * it, or as a refusal of a larger request did. Null: the list was asked and told nothing. Read once per process.
+ */
+export const modelOutputLimits = pgTable(
+  "model_output_limits",
+  {
+    orgId: uuid()
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    credentialId: uuid()
+      .notNull()
+      .references(() => providerCredentials.id, { onDelete: "cascade" }),
+    model: text().notNull(),
+    maxOutputTokens: integer(),
+    learnedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.credentialId, t.model] }), index().on(t.orgId)],
+);
+
+/**
  * A named group of the workspace's agents, shared by everyone in it (ADR 0083): the sidebar's sections. Shown as a
  * setor (department, ADR 0148) with its color, icon, the person who leads it and their substitute.
  * An agent is in at most one (`agents.group_id`).
@@ -195,12 +215,24 @@ export const agents = pgTable(
       apps?: Record<string, "read" | "write">;
       /** Closed on its page (its ×): the page shows it no more; its chat's stays. */
       closed?: boolean;
+      /** It finished work once: in use, its checklist shows nowhere. */
+      used?: boolean;
     }>(),
     /**
      * Its computer (ADR 0025): the connected machine it works on; null = none yet (the workspace's own computer
      * takes the agents with none once it connects).
      */
     machineId: uuid(),
+    /**
+     * Claude Code also loads its computer's owner's own MCP servers and settings (`agentOwnMcp`), on this computer
+     * only: a move or a lent computer leaves it off. Null = off.
+     */
+    ownMcpMachineId: uuid(),
+    /**
+     * Which of those servers, by name, each with the Vault keys (variable names) it starts with (`agentOwnMcp`); null
+     * = every server the computer reports. Read only together with `ownMcpMachineId`.
+     */
+    ownMcpServers: jsonb().$type<{ name: string; keys?: string[] }[]>(),
     /**
      * The autonomy its new missions start with (`always | low_risk_auto |
      * never`, validated in code; "Usar como padrão"). Null = `low_risk_auto`.
@@ -523,6 +555,11 @@ export const rightHandSeats = pgTable(
       .notNull()
       .references(() => organizations.id, { onDelete: "cascade" }),
     userId: text().notNull(),
+    /**
+     * Where a person's place is (ADR 0175, amendment of 2026-12-02): a computer that person connected, or null for the
+     * workspace's own. Saved at first use, so it never moves by itself. The shared place is always the workspace's.
+     */
+    machineId: uuid().references(() => machines.id, { onDelete: "set null" }),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     removedAt: timestamp({ withTimezone: true }),
   },

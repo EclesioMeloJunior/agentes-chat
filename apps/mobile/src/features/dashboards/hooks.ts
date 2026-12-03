@@ -18,8 +18,9 @@ import { useTranslation } from "react-i18next";
 import { useOrg } from "@/providers/org";
 import { openConnectAi } from "../ai/NoAiCard";
 import { usePlanHold } from "../ai/parts";
-import { useDirectory, useMeId, useNow, useOrgId } from "../shared/hooks";
+import { useDirectory, useMeId, useNow, useOrgId, useOwnerRoles } from "../shared/hooks";
 import { agentLook } from "../shared/logic";
+import { ownerNameIn } from "../shared/owner";
 import { HOME } from "./logic";
 
 /** An agent's name and color by id (one that left the team keeps its look on what it made). */
@@ -100,11 +101,11 @@ export function useWidgetAiWay(
   const { orgId, org } = useOrg();
   const dir = useDirectory();
   const meId = useMeId();
+  const roles = useOwnerRoles();
   const hold = usePlanHold(orgId, org);
   const agent = agentId ? dir.agentById.get(agentId) : undefined;
   if (!agent || hold) return null;
   if (maySetAgentAi(agent, meId, org))
     return { connect: () => openConnectAi({ agentId: agent.id, ...planKeyIntent(agent, reason) }) };
-  const owner = agent.ownerUserId ? dir.memberById.get(agent.ownerUserId)?.name : null;
-  return { locked: noAiLockedLine(t, agent.name, owner) };
+  return { locked: noAiLockedLine(t, agent, ownerNameIn(agent, dir.memberById, roles)) };
 }

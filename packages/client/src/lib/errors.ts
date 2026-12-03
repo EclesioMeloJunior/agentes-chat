@@ -87,6 +87,14 @@ const KNOWN = {
   "team_proposal.decided": "errors.agentProposal.decided",
   "team_proposal.expired": "errors.agentProposal.expired",
   "team_proposal.undo_expired": "errors.teamProposal.undoExpired",
+  // The first agents a person's own AI proposed (ADR 0264).
+  create_agents_required: "errors.firstAgents.needsAdmin",
+  "first_agents.invalid": "errors.firstAgents.invalid",
+  "first_agents.picking": "errors.firstAgents.picking",
+  "first_agents.rate_limited": "errors.firstAgents.rateLimited",
+  // One first agent: another is kept and the request didn't take its place (ADR 0264 addendum).
+  "first_agents.kept": "errors.firstAgents.kept",
+  "first_agents.failed": "errors.firstAgents.failed",
   "agent_proposal.routine_made": "errors.agentProposal.routineMade",
   "agent_proposal.no_routine": "errors.agentProposal.noRoutine",
   "mail.account_not_found": "errors.mail.accountNotFound",
@@ -143,6 +151,7 @@ const KNOWN = {
   "device.spill_owner_only": "errors.device.spillOwnerOnly",
   "device.share_owner_only": "errors.device.shareOwnerOnly",
   "device.share_connected_only": "errors.device.shareConnectedOnly",
+  "device.share_off": "errors.device.shareOff",
   "device.tasks_owner_only": "errors.device.tasksOwnerOnly",
   "device.tasks_cloud": "errors.device.tasksCloud",
   "device.not_home": "errors.device.notHome",
@@ -150,6 +159,7 @@ const KNOWN = {
   "machine.name_required": "errors.machine.nameRequired",
   "account.method_unsupported": "errors.machine.accountMethodUnsupported",
   "account.windows_one_gemini": "errors.machine.windowsOneGemini",
+  "account.signed_in_as_gone": "errors.machine.signedInAsGone",
   "brain.unavailable": "errors.machine.brainUnavailable",
   "machine.pairing_invalid": "errors.machine.pairingInvalid",
   "machine.pairing_off": "errors.machine.pairingOff",
@@ -159,8 +169,22 @@ const KNOWN = {
   "machine.target_paused": "errors.machine.targetPaused",
   "machine.pause_past": "errors.machine.pausePast",
   "machine.not_owner": "errors.machine.notOwner",
+  // "Usar seus servidores MCP": the computer or the Vault changed since the page showed its rows.
+  "machine.own_mcp_unknown": "errors.machine.ownMcpUnknown",
+  "machine.own_mcp_vault_key": "errors.machine.ownMcpVaultKey",
   "machine.ask_self": "errors.machine.askSelf",
   "admin_ask.self": "errors.machine.adminAskSelf",
+  "talk_ask.decided": "talkAsk.errors.decided",
+  "talk_ask.not_decider": "talkAsk.errors.notDecider",
+  "talk_ask.nobody": "talkAsk.errors.nobody",
+  "talk_ask.not_audience": "talkAsk.errors.notAudience",
+  "talk_ask.kept_out": "talkAsk.errors.keptOut",
+  "talk_ask.talks": "talkAsk.errors.talks",
+  "talk_ask.not_added": "talkAsk.errors.notAdded",
+  "talk_ask.not_here": "talkAsk.errors.notHere",
+  "proxy.invalid": "errors.machine.proxyInvalid",
+  "proxy.forbidden": "errors.machine.proxyForbidden",
+  "proxy.card_source_gone": "errors.machine.proxySourceGone",
   // A computer that can't take the request now (`MachineOfflineError`, `MachinePausedError`: `name`), or its own
   // refusal (`MachineRequestError`, as `machine.<code>`).
   "machine.offline": "errors.machine.offline",
@@ -402,9 +426,11 @@ const KNOWN = {
   "skill.no_pending_update": "errors.skill.noPendingUpdate",
   "skill.picked_twice": "errors.skill.pickedTwice",
   "skill.draft_unavailable": "errors.skill.draftUnavailable",
+  "skill.draft_no_ai": "errors.skill.draftNoAi",
   "skill.draft_failed": "errors.skill.draftFailed",
   "skill.draft_empty": "errors.skill.draftEmpty",
   "skill.change_empty": "errors.skill.changeEmpty",
+  "skill.changed_meanwhile": "errors.skill.changedMeanwhile",
   "skill.secret": "errors.skill.secret",
   "skill.permissions": "errors.skill.permissions",
   "handle.invalid": "errors.handle.invalid",
@@ -500,6 +526,9 @@ const KNOWN = {
   "agent_proposal.not_found": "errors.said.gone",
   "approval_cover.not_found": "errors.said.gone",
   "database.not_found": "errors.said.gone",
+  "first_agents.no_option": "errors.said.gone",
+  "first_agents.not_found": "errors.said.gone",
+  "first_delivery.no_agent": "errors.said.gone",
   "follow_up.not_found": "errors.said.gone",
   "message.not_found": "errors.said.gone",
   "mission.command_not_found": "errors.said.gone",
@@ -600,7 +629,9 @@ const KNOWN = {
   "pins.limit": "errors.said.tooMany",
   "routine.too_many_actions": "errors.said.tooMany",
   token_limit: "errors.said.tooMany",
-  "voice.limit": "errors.said.tooMany",
+  "voice.limit": "voice.limit",
+  // The voice route answers the engine's `voice.limit` as `voice_limit`.
+  voice_limit: "voice.limit",
   "voice.plan": "voice.plan",
   "wiki.folder_depth": "errors.said.tooMany",
   "wiki.import_too_many": "errors.said.tooMany",
@@ -632,6 +663,7 @@ const KNOWN = {
   "database.port": "errors.said.checkAddress",
   "database.url": "errors.said.checkAddress",
   "url.credentials": "errors.said.checkAddress",
+  "url.http_not_listed": "errors.said.httpNotListed",
   "url.https_required": "errors.said.checkAddress",
   "url.internal": "errors.said.privateNetwork",
   "url.invalid": "errors.said.checkAddress",
@@ -656,6 +688,7 @@ const KNOWN = {
   "mail.imap_disabled": "errors.said.offHere",
   "secret.computer_changed": "errors.said.offHere",
   "voice.unavailable": "errors.said.offHere",
+  "storage.unavailable": "errors.said.storageDown",
   "reminder.agent_not_here": "errors.said.notInConversation",
   "reminder.person_not_here": "errors.said.notInConversation",
   "account.begin_failed": "errors.said.accountStart",
@@ -838,6 +871,9 @@ export const CONTINUE_ERRORS: ReadonlySet<string> = new Set([
   "run.continue_forbidden",
 ]);
 
+/** A thrown thing's own words, for an error screen's details: an Error's message, anything else as text. */
+export const errorWords = (error: unknown) => (error instanceof Error ? error.message : String(error ?? ""));
+
 export const errorCode = (error: unknown) => (error instanceof ApiError ? error.code : undefined);
 
 /**
@@ -900,6 +936,14 @@ export const sendNeedsEdit = (failure: SendFailure | undefined) => failure?.code
  * bug, fails it.
  */
 export const sendWaits = (error: unknown) => error instanceof TypeError || serverUnreachable(error);
+
+/**
+ * A recording the server failed to take on its side (a 5xx, a timeout, too many at once): worth sending again by itself
+ * in a moment. A limit or a refusal (`voice_limit`, `voice.plan`, a 4xx) isn't. The phone's upload reads statuses the
+ * same way (`uploadVerdict` in apps/mobile/src/features/voice/logic.ts).
+ */
+export const voiceSendRetries = (error: unknown) =>
+  error instanceof ApiError && (error.status === 408 || error.status >= 500 || error.code === "rate_limited");
 
 /**
  * `promise`, or a `NetworkError` once `ms` pass with no answer: a request a dead connection holds (after a sleep, a
@@ -972,6 +1016,15 @@ export function knownErrorText(t: TFunction, error: unknown, locale = "en"): str
       Object.hasOwn(FIELD_ISSUES, issue) ? FIELD_ISSUES[issue as keyof typeof FIELD_ISSUES] : "errors.said.input",
     );
   return error.status === 429 || error.code === "rate_limited" ? t("common.tooMany") : null;
+}
+
+/**
+ * A new sign-in for another device refused for the hourly cap (Open on another device, the phone's Sign in on a
+ * computer): when one can be made again, in whole minutes from `Retry-After`. Null for any other failure.
+ */
+export function deviceSignInLimitText(t: TFunction, error: unknown): string | null {
+  if (!(error instanceof ApiError) || error.status !== 429) return null;
+  return t("openOnPhone.tooMany", { count: Math.max(1, Math.ceil((error.retryAfterMs ?? 3600_000) / 60_000)) });
 }
 
 /** The kind of field a validation failure names (`params.issue`, apps/server http/errors.ts), by its words. */
@@ -1048,6 +1101,22 @@ export const TOO_MANY_PASSWORD_TRIES = "TOO_MANY_PASSWORD_TRIES";
 export function passwordTriesText(t: TFunction, refusal: { code?: string | null; retryIn?: number }): string | null {
   if (refusal.code !== TOO_MANY_PASSWORD_TRIES) return null;
   return t("auth.passwordTries", { count: Math.max(1, Math.ceil((refusal.retryIn ?? 15 * 60) / 60)) });
+}
+
+/** A typed sign-in code past its tries (apps/server auth.ts `TOO_MANY_CODE_TRIES`). */
+export const TOO_MANY_CODE_TRIES = "TOO_MANY_CODE_TRIES";
+/** A sign-in code that expired, was used or never existed (apps/server auth.ts `SIGN_IN_CODE_INVALID`). */
+export const SIGN_IN_CODE_INVALID = "SIGN_IN_CODE_INVALID";
+
+/** A typed sign-in code refused ("Have a code?"): what happened and the one way on. */
+export function signInCodeErrorText(
+  t: TFunction,
+  refusal: { status: number; code?: string; message: string; retryIn?: number } & RestrictionFacts,
+): string {
+  if (refusal.code === TOO_MANY_CODE_TRIES)
+    return t("auth.code.tries", { count: Math.max(1, Math.ceil((refusal.retryIn ?? 15 * 60) / 60)) });
+  if (refusal.code === SIGN_IN_CODE_INVALID || refusal.status === 401) return t("auth.code.invalid");
+  return authErrorText(t, refusal);
 }
 
 /**

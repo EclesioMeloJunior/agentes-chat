@@ -57,3 +57,19 @@ test("archived channels: listed for who may bring each back, and back as they we
   expect((await owner(`${org}/channels/${other.id}/delete`, { json: { name: "financeiro" } })).status).toBe(204);
   expect(await archived(owner)).toEqual([]);
 });
+
+test("duplicating a channel: who manages it gets a copy under the next free name", async () => {
+  t = await createTestServer();
+  const owner = browser(t);
+  await signUp(owner, "owner@example.com");
+  const { orgId, channelId: generalChannelId } = await seedOrg(owner);
+  const member = await joinByInvitation(t, owner, orgId, "bia@example.com");
+  const org = `/api/app/organizations/${orgId}`;
+  const made = (await (await owner(`${org}/channels`, { json: { name: "vendas", topic: "Semana" } })).json()) as {
+    id: string;
+  };
+  expect((await member(`${org}/channels/${generalChannelId}/duplicate`, { json: {} })).status).toBe(403);
+  const res = await owner(`${org}/channels/${made.id}/duplicate`, { json: {} });
+  expect(res.status).toBe(201);
+  expect(await res.json()).toMatchObject({ channel: { name: "vendas-2", topic: "Semana", isMember: true }, left: 0 });
+});

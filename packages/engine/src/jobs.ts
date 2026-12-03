@@ -77,6 +77,7 @@ import {
   relayQueuedFeedback,
   sendQueuedFeedback,
 } from "./feedback";
+import { fireFirstDeliveries } from "./first-delivery";
 import { FOLLOW_UP_JOB, wakeFollowUp } from "./follow-through";
 import { cutText } from "./format";
 import type { GitHubAppAccess } from "./git/github-call";
@@ -138,7 +139,7 @@ import { activateDeliveredSecret, discardClosedSecret } from "./secrets";
 import { describeSkill, SKILL_DESCRIBE_JOB } from "./skill-library";
 import { runSkillUpdates, SKILL_UPDATES_JOB } from "./skill-updates";
 import type { SkillDeps } from "./skills";
-import { TEAM_HELLO_JOB } from "./standing";
+import { FIRST_DELIVERY_JOB, TEAM_HELLO_JOB } from "./standing";
 import { ROUTE_RELEASED_JOB } from "./steering";
 import { purgeOrgFiles, purgeUserFiles, runMigration, type StorageDeps } from "./storage";
 import { postStretchCard, STRETCH_JOB, type StretchHold } from "./stretch";
@@ -1125,6 +1126,10 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
     [TEAM_HELLO_JOB]: async (job) => {
       await sayTeamHello(deps, orgOf(job), job.payload);
     },
+    // The first deliveries that can fire now (ADR 0264 addendum): the plan, the AI and the computer all there.
+    [FIRST_DELIVERY_JOB]: async (job) => {
+      await fireFirstDeliveries(deps, orgOf(job));
+    },
     [FEEDBACK_JOB]: async (job) => {
       if (isFeedbackRelay((job.payload.feedback as Feedback | undefined)?.to)) {
         await relayQueuedFeedback(deps.feedbackFetch ?? fetch, job.payload, deps.feedbackBlobs);
@@ -1309,7 +1314,7 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
     },
     // The Live Activity of a person's agents at work, on their iPhones (ADR 0210): sent when what it shows changed.
     [LIVE_ACTIVITY_JOB]: async (job) => {
-      await runLiveActivityJob({ db: deps.db, push: deps.push }, job);
+      await runLiveActivityJob({ db: deps.db, push: deps.push, log: deps.log }, job);
     },
     // A skill's name, line and icon for people, after it is installed or made (or its name or "when to use" changed).
     [SKILL_DESCRIBE_JOB]: async (job) => {

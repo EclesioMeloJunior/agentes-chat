@@ -222,7 +222,11 @@ describe("Início", () => {
     expect(document.querySelector(".ac-pagehead__meta")?.textContent).toBe(
       "4 coisas esperando você · 1 agente trabalhando",
     );
-    expect(screen().getByRole("navigation", { name: "Navegação do workspace" }).textContent).toContain("Início");
+    expect(
+      within(screen().getByRole("navigation", { name: "Navegação do workspace" })).getByRole("link", {
+        name: "Início",
+      }),
+    ).toBeTruthy();
 
     // Each waiting thing: who and what, the exact request, and its one button. The read mention isn't here.
     const waiting = rows("Esperando você").map((r) => r.textContent ?? "");
@@ -230,9 +234,10 @@ describe("Início", () => {
     expect(waiting[0]).toContain("Atlas fez uma pergunta");
     expect(waiting[0]).toContain("Qual tom uso no e-mail?");
     expect(waiting[0]).toEndWith("Responder");
-    expect(waiting[1]).toContain("Ada pediu uma aprovação");
+    expect(waiting[1]).toContain("Ada quer fazer um merge");
     expect(waiting[1]).toContain("Publicar o post no LinkedIn");
-    expect(waiting[1]).toContain("para decidir");
+    // When it was asked, never the time left (ADR 0273).
+    expect(waiting[1]).not.toContain("para decidir");
     expect(waiting[1]).toEndWith("Revisar");
     expect(waiting[2]).toContain("Ada espera você numa missão");
     expect(waiting[2]).toContain("Landing nova");

@@ -9,6 +9,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./awareness": "./src/awareness.ts",
+    "./base64": "./src/base64.ts",
     "./canvas": "./src/canvas/index.ts",
     "./document": "./src/document/index.ts",
     "./fonts": "./src/fonts.ts",

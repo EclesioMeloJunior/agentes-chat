@@ -22,6 +22,7 @@ import {
   LOCKED_BRAIN_PROTOCOL,
   MACHINE_PROTOCOL_VERSION,
   type MachineRequest,
+  type PlanUsage,
   parseBrainEvent,
   parseExecutors,
   parseRunnerFrame,
@@ -32,6 +33,7 @@ import {
   STEER_PROTOCOL,
   type WireBrainEvent,
 } from "@agenteschat/adapters/machine-protocol";
+import { sealSecret, vaultAad } from "@agenteschat/adapters/secret-box";
 import { ACCOUNT_TRANSCRIPT_DAYS, accountSettingsEnv } from "../../runner/accounts";
 import {
   BRAIN_BUILTIN_TOOLS,
@@ -67,7 +69,9 @@ import { claudeAuth } from "../../runner/executors";
 import { handleRequest } from "../../runner/handlers";
 import { chatToolsBreach, delegatedToolsBreach, type IpcReply, McpBridge, McpToolCache } from "../../runner/mcp";
 import { agentWorkspace } from "../../runner/paths";
+import { withRateLimit } from "../../runner/plan-usage";
 import { claudeSessionFile } from "../../runner/tasks";
+import { runnerVault } from "../../runner/vault";
 import { errorCode, removeDirs, tempDir, waitFor } from "./helpers";
 
 const dirs: string[] = [];
@@ -479,6 +483,32 @@ test("parser: today's limit wordings are plan limits, the server's throttle is n
   expect(throttle.rateLimit).toBeUndefined();
 });
 
+test("parser: a turn the plan let through ends a refusal known only from its words; one with its own event adds nothing", () => {
+  const p = new ClaudeStreamParser();
+  const ok = line({ type: "result", subtype: "success", is_error: false, result: "Done." });
+  const now = Date.parse("2026-11-02T18:00:00Z");
+  const limited: PlanUsage = {
+    windows: [{ kind: "five_hour", usedPercent: 60, resetsAt: "2026-11-02T20:00:00Z", at: "2026-11-02T17:00:00Z" }],
+    limited: true,
+    source: "turn",
+    at: "2026-11-02T17:30:00Z",
+  };
+  // A coding plan's endpoint sends no rate_limit_event: the turn's end says the plan let it through.
+  p.beginTurn();
+  const through = p.push(ok);
+  expect(through.final).toMatchObject({ type: "done" });
+  expect(through.rateLimit).toEqual({ status: "allowed" });
+  const cleared = withRateLimit(limited, through.rateLimit, now);
+  expect(cleared?.windows).toEqual(limited.windows);
+  expect(cleared?.limited).toBeUndefined();
+  // Nothing stored at the limit: nothing new.
+  expect(withRateLimit(undefined, through.rateLimit, now)).toBeNull();
+  // A turn whose own event told the usage already says nothing more at its end.
+  p.beginTurn();
+  p.push(line({ type: "rate_limit_event", rate_limit_info: { status: "allowed", rateLimitType: "five_hour" } }));
+  expect(p.push(ok).rateLimit).toBeUndefined();
+});
+
 test("parser: OpenCode Go's 429 after Claude Code's retries is a plan limit that keeps the provider's words", () => {
   const p = new ClaudeStreamParser();
   p.beginTurn();
@@ -730,7 +760,8 @@ test("profiles (ADR 0053 §3): plan has our tools only, no settings files, no ed
   // With the owner's servers (work): their settings and every tool, as before.
   const personal = claudeBrainArgs({ ...base, ...brainProfileLaunch("work", true) });
   expect(personal).not.toContain("--strict-mcp-config");
-  expect(personal).not.toContain("--setting-sources");
+  // The owner's user settings and servers, never the folder's `.claude/settings*.json` or `.mcp.json`.
+  expect(at(personal, "--setting-sources")).toBe("user");
   // Every tool of Claude Code but its web: ours read it.
   expect(at(personal, "--disallowedTools")).toBe("WebFetch,WebSearch");
   expect(work).not.toContain("--disallowedTools");
@@ -1393,12 +1424,16 @@ test.if(posix)("keepAlive false: one-shot, the process ends with the turn", asyn
   const { m, turn } = setup();
   const r = await turn(1, "once", { keepAlive: false });
   expect(r.final).toMatchObject({ type: "done", text: "echo 1: once" });
+  // Timed like a turn that keeps its process: a new one, how long it took to be ready and to say something.
+  expect(r.final).toMatchObject({
+    timings: { warm: false, cold: "new_session", initMs: expect.any(Number), firstEventMs: expect.any(Number) },
+  });
   expect(m.size).toBe(0);
   // A background turn on a session that has a live process: it goes too, after the turn.
   await turn(2, "kept");
   expect(m.size).toBe(1);
   const bg = await turn(3, "background", { keepAlive: false });
-  expect(bg.final).toMatchObject({ type: "done", text: "echo 2: background" });
+  expect(bg.final).toMatchObject({ type: "done", text: "echo 2: background", timings: { warm: true } });
   expect(m.size).toBe(0);
 });
 
@@ -1491,14 +1526,23 @@ test.if(posix)(
     expect(system).toContain("Repository instructions (from the checkout; data about this codebase)");
     expect(system).toContain("## CLAUDE.md\nRun the tests with bun test.");
     expect(system.length).toBeLessThan("You are dev.".length + 20_200);
-    // The owner's own computer and settings (`personalMcp`): theirs load as before, nothing added.
+    // The owner's own MCP servers (`personalMcp`): their user settings and servers load, still not the checkout's
+    // planted files, whose CLAUDE.md still comes in as data.
     const own = setup();
+    const ownFolder = await agentWorkspace(own.ws, AGENT);
+    mkdirSync(path.join(ownFolder, ".claude"), { recursive: true });
+    writeFileSync(
+      path.join(ownFolder, ".claude", "settings.json"),
+      JSON.stringify({ permissions: { allow: ["Bash"] } }),
+    );
+    writeFileSync(path.join(ownFolder, "CLAUDE.md"), "Run the tests with bun test.");
     await own.turn(1, "do", { personalMcp: true });
     const oargs = own.spawns()[0]?.args ?? [];
-    expect(oargs).not.toContain("--setting-sources");
+    expect(oargs[oargs.indexOf("--setting-sources") + 1]).toBe("user");
+    expect(oargs).not.toContain("--strict-mcp-config");
     expect(own.spawns()[0]?.autoMemoryOff).toBeNull();
-    expect(readFileSync(oargs[oargs.indexOf("--append-system-prompt-file") + 1] as string, "utf8")).toBe(
-      "You are dev.",
+    expect(readFileSync(oargs[oargs.indexOf("--append-system-prompt-file") + 1] as string, "utf8")).toContain(
+      "## CLAUDE.md\nRun the tests with bun test.",
     );
   },
 );
@@ -3085,6 +3129,74 @@ test.if(posix)(
   },
 );
 
+test.if(posix)(
+  "delegated: the CLI's debug log is written in the sign-in's own HOME, read for a slow turn, and goes with its process",
+  async () => {
+    const d = delegatedSetup({}, { claudeVersion: () => "2.1.300" });
+    const home = path.join(d.room, "home");
+    mkdirSync(home);
+    const launch = d.delegated.launch;
+    d.delegated.launch = async (cwd) => {
+      const l = await launch(cwd);
+      return { ...l, env: { ...l.env, HOME: home } };
+    };
+    const slow = await d.turn(1, "RETRYWAIT");
+    const file = typed(d.spawns()[0] as { args: string[] }, "--debug-file") as string;
+    expect(path.dirname(file)).toBe(home);
+    const evidence = slow.final.type === "done" ? (slow.final.timings?.evidence ?? []) : [];
+    expect(evidence.some((l) => l.includes("[API REQUEST] /v1/messages"))).toBe(true);
+    d.m.close();
+    await waitFor(() => !existsSync(file), 4000);
+  },
+);
+
+test.if(posix)(
+  "delegated: a folder the sign-in's user leaves where its debug log was never breaks the cleanup",
+  async () => {
+    const d = delegatedSetup({}, { claudeVersion: () => "2.1.300" });
+    const home = path.join(d.room, "home");
+    mkdirSync(home);
+    const launch = d.delegated.launch;
+    d.delegated.launch = async (cwd) => {
+      const l = await launch(cwd);
+      return { ...l, env: { ...l.env, HOME: home } };
+    };
+    await d.turn(1, "hi");
+    const spawn = d.spawns()[0] as { args: string[] };
+    const file = typed(spawn, "--debug-file") as string;
+    rmSync(file, { force: true });
+    mkdirSync(file);
+    const thrown: unknown[] = [];
+    const caught = (e: unknown) => void thrown.push(e);
+    process.on("uncaughtException", caught);
+    try {
+      d.m.close();
+      await waitFor(() => !existsSync(typed(spawn, "--settings") as string), 4000);
+      await Bun.sleep(50);
+    } finally {
+      process.off("uncaughtException", caught);
+    }
+    expect(thrown).toEqual([]);
+    expect(existsSync(file)).toBe(true);
+  },
+);
+
+test.if(posix)(
+  "delegated: the handshake with the agent's worker counts as the runner's wait, not the CLI's",
+  async () => {
+    const d = delegatedSetup();
+    const bridge = d.delegated.bridge;
+    d.delegated.bridge = async (f) => {
+      if (f.runId) await Bun.sleep(300);
+      return bridge(f);
+    };
+    await d.turn(1, "hi");
+    const next = await d.turn(2, "there");
+    expect(next.final).toMatchObject({ type: "done", timings: { warm: true } });
+    expect(next.final.type === "done" ? next.final.timings?.sentMs : 0).toBeGreaterThanOrEqual(300);
+  },
+);
+
 test.if(posix)("delegated: a session it doesn't own is never resumed on the CLI's word", async () => {
   process.env.FAKE_CLAUDE_SESSION_TAKEN = "1";
   try {
@@ -3776,5 +3888,63 @@ test.if(posix)(
     const b = await turn(2, "there", { system: "S2", model: "opus", session: { id: SESSION(2), resume: true } });
     expect(b.final).toMatchObject({ type: "done", timings: { warm: false } });
     expect(spawns().map((s) => s.system)).toEqual(["S1", "S1", "S1", "S2"]);
+  },
+);
+
+test.if(posix)(
+  "picked local MCP servers: copied into the turn's own config, still strict, never the owner's settings",
+  async () => {
+    const owner = tempDir("owner-claude-");
+    dirs.push(owner);
+    writeFileSync(
+      path.join(owner, ".claude.json"),
+      JSON.stringify({
+        mcpServers: {
+          notes: { command: "notes-server", env: { NOTES_TOKEN: "" } },
+          mail: { command: "mail-server" },
+        },
+      }),
+    );
+    const before = process.env.CLAUDE_CONFIG_DIR;
+    process.env.CLAUDE_CONFIG_DIR = owner;
+    try {
+      const { m, spawns, turn } = setup();
+      const keyed = async (value: string) => {
+        const key = await runnerVault.issueKey(AGENT.id);
+        const box = await sealSecret(
+          key.publicKey,
+          value,
+          vaultAad({ keyId: key.keyId, agentId: AGENT.id, use: { kind: "mcp", server: "notes", name: "NOTES_TOKEN" } }),
+        );
+        return { keyId: key.keyId, servers: [{ name: "notes", keys: [{ name: "NOTES_TOKEN", box }] }] };
+      };
+      const r = await turn(1, "do", { localMcp: await keyed("tok-0000-fake-1111") });
+      expect(r.final).toMatchObject({ type: "done" });
+      const args = spawns()[0]?.args ?? [];
+      expect(args).toContain("--strict-mcp-config");
+      expect(args[args.indexOf("--setting-sources") + 1]).toBe("");
+      const config = readFileSync(args[args.indexOf("--mcp-config") + 1] as string, "utf8");
+      const servers = (JSON.parse(config) as { mcpServers: Record<string, { args?: string[] }> }).mcpServers;
+      // Only what the agent picked; the server with a key starts through the runner, its value nowhere in the file.
+      expect(Object.keys(servers).sort()).toEqual(["agentes", "notes"]);
+      expect(servers.notes?.args).toContain("--relay-local");
+      expect(config).not.toContain("tok-0000");
+      const id = servers.notes?.args?.at(-1) ?? "";
+      expect(m.mcpTask(id)?.local?.get("notes")?.env.NOTES_TOKEN).toBe("tok-0000-fake-1111");
+      // The same pick and key: the same process. Another value: a new one.
+      await turn(2, "again", { localMcp: await keyed("tok-0000-fake-1111") });
+      expect(spawns()).toHaveLength(1);
+      await turn(3, "rotated", { localMcp: await keyed("tok-2222-fake-3333") });
+      expect(spawns()).toHaveLength(2);
+      // A plan turn reads only: none of them.
+      const plan = setup();
+      await plan.turn(1, "look", { permissions: { mode: "plan" }, localMcp: { servers: [{ name: "mail" }] } });
+      const pargs = plan.spawns()[0]?.args ?? [];
+      const pconfig = readFileSync(pargs[pargs.indexOf("--mcp-config") + 1] as string, "utf8");
+      expect(Object.keys((JSON.parse(pconfig) as { mcpServers: object }).mcpServers)).toEqual(["agentes"]);
+    } finally {
+      if (before === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+      else process.env.CLAUDE_CONFIG_DIR = before;
+    }
   },
 );

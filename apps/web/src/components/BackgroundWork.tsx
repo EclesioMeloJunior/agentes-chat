@@ -1,21 +1,21 @@
 import { type Issue, type Message, useChannels, type WorkView } from "@agenteschat/client";
 import { ownsAgentAs } from "@agenteschat/client/lib/agent-owner";
 import { managesAgent } from "@agenteschat/client/lib/audience";
-import { upperFirst } from "@agenteschat/client/lib/format";
+import { joinNames, upperFirst } from "@agenteschat/client/lib/format";
 import { heldBack } from "@agenteschat/client/lib/issues";
 import {
   handedLine,
-  workIsOver,
+  handedRows,
   workLine,
   workPlanProgress,
   workWaitsOnPerson,
 } from "@agenteschat/client/lib/long-work";
 import { can } from "@agenteschat/client/lib/permissions";
-import { type AgentColor, agentGradient, PixelSpinner, WorkLine, WorkLineAction, WorkPlan } from "@agenteschat/ui";
+import { agentGradient, Tip, WorkLine, WorkLineAction, WorkPlan } from "@agenteschat/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import type { CSSProperties, ReactNode } from "react";
-import { Trans, useTranslation } from "react-i18next";
+import { type CSSProperties, type ReactNode, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { useChannelActions } from "@/components/channel-actions";
@@ -73,30 +73,63 @@ function HandedWho({ agentId, talk, children }: { agentId: string; talk?: string
   );
 }
 
-/** The line's mark, by its tone: the agent's pixel orbit while it works, a check once done, a wait's small square. */
-function HandedMark({ tone, color }: { tone: string; color?: AgentColor }) {
-  if (tone === "working") return <PixelSpinner size={14} color={color} />;
-  if (tone === "done")
-    return (
-      <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
-        <path d="m2.5 6.2 2.3 2.3 4.7-5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-      </svg>
-    );
-  if (tone === "failed")
-    return (
-      <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
-        <path d="M6 2.5v4.2M6 9.2v.1" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-      </svg>
-    );
-  return <span className="handed-line__dot" />;
+/**
+ * Under the reply of the agent that handed work over: one line per hand-off, and two or more that failed for one
+ * reason as one line ("5 agentes não terminaram: sem IA disponível · Ver"), whose Ver lists them. Their end is said
+ * here alone: the helper's own report and the answer's notice give way to it (`handedReportsShown`,
+ * `consultNoticeFolds`).
+ */
+export function HandedWorkLines({ works }: { works: readonly WorkView[] }) {
+  const { t } = useTranslation();
+  return handedRows(t, works).map((row) =>
+    row.kind === "one" ? (
+      <HandedWorkLine key={row.work.id} work={row.work} />
+    ) : (
+      <HandedFailedLine key={row.works[0]?.id} works={row.works} text={row.text} />
+    ),
+  );
+}
+
+function HandedFailedLine({ works, text }: { works: WorkView[]; text: string }) {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  const dir = useDirectory(org.id);
+  const [open, setOpen] = useState(false);
+  const names = works.map((w) => dir.anyAgent(w.agentId)?.name ?? t("channel.unknownAgent"));
+  return (
+    <>
+      <div className="handed-line" data-tone="failed" role="status">
+        <Tip
+          look="ac-msg__tip tm-tip"
+          tip={`${text}. ${joinNames(names, t)}`}
+          tabIndex={0}
+          className="handed-line__text"
+        >
+          <span className="ac-avatar-stack handed-line__faces" aria-hidden="true">
+            {works.slice(0, 3).map((w, i) => (
+              <AgentAvatar key={w.id} agentId={w.agentId} name={names[i] ?? ""} state="idle" size="xs" />
+            ))}
+          </span>
+          <span className="handed-line__group">{text}</span>
+        </Tip>
+        <span className="handed-line__acts">
+          <WorkLineAction aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+            {open ? t("work.handed.hide") : t("run.strip.see")}
+          </WorkLineAction>
+        </span>
+      </div>
+      {open && works.map((w) => <HandedWorkLine key={w.id} work={w} />)}
+    </>
+  );
 }
 
 /**
- * Under the reply of the agent that handed work over, a quiet line on the reply's text (no plate, so no edge to miss
- * the bubble's): "Handed to [Atlas] Atlas · [Working] step 3 of 5 · 2 min · See · Stop". The state is a badge
- * in the delegate's colour while it works, amber while it waits, green once done; See (the two agents' talk, as the
- * bar's) and Stop while it isn't over, See result once done. Its updates and report are the delegate's own messages
- * right below. `data-handoff` lets the bar above the composer leave it out while it is on screen.
+ * One hand-off as one line that never wraps, on the reply's text (no plate, so no edge to miss the bubble's):
+ * "Passado para [face] Atlas [Trabalhando]" and its one way in, Ver, with Parar while it runs. The name gives way
+ * first (an ellipsis); the whole sentence, its facts and why it failed are in its tip, on hover or a tap. The state is
+ * a badge in the delegate's colour while it works, amber while it waits, green once done, red when it failed. Ver
+ * opens the two agents' talk (what was handed and how it ended), or once done its result. `data-handoff` lets the bar
+ * above the composer leave it out while it is on screen.
  */
 export function HandedWorkLine({ work }: { work: WorkView }) {
   const { i18n } = useTranslation();
@@ -105,31 +138,31 @@ export function HandedWorkLine({ work }: { work: WorkView }) {
   const h = handed();
   const name = agent?.name ?? t("channel.unknownAgent");
   const talk = work.handedBy?.consultationId;
-  const seeTalk = talk && !workIsOver(work) && actions?.openConsultation ? actions.openConsultation : undefined;
   // The report's copy is posted in the thread the work was handed from (`homeThreadId`), never a row of the timeline:
   // a jump there finds no such row. That thread opens at it, as the phone's line does.
   const seeResult = (messageId: string) => {
     if (work.homeThreadId && actions?.openThread) actions.openThread(work.homeThreadId, messageId);
     else actions?.jumpTo?.(messageId);
   };
+  const result = work.status === "done" ? h.result : null;
+  const see = result
+    ? () => seeResult(result.messageId)
+    : talk && actions?.openConsultation
+      ? () => actions.openConsultation?.(talk)
+      : h.result
+        ? () => seeResult(h.result?.messageId as string)
+        : undefined;
   const color = agent ? colorOf(agent) : undefined;
-  const links = [
-    h.result && (
-      <WorkLineAction key="result" onClick={() => seeResult(h.result?.messageId as string)}>
-        {h.result.label}
-      </WorkLineAction>
-    ),
-    seeTalk && talk && (
-      <WorkLineAction key="see" onClick={() => seeTalk(talk)}>
-        {t("run.strip.see")}
-      </WorkLineAction>
-    ),
-    h.stop && (
-      <WorkLineAction key="stop" danger disabled={stop.isPending} onClick={() => stop.mutate(h.stop?.runId as string)}>
-        {t("work.stop")}
-      </WorkLineAction>
-    ),
-  ].filter(Boolean);
+  const state = upperFirst(h.state, i18n.language);
+  // "Passado para <0>Atlas</0>" in its words around the name, which a narrow line leaves out to keep the name whole.
+  const [before = "", after = ""] = t("work.handed.lead", { name: "" })
+    .split(/<0><\/0>/)
+    .map((w) => w.trim());
+  const said = [
+    t("work.handed.lead", { name }).replace(/<\/?0>/g, ""),
+    h.why ? `${state}: ${h.why}` : state,
+    ...h.facts,
+  ].join(" · ");
   return (
     <div
       className="handed-line"
@@ -137,32 +170,27 @@ export function HandedWorkLine({ work }: { work: WorkView }) {
       role="status"
       style={color ? ({ "--work-tone": agentGradient(color)[1] } as CSSProperties) : undefined}
     >
-      <span className="handed-line__mark" aria-hidden="true">
-        <HandedMark tone={h.tone} color={color} />
-      </span>
-      <p className="handed-line__text">
-        <Trans
-          i18nKey="work.handed.lead"
-          values={{ name }}
-          components={[<HandedWho key="who" agentId={work.agentId} talk={talk} />]}
-        />
-        <span className="handed-line__keep">
-          {" · "}
-          <span className="handed-line__state">{upperFirst(h.state, i18n.language)}</span>
-          {h.facts.length > 0 && (
-            <>
-              {" "}
-              <span className="handed-line__facts">{h.facts.join(" · ")}</span>
-            </>
+      <Tip look="ac-msg__tip tm-tip" tip={said} tabIndex={0} className="handed-line__text">
+        <span className="handed-line__lead">
+          {before && <span className="handed-line__words">{`${before} `}</span>}
+          <HandedWho agentId={work.agentId} talk={talk}>
+            {name}
+          </HandedWho>
+          {after && <span className="handed-line__words">{` ${after}`}</span>}
+        </span>
+        <span className="handed-line__state">{state}</span>
+        {h.why && <span className="handed-line__why">{h.why}</span>}
+      </Tip>
+      {(see || h.stop) && (
+        <span className="handed-line__acts">
+          {see && <WorkLineAction onClick={see}>{t("run.strip.see")}</WorkLineAction>}
+          {h.stop && (
+            <WorkLineAction danger disabled={stop.isPending} onClick={() => stop.mutate(h.stop?.runId as string)}>
+              {t("work.stop")}
+            </WorkLineAction>
           )}
         </span>
-        {links.map((link) => (
-          <span key={(link as { key: string }).key} className="handed-line__keep">
-            {" · "}
-            {link}
-          </span>
-        ))}
-      </p>
+      )}
     </div>
   );
 }

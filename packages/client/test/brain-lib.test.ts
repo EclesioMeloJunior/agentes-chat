@@ -1,7 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import type { TFunction } from "i18next";
 import type { AgentBrain } from "../src/api/types";
-import { brainLine, engineOfBrain, engineOfExecutor, engineStateOfOption, thinksWith } from "../src/lib/brain";
+import {
+  brainLine,
+  engineOfBrain,
+  engineOfExecutor,
+  engineStateOfOption,
+  runCodeLocksShell,
+  thinksWith,
+} from "../src/lib/brain";
 import {
   ADVANCED_DEFAULTS,
   advancedContents,
@@ -245,5 +252,15 @@ describe("the line under Automático for the context", () => {
     expect(autoContextLine(t, "codex")).toBe("agentPage.work.brain.contextText.autoSummarizes 200K");
     for (const kind of ["model", "cursor", "opencode", "antigravity", null])
       expect(autoContextLine(t, kind)).toBe("agentPage.work.brain.contextText.auto");
+  });
+});
+
+describe("Run code on a computer brain (ADR 0252 addendum)", () => {
+  test("only the Run code area of an agent thinking with a coding CLI says it locks the shell", () => {
+    for (const kind of ["claude_code", "codex", "cursor", "opencode", "grok", "antigravity", "devin"])
+      expect(runCodeLocksShell("sandbox", kind)).toBe(true);
+    for (const kind of ["model", null, undefined]) expect(runCodeLocksShell("sandbox", kind)).toBe(false);
+    expect(runCodeLocksShell("browser", "claude_code")).toBe(false);
+    expect(runCodeLocksShell(undefined, "claude_code")).toBe(false);
   });
 });

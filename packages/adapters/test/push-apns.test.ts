@@ -46,7 +46,8 @@ function fakeApns(answer: (call: Call, n: number) => Answer | Error = () => ({ s
   let closed = 0;
   const http2: Http2Client = {
     async request(origin, request) {
-      const call = { origin, path: request.path, headers: request.headers, body: JSON.parse(request.body) };
+      const body = request.body === undefined ? undefined : JSON.parse(request.body);
+      const call = { origin, path: request.path, headers: request.headers, body };
       calls.push(call);
       const got = answer(call, calls.length);
       if (got instanceof Error) throw got;

@@ -66,7 +66,7 @@ function startLater(load: Load) {
 const broken = (error: unknown) => <ErrorScreen error={error} reset={() => {}} info={{ componentStack: "" }} />;
 
 describe("the error screen (ADR 0104)", () => {
-  test("a page that broke: a short message, Recarregar and the code of its report, never the error's words", async () => {
+  test("a page that broke: a short message, Recarregar, the code of its report and the version, the error's words only behind Detalhes", async () => {
     const { sent, load } = fakeSdk();
     await startErrorReports(CONFIG, load);
     const error = new TypeError("Cannot destructure property 'context' of 'f' as it is undefined.");
@@ -78,7 +78,14 @@ describe("the error screen (ADR 0104)", () => {
     expect(sent[0]?.id).toMatch(/^[0-9a-f]{32}$/);
     expect(screen().getByText(TEXT)).toBeTruthy();
     expect(shownCode()).toBe(sent[0]?.id.slice(0, 8) ?? "");
+    expect(screen().getByText("Versão 2026.10.31.4")).toBeTruthy();
     expect(document.body.textContent).not.toContain("destructure");
+    const details = document.querySelector<HTMLDetailsElement>(".auth__details");
+    await act(async () => {
+      if (details) details.open = true;
+      details?.dispatchEvent(new Event("toggle"));
+    });
+    expect(document.querySelector(".auth__details code")?.textContent).toBe(error.message);
     // The same error again (another boundary, a second render) is the same report.
     expect(reportError(error)).toBe(sent[0]?.id ?? "");
     expect(sent).toHaveLength(1);
@@ -86,7 +93,7 @@ describe("the error screen (ADR 0104)", () => {
     expect(RootRoute.options.errorComponent).toBe(ErrorScreen);
   });
 
-  test("in the sign-in's look: the agent dizzy, and Copiar puts the code on the clipboard", async () => {
+  test("in the sign-in's look: the agent dizzy, and Copiar puts the code and the version on the clipboard", async () => {
     const { sent, load } = fakeSdk();
     await startErrorReports(CONFIG, load);
     const copied: string[] = [];
@@ -103,7 +110,8 @@ describe("the error screen (ADR 0104)", () => {
       expect(document.querySelector('.auth__face [data-mood="dizzy"]')).not.toBeNull();
       const code = sent[0]?.id.slice(0, 8) ?? "";
       await act(async () => fireEvent.click(screen().getByRole("button", { name: "Copiar" })));
-      expect(copied).toEqual([code]);
+      // With the version, so one paste tells support both.
+      expect(copied).toEqual([`${code} · 2026.10.31.4`]);
       expect(screen().getByRole("button", { name: "Copiado" })).toBeTruthy();
     } finally {
       if (own) Object.defineProperty(navigator, "clipboard", own);

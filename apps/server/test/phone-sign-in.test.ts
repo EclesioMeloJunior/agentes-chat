@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { like, schema } from "@agenteschat/db";
-import { browser, createTestServer, ORIGIN, signUp, type TestServer } from "./harness";
+import { eq, like, schema } from "@agenteschat/db";
+import { browser, createTestServer, ORIGIN, seedOrg, signUp, type TestServer } from "./harness";
 
 /**
  * "Abrir no celular": the web app mints a one-time sign-in for the QR code; the phone app (ADR 0035: no
@@ -34,8 +34,22 @@ const cookiesOf = (res: Response) =>
 async function mint(b: ReturnType<typeof browser>) {
   const res = await b("/api/app/phone-sign-in", { json: {} });
   expect(res.status).toBe(201);
-  return (await res.json()) as { token: string; server: string; expiresIn: number };
+  return (await res.json()) as { token: string; code: string; server: string; expiresIn: number };
 }
+
+/** A browser on another computer typing the code ("Have a code?"), from `ip`. */
+const typeCode = (code: string, ip = "203.0.113.7") =>
+  t.app.request("/api/auth/sign-in/code", {
+    method: "POST",
+    headers: {
+      origin: ORIGIN,
+      "content-type": "application/json",
+      "x-forwarded-for": ip,
+      "user-agent":
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36",
+    },
+    body: JSON.stringify({ code }),
+  });
 
 describe("one-time sign-in for the phone", () => {
   test("minted for the signed-in person; the phone gets its own session, once", async () => {
@@ -124,6 +138,92 @@ describe("one-time sign-in for the phone", () => {
     // A development server keeps its own address, and says nothing.
     t = await createTestServer();
     expect(await localOnly()).toBe(false);
+  });
+});
+
+describe("a sign-in code typed on another computer", () => {
+  test("the same sign-in as the link, typed: once, and either one spends both", async () => {
+    t = await createTestServer();
+    const web = browser(t);
+    await signUp(web, "ana@example.com");
+    const first = await mint(web);
+    expect(first.code).toMatch(/^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/);
+    const stored = JSON.stringify(await t.db.select().from(schema.verifications));
+    expect(stored).not.toContain(first.token);
+    expect(stored).not.toContain(first.code.replace("-", ""));
+
+    // Typed as people type it: lower case, no dash.
+    const traded = await typeCode(first.code.replace("-", "").toLowerCase());
+    expect(traded.status).toBe(200);
+    const me = await t.app.request("/api/app/me", { headers: { cookie: cookiesOf(traded), origin: ORIGIN } });
+    expect(((await me.json()) as { user: { email: string } }).user.email).toBe("ana@example.com");
+    expect((await typeCode(first.code)).status).toBe(401);
+    expect((await trade(first.token)).status).toBe(401);
+
+    // The link first: its code is spent with it.
+    const second = await mint(web);
+    expect((await trade(second.token)).status).toBe(200);
+    const late = await typeCode(second.code);
+    expect(late.status).toBe(401);
+    expect(((await late.json()) as { code: string }).code).toBe("SIGN_IN_CODE_INVALID");
+  });
+
+  test("signing out on the giving device voids its code", async () => {
+    t = await createTestServer();
+    const web = browser(t);
+    await signUp(web, "ana@example.com");
+    const { code } = await mint(web);
+    expect((await web("/api/auth/sign-out", { json: {} })).status).toBe(200);
+    expect((await typeCode(code)).status).toBe(401);
+  });
+
+  test("guessing is counted per network: the eleventh try in 15 minutes waits, another network still may", async () => {
+    t = await createTestServer();
+    for (let i = 0; i < 10; i++) expect((await typeCode(`AAAA-AA${"23456789ABCD"[i]}A`)).status).toBe(401);
+    const stopped = await typeCode("AAAA-BBBB");
+    expect(stopped.status).toBe(429);
+    expect(Number(stopped.headers.get("retry-after"))).toBeGreaterThan(0);
+    expect(((await stopped.json()) as { code: string }).code).toBe("TOO_MANY_CODE_TRIES");
+    expect((await typeCode("AAAA-BBBB", "198.51.100.9")).status).toBe(401);
+  });
+
+  test("and per code: one code tried from many networks stops after five", async () => {
+    t = await createTestServer();
+    for (let i = 0; i < 5; i++) expect((await typeCode("WXYZ-2345", `198.51.100.${i + 1}`)).status).toBe(401);
+    expect((await typeCode("wxyz2345", "198.51.100.200")).status).toBe(429);
+    expect((await typeCode("WXYZ-2346", "198.51.100.200")).status).toBe(401);
+  });
+
+  test("each hand-over is in the audit log and the person's inbox, never its token or code", async () => {
+    t = await createTestServer();
+    const web = browser(t);
+    await signUp(web, "ana@example.com");
+    const { orgId } = await seedOrg(web);
+    // A second workspace of hers must not see the new device's address.
+    expect((await web("/api/app/organizations", { json: { name: "Other", context: "" } })).status).toBeLessThan(300);
+    const { token, code } = await mint(web);
+    expect((await typeCode(code)).status).toBe(200);
+    const audit = await t.db
+      .select()
+      .from(schema.auditLog)
+      .where(eq(schema.auditLog.action, "auth.signed_in_other_device"));
+    expect(audit).toHaveLength(1);
+    expect(audit[0]?.orgId).toBe(orgId);
+    expect(audit[0]?.details).toMatchObject({ via: "code", browser: "chrome 142", os: "windows", ip: "203.0.113.7" });
+    const rows = await t.db.select().from(schema.notifications).where(eq(schema.notifications.kind, "new_sign_in"));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.orgId).toBe(orgId);
+    expect(rows[0]?.latest).toMatchObject({ reason: "code", browser: "chrome 142", os: "windows", ip: "203.0.113.7" });
+    const all = JSON.stringify([audit, rows]);
+    expect(all).not.toContain(token);
+    expect(all).not.toContain(code);
+    expect(all).not.toContain(code.replace("-", ""));
+
+    // The phone's QR code too, said as the app.
+    const phone = await mint(web);
+    expect((await trade(phone.token)).status).toBe(200);
+    const after = await t.db.select().from(schema.notifications).where(eq(schema.notifications.kind, "new_sign_in"));
+    expect(after.map((r) => r.latest)).toContainEqual(expect.objectContaining({ reason: "link", browser: "app" }));
   });
 });
 

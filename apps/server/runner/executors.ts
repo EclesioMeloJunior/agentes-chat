@@ -22,6 +22,7 @@ import {
 import { type CodexSignIn, codexLoginStatusOf } from "./codex-sign-in";
 import { consoleText } from "./console-text";
 import { readSmallJson, writeJson } from "./json-file";
+import { localMcpServers } from "./local-mcp";
 import { usualDirs } from "./login-path";
 import { SHARED_BIN_ENV } from "./shared-folder";
 
@@ -862,7 +863,10 @@ async function detectVersion(run: Run, name: "claude" | "codex"): Promise<Probe>
   const version = versionLine(r);
   if (name !== "claude") return { entry: { version } };
   const auth = await claudeAuth(run);
-  return auth ? { entry: { version, ...auth } } : { entry: { version }, unsure: true };
+  // The owner's own MCP servers, names only (`LOCAL_MCP_PROTOCOL`); a test's `run` reads none of this computer's.
+  const servers = run === defaultRun ? localMcpServers() : [];
+  const mcp = servers.length ? { mcpServers: servers } : {};
+  return auth ? { entry: { version, ...auth, ...mcp } } : { entry: { version, ...mcp }, unsure: true };
 }
 
 /** Each CLI by its command: any of them may be in the home's own install folders (`~/.local/bin`…) only. */

@@ -385,10 +385,14 @@ export interface ChannelListItem {
   lastMessage: ChannelLastMessage | null;
   /**
    * Its first agents, in the order they joined (at most `CHANNEL_FACES`), and how many it has: a personal workspace's
-   * group conversation shows them as its face (ADR 0159, amendment of 2026-11-26).
+   * group conversation shows them as its face (ADR 0159, amendment of 2026-11-26), and so does every channel on the
+   * phone, its people after them (amendment of 2026-11-29).
    */
   agentIds: string[];
   agentCount: number;
+  /** Its first people other than me, in the order they joined (at most `CHANNEL_FACES`), and how many there are. */
+  personIds: string[];
+  personCount: number;
 }
 
 /** The most agents a channel in the list names (`ChannelListItem.agentIds`): a group's face shows four at most. */
@@ -426,6 +430,8 @@ interface ChannelListRow {
   can_manage: boolean;
   agent_ids: string[] | string | null;
   agent_count: number | string | null;
+  person_ids: string[] | string | null;
+  person_count: number | string | null;
 }
 
 const asDate = (v: Date | string) => (v instanceof Date ? v : new Date(v));
@@ -449,7 +455,7 @@ export async function listChannels(db: Database, userId: string, orgId: string):
     and not ${quietNoticeSql(sql`u.meta`)}
     and (u.thread_id is null or ((${userId} = any(u.mentioned_user_ids)
         or ${followsThreadSql(orgId, userId, sql`u.thread_id`)})
-      and ${landedAfterSql(u, threadReadAtSql(userId, sql`u.thread_id`))}))
+      and ${landedAfterSql(u, threadReadAtSql(orgId, userId, sql`u.thread_id`))}))
     -- Nor one more unread (ADR 0091): it is silent.
     and u.meta->>'mediaAfter' is null`;
   const rows = rowsOf<ChannelListRow>(
@@ -466,7 +472,7 @@ export async function listChannels(db: Database, userId: string, orgId: string):
         ${channelCanSql(orgId, userId, "talk_to_agents")} as can_call,
         (${maySql(sql`${orgId}::uuid`, sql`${userId}::text`, "manage_channels")} or (cm.id is not null
           and (c.created_by_user_id = ${userId} or ${channelCanSql(orgId, userId, "manage_channels")}))) as can_manage,
-        ag.ids as agent_ids, ag.n as agent_count
+        ag.ids as agent_ids, ag.n as agent_count, pe.ids as person_ids, pe.n as person_count
       from ${channels} c
       left join ${channelMembers} cm on cm.org_id = c.org_id and cm.channel_id = c.id and cm.user_id = ${userId}
       left join ${schema.channelReads} cr on cr.channel_id = c.id and cr.user_id = ${userId}
@@ -500,6 +506,15 @@ export async function listChannels(db: Database, userId: string, orgId: string):
           (select count(*)::int from ${channelMembers} a
             where a.org_id = c.org_id and a.channel_id = c.id and a.agent_id is not null) as n
       ) ag on true
+      left join lateral (
+        select
+          (select coalesce(array_agg(f.user_id::text order by f.created_at, f.user_id), '{}') from (
+            select p.user_id, p.created_at from ${channelMembers} p
+            where p.org_id = c.org_id and p.channel_id = c.id and p.user_id is not null and p.user_id <> ${userId}
+            order by p.created_at, p.user_id limit ${CHANNEL_FACES}) f) as ids,
+          (select count(*)::int from ${channelMembers} p
+            where p.org_id = c.org_id and p.channel_id = c.id and p.user_id is not null and p.user_id <> ${userId}) as n
+      ) pe on true
       where c.org_id = ${orgId}::uuid and c.archived_at is null and c.kind = 'channel'
         and (c.visibility = 'public' or cm.id is not null or ${channelAudienceSql("c", sql`${userId}`)}
           or ${maySql(sql`${orgId}::uuid`, sql`${userId}::text`, "administrator")})
@@ -530,6 +545,8 @@ export async function listChannels(db: Database, userId: string, orgId: string):
       can: { post: r.can_post === true, callAgents: r.can_call === true, manage: r.can_manage === true },
       agentIds: uuidArray(r.agent_ids),
       agentCount: Number(r.agent_count ?? 0),
+      personIds: uuidArray(r.person_ids),
+      personCount: Number(r.person_count ?? 0),
       lastMessage:
         r.last_id && r.last_at && r.last_author_type
           ? {

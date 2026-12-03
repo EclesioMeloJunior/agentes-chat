@@ -94,19 +94,6 @@ export interface PacedClock {
 export const pacedClock = (clock: PacedClock, every: number, at: number): PacedClock =>
   clock.every === every ? clock : { every, now: at };
 
-/** Minutes until `iso` (never below 0). */
-export function minutesLeft(iso: string, now = Date.now()) {
-  return Math.max(0, Math.ceil((new Date(iso).getTime() - now) / 60_000));
-}
-
-/** What is left of a request's time, 0..1 (the fuse). */
-export function fuseRemaining(createdAt: string, expiresAt: string, now = Date.now()) {
-  const start = new Date(createdAt).getTime();
-  const end = new Date(expiresAt).getTime();
-  if (!(end > start)) return 0;
-  return Math.min(1, Math.max(0, (end - now) / (end - start)));
-}
-
 /** "Bom dia", "Boa tarde", "Boa noite" by the hour. */
 export function greetingKey(now = new Date()): "morning" | "afternoon" | "evening" {
   const h = now.getHours();

@@ -6,13 +6,26 @@ import type { Channel } from "../api/types";
  * written; an older one doesn't, and its groups stay channels with a # and a lower-case name.
  */
 
-/** The agents a group conversation shows as its face: its first ones and how many in all; null from an older server. */
-export function groupFaceOf(channel: Pick<Channel, "agentIds" | "agentCount">): {
+/** A conversation's face: its first agents, then its first people other than me, and how many in all. */
+export interface GroupFaceMembers {
   agentIds: string[];
+  personIds: string[];
   count: number;
-} | null {
+}
+
+/**
+ * Who a channel shows as its face (ADR 0159, amendments of 2026-11-26 and 2026-11-29): its first agents, then its
+ * first people other than me, and how many in all; null from an older server, which doesn't list its agents. A server
+ * that lists the agents but not the people (between the two amendments) shows the agents alone.
+ */
+export function groupFaceOf(
+  channel: Pick<Channel, "agentIds" | "agentCount" | "personIds" | "personCount">,
+): GroupFaceMembers | null {
   if (!channel.agentIds) return null;
-  return { agentIds: channel.agentIds, count: Math.max(channel.agentCount ?? 0, channel.agentIds.length) };
+  const personIds = channel.personIds ?? [];
+  const agents = Math.max(channel.agentCount ?? 0, channel.agentIds.length);
+  const people = Math.max(channel.personCount ?? 0, personIds.length);
+  return { agentIds: channel.agentIds, personIds, count: agents + people };
 }
 
 /** Whether the server keeps a group conversation's name as written: one that lists the channels' agents does. */

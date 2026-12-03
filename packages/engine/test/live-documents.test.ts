@@ -271,14 +271,23 @@ describe("a document downloads", () => {
     expect(parts["word/document.xml"]).toContain('w:pStyle w:val="Quote"');
     expect(parts["word/_rels/document.xml.rels"]).toContain("https://acme.example");
     expect(Object.keys(parts).some((name) => name.startsWith("word/media/image1."))).toBe(true);
+    // The body's first heading only repeats the title, which the download already puts first.
+    expect(parts["word/document.xml"]?.split(">Plano<").length).toBe(2);
 
     const md = await artifactFile(f.artifactDeps, f.owner.id, f.org.id, a.id, { format: "md" });
     const text = new TextDecoder().decode(md.body);
-    expect(text.startsWith("# Plano\n\n# Plano\n\n1. Primeiro\n2. Segundo")).toBe(true);
+    expect(text.startsWith("# Plano\n\n1. Primeiro\n2. Segundo")).toBe(true);
+    // Its picture inside it, readable away from the app.
+    expect(text).toContain("![Logo](data:image/png;base64,");
+    expect(text).not.toContain("](asset:");
     expect(md.contentType).toContain("text/markdown");
 
     const pdf = await artifactFile(f.artifactDeps, f.owner.id, f.org.id, a.id, { format: "pdf" });
     expect(new TextDecoder("latin1").decode(pdf.body.slice(0, 5))).toBe("%PDF-");
+    // The picture drawn in, not its Markdown reference.
+    const pdfText = new TextDecoder("latin1").decode(pdf.body);
+    expect(pdfText).toContain("/Subtype /Image");
+    expect(pdfText).not.toContain("asset:");
     await expect(artifactFile(f.artifactDeps, f.owner.id, f.org.id, a.id, { format: "xlsx" })).rejects.toMatchObject({
       code: "artifact.format_unavailable",
     });

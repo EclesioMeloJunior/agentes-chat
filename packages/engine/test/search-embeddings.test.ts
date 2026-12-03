@@ -226,10 +226,12 @@ describe("a slow or failing embeddings server leaves search to its words", () =>
     const call = { orgId: f.org.id, texts: ["northwind deploy"], inputType: "query" as const };
     const [first, second] = await Promise.allSettled([f.gateway.embed(call), f.gateway.embed(call)]);
     expect([first.status, second.status, calls]).toEqual(["rejected", "rejected", 1]);
-    await Bun.sleep(100);
+    // Long enough for the slow embed (120 ms) to land even on a busy CI runner; the next search then takes the stored
+    // vector, well under the 120 ms a new call would take (and `calls` below proves no new call was made).
+    await Bun.sleep(250);
     const started = Date.now();
     expect((await f.gateway.embed(call))?.vectors).toHaveLength(1);
-    expect(Date.now() - started).toBeLessThan(40);
+    expect(Date.now() - started).toBeLessThan(100);
     expect([calls, await embeddingCalls()]).toEqual([1, 1]);
   });
 

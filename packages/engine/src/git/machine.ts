@@ -20,7 +20,8 @@ import { ago } from "../context";
 import type { MachineCaller, MachineCallOptions, MachineStatus } from "../machine-hub";
 import { MachineOfflineError, MachinePausedError, REMOVED_COMPUTER_MESSAGE } from "../machines";
 import { missionOfRun } from "../mission-context";
-import { toolMachineId } from "../right-hand-seats";
+import { isRightHand } from "../right-hand";
+import { rightHandPlaceOn } from "../right-hand-seats";
 import { runnerUpdateWay } from "../runner-update";
 import { SAY_NOW_TOOL } from "../say-now";
 import { standingRefusal } from "../standing";
@@ -125,7 +126,9 @@ export async function machineGitSetup(
   if (!gitAccess(keys, connection.id, host).read) return null;
   const agent = await getAgentCached(deps.db, orgId, agentId);
   // Without a scope (a brain's turn) the right hand has no checkout: its locked turn prepares none (ADR 0137 §4).
-  if (!agent || (scope ? await toolMachineId(deps.db, agent) : agent.machineId) !== machineId) return null;
+  // The right hand's checkout is a seat's, on any computer one of its seats sits on (ADR 0175).
+  const placed = scope && isRightHand(agent) ? await rightHandPlaceOn(deps.db, orgId, machineId) : false;
+  if (!agent || (!placed && agent.machineId !== machineId)) return null;
   const [machine] = await deps.db
     .select({ tokenHash: schema.machines.tokenHash })
     .from(schema.machines)

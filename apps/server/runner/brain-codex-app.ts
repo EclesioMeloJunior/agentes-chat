@@ -905,6 +905,7 @@ export class CodexAppServers implements CodexAppRunner {
     exec: () => Promise<void>,
   ): Promise<void> {
     const viaExec = async () => {
+      opts.warm?.(false);
       this.execRuns.set(input.runId, input.account?.id ?? null);
       try {
         await exec();
@@ -971,6 +972,7 @@ export class CodexAppServers implements CodexAppRunner {
       this.drop(live);
       live = undefined;
     }
+    opts.warm?.(live !== undefined);
     if (!live) {
       const agent = input.agentId ?? "";
       const lru = this.alive(agent) >= this.max ? this.lruIdle(agent) : undefined;

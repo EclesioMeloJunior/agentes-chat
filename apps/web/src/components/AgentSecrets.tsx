@@ -40,10 +40,7 @@ export function AgentSecretsList({ agent, editable }: { agent: Agent; editable: 
     mutationFn: (s: AgentSecret) => api.secrets.remove(org.id, agent.id, s.name, s.machineId),
     meta: { silent: true },
     onMutate: gone.onMutate,
-    onSuccess: (_v, s) => {
-      toast.show(t("agentSecrets.removed", { name: s.label }));
-      void qc.invalidateQueries({ queryKey: keys.agentSecrets(org.id, agent.id) });
-    },
+    onSuccess: () => void qc.invalidateQueries({ queryKey: keys.agentSecrets(org.id, agent.id) }),
     onError: (error, s, context) => {
       gone.onError(error, s, context);
       toast.show(t("agentSecrets.removeFailed"), "error");

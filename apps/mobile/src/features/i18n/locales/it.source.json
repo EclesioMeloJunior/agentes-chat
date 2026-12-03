@@ -5,15 +5,6 @@
   "app.send": {
     "value": "Send"
   },
-  "categories.where": {
-    "value": "Where #{{channel}} shows"
-  },
-  "categories.whereHelp": {
-    "value": "Changes for everyone. Who takes part in the channel stays the same."
-  },
-  "categories.order": {
-    "value": "Place in the list"
-  },
   "categories.up": {
     "value": "Move up"
   },
@@ -22,6 +13,24 @@
   },
   "categories.channelPosition": {
     "value": "{{at}} of {{count}}."
+  },
+  "sections.title": {
+    "value": "Section"
+  },
+  "sections.where": {
+    "value": "Where #{{channel}} sits for you"
+  },
+  "sections.whereHelp": {
+    "value": "Only your list changes. Each person arranges their own sections."
+  },
+  "sections.none": {
+    "value": "No section"
+  },
+  "sections.order": {
+    "value": "Place in the section"
+  },
+  "sections.tooLong": {
+    "value": "Use 40 characters or fewer."
   },
   "blocks.send": {
     "value": "Send"
@@ -224,9 +233,6 @@
   "tabs.chats": {
     "value": "Chats"
   },
-  "tabs.threads": {
-    "value": "Threads"
-  },
   "tabs.agents": {
     "value": "Agents"
   },
@@ -269,17 +275,17 @@
   "home.directChat": {
     "value": "Direct chat"
   },
+  "approval.cancelAheadTitle": {
+    "value": "Cancel this scheduled action?"
+  },
+  "approval.cancelAheadText": {
+    "value": "It won't run at its time. To do it later, approve it again when the agent asks."
+  },
   "approval.asksIn": {
     "value": "asks for your approval · #{{channel}}"
   },
   "approval.asksYou": {
     "value": "asks for your approval"
-  },
-  "approval.expiresIn": {
-    "value": {
-      "one": "expires in {{count}} min",
-      "other": "expires in {{count}} min"
-    }
   },
   "approval.refuse": {
     "value": "Decline"
@@ -331,6 +337,21 @@
   },
   "approval.sheet.nextTime": {
     "value": "Next time"
+  },
+  "approval.fromMailbox": {
+    "value": "from {{from}}"
+  },
+  "approval.details.does": {
+    "value": "What {{name}} will do"
+  },
+  "approval.details.exact": {
+    "value": "Only this once and with these values. The exact call: `{{call}}`"
+  },
+  "approval.details.from": {
+    "value": "Where it came from"
+  },
+  "approval.details.asked": {
+    "value": "Asked"
   },
   "approval.whyPlaceholderF": {
     "value": "Why? Optional, but {{name}} learns from it"
@@ -449,8 +470,8 @@
   "chats.serverError.kept": {
     "value": "Showing what was already in the app."
   },
-  "chats.pinned": {
-    "value": "Pinned"
+  "chats.favorites": {
+    "value": "Favorites"
   },
   "chats.recent": {
     "value": "Recent"
@@ -458,8 +479,8 @@
   "chats.view.title": {
     "value": "Show chats"
   },
-  "chats.view.sectors": {
-    "value": "Sectors"
+  "chats.view.sections": {
+    "value": "Sections"
   },
   "chats.view.dms": {
     "value": "Direct messages"
@@ -776,12 +797,25 @@
   "voice.seeAll": {
     "value": "See all"
   },
+  "voice.nowPlaying": {
+    "value": "Voice message"
+  },
+  "voice.nowPlayingFile": {
+    "value": "Audio"
+  },
+  "chat.followUpCancelTitle": {
+    "value": "Cancel {{name}}'s follow-up {{when}}?",
+    "female": "Cancel {{name}}'s follow-up {{when}}?"
+  },
   "chat.someone": {
     "value": "Someone"
   },
   "chat.handedTo": {
     "value": "Handed to {{name}}",
     "female": "Handed to {{name}}"
+  },
+  "chat.inBackground": {
+    "value": "In the background"
   },
   "chat.pairAsked": {
     "value": "{{from}} asked"
@@ -1827,9 +1861,6 @@
   "threads.section.threads": {
     "value": "Threads"
   },
-  "threads.splitEmpty": {
-    "value": "Your threads open here."
-  },
   "agents.title": {
     "value": "Agents"
   },
@@ -2233,6 +2264,9 @@
   },
   "activity.kind.admin_ask_voice": {
     "value": "{{names}} asks you to turn on voice messages"
+  },
+  "activity.kind.admin_ask_connector": {
+    "value": "{{names}} asks you to connect {{service}}"
   },
   "activity.kind.routine_paused": {
     "value": {
@@ -2803,9 +2837,6 @@
       "other": "{{count}} with you"
     }
   },
-  "me.drive": {
-    "value": "Drive"
-  },
   "me.connectors": {
     "value": "Connectors and MCPs"
   },
@@ -2942,7 +2973,7 @@
     "value": "You stay signed in to all of them. Each one's notices reach you here."
   },
   "me.addWorkspaceTeamShort": {
-    "value": "Join your team's server"
+    "value": "Sign in to a server"
   },
   "me.addWorkspaceTeamSubShort": {
     "value": "Address or the computer's QR code"
@@ -2951,19 +2982,34 @@
     "value": "You don't leave any workspace."
   },
   "me.addAccount": {
-    "value": "Sign in to another account"
+    "value": "Add another account"
   },
   "me.addAccountSub": {
-    "value": "On {{host}}, without leaving this one"
+    "value": "Someone else's sign-in on {{host}}, next to yours"
   },
   "me.accountNoWorkspace": {
     "value": "No workspace yet"
   },
   "me.teamServerLeadShort": {
-    "value": "What your team opens in the browser."
+    "value": "The one you open in the browser."
   },
   "me.teamServerQuestion": {
-    "value": "What's your team's address?"
+    "value": "What's the server's address?"
+  },
+  "me.computerSignIn.title": {
+    "value": "Sign in on a computer"
+  },
+  "me.computerSignIn.stepOpen": {
+    "value": "On the computer, open {{server}}."
+  },
+  "me.computerSignIn.stepCode": {
+    "value": "Choose {{ask}} on its sign-in page and type this code."
+  },
+  "me.computerSignIn.stepLink": {
+    "value": "Send yourself this link and open it on the computer."
+  },
+  "me.computerSignIn.share": {
+    "value": "Share the link"
   },
   "me.account.title": {
     "value": "Account"
@@ -2985,12 +3031,6 @@
   },
   "me.account.noCamera": {
     "value": "No access to the camera"
-  },
-  "me.account.photoSaved": {
-    "value": "Photo saved"
-  },
-  "me.account.photoRemoved": {
-    "value": "Photo removed"
   },
   "me.account.photoFailed": {
     "value": "Couldn't upload the photo"
@@ -3400,6 +3440,12 @@
   "issues.actions.canceled": {
     "value": "#{{number}} canceled"
   },
+  "issues.actions.cancelTitle": {
+    "value": "Cancel task #{{number}}?"
+  },
+  "issues.actions.cancelText": {
+    "value": "It leaves the open tasks. You can reopen it later."
+  },
   "issues.nobody": {
     "value": "Nobody"
   },
@@ -3732,6 +3778,100 @@
   "routines.when.lastDay": {
     "value": "Last day"
   },
+  "calendar.proposalBy": {
+    "value": "{{name}}'s proposal",
+    "female": "{{name}}'s proposal"
+  },
+  "calendar.confirm": {
+    "value": "Confirm"
+  },
+  "calendar.due": {
+    "value": "due"
+  },
+  "calendar.allDay": {
+    "value": "all day"
+  },
+  "calendar.until": {
+    "value": "until {{time}}"
+  },
+  "calendar.nothingThatDay": {
+    "value": "Nothing planned."
+  },
+  "calendar.after": {
+    "value": "Later"
+  },
+  "calendar.showWeek": {
+    "value": "Show only the week"
+  },
+  "calendar.showMonth": {
+    "value": "Show the month"
+  },
+  "calendar.day": {
+    "value": "Day"
+  },
+  "calendar.time": {
+    "value": "Time"
+  },
+  "calendar.repeats": {
+    "value": "Repeats"
+  },
+  "calendar.going": {
+    "value": "Are you going?"
+  },
+  "calendar.participantsCount": {
+    "value": "Participants · {{count}}"
+  },
+  "calendar.timeRange": {
+    "value": "{{from}} to {{to}}"
+  },
+  "calendar.dayRange": {
+    "value": "{{from}} to {{to}}"
+  },
+  "calendar.noAnswer": {
+    "value": "no answer yet"
+  },
+  "calendar.agentPrepares": {
+    "value": "Prepares a summary before"
+  },
+  "calendar.task": {
+    "value": "Task"
+  },
+  "calendar.conversation": {
+    "value": "Conversation"
+  },
+  "calendar.deleteEvent": {
+    "value": "Delete event"
+  },
+  "calendar.deleteAsk": {
+    "value": "Delete this event?"
+  },
+  "calendar.starts": {
+    "value": "Starts"
+  },
+  "calendar.ends": {
+    "value": "Ends"
+  },
+  "calendar.noRepeat": {
+    "value": "Doesn't repeat"
+  },
+  "calendar.addPeople": {
+    "value": "Add a person or agent"
+  },
+  "coding.removeTitle": {
+    "value": "Take {{name}} out of the session?"
+  },
+  "coding.removeText": {
+    "value": "They stop seeing the session and its conversation. To bring them back, type @ and their name in it."
+  },
+  "coding.removeConfirm": {
+    "value": "Take out"
+  },
+  "coding.leaveTitle": {
+    "value": "Leave the session?"
+  },
+  "coding.leaveText": {
+    "value": "It leaves your list. To come back, someone in the session has to call you in."
+  },
   "coding.pill": {
     "value": "{{who}}. See the code"
   },
@@ -3780,13 +3920,54 @@
   "taskManager.gone": {
     "value": "This task is no longer here."
   },
-  "taskManager.quiet": {
-    "value": "Nothing in progress"
+  "taskManager.title": {
+    "value": "In progress"
   },
-  "taskManager.doneToday": {
+  "taskManager.sections.you": {
+    "value": "Waiting on you"
+  },
+  "taskManager.sections.working": {
+    "value": "Working"
+  },
+  "taskManager.sections.later": {
+    "value": "Later"
+  },
+  "taskManager.computerBusy": {
+    "value": "{{name}} is busy."
+  },
+  "taskManager.wantsOk": {
+    "value": "Wants your OK"
+  },
+  "taskManager.asked": {
+    "value": "Asked you a question"
+  },
+  "taskManager.routine": {
+    "value": "Routine"
+  },
+  "taskManager.asks": {
+    "value": "What {{name}} asks",
+    "female": "What {{name}} asks"
+  },
+  "taskManager.approveNote": {
+    "value": "{{name}} goes on as soon as you approve.",
+    "female": "{{name}} goes on as soon as you approve."
+  },
+  "taskManager.answer": {
+    "value": "Answer in the conversation"
+  },
+  "taskManager.progress": {
+    "value": "Progress"
+  },
+  "taskManager.allSteps": {
     "value": {
-      "one": "{{count}} done today",
-      "other": "{{count}} done today"
+      "one": "See the step",
+      "other": "See all {{count}} steps"
+    }
+  },
+  "taskManager.stopAll": {
+    "value": {
+      "one": "Stop the task",
+      "other": "Stop all {{count}} tasks"
     }
   },
   "taskManager.request": {
@@ -4800,11 +4981,14 @@
   "devices.page.name": {
     "value": "Name"
   },
-  "devices.page.renamed": {
-    "value": "Renamed to {{name}}"
-  },
   "devices.page.stop": {
     "value": "Stop {{name}}"
+  },
+  "devices.page.stopTitle": {
+    "value": "Stop {{name}} on {{device}}?"
+  },
+  "devices.page.stopText": {
+    "value": "What runs on it stops now. You can ask again later."
   },
   "devices.page.stopped": {
     "value": "{{device}} is back from {{name}}"
@@ -5207,6 +5391,9 @@
   },
   "devices.notice.stop": {
     "value": "Stop"
+  },
+  "devices.notice.stopTitle": {
+    "value": "Stop the use of {{device}}?"
   },
   "devices.wait.waiting": {
     "value": "Waiting for {{device}}"
@@ -5695,6 +5882,12 @@
   "onb.failed": {
     "value": "Couldn't save. Try again."
   },
+  "ai.dontRunTitle": {
+    "value": "Don't run this request?"
+  },
+  "ai.dontRunText": {
+    "value": "It's cancelled and won't run when the limit is back."
+  },
   "ai.yourPlan": {
     "value": "Your AI plan"
   },
@@ -5784,8 +5977,8 @@
   "ai.stepOf": {
     "value": "{{step}} of {{total}}"
   },
-  "crash.title": {
-    "value": "Something went wrong on this screen"
+  "crash.text": {
+    "value": "Try again to carry on."
   },
   "crash.retry": {
     "value": "Try again"

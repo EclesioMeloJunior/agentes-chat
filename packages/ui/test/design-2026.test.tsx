@@ -493,6 +493,30 @@ describe("command palette", () => {
   });
 });
 
+test("a place's time ends the row, after ↵ on the active one, so every row's time ends on one edge", () => {
+  const places: PaletteItem[] = [
+    { key: "r1", group: "Onde você esteve", label: "Preços", sub: "Thread em #vendas", trail: "14:05", onSelect() {} },
+    { key: "r2", group: "Onde você esteve", label: "Nina", sub: "Mensagem direta", trail: "Ontem", onSelect() {} },
+  ];
+  render(
+    <CommandPalette
+      open
+      onOpenChange={() => {}}
+      items={places}
+      label="Ir para"
+      placeholder="…"
+      listLabel="Lugares"
+      emptyText={() => ""}
+    />,
+  );
+  const rows = within(body().getByRole("listbox", { name: "Lugares" })).getAllByRole("option");
+  expect(rows.map((r) => [...r.children].map((c) => c.className.split(" ").at(-1)))).toEqual([
+    ["ac-palette__mark", "ac-palette__label", "ac-palette__sub", "ac-palette__enter", "ac-palette__trail"],
+    ["ac-palette__mark", "ac-palette__label", "ac-palette__sub", "ac-palette__trail"],
+  ]);
+  expect(rows[1]?.textContent).toContain("Ontem");
+});
+
 describe("composer", () => {
   function Harness({ onSend, onCommand }: { onSend: (t: string) => void; onCommand: (k: string) => void }) {
     const [v, setV] = useState("");

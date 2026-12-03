@@ -3,7 +3,7 @@ import { WORK_TICK_MS } from "@agenteschat/client/lib/agent-work";
 import { useCallback, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { useOrg } from "@/providers/org";
-import { useDirectory, useNow, useOrgId, useWhen } from "../shared/hooks";
+import { useDirectory, useNow, useOrgId, useOwnerRoles, useWhen } from "../shared/hooks";
 import { useConversations } from "../shared/queries";
 import { usePresenceOf } from "../status/hooks";
 import type { ConversationRow } from "./logic";
@@ -45,8 +45,10 @@ export function useRowFacts(): (row: ConversationRow, agent?: AgentRowState) => 
   const { org } = useOrg();
   const when = useWhen();
   const now = useNow(WORK_TICK_MS);
+  const roles = useOwnerRoles();
   const ctx = useMemo<RowContext>(() => {
     const names = new Map((channels ?? []).map((c) => [c.id, c.name]));
+    const roleNames = new Map((roles ?? []).map((r) => [r.id, r.name]));
     return {
       t,
       locale: i18n.language,
@@ -54,10 +56,11 @@ export function useRowFacts(): (row: ConversationRow, agent?: AgentRowState) => 
       dir,
       presence,
       channelName: (id) => names.get(id),
+      roleName: (id) => roleNames.get(id),
       org,
       short: when.short,
     };
-  }, [t, i18n.language, now, dir, presence, channels, org, when]);
+  }, [t, i18n.language, now, dir, presence, channels, roles, org, when]);
   const kept = useRef(new Map<string, RowFacts>());
   return useCallback(
     (row: ConversationRow, agent?: AgentRowState) => {

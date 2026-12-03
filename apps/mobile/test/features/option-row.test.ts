@@ -27,7 +27,6 @@ describe("OptionRow (#46, A11)", () => {
       "features/issues/NewIssueForm.tsx",
       "features/routines/RoutineForm.tsx",
       "features/chat/NewMissionScreen.tsx",
-      "features/vault/parts.tsx",
       "features/outages/SwitchComputerSheet.tsx",
     ]) {
       expect({ file, one: src(file).includes("size={OPTION_ROW.face}") }).toEqual({ file, one: true });

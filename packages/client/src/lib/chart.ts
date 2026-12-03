@@ -23,6 +23,10 @@ export interface ChartSpec {
   /** `number`: the big value and a line under it ("+0,8 pp vs semana anterior"). */
   value?: number;
   delta?: string;
+  /** `bar`: columns going up, instead of rows going right. */
+  vertical?: boolean;
+  /** `bar` of several series: one on top of another (parts of each label's total), instead of side by side. */
+  stacked?: boolean;
 }
 
 /** Points per chart: past this, the data belongs in a Drive table. */
@@ -75,7 +79,67 @@ export function parseChart(source: string): ChartSpec | null {
     const values = series[0]?.values ?? [];
     if (series.length !== 1 || values.some((v) => v < 0) || values.reduce((a, b) => a + b, 0) <= 0) return null;
   }
+  if (type === "bar") {
+    if (o.vertical === true || o.orientation === "vertical") spec.vertical = true;
+    // A negative part has no place in a stack: those series sit side by side instead.
+    if (
+      (o.stacked === true || o.layout === "stacked") &&
+      series.length > 1 &&
+      series.every((s) => s.values.every((v) => v >= 0))
+    )
+      spec.stacked = true;
+  }
   return spec;
+}
+
+/** One series' bar at one label, as shares of the chart's scale (0..1): it runs from `from` to `to`. */
+export interface BarSegment {
+  series: number;
+  value: number;
+  from: number;
+  to: number;
+  /** The bar's free end: the top of its stack (the last part with any length), or every bar side by side. */
+  end: boolean;
+}
+
+/**
+ * A bar chart's bars per label: one per series, side by side (each from zero) or stacked (each where the last ended),
+ * on one scale, the tallest stack or bar filling it. Negative values draw as nothing, as one series' bars always have.
+ */
+export function barSegments(spec: ChartSpec): BarSegment[][] {
+  const part = (v: number | undefined) => Math.max(0, v ?? 0);
+  const ends = spec.labels.map((_, i) =>
+    spec.stacked
+      ? spec.series.reduce((a, s) => a + part(s.values[i]), 0)
+      : Math.max(0, ...spec.series.map((s) => part(s.values[i]))),
+  );
+  const max = Math.max(0, ...ends) || 1;
+  return spec.labels.map((_, i) => {
+    let at = 0;
+    const top = spec.series.findLastIndex((s) => part(s.values[i]) > 0);
+    return spec.series.map((s, k) => {
+      const v = part(s.values[i]);
+      const from = spec.stacked ? at : 0;
+      at += v;
+      return {
+        series: k,
+        value: s.values[i] ?? 0,
+        from: from / max,
+        to: (from + v) / max,
+        end: !spec.stacked || k === top,
+      };
+    });
+  });
+}
+
+/** What a bar or line chart says of one label: its value, or each series' ("Mon · Online 3 · In store 1"). */
+export function barPointText(spec: ChartSpec, i: number, locale: string): string {
+  const one = spec.series.length === 1;
+  const parts = spec.series.map((s) => {
+    const v = formatChartValue(s.values[i] ?? 0, spec.unit, locale);
+    return one || !s.name ? v : `${s.name} ${v}`;
+  });
+  return [spec.labels[i] ?? "", ...parts].join(" · ");
 }
 
 const PREFIX = new Set(["R$", "US$", "$", "€", "£"]);

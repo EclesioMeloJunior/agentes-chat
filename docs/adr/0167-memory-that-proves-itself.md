@@ -163,8 +163,35 @@ for the text first (`vouchedText` in `context/tools.ts`, words compared without 
 - in the agent's message they answered (the one they quoted, else its message right before theirs, a thread's root
   included): the proposed text
   is kept, high trust, not a quote, since they agreed to it;
+- in a card of this run (`ask_user`) the person answered with its first choice, the yes, its question or this run's
+  message right above it in its conversation holding the text (`agreedOnCard`), kept the same way: a card's answer
+  comes back inside the run, after its trigger message; another choice or a typed answer agrees to nothing;
 - neither, after a quote reply to the agent or in a message with fewer words than the text: refused, and the agent is
   told to copy their words or show them the exact text first;
 - otherwise their whole message is kept, as before.
 
 The address check (`unaskedDestination`) still runs first, so a proposal cannot carry an address no person wrote.
+
+## Addendum (2026-12-02): the agent's notebook
+
+Memory items are many small facts found by search. Some of what an agent needs next time is one running page instead:
+what it is working on, what comes next, what the next conversation should know. Every agent, the workspace's built-in
+one included, now has a notebook, kept by the server (`packages/engine/src/notebook.ts`):
+
+- One Markdown page per agent, shared by its runs, and one page per person for what the agent notes in that person's
+  own DM with it (`soleReader`: the DM only they and this agent read). A run in that DM reads both pages and writes the
+  person's; any other run reads and writes the shared page. Nothing private to one person reaches another this way.
+- Each save is a row of `agent_notebook_versions` with the run and the message it answered (or the person who edited it
+  in the app); the newest is the page, and the newest 50 are kept. Search, Drive and the wiki never index it.
+- The run's prompt carries the pages whole (`# Your notebook`, a `found` block: a computer brain reads it on each run's
+  first turn, so a write never changes its cached prefix). `notebook_read` (`context:read`) reads them as they are now;
+  `notebook_write` (`memory:write`, so it follows the approvals level like any memory write) replaces the page or
+  appends to it. Both act on the run's own agent: they take no agent id.
+- A page holds at most 8,000 characters. Past that, the write is refused with the length and how to fix it (shorten,
+  merge, write the whole page again), which the agent does by itself.
+- A version written by a run that read outside content is marked and reaches the model inside the outside-data
+  envelope, as data. An agent rewriting a marked page keeps the mark; only a person's edit in the app clears it.
+- A confidential thread's run never writes the shared page.
+- In the app it is a "Caderno" section at the top of the agent's Memória tab, no tab of its own: the shared page for who
+  edits the agent, the viewer's own page for them alone, each edited in place (a sheet on the phone). Deleting the
+  agent, resetting the workspace or deleting the person's account removes its pages.

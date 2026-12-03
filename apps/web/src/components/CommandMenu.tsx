@@ -1,11 +1,13 @@
-import { useAuthConfig, useChannels, useOverview, useSidebarItems, useWikiTree } from "@agenteschat/client";
+import { useAuthConfig, useChannels, useOverview, useRecents, useSidebarItems, useWikiTree } from "@agenteschat/client";
 import { AGENT_SECTIONS, AGENT_TABS, PERSONAL_AGENT_TABS } from "@agenteschat/client/lib/agent-edit";
 import { ownsAgentAs } from "@agenteschat/client/lib/agent-owner";
 import { canTalk, listsAgent, managesAgent, opensDm } from "@agenteschat/client/lib/audience";
 import { joinable } from "@agenteschat/client/lib/channel-access";
 import { setDraftFor } from "@agenteschat/client/lib/drafts";
+import { listTime } from "@agenteschat/client/lib/format";
 import { can, makesAgents } from "@agenteschat/client/lib/permissions";
 import { settingsSectionNameKey } from "@agenteschat/client/lib/personal-view";
+import { recentFace, recentName, recentTarget, recentWhere } from "@agenteschat/client/lib/recents";
 import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import { offersCode } from "@agenteschat/client/lib/sidebar-items";
 import { isPersonal, modeKey } from "@agenteschat/client/lib/workspace-mode";
@@ -13,25 +15,31 @@ import { Avatar, CommandPalette, Icon, type PaletteItem } from "@agenteschat/ui"
 import { useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AgentAvatar } from "@/components/AgentAvatar";
+import { ActorAvatar, AgentAvatar } from "@/components/AgentAvatar";
 import { useInviteDialog } from "@/components/invite/InviteDialog";
 import { NewChannelDialog } from "@/components/NewChannelDialog";
+import { goToTarget } from "@/components/NotificationOpen";
 import { useNewAgent } from "@/components/new-agent/new-agent-context";
 import { useOrg } from "@/components/org-context";
 import { MyFace } from "@/components/ProfilePhoto";
 import { useDirectory } from "@/hooks/useDirectory";
+import { RECENT_ICON } from "@/lib/recents";
 import { type ThemePreference, useTheme } from "@/lib/theme";
 import { SETTINGS_SECTIONS } from "@/pages/settings-sections";
 import { isPaletteShortcut } from "./palette";
 
+/** The places ⌘K opens on, before everything else (the concept's eight). */
+const PALETTE_RECENTS = 8;
+
 /**
- * The ⌘K palette: go to any channel, agent, person, page or settings section,
+ * The ⌘K palette: where I was on any device first (⌘K ↵ takes me back), then go to any channel, agent, person, page
+ * or settings section,
  * change something (the theme, a new channel or agent), or ask an agent (opens
  * its DM with the text in the composer). Typing also finds each agent's own
  * options: its tabs, its settings and "Change AI model".
  */
 export function CommandMenu() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { org, me } = useOrg();
   const dir = useDirectory(org.id);
   const channels = useChannels(org.id);
@@ -46,6 +54,7 @@ export function CommandMenu() {
   const [open, setOpen] = useState(false);
   // The wiki only when the palette is open (no request on every page).
   const wiki = useWikiTree(org.id, open);
+  const recents = useRecents(org.id, open);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -66,6 +75,21 @@ export function CommandMenu() {
   const items = useMemo<PaletteItem[]>(() => {
     const orgId = org.id;
     const list: PaletteItem[] = [];
+    const wereGroup = t("recents.palette");
+    const now = new Date();
+    for (const p of (recents.data ?? []).slice(0, PALETTE_RECENTS)) {
+      const face = recentFace(p);
+      const name = face ? dir.authorName(face) : "";
+      list.push({
+        key: `r:${p.channelId}:${p.threadId ?? ""}`,
+        group: wereGroup,
+        label: recentName(p),
+        sub: recentWhere(t, p),
+        trail: listTime(t, i18n.language, p.at, now),
+        mark: face ? <ActorAvatar actor={face} name={name} size="sm" /> : <Icon name={RECENT_ICON[p.kind]} size={16} />,
+        onSelect: () => goToTarget(navigate, orgId, recentTarget(p)),
+      });
+    }
     for (const c of channels.data ?? []) {
       if (!c.isMember && !joinable(c)) continue;
       list.push({
@@ -203,7 +227,7 @@ export function CommandMenu() {
       if (!edits) continue;
       for (const sec of AGENT_SECTIONS) {
         // "Quem pensa" is the model item above; archiving is for who manages the agent; the right hand's page has no
-        // "Quem pode editar" (its workings are the product's, ADR 0137).
+        // "Quem pode editar": who manages agents edits it (ADR 0137).
         if (sec === "brain" || (sec === "danger" && !manages) || (sec === "editors" && isRightHand(a))) continue;
         list.push({
           key: `as:${a.id}:${sec}`,
@@ -308,6 +332,8 @@ export function CommandMenu() {
     return list;
   }, [
     channels.data,
+    recents.data,
+    dir.authorName,
     wiki.data,
     dir.agents,
     dir.members,
@@ -318,6 +344,7 @@ export function CommandMenu() {
     navigate,
     t,
     goTo,
+    i18n.language,
     invite,
     newAgent,
     theme,

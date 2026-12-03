@@ -685,7 +685,9 @@ describe("runs outside a mission: only obvious harm is refused", () => {
     const started = performance.now();
     expect(codeOf(blank)).toBeNull();
     expect(codeOf(`${blank}; ${cron("* * * * * sudo id")}`)).toBe("privilege");
-    expect(performance.now() - started).toBeLessThan(1000);
+    // Well under a second on a laptop and just over one on a busy CI runner; the slow read this guards against took
+    // seconds.
+    expect(performance.now() - started).toBeLessThan(3000);
   });
 
   test("a heredoc before its command is fed to that command, as the shell reads it", () => {

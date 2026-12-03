@@ -7,6 +7,7 @@ import {
   cancelAccountLogin,
   getMachineAccounts,
   getMembership,
+  keepSignedInAccount,
   listAccountOrder,
   listAiAccounts,
   moveAccountInOrder,
@@ -434,9 +435,9 @@ export function machineAccountRoutes(deps: AppDeps) {
       tags,
       security,
       summary:
-        "Remove an account: the computer signs it out and deletes its folder; agents that used it go back to the computer's own sign-in",
+        "Remove an account: the computer signs it out and deletes its folder; agents that used it move to another account",
       description:
-        "Its owner, the person who connected the computer, or an admin where the computer or the account has no person. With the computer off, it is removed there when it comes back.",
+        "Its owner, the person who connected the computer, or an admin where the computer or the account has no person. Its agents move to another account of the same kind its owner has on that computer, signed in and made for all agents, where one serves them; else back to the computer's own sign-in or the API. With the computer off, it is removed there when it comes back.",
       request: { params: AccountParams },
       responses: { 204: noContent[204], ...errors },
     }),
@@ -444,6 +445,32 @@ export function machineAccountRoutes(deps: AppDeps) {
       const { orgId, machineId, accountId } = c.req.valid("param");
       await removeMachineAccount(withHub(), c.get("user").id, orgId, machineId, accountId);
       return c.body(null, 204);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "post",
+      path: "/organizations/{orgId}/machines/{machineId}/accounts/{accountId}/use-signed-in",
+      tags,
+      security,
+      summary: "Keep the other account a sign-in again came back as, for this account's agents (its owner)",
+      description:
+        "After a sign-in again answered `signedInAs`: the account becomes that one, or, where its owner already has it there for all agents, its agents move to it and this one is removed. `email` is the one shown; the computer must still have it signed in (`account.signed_in_as_gone`). Audited as `account.replaced`.",
+      request: { params: AccountParams, body: body(z.object({ email: z.string().max(254) })) },
+      responses: { 200: json(MachineAccount), ...errors, ...offline },
+    }),
+    async (c) => {
+      const { orgId, machineId, accountId } = c.req.valid("param");
+      const account = await keepSignedInAccount(
+        withHub(),
+        c.get("user").id,
+        orgId,
+        machineId,
+        accountId,
+        c.req.valid("json").email,
+      );
+      return c.json(account, 200);
     },
   );
 

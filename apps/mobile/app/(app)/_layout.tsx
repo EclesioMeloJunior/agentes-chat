@@ -1,4 +1,4 @@
-import { RECENT_PREFETCH, usePrefetchRecent, useSendWaiting } from "@agenteschat/client";
+import { RECENT_PREFETCH, useBoot, usePrefetchRecent, useSendWaiting } from "@agenteschat/client";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { Sheet } from "@lodev09/react-native-true-sheet/navigation/expo-router";
 import type { ErrorBoundaryProps } from "expo-router";
@@ -7,6 +7,8 @@ import { useTranslation } from "react-i18next";
 import { View } from "react-native";
 import { usePlanTurnedOn } from "@/features/billing/PaidMoment";
 import { NoticeIsland } from "@/features/island/NoticeIsland";
+import { AfterLaunch } from "@/features/launch/after-launch";
+import { Lightbox } from "@/features/lightbox/Lightbox";
 import { noteWorkspaceOnScreen } from "@/features/links/on-screen";
 import { LiveActivityWork } from "@/features/live-activity/LiveActivityWork";
 import { ShareInbox } from "@/features/share/ShareInbox";
@@ -17,9 +19,12 @@ import { ScreenError } from "@/features/shared/ScreenError";
 import { useUserEvents } from "@/features/shared/userEvents";
 import { useVaultEvents } from "@/features/vault/live";
 import { useVoiceOutbox } from "@/features/voice/useVoiceOutbox";
+import { afterLaunch } from "@/lib/after-launch";
 import { useSounds } from "@/lib/sounds";
 import { useOrg, useOrgGate } from "@/providers/org";
-import { useRouteSheetOptions, useTheme, useToast } from "@/ui";
+import { useRouteSheetOptions } from "@/ui/Sheet";
+import { useToast } from "@/ui/Toast";
+import { useTheme } from "@/ui/theme";
 
 /** A link straight to a sheet still has the app's screens under it (closing it leaves them in sight). */
 export const unstable_settings = { anchor: "(main)" };
@@ -45,6 +50,13 @@ export default function AppLayout() {
     <>
       <AppSheets />
       <AppWork />
+      {/* A message's pictures and videos, grown out of their tiles over every screen (a sheet that shows messages has
+          its own, as it presents over this). Mounted at once (it draws nothing while closed): mounted later, it would
+          register after a sheet's own and open pictures behind that sheet. */}
+      <Lightbox />
+      <AfterLaunch>
+        <AfterLaunchWork />
+      </AfterLaunch>
       {/* The agents at work in the iPhone's Dynamic Island and on its Lock Screen (ADR 0210). */}
       <LiveActivityWork />
       {/* What reaches me while the app is open, out of the camera's island (ADR 0071 §9). */}
@@ -71,20 +83,50 @@ function AppWork() {
   useSounds();
   useRememberAgentLooks();
   const { orgId } = useOrg();
+  // The first screen's lists in one read (ADR 0268), started in this first render so the lists mounting in the same
+  // pass wait for it instead of each asking for its own.
+  useBoot(orgId);
   // A web link to this workspace opens its screen straight away (`app/+native-intent.tsx`).
   useEffect(() => {
     noteWorkspaceOnScreen(orgId);
     return () => noteWorkspaceOnScreen(null);
   }, [orgId]);
-  // The unread and latest conversations load while the app is idle, each with what its rows wait for before it shows
-  // (`prefetchConversation`: the threads' links, the agents' questions): opening one is instant.
-  usePrefetchRecent(orgId, RECENT_PREFETCH, { whole: true });
   // The moment a plan turned on since this phone last looked (ADR 0079): the web's, after paying.
   usePlanTurnedOn();
   // What I sent while the connection was down goes out once it's back, whatever screen is open.
   const { t, i18n } = useTranslation();
   const toast = useToast();
   useSendWaiting(orgId, useConnection(), (error) => toast({ title: errorText(t, error, i18n.language), icon: "x" }));
+  return null;
+}
+
+/**
+ * The conversation's screen, a large part of the app (the chat, its cards, its composer): the launch doesn't load it,
+ * and the first conversation opened paid for loading it, seconds on a slow phone before the push could start. Loaded
+ * at an idle moment once the app is in view, the first opening is as quick as the next. Imports load where they are
+ * first used (metro.config.js), so the screen's main parts are named here too: requiring the screen alone runs only
+ * its own module.
+ */
+const warmChatScreen = () => {
+  require("@/features/chat/ChatScreen");
+  require("@/features/chat/screen/ChatList");
+  require("@/features/chat/screen/ChatHeader");
+  require("@/features/chat/screen/ChatDock");
+  require("@/features/chat/screen/ChatMessage");
+  require("@/features/chat/MessageRow");
+  require("@/ui/Composer");
+};
+
+/**
+ * What the signed-in app does once it is in view (`AfterLaunch`), never in the first screen's way: like `AppWork`, a
+ * leaf that draws nothing.
+ */
+function AfterLaunchWork() {
+  const { orgId } = useOrg();
+  // The unread and latest conversations load while the app is idle, each with what its rows wait for before it shows
+  // (`prefetchConversation`: the threads' links, the agents' questions): opening one is instant.
+  usePrefetchRecent(orgId, RECENT_PREFETCH, { whole: true });
+  useEffect(() => afterLaunch(warmChatScreen), []);
   return null;
 }
 

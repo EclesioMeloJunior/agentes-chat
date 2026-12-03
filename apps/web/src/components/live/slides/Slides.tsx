@@ -438,8 +438,7 @@ export function Slides(props: LiveEditorProps) {
     if (copy) go(copy, { user: true });
   };
   const deleteSlide = (id: string) => {
-    if (refuse(removeSlides(room.doc, [id]))) return;
-    toast.show(t("live.slides.rail.deleted"), "info");
+    refuse(removeSlides(room.doc, [id]));
   };
 
   // ── Elements ───────────────────────────────────────────────────────────────────────────────────────────────────

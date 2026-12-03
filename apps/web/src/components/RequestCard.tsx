@@ -4,7 +4,6 @@ import {
   cx,
   EventPill,
   EventPillMore,
-  ExpiryFuse,
   Icon,
   type IconName,
   InfoHint,
@@ -197,6 +196,9 @@ export function RequestCard({
   asker,
   source,
   lead,
+  heading,
+  warning,
+  more,
   headless = false,
   preview,
   object,
@@ -233,6 +235,15 @@ export function RequestCard({
   source?: ReactNode;
   /** The agent's own words: what it asks. None on a card whose object says it all (one of a summary's). */
   lead?: ReactNode;
+  /**
+   * What it will do, first under the header (an approval, ADR 0273): the service's mark on its tile, the action with
+   * its object, and where it acts. With it, `lead` reads as the why under it (three lines at most).
+   */
+  heading?: { logo: ReactNode; title: ReactNode; where?: ReactNode };
+  /** The one warning worth saying before deciding (production, leaving the company), on a line of its own. */
+  warning?: { text: ReactNode; icon: IconName; tone: "warn" | "quiet" };
+  /** "Ver …" right under the preview, with no object line: it opens `details` in the preview's place. */
+  more?: string;
   /** One of several cards under a line that already says what they are: no header of its own. */
   headless?: boolean;
   /**
@@ -251,7 +262,7 @@ export function RequestCard({
   body?: ReactNode;
   /** The footer's decision, primary first. Without it (and without `end`) the card has no footer. */
   actions?: ReactNode;
-  /** The footer's right end: the fuse and its time left. */
+  /** The footer's right end, after the decision (a question's Skip). Nothing counts down there (ADR 0273). */
   end?: ReactNode;
   /** A quiet link on its own line under the footer's decision ("Mudar quando perguntar"). */
   under?: ReactNode;
@@ -344,8 +355,29 @@ export function RequestCard({
           {waitsOnOther && <span className="rq__state rq__state--other">{waitingFor}</span>}
         </div>
       )}
-      {lead != null && lead !== "" && <p className="rq__lead">{inlineWords(lead, "rq")}</p>}
+      {heading && (
+        // The mark on the title's first line, however many lines the title and its place take (the kit's icon line).
+        <div className="rq__heading ac-iconline">
+          <span className="rq__heading-tile">{heading.logo}</span>
+          <span className="rq__heading-words">
+            <b>{heading.title}</b>
+            {heading.where && <span>{heading.where}</span>}
+          </span>
+        </div>
+      )}
+      {lead != null && lead !== "" && <p className={heading ? "rq__why" : "rq__lead"}>{inlineWords(lead, "rq")}</p>}
+      {warning && (
+        <p className="rq__warning ac-iconline" data-tone={warning.tone}>
+          <Icon name={warning.icon} size={14} />
+          <span>{warning.text}</span>
+        </p>
+      )}
       {preview && !(open && details) && <div className="rq__preview">{preview}</div>}
+      {more && !object && (details || onOpenChange) && (
+        <RequestMore open={open} onClick={toggle}>
+          {more}
+        </RequestMore>
+      )}
       {object && (
         <div className="rq__well">
           <span className="rq__logo">{object.logo}</span>
@@ -690,16 +722,6 @@ export function WaitMark({ still = false }: { still?: boolean }) {
     <span className={still ? "rq-wait rq-wait--still" : "rq-wait"} aria-hidden="true">
       <span />
     </span>
-  );
-}
-
-/** The footer's right end: the fuse burning down to the expiry, and its words. */
-export function RequestFuse({ left, agent, text }: { left: number; agent: Agent | undefined; text: ReactNode }) {
-  return (
-    <>
-      <ExpiryFuse left={left} color={colorOf(agent)} />
-      {text}
-    </>
   );
 }
 

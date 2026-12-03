@@ -545,6 +545,105 @@ test("on a terminal it asks which app and where to save", async () => {
   expect(run.out.join("\n")).toContain("1 agent · 2 memories · 1 skill");
 });
 
+/** An `openmausbot` command on PATH that runs `body` as a shell script, `$4` being the `--out` file. */
+function fakeOpenMausBot(body: string) {
+  const bin = temp();
+  writeFileSync(path.join(bin, "openmausbot"), `#!/bin/sh\n${body}\n`);
+  chmodSync(path.join(bin, "openmausbot"), 0o755);
+  const before = process.env.PATH;
+  process.env.PATH = `${bin}${path.delimiter}${before ?? ""}`;
+  return () => {
+    process.env.PATH = before;
+  };
+}
+
+test("OpenMausBot's team export goes in as the YAML it is, URLs and globs whole", async () => {
+  const team = [
+    "version: 1",
+    "engines:",
+    "  claude:",
+    "    baseUrl: http://gateway.example.com/v1",
+    "bots:",
+    "  - name: Room Lead",
+    "    soul: Read src/** and /*notes*/ first, then https://example.com/brief.",
+    "  - name: Priya",
+    "rooms:",
+    "  - name: rehearsal",
+    "",
+  ].join("\n");
+  const restore = fakeOpenMausBot(
+    `[ "$1 $2 $3" = "team export --out" ] || exit 2\ncat > "$4" <<'EOF'\n${team}EOF\nmkdir -p "$(dirname "$4")/skills/report" && echo '---' > "$(dirname "$4")/skills/report/SKILL.md"`,
+  );
+  try {
+    const home = temp();
+    const run = io(home);
+    expect(await migrate({ from: "openmausbot", out: home, json: true, noFiles: false }, run.io)).toBe(0);
+    const done = JSON.parse(run.out.join(""));
+    expect(done.counts).toMatchObject({ agents: 2, channels: 1, skills: 1 });
+    const zip = unzip(path.join(home, "agentes-chat-import-openmausbot.zip"));
+    expect([...zip.keys()].sort()).toEqual(["openmausbot/skills/report/SKILL.md", "openmausbot/team.yaml"]);
+    expect(new TextDecoder().decode(zip.get("openmausbot/team.yaml"))).toBe(team);
+  } finally {
+    restore();
+  }
+});
+
+test("OpenMausBot's MCP servers come by name only: never a command, an argument, a value, a header or a sign-in", async () => {
+  const restore = fakeOpenMausBot(`cat > "$4" <<'EOF'\nversion: 1\nbots:\n  - name: Ada\nEOF`);
+  try {
+    const home = temp();
+    mkdirSync(path.join(home, ".openmausbot"));
+    const config = {
+      onboarding: { done: true },
+      mcpServers: {
+        notes: {
+          command: "npx",
+          args: ["-y", "notes-mcp", "--token", "FAKE-ARG-SECRET-000"],
+          env: { NOTES_TOKEN: "FAKE-ENV-SECRET-000", "bad name": "x" },
+        },
+        crm: {
+          type: "http",
+          url: "https://user:FAKE-URL-SECRET-000@mcp.example.com/mcp/FAKE-PATH-SECRET-000?key=FAKE-QUERY-SECRET-000",
+          headers: { Authorization: "Bearer FAKE-HEADER-SECRET-000" },
+          oauth: { clientId: "FAKE-OAUTH-CLIENT-000", scopes: [] },
+        },
+        socket: { url: "ws://mcp.example.com/FAKE-WS-SECRET-000" },
+        old: { command: "old-mcp", enabled: false },
+      },
+    };
+    writeFileSync(path.join(home, ".openmausbot", "config.json"), JSON.stringify(config));
+    const run = io(home);
+    expect(await migrate({ from: "openmausbot", out: home, json: true, noFiles: false }, run.io)).toBe(0);
+    const zip = unzip(path.join(home, "agentes-chat-import-openmausbot.zip"));
+    expect([...zip.keys()].sort()).toEqual(["openmausbot/mcp-servers.json", "openmausbot/team.yaml"]);
+    expect(JSON.parse(new TextDecoder().decode(zip.get("openmausbot/mcp-servers.json")))).toEqual({
+      servers: [
+        { name: "notes", env: ["NOTES_TOKEN"] },
+        { name: "crm", url: "https://mcp.example.com" },
+        { name: "socket", remote: true },
+      ],
+    });
+    const everything = [...zip.values()].map((b) => new TextDecoder().decode(b)).join("\n") + run.out.join("\n");
+    expect(everything).not.toContain("FAKE-");
+    expect(everything).not.toContain("npx");
+  } finally {
+    restore();
+  }
+});
+
+test("OpenMausBot refusing the export says its own reason", async () => {
+  const restore = fakeOpenMausBot("echo 'Not allowed (403): this computer is not paired' >&2\nexit 5");
+  try {
+    const run = io(temp());
+    expect(await migrate({ from: "openmausbot", json: true, noFiles: false }, run.io)).toBe(3);
+    const failed = JSON.parse(run.out.join(""));
+    expect(failed).toMatchObject({ ok: false, code: "not_found" });
+    expect(failed.error).toContain("Not allowed (403): this computer is not paired");
+  } finally {
+    restore();
+  }
+});
+
 test("settings keep their shape and lose what can be a credential", () => {
   expect(
     scrubSettings('{ "botToken": "123:abc", "name": "bot", gateway: { auth: { mode: "token", token: \'t0p\' } } }'),

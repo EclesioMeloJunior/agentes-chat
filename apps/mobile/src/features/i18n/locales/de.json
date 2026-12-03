@@ -4,12 +4,17 @@
     "send": "Senden"
   },
   "categories": {
-    "where": "Wo #{{channel}} erscheint",
-    "whereHelp": "Ändert sich für alle. Wer im Kanal mitmacht, bleibt gleich.",
-    "order": "Platz in der Liste",
     "up": "Nach oben",
     "down": "Nach unten",
     "channelPosition": "{{at}} von {{count}}."
+  },
+  "sections": {
+    "title": "Abschnitt",
+    "where": "Wo #{{channel}} für dich steht",
+    "whereHelp": "Nur deine Liste ändert sich. Jede Person ordnet ihre eigenen Abschnitte.",
+    "none": "Kein Abschnitt",
+    "order": "Platz im Abschnitt",
+    "tooLong": "Höchstens 40 Zeichen."
   },
   "blocks": {
     "send": "Senden",
@@ -95,7 +100,6 @@
   },
   "tabs": {
     "chats": "Chats",
-    "threads": "Threads",
     "agents": "Agenten",
     "activity": "Posteingang",
     "search": "Suche",
@@ -118,10 +122,10 @@
     "directChat": "Direkter Chat"
   },
   "approval": {
+    "cancelAheadTitle": "Diese geplante Aktion abbrechen?",
+    "cancelAheadText": "Sie läuft nicht zur geplanten Zeit. Um sie später auszuführen, genehmige sie erneut, wenn der Agent fragt.",
     "asksIn": "bittet um deine Freigabe · #{{channel}}",
     "asksYou": "bittet um deine Freigabe",
-    "expiresIn_one": "läuft in {{count}} Min. ab",
-    "expiresIn_other": "läuft in {{count}} Min. ab",
     "refuse": "Ablehnen",
     "approve": "Freigeben",
     "hold": "Zum Freigeben gedrückt halten",
@@ -140,6 +144,13 @@
       "why": "Warum",
       "service": "Dienst",
       "nextTime": "Nächstes Mal"
+    },
+    "fromMailbox": "von {{from}}",
+    "details": {
+      "does": "Was {{name}} tun wird",
+      "exact": "Nur dieses Mal und mit diesen Werten. Der genaue Aufruf: `{{call}}`",
+      "from": "Woher es kommt",
+      "asked": "Angefragt"
     },
     "whyPlaceholderF": "Warum? Optional, aber {{name}} lernt daraus",
     "whyPlaceholderM": "Warum? Optional, aber {{name}} lernt daraus",
@@ -188,11 +199,11 @@
       "text": "Er ist vielleicht offline oder außerhalb deines Netzwerks. Deine Chats erscheinen von selbst, sobald er wieder da ist.",
       "kept": "Du siehst, was schon in der App war."
     },
-    "pinned": "Angepinnt",
+    "favorites": "Favoriten",
     "recent": "Zuletzt",
     "view": {
       "title": "Unterhaltungen anzeigen",
-      "sectors": "Bereiche",
+      "sections": "Abschnitte",
       "dms": "Direktnachrichten",
       "channels": "Kanäle"
     },
@@ -328,12 +339,16 @@
     "recording": "Aufnahme",
     "discard": "Löschen",
     "send": "Senden",
-    "seeAll": "Alles anzeigen"
+    "seeAll": "Alles anzeigen",
+    "nowPlaying": "Sprachnachricht",
+    "nowPlayingFile": "Audio"
   },
   "chat": {
+    "followUpCancelTitle": "Die Rückmeldung von {{name}} {{when}} abbrechen?",
     "someone": "Jemand",
     "handedTo": "Übergeben an {{name}}",
     "handedTo_female": "Übergeben an {{name}}",
+    "inBackground": "Im Hintergrund",
     "pairAsked": "{{from}} hat gefragt",
     "messageTo": "Nachricht an {{name}}",
     "messageIn": "Nachricht in {{channel}}",
@@ -769,8 +784,7 @@
     "section": {
       "missions": "Missionen",
       "threads": "Threads"
-    },
-    "splitEmpty": "Deine Threads öffnen sich hier."
+    }
   },
   "agents": {
     "title": "Agenten",
@@ -930,6 +944,7 @@
       "admin_ask_create_agents": "{{names}} möchte Agenten erstellen dürfen",
       "admin_ask_webhook": "{{names}} bittet dich, den {{service}}-Webhook für Routinen einzurichten",
       "admin_ask_voice": "{{names}} bittet dich, Sprachnachrichten einzuschalten",
+      "admin_ask_connector": "{{names}} bittet dich, {{service}} zu verbinden",
       "routine_paused_one": "Routine pausiert",
       "routine_paused_other": "Routinen pausiert",
       "routine_stalled_one": "Routine wartet auf den Computer",
@@ -1142,7 +1157,6 @@
     "issues": "Aufgaben",
     "issuesWithMe_one": "{{count}} bei dir",
     "issuesWithMe_other": "{{count}} bei dir",
-    "drive": "Drive",
     "connectors": "Konnektoren und MCP",
     "preferences": "Einstellungen",
     "editProfile": "Profil bearbeiten",
@@ -1188,14 +1202,21 @@
     "teamServerFoot": "Du verlässt keinen Workspace: Der Server deines Teams kommt in deine Liste, mit deinem Konto dort.",
     "workspacesHoldHint": "Gedrückt halten, um den Workspace zu wechseln",
     "workspacesSheetFoot": "Du bleibst in allen angemeldet. Die Benachrichtigungen von jedem kommen hier an.",
-    "addWorkspaceTeamShort": "Dem Server deines Teams beitreten",
+    "addWorkspaceTeamShort": "Bei einem Server anmelden",
     "addWorkspaceTeamSubShort": "Adresse oder QR-Code des Computers",
     "addWorkspaceFoot": "Du verlässt keinen Workspace.",
-    "addAccount": "Bei einem weiteren Konto anmelden",
-    "addAccountSub": "Auf {{host}}, ohne dieses zu verlassen",
+    "addAccount": "Weiteres Konto hinzufügen",
+    "addAccountSub": "Die Anmeldung einer anderen Person auf {{host}}, neben deiner",
     "accountNoWorkspace": "Noch kein Workspace",
-    "teamServerLeadShort": "Was dein Team im Browser öffnet.",
-    "teamServerQuestion": "Wie lautet die Adresse deines Teams?",
+    "teamServerLeadShort": "Dieselbe, die du im Browser öffnest.",
+    "teamServerQuestion": "Wie lautet die Adresse des Servers?",
+    "computerSignIn": {
+      "title": "Auf einem Computer anmelden",
+      "stepOpen": "Öffne auf dem Computer {{server}}.",
+      "stepCode": "Wähle auf der Anmeldeseite {{ask}} und gib diesen Code ein.",
+      "stepLink": "Schick dir diesen Link und öffne ihn auf dem Computer.",
+      "share": "Link teilen"
+    },
     "account": {
       "title": "Konto",
       "save": "Fertig",
@@ -1204,8 +1225,6 @@
       "fromCamera": "Foto aufnehmen",
       "removePhoto": "Foto entfernen",
       "noCamera": "Kein Zugriff auf die Kamera",
-      "photoSaved": "Foto gespeichert",
-      "photoRemoved": "Foto entfernt",
       "photoFailed": "Das Foto ließ sich nicht hochladen",
       "photoTooBig": "Das Foto ist zu groß. Versuch ein anderes.",
       "name": "Name",
@@ -1367,7 +1386,9 @@
       "priority": "Priorität",
       "assignee": "Wer sie erledigt",
       "cancel": "Aufgabe abbrechen",
-      "canceled": "#{{number}} abgebrochen"
+      "canceled": "#{{number}} abgebrochen",
+      "cancelTitle": "Aufgabe #{{number}} abbrechen?",
+      "cancelText": "Sie verschwindet aus den offenen Aufgaben. Du kannst sie später wieder öffnen."
     },
     "nobody": "Niemand",
     "you": "Du",
@@ -1506,7 +1527,40 @@
       "lastDay": "Letzter Tag"
     }
   },
+  "calendar": {
+    "proposalBy": "Vorschlag von {{name}}",
+    "confirm": "Bestätigen",
+    "due": "fällig",
+    "allDay": "ganztägig",
+    "until": "bis {{time}}",
+    "nothingThatDay": "Nichts geplant.",
+    "after": "Danach",
+    "showWeek": "Nur die Woche zeigen",
+    "showMonth": "Den Monat zeigen",
+    "day": "Tag",
+    "time": "Uhrzeit",
+    "repeats": "Wiederholt sich",
+    "going": "Bist du dabei?",
+    "participantsCount": "Teilnehmende · {{count}}",
+    "timeRange": "{{from}} bis {{to}}",
+    "dayRange": "{{from}} bis {{to}}",
+    "noAnswer": "noch keine Antwort",
+    "agentPrepares": "Bereitet vorher eine Zusammenfassung vor",
+    "task": "Aufgabe",
+    "conversation": "Unterhaltung",
+    "deleteEvent": "Termin löschen",
+    "deleteAsk": "Diesen Termin löschen?",
+    "starts": "Beginnt",
+    "ends": "Endet",
+    "noRepeat": "Wiederholt sich nicht",
+    "addPeople": "Person oder Agent hinzufügen"
+  },
   "coding": {
+    "removeTitle": "{{name}} aus der Sitzung entfernen?",
+    "removeText": "Die Person sieht die Sitzung und ihre Unterhaltung nicht mehr. Um sie zurückzuholen, schreib @ und ihren Namen in die Unterhaltung.",
+    "removeConfirm": "Entfernen",
+    "leaveTitle": "Sitzung verlassen?",
+    "leaveText": "Sie verschwindet aus deiner Liste. Um zurückzukommen, muss dich jemand aus der Sitzung einladen.",
     "pill": "{{who}}. Code ansehen",
     "seeChanges": "Änderungen ansehen",
     "project": "Projekt",
@@ -1531,9 +1585,24 @@
   "taskManager": {
     "loadFailed": "Die Aufgaben konnten nicht geladen werden.",
     "gone": "Diese Aufgabe ist nicht mehr da.",
-    "quiet": "Nichts in Arbeit",
-    "doneToday_one": "{{count}} heute erledigt",
-    "doneToday_other": "{{count}} heute erledigt",
+    "title": "Laufend",
+    "sections": {
+      "you": "Wartet auf dich",
+      "working": "Arbeitet",
+      "later": "Später"
+    },
+    "computerBusy": "{{name}} ist belegt.",
+    "wantsOk": "Möchte dein OK",
+    "asked": "Hat dir eine Frage gestellt",
+    "routine": "Routine",
+    "asks": "Was {{name}} möchte",
+    "approveNote": "{{name}} macht weiter, sobald du genehmigst.",
+    "answer": "In der Unterhaltung antworten",
+    "progress": "Fortschritt",
+    "allSteps_one": "Den Schritt ansehen",
+    "allSteps_other": "Alle {{count}} Schritte ansehen",
+    "stopAll_one": "Die Aufgabe stoppen",
+    "stopAll_other": "Alle {{count}} Aufgaben stoppen",
     "request": "Anfrage",
     "stopTitle": "„{{title}}“ stoppen?",
     "stopBody": "{{name}} stoppt sofort und schreibt in die Unterhaltung, was bisher erledigt ist."
@@ -1957,8 +2026,9 @@
       "shareNote": "Wer ein Handy freigibt, gibt nie {{host}} frei.",
       "showHow": "Zeig mir, wie",
       "name": "Gerätename",
-      "renamed": "Heißt jetzt {{name}}",
       "stop": "{{name}} stoppen",
+      "stopTitle": "{{name}} auf {{device}} stoppen?",
+      "stopText": "Was darauf läuft, stoppt jetzt. Du kannst es später erneut anfragen.",
       "stopped": "{{device}} ist von {{name}} zurück",
       "forget": "Dieses Handy vergessen",
       "forgetTitle": "{{name}} vergessen?",
@@ -2112,7 +2182,8 @@
       "allowOnce": "Einmal erlauben",
       "always": "{{name}} immer erlauben",
       "no": "Nein",
-      "stop": "Stoppen"
+      "stop": "Stoppen",
+      "stopTitle": "Die Nutzung von {{device}} stoppen?"
     },
     "wait": {
       "waiting": "Warte auf {{device}}",
@@ -2316,6 +2387,8 @@
     "failed": "Speichern hat nicht geklappt. Versuch es noch einmal."
   },
   "ai": {
+    "dontRunTitle": "Diese Anfrage nicht ausführen?",
+    "dontRunText": "Sie wird abgebrochen und läuft nicht, wenn das Limit zurück ist.",
     "yourPlan": "Dein KI-Abo",
     "plansSub": "Claude, ChatGPT, Gemini, GLM und andere",
     "plansFoot": "Agenten denken mit deinem Abo, ohne API-Schlüssel. Es meldet sich auf dem Computer des Agenten an.",
@@ -2348,7 +2421,7 @@
     "stepOf": "{{step}} von {{total}}"
   },
   "crash": {
-    "title": "Auf diesem Bildschirm ist etwas schiefgelaufen",
+    "text": "Versuche es erneut, um weiterzumachen.",
     "retry": "Erneut versuchen"
   },
   "notFound": {

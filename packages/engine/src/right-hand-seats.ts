@@ -1,9 +1,11 @@
 import type { AgentScope } from "@agenteschat/adapters";
-import { and, type Database, desc, type Executor, eq, isNotNull, isNull, schema, sql } from "@agenteschat/db";
+import { and, asc, type Database, desc, type Executor, eq, isNotNull, isNull, schema, sql } from "@agenteschat/db";
 import { getAgentCached, workspaceHomeId } from "./agents";
 import { UUID } from "./authority";
 import { BROWSER_SCOPE, DESKTOP_SCOPE } from "./browser/types";
+import { ForbiddenError, NotFoundError } from "./errors";
 import type { MachineCaller } from "./machine-hub";
+import { can, getMembership } from "./organizations";
 import { personBehindCall } from "./requester";
 import { isRightHand, isRightHandId, RIGHT_HAND, soleReader } from "./right-hand";
 import { SANDBOX_SCOPE } from "./sandbox-scope";
@@ -20,6 +22,9 @@ const { agents, organizationMembers, rightHandSeats, users } = schema;
  * with an id, a user and a home of its own, which a run nobody asked for in a person's own conversation uses too
  * (`runSeat`). The agent's own id never goes to a computer for anything but its locked
  * chat turn (the hub refuses it), so a request built without a seat fails instead of landing every member in one home.
+ *
+ * A person's own seat may instead sit on a computer that person connected (ADR 0175, amendment of 2026-12-02), as any
+ * agent of theirs does: `seatPlaceOf` says where each seat is. The shared seat never leaves the workspace's computer.
  */
 
 /**
@@ -53,7 +58,7 @@ export const NO_HOME_MESSAGE =
 
 /** Another computer of the workspace (one a person brought, a phone's host): the right hand has no seat there. */
 export const notHomeMessage = (computer: string) =>
-  `You have no place of your own on ${computer}: your computer is the workspace's own. Do it there, or hand this to an agent that uses ${computer} (ask_agent, tell_agent, or create_issue assigned to it).`;
+  `You have no place of your own on ${computer}: you work on the computer picked on your page. Do it there, or hand this to an agent that uses ${computer} (ask_agent, tell_agent, or create_issue assigned to it).`;
 
 /**
  * A new seat's id. The computer names an OS user from an id's first 8 letters and digits and never frees one, so the
@@ -90,6 +95,8 @@ export async function seatOf(
   orgId: string,
   userId: string,
   make = true,
+  /** Where a person's seat made now is (`seatPlaceOf`'s pick): a computer they connected, or null for the workspace's. */
+  machineId: string | null = null,
 ): Promise<{ id: string; made: boolean } | null> {
   const live = () =>
     db
@@ -112,8 +119,8 @@ export async function seatOf(
     userId === SHARED_SEAT
       ? sql`insert into ${rightHandSeats} (id, org_id, user_id) values (${id}::uuid, ${orgId}::uuid, ${SHARED_SEAT})
           on conflict do nothing`
-      : sql`insert into ${rightHandSeats} (id, org_id, user_id)
-          select ${id}::uuid, om.org_id, om.user_id from ${organizationMembers} om
+      : sql`insert into ${rightHandSeats} (id, org_id, user_id, machine_id)
+          select ${id}::uuid, om.org_id, om.user_id, ${machineId}::uuid from ${organizationMembers} om
           where om.org_id = ${orgId}::uuid and om.user_id = ${userId}
           on conflict do nothing`,
   );
@@ -139,7 +146,13 @@ export async function removeSeat(db: Executor, orgId: string, userId: string) {
  */
 export async function liveSeats(db: Executor, orgId: string) {
   return db
-    .select({ id: rightHandSeats.id, userId: rightHandSeats.userId, person: users.name, locale: users.locale })
+    .select({
+      id: rightHandSeats.id,
+      userId: rightHandSeats.userId,
+      machineId: rightHandSeats.machineId,
+      person: users.name,
+      locale: users.locale,
+    })
     .from(rightHandSeats)
     .leftJoin(organizationMembers, seatMember)
     .leftJoin(users, eq(users.id, organizationMembers.userId))
@@ -185,22 +198,18 @@ const seatScope = (
 ): AgentScope => ({ id: seatId, handle: agent.handle, name: seatName(agent.name, seat) });
 
 /**
- * Every live seat as a request names it, on the workspace's own computer: what stops the right hand's work on a
- * computer (its hold, its workspace's) stops each of them, since nothing there goes by the agent's own id.
+ * Every live seat as a request names it, each on the computer it sits on (`seatPlaces`): what stops the right hand's
+ * work on a computer (its hold, its workspace's) stops each of them, since nothing there goes by the agent's own id.
  */
-export async function seatScopes(
-  db: Executor,
-  orgId: string,
-): Promise<{ machineId: string; agents: AgentScope[] } | null> {
-  const machineId = await workspaceHomeId(db, orgId);
-  const [rightHand] = machineId
-    ? await db
-        .select({ handle: agents.handle, name: agents.name })
-        .from(agents)
-        .where(and(eq(agents.orgId, orgId), eq(agents.builtin, RIGHT_HAND)))
-    : [];
-  if (!machineId || !rightHand) return null;
-  return { machineId, agents: (await liveSeats(db, orgId)).map((s) => seatScope(s.id, rightHand, s)) };
+export async function seatScopes(db: Executor, orgId: string): Promise<{ machineId: string; agent: AgentScope }[]> {
+  const [rightHand] = await db
+    .select({ handle: agents.handle, name: agents.name })
+    .from(agents)
+    .where(and(eq(agents.orgId, orgId), eq(agents.builtin, RIGHT_HAND)));
+  if (!rightHand) return [];
+  return (await seatPlaces(db, orgId)).flatMap((s) =>
+    s.place ? [{ machineId: s.place, agent: seatScope(s.id, rightHand, s) }] : [],
+  );
 }
 
 /** Whether a seat is still there: not removed, and a person's while they are still a member. */
@@ -211,6 +220,149 @@ export async function seatLive(db: Executor, seatId: string): Promise<boolean> {
     .leftJoin(organizationMembers, seatMember)
     .where(and(eq(rightHandSeats.id, seatId), isNull(rightHandSeats.removedAt), seatKept));
   return Boolean(row);
+}
+
+/**
+ * Why a person's place went back to the workspace's computer: the computer they picked is `gone` (removed, unpaired,
+ * marked the workspace's or set up to keep many users apart), or their `role` no longer lets them use their own
+ * agents' computers (`own_computers`).
+ */
+export type PlaceFallback = "gone" | "role";
+
+/**
+ * The computers a person may put their own place on: ones they connected and still have paired, not marked the
+ * workspace's, where every agent is the computer's one OS user, and only where any agent may live on one
+ * (`mayBeHome`). A Linux server set up to keep users apart (`system` mode) and the workspace's own computers never
+ * are: a place there is the workspace's computer's to give. Most recently seen first.
+ */
+export async function ownPlaceComputers(db: Executor, orgId: string, userId: string) {
+  const m = schema.machines;
+  // Where workspaces have their own computer (Cloud), no agent lives on one a person brought (`mayBeHome`).
+  const { mayBeHome } = await machines();
+  const rows = await db
+    .select()
+    .from(m)
+    .where(
+      and(
+        eq(m.orgId, orgId),
+        eq(m.kind, "connected"),
+        eq(m.pairedByUserId, userId),
+        eq(m.belongsToWorkspace, false),
+        isNotNull(m.tokenHash),
+        isNull(m.deletedAt),
+        sql`coalesce(${m.executors}->>'mode', '') <> 'system'`,
+      ),
+    )
+    .orderBy(sql`${m.lastSeenAt} desc nulls last`, asc(m.createdAt));
+  return rows.filter(mayBeHome);
+}
+
+/** Whether a person's role lets them put their own place on a computer of theirs: the key of their agents' computers. */
+const mayOwnPlace = async (db: Executor, orgId: string, userId: string) =>
+  can(await getMembership(db, userId, orgId), "own_computers");
+
+/**
+ * Where `owner`'s seat works (`SHARED_SEAT`: the shared one, always the workspace's computer): `machineId`, null when
+ * there is none, and `own` when it is a computer that person connected. A person's choice stands while the computer is
+ * still theirs to use (`ownPlaceComputers`, `own_computers`); otherwise the workspace's computer, with `fallback` saying
+ * why and `chosen` the computer they had picked. With no seat yet, the pick its first use saves (`seatOf`): the
+ * workspace's computer when there is one, else the most recently seen of theirs that is online and that nobody else
+ * may use. Saved then, the place never moves by itself: a workspace computer added later takes nothing away.
+ */
+export async function seatPlaceOf(
+  db: Executor,
+  orgId: string,
+  owner: string,
+): Promise<{ machineId: string | null; own: boolean; fallback: PlaceFallback | null; chosen: string | null }> {
+  const home = async () => ({
+    machineId: await workspaceHomeId(db, orgId),
+    own: false,
+    fallback: null,
+    chosen: null,
+  });
+  if (owner === SHARED_SEAT) return home();
+  const [seat] = await db
+    .select({ machineId: rightHandSeats.machineId })
+    .from(rightHandSeats)
+    .leftJoin(organizationMembers, seatMember)
+    .where(
+      and(
+        eq(rightHandSeats.orgId, orgId),
+        eq(rightHandSeats.userId, owner),
+        isNull(rightHandSeats.removedAt),
+        seatKept,
+      ),
+    );
+  if (seat && !seat.machineId) return home();
+  const allowed = await mayOwnPlace(db, orgId, owner);
+  const theirs = await ownPlaceComputers(db, orgId, owner);
+  if (seat?.machineId) {
+    const chosen = seat.machineId;
+    if (allowed && theirs.some((m) => m.id === chosen)) return { machineId: chosen, own: true, fallback: null, chosen };
+    const fallback = !allowed && theirs.some((m) => m.id === chosen) ? "role" : "gone";
+    return { ...(await home()), fallback, chosen };
+  }
+  const workspace = await home();
+  if (workspace.machineId || !allowed) return workspace;
+  const { machineOnline } = await machines();
+  const pick = theirs.find((m) => m.audienceMode === "owner" && machineOnline(m));
+  return { machineId: pick?.id ?? null, own: Boolean(pick), fallback: null, chosen: null };
+}
+
+/**
+ * A person puts their own place on a computer they connected (`ownPlaceComputers`, with `own_computers`), or with null
+ * back on the workspace's. Only for themselves: nobody, an admin included, places another person's. Their seat is made
+ * now when it isn't yet. Moving copies no files or sign-ins: the old place stays as it was. `told`: the workspace's
+ * computers hear who they serve now.
+ */
+export async function setSeatPlace(
+  db: Executor,
+  orgId: string,
+  userId: string,
+  machineId: string | null,
+  told?: (orgId: string) => Promise<void>,
+) {
+  if (!(await getMembership(db, userId, orgId))) throw new ForbiddenError("You are not a member of this workspace");
+  if (machineId) {
+    if (!(await mayOwnPlace(db, orgId, userId))) {
+      throw new ForbiddenError("Your role doesn't let you use your own agents' computers");
+    }
+    if (!(await ownPlaceComputers(db, orgId, userId)).some((m) => m.id === machineId)) {
+      throw new NotFoundError("Not a computer you connected here");
+    }
+  }
+  const seat = await seatOf(db, orgId, userId, true, machineId);
+  if (!seat) throw new ForbiddenError("You are not a member of this workspace");
+  if (!seat.made) {
+    await db.update(rightHandSeats).set({ machineId }).where(eq(rightHandSeats.id, seat.id));
+  }
+  await told?.(orgId);
+}
+
+/**
+ * Every live seat (`liveSeats`) with the computer it sits on now (`place`, `seatPlaceOf`'s rule): the shared one and a
+ * person's with no computer of their own on the workspace's, a person's on the computer they picked while it is still
+ * theirs to use.
+ */
+export async function seatPlaces(db: Executor, orgId: string) {
+  const seats = await liveSeats(db, orgId);
+  const home = await workspaceHomeId(db, orgId);
+  return Promise.all(
+    seats.map(async (seat) => ({
+      ...seat,
+      place: seat.machineId ? (await seatPlaceOf(db, orgId, seat.userId)).machineId : home,
+    })),
+  );
+}
+
+/**
+ * Whether `machineId` is one of the right hand's places: the workspace's computer, or one a person's seat sits on.
+ * What a request from a computer under the right hand's name (its git credential) is checked against.
+ */
+export async function rightHandPlaceOn(db: Executor, orgId: string, machineId: string) {
+  return (
+    (await seatPlaces(db, orgId)).some((s) => s.place === machineId) || (await workspaceHomeId(db, orgId)) === machineId
+  );
 }
 
 /** A computer as a seat's rules read it. */
@@ -224,7 +376,8 @@ export type SeatRefusal = "no_home" | "not_home" | "no_seat";
 
 /**
  * `userId`'s seat (or with `SHARED_SEAT` the shared one) on `machine` as a request's agent, or why there is none. The
- * one place a seat is given: only on the workspace's own computer. Where every agent there is the same OS user, a
+ * one place a seat is given: only on the computer it sits on (`seatPlaceOf`), the workspace's own unless its person
+ * picked one they connected. Where every agent there is the same OS user, a
  * seat is a folder and a browser profile of that user, as any agent's there is (ADR 0175, amendment of 2026-11-22).
  * `told`: tells the workspace's computers of a seat just made, which they list like an agent (its containers, its
  * desktop kept), before its first request. `make` off (reading a screen's state): a seat that doesn't exist yet is
@@ -238,12 +391,12 @@ async function seatOn(
   told?: (orgId: string) => Promise<void>,
   make = true,
 ): Promise<{ ok: true; scope: AgentScope | null } | { ok: false; reason: SeatRefusal; message: string }> {
-  const home = await workspaceHomeId(db, agent.orgId);
-  if (!home || !machine || machine.orgId !== agent.orgId) {
+  const place = await seatPlaceOf(db, agent.orgId, userId);
+  if (!place.machineId || !machine || machine.orgId !== agent.orgId) {
     return { ok: false, reason: "no_home", message: NO_HOME_MESSAGE };
   }
-  if (machine.id !== home) return { ok: false, reason: "not_home", message: notHomeMessage(machine.name) };
-  const seat = await seatOf(db, agent.orgId, userId, make);
+  if (machine.id !== place.machineId) return { ok: false, reason: "not_home", message: notHomeMessage(machine.name) };
+  const seat = await seatOf(db, agent.orgId, userId, make, place.own ? place.machineId : null);
   if (!seat) return make ? { ok: false, reason: "no_seat", message: NO_SEAT_MESSAGE } : { ok: true, scope: null };
   if (seat.made) await told?.(agent.orgId);
   const [person] =
@@ -302,10 +455,10 @@ export async function runSeatId(ctx: SeatRun): Promise<string | null> {
 }
 
 /**
- * What a run of the right hand has of a computer: a person's own `seat`, the workspace's `shared` one, or `none`
- * at all.
+ * What a run of the right hand has of a computer: a person's own `seat` on the workspace's, their place on a computer
+ * of their `own`, the workspace's `shared` one, or `none` at all.
  */
-export type SeatState = "seat" | "shared" | "none";
+export type SeatState = "seat" | "own" | "shared" | "none";
 
 /**
  * A computer that runs every agent as one OS user, where a seat is only a folder of that user. A managed computer
@@ -323,15 +476,16 @@ type SeatRunRow = { orgId: string; agentId: string; channelId: string; id: strin
  * grants, the workspace's switch for commands): a prompt never names a computer the run can't use.
  */
 export async function seatPlace(db: Database, run: SeatRunRow): Promise<{ state: SeatState; oneUser: boolean }> {
-  const home = await workspaceHomeId(db, run.orgId);
-  const machine = home ? await (await machines()).getMachine(db, run.orgId, home) : null;
+  const owner = await runSeat({ db, ...run, runId: run.id });
+  const place = await seatPlaceOf(db, run.orgId, owner);
+  const machine = place.machineId ? await (await machines()).getMachine(db, run.orgId, place.machineId) : null;
   if (!machine) return { state: "none", oneUser: false };
   const oneUser = oneUserComputer(machine);
   const keys = await grantedScopeKeys(db, run.orgId, run.agentId);
   const has = (scope: string) => keys.has(grantKey(null, scope));
   const commands = has(SANDBOX_SCOPE) && (await (await sandbox()).getSandboxSettings(db, run.orgId)).enabled;
   if (!commands && !has(BROWSER_SCOPE) && !has(DESKTOP_SCOPE)) return { state: "none", oneUser };
-  const owner = await runSeat({ db, ...run, runId: run.id });
+  if (place.own) return { state: "own", oneUser };
   return { state: owner === SHARED_SEAT ? "shared" : "seat", oneUser };
 }
 
@@ -362,16 +516,31 @@ export async function screenPersonOf(
 export type ScopeContext = Pick<ToolContext, "orgId" | "agentId"> &
   Partial<Pick<ToolContext, "channelId" | "runId" | "triggerMessageId">> & { db: Database };
 
+/** The conversation, run and message behind a tool's call, from which the right hand's seat is chosen (`runSeat`). */
+export type RunRef = Partial<Pick<ToolContext, "channelId" | "runId" | "triggerMessageId">>;
+
 /**
- * The computer an agent's tools act on: its own, or for the right hand, which is on none (ADR 0137 §1), the
- * workspace's own.
+ * The computer an agent's tools act on: its own, or for the right hand, which is on none (ADR 0137 §1), the one the
+ * seat of `run` sits on (`seatPlaceOf`): a person's own computer in their own conversation when they picked it, else
+ * the workspace's. Without a conversation, the workspace's.
  */
 export async function toolMachineId(
   db: Executor,
-  agent: { orgId: string; machineId: string | null; builtin?: string | null } | null | undefined,
+  agent: { id?: string; orgId: string; machineId: string | null; builtin?: string | null } | null | undefined,
+  run?: RunRef,
 ): Promise<string | null> {
   if (!agent) return null;
-  return agent.machineId ?? (isRightHand(agent) ? workspaceHomeId(db, agent.orgId) : null);
+  if (agent.machineId || !isRightHand(agent)) return agent.machineId;
+  if (!agent.id || !run?.channelId) return workspaceHomeId(db, agent.orgId);
+  const owner = await runSeat({
+    db,
+    orgId: agent.orgId,
+    agentId: agent.id,
+    channelId: run.channelId,
+    runId: run.runId ?? "",
+    triggerMessageId: run.triggerMessageId ?? "",
+  });
+  return (await seatPlaceOf(db, agent.orgId, owner)).machineId;
 }
 
 /**
@@ -460,7 +629,7 @@ export async function viewerScope(
   if (!isRightHand(agent)) {
     return { machineId: agent.machineId, scope: { id: agentId, handle: agent.handle, name: agent.name }, seat: false };
   }
-  const machineId = await workspaceHomeId(db, orgId);
+  const { machineId } = await seatPlaceOf(db, orgId, shared ? SHARED_SEAT : viewerId);
   const machine = machineId ? await (await machines()).getMachine(db, orgId, machineId) : null;
   const seat = await seatOn(
     db,

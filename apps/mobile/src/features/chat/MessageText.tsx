@@ -27,6 +27,7 @@ export const MessageText = memo(function MessageText({
   everyone = false,
   ink,
   small = false,
+  card = false,
 }: {
   body: string;
   muted?: boolean;
@@ -45,22 +46,30 @@ export const MessageText = memo(function MessageText({
   ink?: string;
   /** On a page, under a title: a step smaller than a conversation's words. */
   small?: boolean;
+  /**
+   * Inside a message's card (the text an approval will write): the card's own words (`small`, 15/20), never the
+   * conversation's size; its headings only bolder.
+   */
+  card?: boolean;
 }) {
   const c = useColors();
   const look = useRowLook();
   // Kept for the texts read lately (`blocksOf`): a row scrolled back into view doesn't parse its text again.
   const blocks = useMemo(() => blocksOf(body), [body]);
   const inked = ink ? { color: ink } : undefined;
-  const variant = small ? "footnote" : "body";
+  const variant = card ? "small" : small ? "footnote" : "body";
   // In a conversation, the person's Tamanho do texto, which the system's text size grows up to its cap.
-  const sized = small ? null : look.text;
-  const line = small ? undefined : (sized ?? styles.line);
+  const sized = small || card ? null : look.text;
+  const line = card ? styles.lineCard : small ? undefined : (sized ?? styles.line);
   const fit = sized ? { maxFontSizeMultiplier: CHAT_TEXT_MAX_SCALE } : {};
   const spans = (inline: Inline[]) => <Spans inline={inline} channelRefs={channelRefs} everyone={everyone} ink={ink} />;
   const tone = muted ? "muted" : "ink";
   // A list's marker stands in the middle of its first line.
-  const lineHeight = sized?.lineHeight ?? (small ? SMALL_LINE : styles.line.lineHeight);
-  const headed = [sized ? headingOf(sized) : small ? styles.headingSmall : styles.headingBody, styles.heading];
+  const lineHeight = sized?.lineHeight ?? (card ? CARD_LINE : small ? SMALL_LINE : styles.line.lineHeight);
+  const headed = [
+    sized ? headingOf(sized) : card ? null : small ? styles.headingSmall : styles.headingBody,
+    styles.heading,
+  ];
   return (
     <View style={styles.wrap}>
       {blocks.map((b, i) => {
@@ -142,14 +151,35 @@ export const MessageText = memo(function MessageText({
 
 /** A page's footnote line (`small`): its list's markers stand in its middle. */
 const SMALL_LINE = 18;
+/** A card's words (`card`): the `small` variant's line. */
+const CARD_LINE = 20;
 
 /** A heading in a conversation: two points over its words, on their line and one point more. */
 const headingOf = (text: ChatText) => ({ fontSize: text.fontSize + 2, lineHeight: text.lineHeight + 1 });
 
+/** Charts as read from their block (`parseChart`), kept by their text (most recently used last). */
+const CHARTS_KEPT = 100;
+const keptCharts = new Map<string, ReturnType<typeof parseChart>>();
+
+/** `parseChart`, once per chart's text read lately: a row scrolled back into view doesn't read its chart again. */
+function chartOf(text: string): ReturnType<typeof parseChart> {
+  if (keptCharts.has(text)) {
+    const hit = keptCharts.get(text) ?? null;
+    keptCharts.delete(text);
+    keptCharts.set(text, hit);
+    return hit;
+  }
+  const made = parseChart(text);
+  keptCharts.set(text, made);
+  const oldest = keptCharts.size > CHARTS_KEPT ? keptCharts.keys().next().value : undefined;
+  if (oldest !== undefined) keptCharts.delete(oldest);
+  return made;
+}
+
 /** A fenced block: a ```chart that reads as one is drawn; anything else is a code card. */
 function Fenced({ lang, text, accent }: { lang: string; text: string; accent?: AgentColorName }) {
   const isChart = lang.toLowerCase() === "chart";
-  const chart = useMemo(() => (isChart ? parseChart(text) : null), [isChart, text]);
+  const chart = useMemo(() => (isChart ? chartOf(text) : null), [isChart, text]);
   if (chart) return <ChartCard spec={chart} {...(accent ? { accent } : {})} />;
   return <CodeCard lang={isChart ? "json" : lang} text={text} />;
 }
@@ -213,6 +243,8 @@ const styles = StyleSheet.create({
   wrap: { marginTop: 1 },
   /** Outside a conversation (a task's text, a document): the body's size on a line of ~1.42. */
   line: { lineHeight: 24 },
+  /** Inside a card: the card's own words, on their 20-point line. */
+  lineCard: { lineHeight: CARD_LINE },
   flex: { flex: 1 },
   /**
    * A list item's words: as wide as they are, wrapping where the row ends. Never `flex: 1`: my own bubble is as

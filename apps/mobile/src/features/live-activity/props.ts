@@ -8,8 +8,10 @@ export interface IslandProps {
   tone: "working" | "waiting" | "done";
   /** The first line: an agent's name, "Iris pede aprovação", "2 trabalhando", "Pronto". */
   headline: string;
-  /** What stands at the closed island's end instead of the first agent's timer; null: the timer. */
+  /** A request's or the end's short word at the closed island's end ("Aprovar?", "Pronto"); null: the first agent's timer. */
   trailing: string | null;
+  /** The word before a paused agent's time ("runs at"), in the push's language; only when one shown has a time. */
+  resumeWord?: string;
   /** Up to three, a request waiting first, then the most recent. */
   agents: {
     id: string;
@@ -18,11 +20,14 @@ export interface IslandProps {
     face: string | null;
     /** What it is doing now, or the request in one line. */
     step: string;
-    /** Since when (ms since the epoch): the system's timer counts from it. */
+    /** Since when (ms since the epoch): the system's timer counts from it, a working agent's only. */
     since: number;
-    state: "working" | "waiting" | "done";
+    /** "paused": waiting for its plan's or budget's limit to reset, no timer (an older app draws nothing there). */
+    state: "working" | "paused" | "waiting" | "done";
     /** "#channel", a DM's name or the workspace. */
     where: string;
+    /** A paused agent's: when it runs again (ms since the epoch), drawn in the phone's own zone; null when unknown. */
+    resumesAt?: number | null;
   }[];
   /** Agents working beyond the three shown. */
   more: number;
@@ -62,3 +67,12 @@ export function liveActivityTargetOf(url: string): LiveActivityTarget | null {
 
 /** Where an agent's face is in the widgets directory: the path the server puts in `face` (ADR 0210). */
 export const facePath = (dir: string, agentId: string) => `${dir.replace(/\/+$/, "")}/faces/${agentId}.png`;
+
+/**
+ * Whether this iPhone takes its Live Activity's start on a broadcast channel (iOS 18 or later, ADR 0210 addendum of
+ * 2026-12-01), from `Platform.Version` ("18.1"): the server then updates and ends it with nothing back from the app.
+ */
+export function takesBroadcast(version: string | number): boolean {
+  const major = Number.parseInt(String(version), 10);
+  return Number.isFinite(major) && major >= 18;
+}

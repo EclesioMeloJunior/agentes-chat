@@ -1,7 +1,12 @@
 import { useSetChatPrefs } from "@agenteschat/client";
 import {
+  agentListOf,
+  CHAT_AGENT_LISTS,
+  CHAT_LIST_STYLES,
   CHAT_STYLES,
   CHAT_TEXT_SIZES,
+  type ChatAgentList,
+  type ChatListStyle,
   type ChatOpenAt,
   type ChatStyle,
   type ChatTextSize,
@@ -9,6 +14,7 @@ import {
   chatLookOf,
   DEFAULT_TEXT_SIZE,
   facesShown,
+  listStyleOf,
   openAtOf,
   textSizeOf,
 } from "@agenteschat/client/lib/chat-look";
@@ -29,7 +35,7 @@ import {
 
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { SAMPLE_AGENT, type SampleLine, SampleMini, SampleRows } from "@/components/ChatSamples";
+import { ListSample, SAMPLE_AGENT, type SampleLine, SampleMini, SampleRows } from "@/components/ChatSamples";
 import { WallpaperThumb } from "@/components/ChatWallpaper";
 import { useOrg } from "@/components/org-context";
 import { useWallpaperName, WallpaperDialog } from "@/components/WallpaperDialog";
@@ -79,6 +85,8 @@ export function ChatLookSettings() {
   const { style, tone } = chatLookOf(prefs, dm, isPersonal(org));
   const textSize = textSizeOf(prefs);
   const openAt = openAtOf(prefs);
+  const listStyle = listStyleOf(prefs);
+  const agentList = agentListOf(prefs);
   const save = (patch: Parameters<typeof set.mutate>[0]) =>
     set.mutate(patch, { onError: () => toast.show(t("settings.account.activityFailed")) });
   const mine = agentGradient(dm ? SAMPLE_AGENT.color : "sky")[1];
@@ -305,6 +313,67 @@ export function ChatLookSettings() {
             </MessageLookContext.Provider>
           </RadioGroup>
         </div>
+        {/* The sidebar's list of people and agents: the last message under each name, or one compact line. */}
+        <div className="chat-look__group">
+          <span className="settings-row__text ac-actrow__text">
+            <span className="ac-hintline">
+              <span className="settings-row__label">{t("settings.account.chat.list")}</span>
+              <InfoHint name={t("common.about", { label: t("settings.account.chat.list") })}>
+                {t("settings.account.chat.listHelp")}
+              </InfoHint>
+            </span>
+          </span>
+          <RadioGroup
+            className="chat-look__cards"
+            aria-label={t("settings.account.chat.list")}
+            value={listStyle}
+            onValueChange={(v: ChatListStyle) => save({ listStyle: v })}
+          >
+            {CHAT_LIST_STYLES.map((v) => (
+              <Choice
+                key={v}
+                id={`chat-list-${v}`}
+                value={v}
+                checked={v === listStyle}
+                title={t(`settings.account.chat.list_${v}`)}
+              >
+                <ListSample list={v} />
+              </Choice>
+            ))}
+          </RadioGroup>
+        </div>
+        {/* Where the sidebar lists agents. A personal workspace's agents are its list (ADR 0159): nothing to choose. Its
+            pictures use the compact rows, so both parts fit: they show where agents go, not how a row looks. */}
+        {!isPersonal(org) && (
+          <div className="chat-look__group">
+            <span className="settings-row__text ac-actrow__text">
+              <span className="ac-hintline">
+                <span className="settings-row__label">{t("settings.account.chat.agents")}</span>
+                <InfoHint name={t("common.about", { label: t("settings.account.chat.agents") })}>
+                  {t("settings.account.chat.agentsHelp")}
+                </InfoHint>
+              </span>
+            </span>
+            <RadioGroup
+              className="chat-look__cards"
+              aria-label={t("settings.account.chat.agents")}
+              value={agentList}
+              onValueChange={(v: ChatAgentList) => save({ agentList: v })}
+            >
+              {CHAT_AGENT_LISTS.map((v) => (
+                <Choice
+                  key={v}
+                  id={`chat-agents-${v}`}
+                  value={v}
+                  checked={v === agentList}
+                  title={t(`settings.account.chat.agents_${v}`)}
+                >
+                  <ListSample list="compact" apart={v === "sections"} />
+                </Choice>
+              ))}
+            </RadioGroup>
+          </div>
+        )}
       </div>
     </Card>
   );

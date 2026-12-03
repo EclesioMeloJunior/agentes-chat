@@ -38,6 +38,7 @@ import {
   ValidationError,
   wrapExternal,
 } from "../src";
+import { allowOutbound } from "../src/net-guard";
 import { addMember, type Fixture, setup } from "./fixtures";
 
 let f: Fixture;
@@ -368,6 +369,23 @@ describe("custom MCP servers", () => {
       "https://mcp.example.com",
       linear,
     ]);
+  });
+
+  test("a self-hosted server reaches an http:// MCP server on a private range its operator listed", async () => {
+    f = await setup();
+    const deps = depsOf(f, { connect: ticketsMcp().connect, resolveHost: async () => ["192.168.1.20"] });
+    const serverUrl = "http://tickets.lan.example.com:8080/mcp";
+    await expect(
+      connectCustomServer(deps, f.owner.id, f.org.id, { serverUrl, apiKey: "tk_live_12345" }),
+    ).rejects.toMatchObject({ code: "url.internal" });
+    try {
+      allowOutbound({ cidrs: ["192.168.1.0/24"] });
+      const started = await connectCustomServer(deps, f.owner.id, f.org.id, { serverUrl, apiKey: "tk_live_12345" });
+      if (started.status !== "connected") throw new Error(`expected connected, got ${started.status}`);
+      expect(started.server.serverUrl).toBe(serverUrl);
+    } finally {
+      allowOutbound();
+    }
   });
 
   test("a preset's connection keeps its URL (query and all) and our usual suggestions", async () => {

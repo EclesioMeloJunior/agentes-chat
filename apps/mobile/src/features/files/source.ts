@@ -5,12 +5,12 @@ import { Directory, File, Paths } from "expo-file-system";
 import { Image } from "expo-image";
 import * as MediaLibrary from "expo-media-library";
 import * as Sharing from "expo-sharing";
-import { useId, useState } from "react";
-import { Platform } from "react-native";
-import { appHeaders, readCookie } from "@/lib/auth";
+import { useId, useMemo, useState } from "react";
+import { PixelRatio, Platform } from "react-native";
+import { appHeaders, readCookie, useSessionCookie } from "@/lib/auth";
 import { serverUrl } from "@/lib/server";
 import { router } from "@/ui/navigation";
-import { resolveDownloadUrl, type ShareSource, safeFileName, shareSource } from "./logic";
+import { resolveDownloadUrl, type ShareSource, safeFileName, shareSource, tileKey, tileWidthFor } from "./logic";
 
 /**
  * Getting at a file's bytes: the short-lived download link (with the session when the link is ours),
@@ -56,6 +56,8 @@ export const pictureFade = (key: string) => (drawn.has(key) ? 0 : 160);
 export const pictureDrawn = (key: string) => {
   drawn.set(key, true);
 };
+/** Whether the picture under this cache key was drawn in this run: it shows at once, from memory. */
+export const pictureWasDrawn = (key: string | undefined) => key !== undefined && drawn.has(key);
 
 /**
  * The link to show a file; a file this phone just sent, from its own copy. Shared and refreshed before it expires, for
@@ -106,23 +108,23 @@ export const diskUri = (path: string) => (path.startsWith("/") ? `file://${path}
  * no request for a link, else the short-lived link (`useRemoteFile`). `onError` gives up a copy the system removed
  * meanwhile and takes the link instead; `failed`: there is no picture to show.
  */
-export function usePicture(orgId: string, id: string, version?: number) {
-  const key = pictureKey(id, version);
+export function usePicture(orgId: string, id: string | null, version?: number) {
+  const key = pictureKey(id ?? "", version);
   const [fromServer, setFromServer] = useState(false);
   const [failed, setFailed] = useState(false);
-  const local = localCopies.has(id);
+  const local = id ? localCopies.has(id) : false;
   const disk = useQuery({
     queryKey: ["picture-on-disk", key],
     queryFn: async () => {
       const path = await Image.getCachePathAsync(key).catch(() => null);
       return path ? diskUri(path) : "";
     },
-    enabled: !local && !fromServer,
+    enabled: Boolean(id) && !local && !fromServer,
     staleTime: Number.POSITIVE_INFINITY,
     gcTime: DISK_LOOK_KEPT_MS,
   });
   const cached = !local && !fromServer && disk.data ? disk.data : null;
-  const askServer = local || fromServer || (disk.isFetched && !disk.data);
+  const askServer = Boolean(id) && (local || fromServer || (disk.isFetched && !disk.data));
   const link = useRemoteFile(orgId, askServer ? id : null, version);
   const source = cached
     ? { uri: cached, cacheKey: key }
@@ -133,7 +135,95 @@ export function usePicture(orgId: string, id: string, version?: number) {
     key,
     source,
     failed: failed || (!cached && link.isError),
-    onError: () => (cached ? setFromServer(true) : setFailed(true)),
+    retrying: link.isFetching,
+    /** It didn't draw: a copy the system removed gives way to the link (true: another source comes), else it failed. */
+    onError: () => {
+      if (cached) {
+        setFromServer(true);
+        return true;
+      }
+      setFailed(true);
+      return false;
+    },
+    /** "Try again": the link read again. */
+    retry: () => {
+      setFailed(false);
+      void link.refetch();
+    },
+  };
+}
+
+/** A picture as a tile hands it to the image view: its address, the session, and its entry in the image cache. */
+export interface TileSource {
+  uri: string;
+  headers: Record<string, string>;
+  cacheKey: string;
+}
+
+/**
+ * The small copies tiles drew, the latest 500, by their whole picture's entry (`pictureKey`): the viewer opened from a
+ * tile with no lightbox (the Drive's) shows it at once while the whole picture loads.
+ */
+const standIns = new BoundedMap<string, TileSource>(500);
+/** The small copy a tile drew of this picture, or null. */
+export const standInOf = (id: string, version?: number): TileSource | null =>
+  standIns.get(pictureKey(id, version)) ?? null;
+
+/**
+ * A picture for a tile (a message's, a deck's card, an attachment's cover, a Drive card), `points` across at its
+ * longest side: the server's small copy at the width the tile's pixels need (`thumbUrl`: WebP, 480 or 960 wide),
+ * loaded straight from its address with the session as every picture of ours, under its own entry in the image cache
+ * (`tileKey`), which the image view looks up by itself: no link to ask for first, no look at the disk. The whole file
+ * (`usePicture`) for a file this phone just sent (drawn from its own copy), one the server doesn't make small
+ * (`small` false: a GIF keeps its frames), one with no version named, and one whose small copy didn't load. The
+ * viewer reads the whole file; the small copy is what it opens on (`standInOf`, the lightbox's tile).
+ */
+export function useTilePicture(
+  orgId: string,
+  id: string | null,
+  version: number | undefined,
+  tile: { points: number; small: boolean },
+) {
+  const api = useApi();
+  const [whole, setWhole] = useState(false);
+  const thumb = id !== null && version !== undefined && tile.small && !whole && !localCopies.has(id);
+  const width = tileWidthFor(tile.points, PixelRatio.get());
+  // Waits for the session's cookie (a launch can draw from the saved copy before it is read): asked for without it,
+  // the thumbnail is refused.
+  const cookie = useSessionCookie();
+  const source = useMemo<TileSource | null>(
+    () =>
+      thumb && id !== null && version !== undefined && cookie !== undefined
+        ? {
+            uri: api.artifacts.thumbUrl(orgId, id, { version, width }),
+            headers: appHeaders(cookie),
+            cacheKey: tileKey(id, version, width),
+          }
+        : null,
+    [thumb, api, orgId, id, version, width, cookie],
+  );
+  const picture = usePicture(orgId, thumb ? null : id, version);
+  if (!source)
+    return {
+      key: picture.key,
+      source: picture.source,
+      failed: picture.failed,
+      onError: picture.onError,
+      drawn: () => pictureDrawn(picture.key),
+    };
+  return {
+    key: source.cacheKey,
+    source,
+    failed: false,
+    /** The small copy didn't load (the server doesn't make one of this file after all): the whole file instead. */
+    onError: () => {
+      setWhole(true);
+      return true;
+    },
+    drawn: () => {
+      pictureDrawn(source.cacheKey);
+      if (id !== null) standIns.set(pictureKey(id, version), source);
+    },
   };
 }
 
@@ -230,8 +320,8 @@ export async function saveToPhotos(api: ApiClient, orgId: string, a: ArtifactDet
 }
 
 /**
- * Ver no Drive: closes the viewer and opens the app's Drive with the file outlined (back on the Drive when the
- * viewer was opened from it).
+ * Ver no Drive: closes the viewer and goes to the Drive tab with the file outlined (back on the Drive when the viewer
+ * was opened from it).
  */
 export function openInDrive(_orgId: string, a: Pick<ArtifactDetail, "id" | "shownVersion" | "version">) {
   if (router.canGoBack()) router.back();

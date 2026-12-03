@@ -1,20 +1,41 @@
-import { Platform, StyleSheet, View } from "react-native";
+import { bodyTones } from "@agenteschat/ui/agent/engine";
+import { StyleSheet, View } from "react-native";
+import Svg, { Path, Rect } from "react-native-svg";
 import { Icon, type IconName } from "./Icon";
-import { MATERIAL_NAMES } from "./icons.material.names";
 import { TILE_TINTS, type TileTint } from "./icons.sf";
 import { MarkIcon } from "./MarkIcon";
-import { useTheme } from "./theme";
+import { ditherPaths, roleMarkFit } from "./role-mark";
 
-const IOS = Platform.OS === "ios";
 const ON_TILE = "#ffffff";
-/** How much of the tile the symbol takes: Apple's and Google's filled symbols, or our line icon. */
-const glyphShare = (icon: IconName) => (IOS ? 0.73 : MATERIAL_NAMES[icon] ? 0.66 : 0.6);
+/** The glyph's one-point shadow, as a role's mark has it (`RoleMark`): white reads on the dither's light cells too. */
+const SHADOW = "rgba(0,0,0,0.22)";
 
 /**
- * An icon's tile, the system Settings' own: the subject's color (`TILE_TINTS`, the system's gray where it has none,
- * red for a destructive row), a continuous corner of 23% (7 on the 30-point tile of a list row) and the symbol in white,
- * filled: Apple's on iOS (22 points on a 30 tile), Google's on Android (20), our line icon a size smaller (18) where
- * Google has none.
+ * Each subject's color in the agents' own palette (`AGENT_GRADIENTS`), so a tile is a sibling of the faces beside it.
+ * Red (alerts, removing) and brown (pages) have no agent color and keep their own hue, dithered the same way; "agent"
+ * is `sky`, the workspace's accent when it has one.
+ */
+const TILE_COLORS: Record<TileTint, string> = {
+  red: "#e0453a",
+  orange: "amber",
+  yellow: "amber",
+  green: "green",
+  teal: "teal",
+  cyan: "#1a9bd6",
+  blue: "#0a72e0",
+  indigo: "indigo",
+  purple: "violet",
+  pink: "rose",
+  brown: "#9a6b3f",
+  gray: "graphite",
+  agent: "sky",
+};
+
+/**
+ * An icon's tile in our own look, on both platforms: the subject's color (`TILE_TINTS`, graphite where it has none,
+ * red for a destructive row) in the agents' body dither, as a role's mark draws it (`RoleMark`, `ditherPaths`), cornered
+ * like a face (30%), with our line icon in white over its one-point shadow. The system's symbols on flat system colors
+ * read as any app's settings; this reads as ours.
  */
 export function IconTile({
   icon,
@@ -31,28 +52,36 @@ export function IconTile({
   /** A one-color brand logo's address, drawn in the symbol's box and color: `icon` while it has none or fails to load. */
   mark?: string | null;
 }) {
-  const { colors } = useTheme();
+  const color = TILE_COLORS[danger ? "red" : (tint ?? TILE_TINTS[icon] ?? "gray")];
+  const { cells, icon: glyph } = roleMarkFit(size);
+  const tones = bodyTones(color);
+  const drawn = (ink: string) =>
+    mark ? (
+      <MarkIcon uri={mark} fallback={icon} size={glyph} color={ink} own />
+    ) : (
+      <Icon name={icon} size={glyph} color={ink} own />
+    );
   return (
     <View
-      style={[
-        styles.tile,
-        {
-          width: size,
-          height: size,
-          borderRadius: Math.round(size * 0.23),
-          backgroundColor: colors.tiles[danger ? "red" : (tint ?? TILE_TINTS[icon] ?? "gray")],
-        },
-      ]}
+      style={[styles.tile, { width: size, height: size, borderRadius: Math.round(size * 0.3) }]}
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
     >
-      {mark ? (
-        <MarkIcon uri={mark} fallback={icon} size={Math.round(size * glyphShare(icon))} color={ON_TILE} />
-      ) : (
-        <Icon name={icon} size={Math.round(size * glyphShare(icon))} color={ON_TILE} filled />
-      )}
+      <Svg width={size} height={size} viewBox={`0 0 ${cells} ${cells}`} style={StyleSheet.absoluteFill}>
+        {/* The middle tone under the runs: no light seam where two rows meet on a fractional point. */}
+        <Rect x={0} y={0} width={cells} height={cells} fill={tones[2]} />
+        {ditherPaths(color, cells).map((p) => (
+          <Path key={p.fill} d={p.d} fill={p.fill} />
+        ))}
+      </Svg>
+      <View style={[StyleSheet.absoluteFill, styles.center, styles.shadow]}>{drawn(SHADOW)}</View>
+      <View style={[StyleSheet.absoluteFill, styles.center]}>{drawn(ON_TILE)}</View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  tile: { alignItems: "center", justifyContent: "center", borderCurve: "continuous" },
+  tile: { overflow: "hidden", borderCurve: "continuous" },
+  center: { alignItems: "center", justifyContent: "center" },
+  shadow: { top: 1, bottom: -1 },
 });

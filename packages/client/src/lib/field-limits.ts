@@ -9,6 +9,8 @@ export const FIELD_LIMITS = {
   instructions: 50_000,
   /** `memory.ts` text. */
   memory: 8000,
+  /** `memory.ts` notebook page (`NOTEBOOK_MAX`). */
+  notebook: 8000,
   /** `account.ts` Context. */
   workspaceContext: 20_000,
   /** `routines.ts` prompt. */

@@ -68,7 +68,8 @@ describe("the rows follow the same choice as the web", () => {
     const row = await read("chat/MessageRow.tsx");
     expect(row).not.toContain("compactClock");
     expect(row).toContain("{inBubble || compact ? (");
-    expect(row).toContain("const slide = useSwipeSlide(compact);");
+    expect(row).toContain('move={bubbled ? "giveWay" : compact ? "slide" : null}');
+    expect(await read("chat/swipe-time.tsx")).toContain("const slide = useSwipeSlide(true);");
     expect(await read("chat/look.ts")).toContain(
       "compactRow: { paddingLeft: MSG_INSET, paddingRight: 12, gap: COMPACT_GAP },",
     );
@@ -125,11 +126,14 @@ describe("the rows follow the same choice as the web", () => {
       /if \(\s*listReady\.current &&\s*atReadDone\.current &&\s*!goingToLine\.current &&\s*\(rowsCompleteRef\.current \|\| rowsWaitOver\.current\)\s*\)\s*revealList\(\);/,
     );
     expect(chat).toContain("const ROWS_WAIT_MS = 200;");
-    expect(chat).toMatch(/rowsWaitOver\.current = true;\s*revealOpened\(\);\s*\}, ROWS_WAIT_MS\);/);
+    expect(chat).toMatch(
+      /rowsWaitOver\.current = true;\s*if \(PERF_BENCH\) markChatOpening\("rowsWaitOver"\);\s*revealOpened\(\);\s*\}, ROWS_WAIT_MS\);/,
+    );
     expect(chat).toMatch(
       /const rowsComplete =\s*openedOnPhone \|\| \(\(isThread \|\| !readable \|\| channelThreads\.isFetched\) && consultations\.isFetched\);/,
     );
-    expect(chat).toContain("const timer = setTimeout(revealList, SHOW_LIST_MS);");
+    expect(chat).toContain("const timer = setTimeout(revealLate, SHOW_LIST_MS);");
+    expect(chat).toMatch(/const revealLate = useCallback\(\(\) => \{[^}]*revealList\(\);\s*\}, \[revealList\]\);/);
     // Never over a message the screen was asked to open at.
     expect(chat).toContain("!isThread && !focusId && opensAtLastRead(");
   });
@@ -155,7 +159,8 @@ describe("the rows follow the same choice as the web", () => {
     expect(await read("chat/look.ts")).toContain("paddingLeft: BUBBLES_INSET");
     expect(await read("chat/look.ts")).toContain("bubblesBare: { paddingLeft: BUBBLES_EDGE },");
     expect(await read("chat/MessageRow.tsx")).toContain("bubbled && !look.faces && lookRows.bubblesBare,");
-    expect(await read("chat/MessageRow.tsx")).toContain("{look.faces ? (");
+    // The face's slot only where the look has faces (`RowLanes` draws it).
+    expect(await read("chat/MessageRow.tsx")).toMatch(/slot=\{\s*look\.faces\s*\?/);
     const queue = await read("queue/parts.tsx");
     expect(queue).toContain("{faces ? (");
     expect(await read("chat/QuoteLine.tsx")).toContain(
@@ -236,7 +241,7 @@ describe("Tamanho do texto on the phone", () => {
   test("the system's text size still grows the words and the name, up to twice", async () => {
     expect(CHAT_TEXT_MAX_SCALE).toBe(2);
     const words = await read("chat/MessageText.tsx");
-    expect(words).toContain("const sized = small ? null : look.text;");
+    expect(words).toContain("const sized = small || card ? null : look.text;");
     expect(words).toContain("const fit = sized ? { maxFontSizeMultiplier: CHAT_TEXT_MAX_SCALE } : {};");
     // Outside a conversation (a task's text, a document) the page's own body, as before.
     expect(words).toContain("(sized ?? styles.line)");

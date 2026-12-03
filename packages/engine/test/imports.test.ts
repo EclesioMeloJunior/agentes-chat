@@ -513,6 +513,64 @@ describe("planning and applying an import", () => {
   });
 });
 
+describe("how much an imported agent asks", () => {
+  type Agent = MigrationBundle["agents"][number];
+  const asking = (scout: Agent["approvals"], closer: Agent["approvals"]) => {
+    const b = bundle();
+    (b.agents[0] as Agent).approvals = scout;
+    (b.agents[1] as Agent).approvals = closer;
+    return b;
+  };
+  const levels = async (plan: ImportPlan) => {
+    const ids = plan.items.filter((i) => i.kind === "agent").map((i) => i.targetId ?? "");
+    const rows = await f.db
+      .select({ id: schema.agents.id, level: schema.agents.approvalsLevel, own: schema.agents.approvalsLevelOwn })
+      .from(schema.agents)
+      .where(inArray(schema.agents.id, ids));
+    return ids.map((id) => rows.find((r) => r.id === id)).map((r) => [r?.level, r?.own]);
+  };
+
+  test("who manages agents brings the source's level, never-ask included, on create only", async () => {
+    f = await setup();
+    const plan = await run({ bundle: asking("never", "always") });
+    expect(plan.items.filter((i) => i.kind === "agent").map((i) => i.approvals)).toEqual(["never", "always"]);
+    expect(await levels(plan)).toEqual([
+      ["never", true],
+      ["always", true],
+    ]);
+    // Out of the hash, like the model: another level at the source is no change, and an update never touches it.
+    const again = await run({ bundle: asking("always", "never"), dryRun: true });
+    expect(again.items.filter((i) => i.kind === "agent").map((i) => [i.action, i.approvals])).toEqual([
+      ["unchanged", undefined],
+      ["unchanged", undefined],
+    ]);
+    const changed = asking("always", "never");
+    (changed.agents[0] as Agent).instructions = "Ache leads e qualifique.";
+    const update = await run({ bundle: changed });
+    expect(byKey(update.items).get("agent:scout")?.action).toBe("update");
+    expect((await levels(update))[0]).toEqual(["never", true]);
+  });
+
+  test("a member's file may make an agent ask more, never less: never-ask follows the workspace", async () => {
+    f = await setup();
+    const member = await addPerson(f.db, f.org.id, "member");
+    const dry = await run({ bundle: asking("never", "always"), dryRun: true }, member.id);
+    expect(dry.items.filter((i) => i.kind === "agent").map((i) => i.approvals)).toEqual([undefined, "always"]);
+    const plan = await run({ bundle: asking("never", "always") }, member.id);
+    const [scout, closer] = await levels(plan);
+    expect(scout?.[1]).toBe(false);
+    expect(scout?.[0]).not.toBe("never");
+    expect(closer).toEqual(["always", true]);
+    // Set in the agent's own insert, so its creation's audit says it too.
+    const closerId = byKey(plan.items).get("agent:closer")?.targetId ?? "";
+    const [made] = await f.db
+      .select({ details: schema.auditLog.details })
+      .from(schema.auditLog)
+      .where(and(eq(schema.auditLog.action, "agent.created"), eq(schema.auditLog.targetId, closerId)));
+    expect(made?.details).toMatchObject({ approvalsLevel: "always" });
+  });
+});
+
 describe("importing the same package again", () => {
   type Agent = MigrationBundle["agents"][number];
   const members = (channelId: string) =>

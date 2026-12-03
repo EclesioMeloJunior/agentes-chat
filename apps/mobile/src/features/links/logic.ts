@@ -1,4 +1,4 @@
-import type { AiStatus, AppNotification, NotificationKind, NotificationSource } from "@agenteschat/client";
+import type { AiStatus, AppNotification, NotificationKind, NotificationSource, RecentPlace } from "@agenteschat/client";
 import { openTarget, ROUTINE_TROUBLE, targetPath } from "@agenteschat/client/lib/notifications";
 import { deviceHref, deviceNoticeOf } from "../devices/logic";
 import { isSafeId } from "../shared/logic";
@@ -26,6 +26,7 @@ export type AppHref =
   | `/issues/${number}?m=${string}`
   | `/file/${string}`
   | `/file/${string}?m=${string}`
+  | `/coding/${string}`
   | `/routines/${string}`
   | `/settings/computers/${string}`
   | `/settings/devices/${string}`
@@ -38,6 +39,7 @@ export type AppHref =
   | `/connectors/tools?id=${string}`
   | "/me/members"
   | "/me/approvals"
+  | "/me/account"
   | "/settings/right-hand"
   | "/settings/computers"
   | "/settings/devices"
@@ -69,6 +71,14 @@ export const chatHref = (channelId: string, threadId?: string | null, messageId?
   ].filter(Boolean);
   return params.length ? `/chat/${channelId}?${params.join("&")}` : `/chat/${channelId}`;
 };
+
+/** Where a place I was opens (`GET …/recents`): a task, a file or a code session on its screen, else its conversation. */
+export function recentHref(p: RecentPlace): AppHref {
+  if (p.kind === "task" && p.issueNumber != null) return `/issues/${p.issueNumber}`;
+  if (p.kind === "file" && p.artifactId) return fileHref(p.artifactId);
+  if (p.kind === "code" && p.codeSessionId) return `/coding/${p.codeSessionId}`;
+  return chatHref(p.channelId, p.threadId);
+}
 
 /**
  * Two agents' conversation for a question asked in a conversation, read only. `group`: the questions of a row of
@@ -196,8 +206,7 @@ export function hrefFromUrl(url: string): AppHref | null {
     case "activity":
       return "/activity";
     case "threads":
-      // Through Conversas' list route, which shows them where a personal workspace has no Threads tab (ADR 0159) and
-      // sends a team's to the tab.
+      // Their list, pushed over the tabs in every workspace (the Drive took their tab: ADR 0035, 2026-11-29 addendum).
       return "/conversations/threads";
     case "join-requests":
       return "/join-requests";
@@ -272,6 +281,8 @@ export function notificationHref(
   if (n.kind === "agent_unreached" || n.kind === "browser_profile_request" || n.kind === "desktop_taken")
     return isSafeId(s.agentId) ? `/agent/${s.agentId}` : null;
   if (n.kind === "approval") return isSafeId(s.approvalId) ? `/approval/${s.approvalId}` : null;
+  // A sign-in on another device: Conta, where a new password on the web ends every other session.
+  if (n.kind === "new_sign_in") return "/me/account";
   // The agent's model left its plan's list: its model, to choose another.
   if (n.kind === "plan_model_dropped") return isSafeId(s.agentId) ? `/agent-model/${s.agentId}` : null;
   // An agent paused on its budget: its page, where its budget is raised.

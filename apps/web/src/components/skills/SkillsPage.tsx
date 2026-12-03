@@ -460,16 +460,7 @@ export function SkillsPage({
             disabled={action.isPending}
             loading={action.isPending}
             onClick={() =>
-              removing &&
-              action.mutate(
-                { type: "remove", id: removing.id },
-                {
-                  onSuccess: () => {
-                    toast.show(t("skills.removed", { name: skillTitle(removing) }));
-                    setRemoving(null);
-                  },
-                },
-              )
+              removing && action.mutate({ type: "remove", id: removing.id }, { onSuccess: () => setRemoving(null) })
             }
           >
             {t("skills.remove")}

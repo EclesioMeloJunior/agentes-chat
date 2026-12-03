@@ -44,11 +44,9 @@ import {
   ListRow,
   Locked,
   SearchField,
-  Switch,
   TabPanel,
   Tabs,
   Textarea,
-  useUnsavedInDialog,
 } from "@agenteschat/ui";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -913,71 +911,5 @@ export function PendingDiff({ skill: s }: { skill: SkillDetail }) {
         </>
       )}
     </div>
-  );
-}
-
-export function EditSkill({ skill, onDone }: { skill: SkillDetail; onDone: () => void }) {
-  const { t } = useTranslation();
-  const { org } = useOrg();
-  const toast = useToast();
-  const action = useSkillAction(org.id);
-  const [form, setForm] = useState({
-    description: skill.description,
-    body: skill.body,
-    defaultForNewAgents: skill.defaultForNewAgents,
-  });
-  useUnsavedInDialog(useEdited(true, form));
-  return (
-    <form
-      className="stack-4"
-      style={{ gap: 12 }}
-      onSubmit={(e) => {
-        e.preventDefault();
-        action.mutate(
-          { type: "update", id: skill.id, patch: form },
-          {
-            onSuccess: () => {
-              toast.show(t("skills.saved", { name: skill.name }));
-              onDone();
-            },
-          },
-        );
-      }}
-    >
-      <Locked when={action.isPending}>
-        {skill.source === "url" && <Alert tone="neutral">{t("skills.editLinkNote")}</Alert>}
-        <Field label={t("skills.description")} id="edit-skill-desc">
-          <Input value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
-        </Field>
-        <Field
-          label={t("skills.body")}
-          id="edit-skill-body"
-          hint={{ name: t("common.about", { label: t("skills.body") }), text: t("skills.newVersion") }}
-        >
-          <Textarea rows={14} value={form.body} onChange={(e) => setForm({ ...form, body: e.target.value })} />
-        </Field>
-        <span className="row" style={{ gap: 10, alignItems: "center" }}>
-          <Switch
-            id="edit-skill-default"
-            checked={form.defaultForNewAgents}
-            onCheckedChange={(on) => setForm({ ...form, defaultForNewAgents: on })}
-          />
-          <label htmlFor="edit-skill-default">{t("skills.defaultForNew")}</label>
-        </span>
-      </Locked>
-      <div className="row" style={{ justifyContent: "flex-end", gap: 8 }}>
-        <Button type="button" onClick={onDone}>
-          {t("common.cancel")}
-        </Button>
-        <Button
-          type="submit"
-          variant="primary"
-          disabled={!form.description.trim() || action.isPending}
-          loading={action.isPending}
-        >
-          {t("skills.save")}
-        </Button>
-      </div>
-    </form>
   );
 }

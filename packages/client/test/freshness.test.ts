@@ -164,3 +164,62 @@ test("a conversation whose last screen closed reads again when shown; one still 
   again();
   expect(qc.getQueryState(list)?.isInvalidated).toBe(true);
 });
+
+test("a list a screen kept current reads only what came after its newest message; anything else reads the whole page", async () => {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const at = (min: number) => `2026-11-08T21:${String(min).padStart(2, "0")}:00.000Z`;
+  let server = [msg({ id: "m-1", createdAt: at(0) }), msg({ id: "m-2", createdAt: at(10), body: "antes" })];
+  const asked: (string | undefined)[] = [];
+  const api = {
+    chat: {
+      messages: async (_o: string, _c: string, options: { after?: string; limit?: number } = {}) => {
+        asked.push(options.after);
+        const after = options.after;
+        const list = after ? server.filter((m) => m.createdAt > after) : server;
+        return list.slice(0, options.limit);
+      },
+    },
+  } as unknown as ApiClient;
+  const key = keys.messages("o1", "c1");
+  const read = () => qc.fetchQuery({ ...messagesQuery(api, "o1", "c1"), staleTime: 0 });
+  const ids = () => qc.getQueryData<Message[]>(key)?.map((m) => m.id);
+
+  // A saved copy (an earlier run) and no screen: the whole page.
+  qc.setQueryData(key, [msg({ id: "m-1", createdAt: at(0) })]);
+  await read();
+  expect(asked).toEqual([undefined]);
+  // Open, but its first read since opening is still the whole page: from then on it is kept current.
+  const close = openConversation(qc, "o1", "c1");
+  await read();
+  expect(asked).toEqual([undefined, undefined]);
+  server = [...server.slice(0, 1), { ...server[1], body: "depois" } as Message, msg({ id: "m-3", createdAt: at(20) })];
+  await read();
+  // Only the newer ones, from a minute before the newest kept: the edit inside that minute comes too.
+  expect(asked[2]).toBe("2026-11-08T21:09:00.000Z");
+  expect(ids()).toEqual(["m-1", "m-2", "m-3"]);
+  expect(qc.getQueryData<Message[]>(key)?.[1]?.body).toBe("depois");
+
+  // Marked out of date (a long time away): the whole page again.
+  await qc.invalidateQueries({ queryKey: key, refetchType: "none" });
+  await read();
+  expect(asked[3]).toBeUndefined();
+
+  // More came than a page holds: what it read reaches no further than a page, so the whole latest page is read.
+  server = Array.from({ length: 120 }, (_, i) =>
+    msg({
+      id: `n-${i}`,
+      createdAt: `2026-11-08T22:${String(i % 60).padStart(2, "0")}:${String(Math.floor(i / 60)).padStart(2, "0")}.000Z`,
+    }),
+  );
+  server.sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1));
+  await read();
+  expect(asked.slice(4).map((a) => a !== undefined)).toEqual([true, false]);
+  expect(qc.getQueryData<Message[]>(key)).toHaveLength(100);
+
+  // Its screen closed: whatever happened meanwhile reached no one, so the next read is whole, even once it opens again.
+  close();
+  const again = openConversation(qc, "o1", "c1");
+  await read();
+  expect(asked.at(-1)).toBeUndefined();
+  again();
+});

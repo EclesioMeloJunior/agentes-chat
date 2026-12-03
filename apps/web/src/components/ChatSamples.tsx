@@ -1,8 +1,11 @@
-import type { ChatStyle, ChatTextSize } from "@agenteschat/client/lib/chat-look";
-import { type AgentColor, Avatar, cx, Message, MessageLookContext, MessageText } from "@agenteschat/ui";
+import type { ChatListStyle, ChatStyle, ChatTextSize } from "@agenteschat/client/lib/chat-look";
+import { upperFirst } from "@agenteschat/client/lib/format";
+import { type AgentColor, Avatar, CountBadge, cx, Message, MessageLookContext, MessageText } from "@agenteschat/ui";
 import { type ReactNode, useContext } from "react";
+import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { useOrg } from "@/components/org-context";
+import { ListLines, RowName } from "@/components/SidebarLines";
 
 /**
  * A few real rows of a conversation, drawn by its own code and scaled down: the pictures of Settings › Conversations
@@ -97,6 +100,97 @@ export function SampleMini({
         data-wallpaper={wallpaper}
       >
         {children}
+      </span>
+    </span>
+  );
+}
+
+/** The sidebar list's samples: two agents and a person, the first with two unread messages, the person's last mine. */
+const LIST_SAMPLE: {
+  name: string;
+  agent?: AgentColor;
+  time: string;
+  text: "answer" | "go" | "sent";
+  unread?: number;
+  mine?: boolean;
+}[] = [
+  { name: SAMPLE_AGENT.name, agent: SAMPLE_AGENT.color, time: "14:31", text: "answer", unread: 2 },
+  { name: "Bia", time: "14:20", text: "go", mine: true },
+  { name: "Theo", agent: "sky", time: "09:14", text: "sent" },
+];
+
+/**
+ * A few rows of the sidebar's list of people and agents, drawn with its own parts and scaled down: the pictures of
+ * Lista de conversas (`list`) and Agentes na lista (`apart`: the agents in a part of their own, over Mensagens
+ * diretas).
+ */
+export function ListSample({ list, apart = false }: { list: ChatListStyle; apart?: boolean }) {
+  const { t, i18n } = useTranslation();
+  const row = (r: (typeof LIST_SAMPLE)[number]) => {
+    const tag = r.agent ? <span className="sidebar__kind">{t("sidebarDms.agentTag")}</span> : null;
+    const onFace =
+      list === "detailed" && r.unread ? <CountBadge className="sidebar__face-count">{r.unread}</CountBadge> : undefined;
+    return (
+      <span
+        key={r.name}
+        className={cx("sidebar__item", list === "detailed" ? "sidebar__item--lines" : "sidebar__item--line")}
+        data-unread={Boolean(r.unread)}
+      >
+        {r.agent ? (
+          <AgentAvatar name={r.name} appearance={{ color: r.agent }} size="sm" badge={onFace} />
+        ) : (
+          <Avatar name={r.name} size="sm" />
+        )}
+        {list === "detailed" ? (
+          <ListLines
+            name={r.name}
+            tag={tag}
+            time={r.time}
+            line={
+              <span className="sidebar__preview">
+                {r.mine && (
+                  <span className="sidebar__preview-lead">{`${upperFirst(t("common.you"), i18n.language)}: `}</span>
+                )}
+                {t(`settings.account.chat.sample.${r.text}`)}
+              </span>
+            }
+          />
+        ) : (
+          <>
+            {tag ? <RowName name={r.name} tag={tag} /> : <span className="sidebar__item-label">{r.name}</span>}
+            {r.unread ? <CountBadge className="sidebar__unread">{r.unread}</CountBadge> : null}
+          </>
+        )}
+      </span>
+    );
+  };
+  const part = (label: string, rows: typeof LIST_SAMPLE) => (
+    <span className="sidebar__section sidebar__section--part">
+      <span className="sidebar__section-head">
+        <span className="sidebar__section-toggle">
+          <span className="sidebar__label">{label}</span>
+        </span>
+      </span>
+      {rows.map(row)}
+    </span>
+  );
+  return (
+    <span className="chat-look__mini chat-look__list" aria-hidden="true" inert>
+      <span className="chat-look__list-rows" data-list={list}>
+        {apart ? (
+          <>
+            {part(
+              t("shell.agents"),
+              LIST_SAMPLE.filter((r) => r.agent),
+            )}
+            {part(
+              t("shell.directMessages"),
+              LIST_SAMPLE.filter((r) => !r.agent),
+            )}
+          </>
+        ) : (
+          part(t("shell.directMessages"), LIST_SAMPLE)
+        )}
       </span>
     </span>
   );

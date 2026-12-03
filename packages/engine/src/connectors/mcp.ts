@@ -243,7 +243,7 @@ export const connectOverHttp: McpConnect = async (connection, headers) => {
     mcpSessionOver(
       new StreamableHTTPClientTransport(new URL(connection.serverUrl), {
         requestInit: { headers },
-        fetch: tolerantMcpFetch(outboundFetch({ ownRedirects: true })),
+        fetch: tolerantMcpFetch(outboundFetch({ ownRedirects: true, localMcp: true })),
       }),
     ),
   );

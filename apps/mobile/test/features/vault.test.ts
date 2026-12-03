@@ -512,18 +512,15 @@ describe("the request card and the screens", () => {
     expect(vaultSaveOffered(request({ codeDigits: 6 }))).toBe(false);
   });
 
-  test("Save to the Vault sends a site's username always: cleared, the agent's suggestion isn't kept", () => {
-    const choice = { scope: "personal" as const, pick: { allAgents: false, agentIds: ["a1"] }, username: " dev " };
-    expect(secretToVaultInput(request({ username: "dev" }), "pw", choice)).toStrictEqual({
+  test("Save to the Vault keeps it as the person's own, for the agent that asked, with the request's username", () => {
+    // No username in it: a site's login keeps the one the agent gave (ADR 0273).
+    expect(secretToVaultInput(request({ username: "dev" }), "pw")).toStrictEqual({
       value: "pw",
       scope: "personal",
       allAgents: false,
       agentIds: ["a1"],
-      username: "dev",
     });
-    expect(secretToVaultInput(request({ username: "guessed" }), "pw", { ...choice, username: "  " }).username).toBe("");
-    // A key has no username at all.
-    expect("username" in secretToVaultInput(request({ target: { kind: "env" } }), "pw", choice)).toBe(false);
+    expect("username" in secretToVaultInput(request({ target: { kind: "env" } }), "pw")).toBe(false);
   });
 
   test("a code has 4 to 12 boxes, each one a digit", () => {

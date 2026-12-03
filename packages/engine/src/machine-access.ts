@@ -3,8 +3,10 @@ import {
   ACCESS_LIMITS,
   ACCESS_PROTOCOL,
   grantedTo,
+  type OsPermission,
   type PermissionNeed,
   type PubSub,
+  permissionAllowedText,
   type RunnerAccess,
   type RunnerFrame,
   type RunnerInfo,
@@ -14,6 +16,7 @@ import {
 import { and, type Database, eq, isNull, lt, type SQL, schema, sql } from "@agenteschat/db";
 import { getAgentCached } from "./agents";
 import { recordAudit } from "./audit";
+import { publishDelivery } from "./delivery";
 import { createAgentRuns, eligibleChannelAgents } from "./dispatch";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { publishChannelEvent, publishMessageCreated } from "./events";
@@ -33,6 +36,7 @@ import { insertMessage, messageView } from "./messages";
 import { type NotificationDeps, notify, resolveNotifications } from "./notifications";
 import { requirePermission } from "./organizations";
 import { enqueue } from "./outbox";
+import { deliverNoticeToRun } from "./run-resume";
 import { folderPickable } from "./runner-update";
 import { replyThreadOf } from "./runs";
 import { hopLimitReached, runStretchOf } from "./stretch";
@@ -101,6 +105,30 @@ export function storedExecutors(stored: schema.MachineExecutors | null | undefin
 }
 
 /**
+ * `outSince` on Claude Code's and Codex's entries: when the computer's own sign-in of that CLI was first reported out,
+ * kept for as long as it stays out (team watch's episode of a computer's own sign-in), dropped once it is back.
+ */
+export function stampSignOuts<T extends { claude?: object; codex?: object }>(
+  prev: schema.MachineExecutors | null | undefined,
+  next: T,
+  now: Date,
+): T {
+  const out = { ...next };
+  for (const cli of ["claude", "codex"] as const) {
+    const entry = next[cli] as { loggedIn?: boolean; outSince?: string } | undefined;
+    if (!entry) continue;
+    const { outSince: _, ...rest } = entry;
+    const before = prev?.[cli] as { loggedIn?: boolean; outSince?: string } | undefined;
+    out[cli] = (
+      entry.loggedIn === false
+        ? { ...rest, outSince: (before?.loggedIn === false && before.outSince) || now.toISOString() }
+        : rest
+    ) as T[typeof cli];
+  }
+  return out;
+}
+
+/**
  * `executors.changed` (protocol 41): the coding CLIs the runner found since `hello`. Only those keys are replaced;
  * what `hello` stored beside them (the browser, the desktops, the own sign-ins' usage) stays.
  */
@@ -109,7 +137,12 @@ export async function storeMachineExecutors(
   machineId: string,
   executors: NonNullable<RunnerInfo["executors"]>,
 ) {
-  const next = JSON.stringify({ ...executors, detectedAt: new Date().toISOString() });
+  const now = new Date();
+  const [prev] = await deps.db
+    .select({ executors: machines.executors })
+    .from(machines)
+    .where(eq(machines.id, machineId));
+  const next = JSON.stringify({ ...stampSignOuts(prev?.executors, executors, now), detectedAt: now.toISOString() });
   const [row] = await deps.db
     .update(machines)
     .set({
@@ -144,7 +177,18 @@ export async function storeMachineToolchains(deps: AccessDeps, machineId: string
 }
 
 /** `permissions.changed`: the OS permissions the computer waits on, replaced whole; the rest of `executors` stays. */
-export async function storeMachinePermissions(deps: AccessDeps, machineId: string, permissions: PermissionNeed[]) {
+export async function storeMachinePermissions(
+  deps: AccessDeps,
+  machineId: string,
+  permissions: PermissionNeed[],
+  allowed: OsPermission[] = [],
+) {
+  const [before] = allowed.length
+    ? await deps.db
+        .select({ orgId: machines.orgId, name: machines.name, executors: machines.executors })
+        .from(machines)
+        .where(eq(machines.id, machineId))
+    : [];
   const [row] = await deps.db
     .update(machines)
     .set({
@@ -154,6 +198,44 @@ export async function storeMachinePermissions(deps: AccessDeps, machineId: strin
     .where(eq(machines.id, machineId))
     .returning({ orgId: machines.orgId });
   if (row) await publishMachineUpdated(deps.pubsub, row.orgId, machineId, { permissions: true });
+  if (!before) return;
+  for (const permission of allowed) {
+    const need = before.executors?.permissions?.find((n) => n.permission === permission && n.agentId);
+    if (need?.agentId) await wakePermissionWaiter(deps, before.orgId, before.name, permission, need);
+  }
+}
+
+/**
+ * The person allowed what an agent's command waited on: that agent hears it in the conversation of the run that ran
+ * it (the latest of its runs started by then), and goes on.
+ */
+async function wakePermissionWaiter(
+  deps: AccessDeps,
+  orgId: string,
+  computer: string,
+  permission: OsPermission,
+  need: { agentId?: string; since: string },
+) {
+  const since = new Date(need.since);
+  if (!need.agentId || Number.isNaN(since.getTime())) return;
+  const [run] = await deps.db
+    .select()
+    .from(agentRuns)
+    .where(
+      and(eq(agentRuns.orgId, orgId), eq(agentRuns.agentId, need.agentId), sql`${agentRuns.createdAt} <= ${since}`),
+    )
+    .orderBy(sql`${agentRuns.createdAt} desc`)
+    .limit(1);
+  if (!run) return;
+  const delivered = await deps.db.transaction((tx) =>
+    deliverNoticeToRun(tx, run, {
+      kind: "wait_result",
+      text: permissionAllowedText(computer, permission),
+      from: `The agentes.chat app on ${computer}`,
+      refs: { runId: run.id, permission },
+    }),
+  );
+  await publishDelivery(deps.pubsub, delivered).catch(() => {});
 }
 
 export interface ReduceAccessInput {

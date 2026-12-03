@@ -85,7 +85,7 @@ export function useWorkingNow() {
   return keptBy(workingOnly, [all], () => all.filter((w) => !w.waiting));
 }
 
-/** My threads and missions, the latest 50 (Conversas' rows and the Threads tab). */
+/** My threads and missions, the latest 50 (Conversas' rows and the Threads list). */
 const THREAD_LIST = { tab: "all", mine: true, limit: 50 } as const;
 
 /**
@@ -138,7 +138,7 @@ export function useConversations() {
   };
 }
 
-/** The badge of Conversas: channels and DMs with something unread (the home's Recent list; threads have their tab). */
+/** The badge of Conversas: channels and DMs with something unread (the home's Recent list; threads count in You). */
 export function useUnreadConversations() {
   const orgId = useOrgId();
   const channels = useChannels(orgId);
@@ -171,7 +171,10 @@ export function useAppIconBadge() {
   useEffect(() => () => void Notifications.setBadgeCountAsync(0).catch(() => {}), []);
 }
 
-/** The badge of Threads: thread and mission rows with something unread. */
+/**
+ * Thread and mission rows with something unread: the count on Threads' row in You › Work (their tab's badge until the
+ * Drive took that tab, ADR 0035, addendum of 2026-11-29).
+ */
 export function useUnreadThreads() {
   const orgId = useOrgId();
   // The same query as Conversas' list (shared cache); channels and DMs aren't needed for these rows.

@@ -217,7 +217,7 @@ network from there into this file and set what its comments name (`LOCAL_SPEECH_
 The instance is meant to be reachable on the internet at your domain. A few things call it from
 outside and do not work otherwise: routines started by GitHub, Sentry or their own webhooks
 (`/api/webhooks/…`, `/api/hooks/…`), a GitHub App's events
-(`/api/github-app/webhook`), Composio's events, and AI apps that call `/mcp` from their own
+(`/api/github-app/webhook`: without them, agents read GitHub every minute instead, with less), Composio's events, and AI apps that call `/mcp` from their own
 servers (claude.ai, ChatGPT). Claude Code, Cursor and VS Code call from your computer, so they
 also work on a private instance.
 

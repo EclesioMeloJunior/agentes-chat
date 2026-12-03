@@ -47,7 +47,7 @@ import type { CodexBrainEvent } from "../../runner/brain-codex";
 import { detectExecutors, inHomeDirs, parseAgyModels } from "../../runner/executors";
 import { addUsualDirs } from "../../runner/login-path";
 import { CODEX_MCP_SERVER } from "../../runner/mcp";
-import { antigravityUsage, resetFromWords } from "../../runner/plan-usage";
+import { resetFromWords } from "../../runner/plan-usage";
 import type { Spawn } from "../../runner/scope-gate";
 import { removeDirs, tempDir, waitFor } from "./helpers";
 
@@ -119,7 +119,7 @@ test("the account's home: what a turn planted goes, our settings, our server alo
     useG1Credits: false,
     permissions: { allow: [`mcp(${CODEX_MCP_SERVER}/*)`] },
   });
-  // Turns pass `--disable-slash-commands`; `/usage` and `/logout` must still reach the CLI.
+  // Turns pass `--disable-slash-commands`; `/logout` must still reach the CLI.
   expect(settings.disableSlashCommands).toBeUndefined();
   expect(existsSync(agyRuntimeDir(home))).toBe(true);
   const agent = readFileSync(path.join(home, `.gemini/config/agents/${AGY_CHAT_AGENT}/agent.md`), "utf8");
@@ -231,12 +231,30 @@ test("a turn that went wrong: AGY_ERROR's quota is a plan limit with its reset, 
   expect(parseAgyError('AGY_ERROR: {"status":"UNAUTHENTICATED","code":401}')).toMatchObject({ auth: true });
   expect(antigravityProblem("Error: authentication required")[0]).toMatchObject({ code: "not_logged_in" });
   expect(antigravityProblem("boom")[0]).toMatchObject({ code: "antigravity_failed" });
+  // A plan without the CLI is Google's refusal of the account, never a sign-out that would mark it signed out.
+  const license = "Your Google account does not have a valid license for Antigravity CLI.";
+  expect(parseAgyError(`AGY_ERROR: {"status":"PERMISSION_DENIED","code":403,"message":"${license}"}`)).toMatchObject({
+    auth: false,
+  });
+  expect(antigravityProblem(license, { auth: true })).toEqual([
+    {
+      type: "error",
+      code: "antigravity_failed",
+      message: license,
+      retryable: false,
+      cause: "account_disabled",
+      httpStatus: 403,
+    },
+  ]);
+  expect(antigravityProblem("This account is not eligible for Gemini Code Assist")[0]).toMatchObject({
+    cause: "account_disabled",
+  });
   expect(parseAgyError("plain failure")).toBeNull();
   // Nothing it knows to read: the line itself, never a made-up reason.
   expect(parseAgyError('AGY_ERROR: {"reason":"sandbox setup"}')?.message).toBe('{"reason":"sandbox setup"}');
 });
 
-test("the CLI's words: its models, its sign-in status, its sign-in link and its /usage quotas", () => {
+test("the CLI's words: its models, its sign-in status, its sign-in link and when a quota resets", () => {
   expect(parseAgyModels("gemini-4-argon-high       Gemini 4 Argon (High)\n...\n")).toEqual([
     { id: "gemini-4-argon-high", label: "Gemini 4 Argon (High)" },
   ]);
@@ -283,35 +301,7 @@ test("the CLI's words: its models, its sign-in status, its sign-in link and its 
   expect(loginFailureOf("panic: something else")).toBe("cli_exit");
   expect(cutAtWord("Eligibility check failed: PERMISSION_DENIED", 30)).toBe("Eligibility check failed:…");
   expect(cutAtWord("short", 30)).toBe("short");
-  const usage = antigravityUsage(
-    "Model quotas\n\nGemini Models\nWeekly Limit Remaining\n75%\nFive Hour Limit Remaining\n40% · resets in 2h 30m\n\nClaude and GPT models\nWeekly Limit Remaining\n100%\n",
-    "probe",
-    NOW,
-  );
-  expect(usage?.windows).toEqual([
-    { kind: "seven_day", usedPercent: 25 },
-    { kind: "five_hour", usedPercent: 60, resetsAt: "2026-11-04T14:30:00.000Z" },
-    { kind: "other", label: "Claude and GPT models · 7d", usedPercent: 0 },
-  ]);
   expect(resetFromWords("Resets at 2026-11-05T10:00:00Z")).toBe("2026-11-05T10:00:00.000Z");
-});
-
-test("the CLI's real /usage: one tab-separated row per quota, each model group its own, disabled ones skipped", () => {
-  // `agy -p /usage` of Antigravity CLI 1.5.6, 2026-11-14: group, quota, percent left (or "disabled"), its reset.
-  const report = [
-    "Gemini Models\tWeekly Limit Remaining\t98%\t2026-11-21T21:48:50Z",
-    "Gemini Models\tFive Hour Limit Remaining\t97%\t2026-11-15T02:48:50Z",
-    "Claude and GPT models\tWeekly Limit Remaining\t0%\t2026-11-17T04:21:04Z",
-    "Claude and GPT models\tFive Hour Limit Remaining\tdisabled\t",
-    "Gemini 4 Argon\tGemini 4 Argon Weekly Limit\t99%\t2026-11-21T21:45:50Z",
-    "",
-  ].join("\n");
-  expect(antigravityUsage(report, "probe", NOW)?.windows).toEqual([
-    { kind: "seven_day", usedPercent: 2, resetsAt: "2026-11-21T21:48:50.000Z" },
-    { kind: "five_hour", usedPercent: 3, resetsAt: "2026-11-15T02:48:50.000Z" },
-    { kind: "other", label: "Claude and GPT models · 7d", usedPercent: 100, resetsAt: "2026-11-17T04:21:04.000Z" },
-    { kind: "other", label: "Gemini 4 Argon · 7d", usedPercent: 1, resetsAt: "2026-11-21T21:45:50.000Z" },
-  ]);
 });
 
 test("an account's folder is the CLI's whole home: no keyring, no Gemini key or ADC from the runner, no updates", () => {
@@ -880,15 +870,21 @@ test.skipIf(!posix)(
     // A later look can't name the account (`agy models`): the server keeps the email the sign-in said.
     const { email: _said, ...looked } = account;
     expect(await m.list()).toEqual([looked]);
-    // Its plan's usage, from its CLI in root's folder, which refreshes the sign-in in place meanwhile: a turn's copy is
+    // Its status look, from its CLI in root's folder, which refreshes the sign-in in place meanwhile: a turn's copy is
     // read once the file is whole again, never as an empty one that would sign every agent out.
     process.env.FAKE_AGY_REFRESH_MS = "500";
-    m.probeUsage([ACCOUNT]);
+    m.invalidate();
+    const looking = m.list();
     await waitFor(() => statSync(path.join(dir, AGY_SIGN_IN_FILE)).size === 0, 5000);
     const grant = (await m.grant("antigravity", ACCOUNT)) ?? undefined;
     expect(grant).toEqual({ kind: "agy_auth", auth: { ...TOKEN, home: dir }, type: "oauth-personal" });
-    await waitFor(() => m.snapshot()?.[0]?.usage !== undefined, 5000);
+    await looking;
     delete process.env.FAKE_AGY_REFRESH_MS;
+    // Its plan's usage is never read, following Google's guidance for third-party apps: no `/usage`, nothing reported.
+    m.probeUsage([ACCOUNT]);
+    await new Promise((r) => setTimeout(r, 300));
+    expect(logOf(log).some((l) => l.args.includes("/usage"))).toBe(false);
+    expect(m.snapshot()?.[0]?.usage).toBeUndefined();
     const worker = (n: number, given: typeof grant) => {
       const { ctx, home: runner } = turnContext(path.join(home, `agent-${n}`));
       const folders: AccountFolders = { accountDir: () => null, agentHome: (k, id) => agentAccountHome(runner, k, id) };

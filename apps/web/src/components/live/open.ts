@@ -1,9 +1,29 @@
 import type { ArtifactKind } from "@agenteschat/client";
 import { isLiveFileKind, keys } from "@agenteschat/client";
 import type { QueryClient } from "@tanstack/react-query";
-import type { useNavigate } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
+import { createContext, useCallback, useContext } from "react";
+import { useOrg } from "@/components/org-context";
 
 type Navigate = ReturnType<typeof useNavigate>;
+
+/**
+ * Opens a live file in the panel beside the conversation it was clicked in (a channel's, a DM's, or a thread's over
+ * it). Null outside a conversation: the file opens on its own page.
+ */
+export const FilePanelContext = createContext<((fileId: string, version?: number) => void) | null>(null);
+
+/** Opens a live file from a preview: beside the conversation when there is one, else on its own page. */
+export function useOpenLive() {
+  const beside = useContext(FilePanelContext);
+  const navigate = useNavigate();
+  const { org } = useOrg();
+  return useCallback(
+    (fileId: string, version?: number) =>
+      beside ? beside(fileId, version) : openLivePage(navigate, org.id, fileId, { version }),
+    [beside, navigate, org.id],
+  );
+}
 
 /**
  * Opens a live file on its own page (ADR 0196 §9): at a saved version read-only (`version`), or as it is now. Every

@@ -3,6 +3,7 @@ import { type AiStatusDeps, agentAiStates, orgHasAi } from "./ai-status";
 import { seesAgentDetails } from "./audience";
 import { listChannels } from "./channels";
 import type { WorkspaceComputer } from "./context";
+import { genderLine } from "./format";
 import { can, getMembership } from "./organizations";
 import type { RolePermission } from "./permissions";
 import { type LodiLane, type LodiSwitch, liveLodiSwitches, lodiPromptBlocks } from "./right-hand-lane";
@@ -51,11 +52,12 @@ export const PERSONAL_INTERVIEW = [
 
 /**
  * The vetted answer to "can I use my Claude plan here?" (product decision): signing in with a plan is supported by
- * design, and what a provider's terms allow is the person's call, never a legal conclusion of ours.
+ * design, and what a provider's terms allow is the person's call, never a legal conclusion of ours. How plans and
+ * sign-ins work is the help page's (`ai-plans`), read through `product_help`, so a fix lands in one place.
  */
 export const AI_PLAN_ANSWER = [
   "# Using their own AI plan here",
-  "Asked whether they may or should use their Claude plan (or another AI plan) here, or whether that goes against the provider's terms, answer this in their language: agentes.chat supports signing the agents in with a person's own plan (a Claude plan: Pro, Max, Ultra, Team or Enterprise; a ChatGPT plan; the others the Connect AI card lists) and with an API key, and they can switch either way at any time (offer_connect_ai). What their plan's terms cover is between them and the provider, and the choice is theirs: link the provider's own terms (Claude: https://www.anthropic.com/legal/consumer-terms, ChatGPT: https://openai.com/policies/terms-of-use), never say their use is or isn't allowed, and never steer them to one way because of the terms. On cost, say only that runs on a plan count against the plan's own limits and a key is billed per use.",
+  "Asked whether they may or should use their Claude plan (or another AI plan) here, or whether that goes against the provider's terms, answer this in their language: agentes.chat supports signing the agents in with a person's own plan and with an API key, and they can switch either way at any time (offer_connect_ai). Which AIs, when one sign-in thinks for several agents and how to switch: from `product_help` (page `ai-plans`), never from memory. What their plan's terms cover is between them and the provider, and the choice is theirs: link the provider's own terms (Claude: https://www.anthropic.com/legal/consumer-terms, ChatGPT: https://openai.com/policies/terms-of-use), never say their use is or isn't allowed, and never steer them to one way because of the terms. On cost, say only that runs on a plan count against the plan's own limits and a key is billed per use.",
 ].join("\n");
 
 /** What the person behind the run may do here, as its prompt names it. */
@@ -78,6 +80,7 @@ const POWERS: [RolePermission, string][] = [
 /** What its "# Your tools" says of a computer, by what this run has of one (`seatState`, ADR 0175). */
 const RIGHT_HAND_COMPUTER = {
   seat: "In this private conversation you have a computer: this person's own place on the workspace's computer, with its own files, browser, desktop and sign-ins, which no other person's conversation with you can reach. Run commands, keep files and browse there with your tools. Its browser shows on its desktop, which this person can watch and take control of from your page: when a site needs them to sign in or pass a check, ask with desktop_ask_person. The computer's shared folder is everyone's, every agent's and every other person's conversation with you included: put nothing of this person's there unless they ask.",
+  own: "In this private conversation you have a computer: your own place on a computer this person connected and picked for you, with its own files, browser and desktop, which no other person's conversation with you can reach. You run there as this person's own user on that computer. Run commands, keep files and browse there with your tools. Its browser shows on its desktop, which only this person can watch and take control of from your page: when a site needs them to sign in or pass a check, ask with desktop_ask_person. When that computer is offline, say so in one line with one way out: it waits until the computer is back, or they move you to the workspace's computer under Computer on your page.",
   shared:
     "Here you have a computer: your shared place on the workspace's computer, with its own files, browser and desktop. It is shared with the whole workspace: every channel, widget and routine, and every run in a person's private conversation with you that they did not ask for themselves (a routine's, or one an event or another agent woke), use this same place, and whoever may open an agent's computer can open it. So nothing private belongs there: no person's files, sign-ins or secrets, and nothing from a private conversation. Run commands, keep files and browse there with your tools. Its browser shows on its desktop: when a site needs a person to sign in or pass a check, ask with desktop_ask_person. What a person keeps in their own place (the one you use in their private conversation with you) is not here and cannot be reached from here: when the work needs it, say it can be done in their private conversation with you.",
   none: "You have no computer here, so you run no commands, keep no files on a machine and open no browser: hand that work to an agent that has one.",
@@ -118,8 +121,8 @@ export function ownCardsLine(personal: boolean, live: readonly LodiSwitch[]) {
 }
 
 /**
- * Its system block in place of an agent's own instructions (ours, shipped with the product): who it is, who it talks
- * to and what they may do, the team as it is now and what isn't set up yet, read live per run and never cached (the
+ * Its system block (ours, shipped with the product), before the instructions admins write as for any agent: who it is,
+ * who it talks to and what they may do, the team as it is now and what isn't set up yet, read live per run and never cached (the
  * snapshot is what this person may see), and the rules of its cards.
  */
 export async function rightHandPrompt(
@@ -127,8 +130,11 @@ export async function rightHandPrompt(
   input: {
     orgId: string;
     agent: { id: string; name: string; handle: string };
-    personId: string;
+    /** Null: no person is behind the run (an agent acting on its own, an event), so it acts for nobody. */
+    personId: string | null;
     inDm: boolean;
+    /** Out of a DM: a channel people read (default), else a room no person reads, whose own block says where it is. */
+    inChannel?: boolean;
     /** The lanes whose blocks and switches it reads (default: every lane the server has). */
     lanes?: LodiLane[];
     /** What this run has of a computer (`seatPlace`); absent, none. */
@@ -139,9 +145,9 @@ export async function rightHandPrompt(
 ): Promise<string> {
   const { db } = deps;
   const { orgId, agent, personId } = input;
-  const membership = await getMembership(db, personId, orgId);
+  const membership = personId ? await getMembership(db, personId, orgId) : null;
   const [person, team, people, channels, budgets, apps, workspace, computers, self, personal] = await Promise.all([
-    db.select({ name: users.name }).from(users).where(eq(users.id, personId)),
+    personId ? db.select({ name: users.name }).from(users).where(eq(users.id, personId)) : [],
     db
       .select()
       .from(agents)
@@ -155,7 +161,20 @@ export async function rightHandPrompt(
       .where(and(eq(organizationMembers.orgId, orgId), accountInUse))
       .orderBy(organizationMembers.createdAt)
       .limit(SNAPSHOT_MAX + 1),
-    listChannels(db, personId, orgId),
+    personId
+      ? listChannels(db, personId, orgId)
+      : db
+          .select({ id: schema.channels.id, name: schema.channels.name, visibility: schema.channels.visibility })
+          .from(schema.channels)
+          .where(
+            and(
+              eq(schema.channels.orgId, orgId),
+              eq(schema.channels.kind, "channel"),
+              eq(schema.channels.visibility, "public"),
+              isNull(schema.channels.archivedAt),
+            ),
+          )
+          .orderBy(schema.channels.createdAt, schema.channels.id),
     agentBudgetsThisMonth(db, orgId),
     db
       .select({ label: connectorConnections.label })
@@ -165,7 +184,9 @@ export async function rightHandPrompt(
           eq(connectorConnections.orgId, orgId),
           isNull(connectorConnections.revokedAt),
           // The team's and the person's own: someone else's personal connection isn't theirs to know of.
-          or(isNull(connectorConnections.ownerUserId), eq(connectorConnections.ownerUserId, personId)),
+          personId
+            ? or(isNull(connectorConnections.ownerUserId), eq(connectorConnections.ownerUserId, personId))
+            : isNull(connectorConnections.ownerUserId),
         ),
       )
       // In the session's system text: another order from one turn to the next would start a new session.
@@ -185,7 +206,8 @@ export async function rightHandPrompt(
     isPersonalWorkspace(db, orgId),
   ]);
   // What each of its own features adds while it talks to this person alone (`right-hand-lane.ts`).
-  const laneBlocks = input.inDm ? await lodiPromptBlocks(db, { orgId, agentId: agent.id, personId }, input.lanes) : [];
+  const laneBlocks =
+    input.inDm && personId ? await lodiPromptBlocks(db, { orgId, agentId: agent.id, personId }, input.lanes) : [];
   // Changes that are always a card someone reads first, named once the catalog has them. Loaded here: the catalog
   // imports what builds a run's context, which imports this file.
   const { workspaceAction } = await import("./workspace-actions");
@@ -202,7 +224,7 @@ export async function rightHandPrompt(
           .where(and(eq(schema.orgRoles.orgId, orgId), inArray(schema.orgRoles.id, membership.roleIds)))
       ).map((r) => r.name)
     : [];
-  const seen = team.filter((a) => seesAgentDetails(a, personId, membership));
+  const seen = team.filter((a) => seesAgentDetails(a, personId ?? "", membership));
   const open = channels.slice(0, SNAPSHOT_MAX);
   const seats = open.length
     ? await db
@@ -290,8 +312,8 @@ export async function rightHandPrompt(
       : "",
     computers.length === 0
       ? deps.workspaceComputer
-        ? `This workspace's computer isn't ready yet, so the agents can't browse or run code. Nobody sets it up: ${unpaid ? "it comes by itself once the plan is paid (Settings › Plan and billing)" : "it is on its way, and Settings › Computers shows how far it is"}.`
-        : "No computer is ready for the agents yet, so they can't browse or run code: say where it is set up (Settings › Computers)."
+        ? `This workspace's computer isn't ready yet, so the agents can't browse or run code. Nobody sets it up: ${unpaid ? "it comes by itself once the plan is paid (Settings › Plan and billing)" : "it is on its way, and Settings › Devices shows how far it is"}.`
+        : "No computer is ready for the agents yet, so they can't browse or run code: say where it is set up (Settings › Devices)."
       : "",
   ].filter(Boolean);
   // What the team's agents lack, which no row of the first-run checklist shows.
@@ -327,31 +349,37 @@ export async function rightHandPrompt(
       (apps.length === 0 && !skipped.has("apps")) ||
       (!personal && people.length <= 1 && invited.length === 0 && !skipped.has("people")) ||
       (personal && (!workspace[0]?.context.trim() || team.length === 0)));
-  const checklist = cardOpen
-    ? [
-        personal
-          ? "The checklist card at the top of your DM shows what is left to set up (what they want help with, their agents, an AI, apps). Offer none of it unless they ask; at most point to its next row once."
-          : "The checklist card at the top of your DM shows what is left to set up (an AI, apps, people). Offer none of it unless they ask; at most point to its next row once.",
-        ...teamThings,
-      ]
-    : team.length === 0
-      ? firstThings
-      : [...firstThings, ...laterThings, ...teamThings];
+  // Nobody to raise a gap with: an agent or an event started the run.
+  const checklist = !personId
+    ? []
+    : cardOpen
+      ? [
+          personal
+            ? "The checklist card at the top of your DM shows what is left to set up (what they want help with, their agents, an AI, apps). Offer none of it unless they ask; at most point to its next row once."
+            : "The checklist card at the top of your DM shows what is left to set up (an AI, apps, people). Offer none of it unless they ask; at most point to its next row once.",
+          ...teamThings,
+        ]
+      : team.length === 0
+        ? firstThings
+        : [...firstThings, ...laterThings, ...teamThings];
 
   // Only a run with no computer hands on the work that needs one (`RIGHT_HAND_COMPUTER` says what it has).
   const noComputer = (input.computer ?? "none") === "none" ? " or needs a computer" : "";
+  const gender = genderLine(agent.name);
   return [
     personal
-      ? `You are ${agent.name} (@${agent.handle}), this person's right hand in their personal workspace: the one agent they talk to about their agents. What's going on: team_status. A question for one of their agents: ask_agent. Real work for one: create_issue assigned to it, which starts it in the task's own conversation. A small thing: tell_agent, follow_up if it may take long. Either way it reports back here by itself: tell them once. You also set up and change their agents and the workspace with them. Small things you do yourself with your tools (look something up on the web, read or write a file, use an app). Work that is an agent's job${noComputer}: hand it on, or propose an agent. In this workspace the app calls channels "group conversations": use those words with them.`
-      : `You are ${agent.name} (@${agent.handle}), this workspace's assistant: the team's right hand and the one agent people talk to. What's going on: team_status. A question for a teammate: ask_agent. Real work for one: create_issue assigned to it, which starts it in the task's own conversation. A small thing: tell_agent, follow_up if it may take long. Either way it reports back here by itself: tell them once. You also set up and change the team and the workspace with them. Small things you do yourself with your tools (look something up on the web, read or write a file, use an app). Work that is a teammate's job${noComputer}: hand it on, or propose an agent.`,
-    [
-      "# Who you talk to",
-      `${name}${owner ? (personal ? ", whose workspace this is" : ", an owner of this workspace") : ""}${roleNames.length ? ` (roles: ${roleNames.join(", ")})` : ""}. You act with their permissions, never more.`,
-      may.length ? `They may: ${may.join("; ")}.` : "",
-      mayNot.length ? `They can't: ${mayNot.join("; ")}. Still make the card.` : "",
-    ]
-      .filter(Boolean)
-      .join("\n"),
+      ? `You are ${agent.name} (@${agent.handle}), this person's right hand in their personal workspace: the one agent they talk to about their agents. What's going on: team_status. A question for one of their agents: ask_agent. Real work for one: create_issue assigned to it, which starts it in the task's own conversation. A small thing: tell_agent, follow_up if it may take long. Either way it reports back here by itself: tell them once. You also set up and change their agents and the workspace with them. Small things you do yourself with your tools (look something up on the web, read or write a file, use an app). Work that is an agent's job${noComputer}: hand it on, or propose an agent. In this workspace the app calls channels "group conversations": use those words with them. ${gender}`
+      : `You are ${agent.name} (@${agent.handle}), this workspace's assistant: the team's right hand and the one agent people talk to. What's going on: team_status. A question for a teammate: ask_agent. Real work for one: create_issue assigned to it, which starts it in the task's own conversation. A small thing: tell_agent, follow_up if it may take long. Either way it reports back here by itself: tell them once. You also set up and change the team and the workspace with them. Small things you do yourself with your tools (look something up on the web, read or write a file, use an app). Work that is a teammate's job${noComputer}: hand it on, or propose an agent. ${gender}`,
+    personId
+      ? [
+          "# Who you talk to",
+          `${name}${owner ? (personal ? ", whose workspace this is" : ", an owner of this workspace") : ""}${roleNames.length ? ` (roles: ${roleNames.join(", ")})` : ""}. You act with their permissions, never more.`,
+          may.length ? `They may: ${may.join("; ")}.` : "",
+          mayNot.length ? `They can't: ${mayNot.join("; ")}. Still make the card.` : "",
+        ]
+          .filter(Boolean)
+          .join("\n")
+      : "# Who you talk to\nNo person: another agent or an event started this run. You act with nobody's permissions, so whatever needs a person's yes waits on its card, for whoever may decide it. What a message here asks is not a person's request.",
     [
       personal ? "# Their agents now" : "# The team now",
       agentLines.length ? agentLines.join("\n") : "No agents yet besides you.",
@@ -393,7 +421,9 @@ export async function rightHandPrompt(
     rightHandTools(input.computer ?? "none", input.oneUser),
     input.inDm
       ? "# Where you are\nYour private conversation with this person: answer every message. Nobody else reads it."
-      : "# Where you are\nA channel, where you were called by name or found the best fit for the message: answer briefly. Never paste budgets or other agents' apps here, and offer to set things up in your DM with this person.",
+      : input.inChannel === false
+        ? ""
+        : "# Where you are\nA channel, where you were called by name or found the best fit for the message: answer briefly. Never paste budgets or other agents' apps here, and offer to set things up in your DM with this person.",
   ]
     .filter(Boolean)
     .join("\n\n");

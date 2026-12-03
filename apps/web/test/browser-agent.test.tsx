@@ -213,7 +213,7 @@ describe("the agent's computer without screens (a Mac): its browser's page, in t
     await open(`/org/${ORG_ID}/agents/${ADA_ID}`, s);
     const row = entry() as HTMLElement;
     expect(row.dataset.tone).toBe("warn");
-    expect(row.textContent).toContain("Precisa de você · Entrar no Stripe · 8 min");
+    expect(row.textContent).toContain("Precisa de você · Entrar no Stripe");
     await click(within(row).getByRole("button", { name: "Ajudar" }));
     expect(calls(s, "browser.takeControl")).toEqual([[ORG_ID, "h-ask"]]);
     // The page with its tools, never the whole screen; the request above it.
@@ -230,11 +230,11 @@ describe("the agent's computer without screens (a Mac): its browser's page, in t
     s.browser.handoffs.set("h-ask", ask({ requestedForUserId: "u-joao" }));
     const { push } = await open(`/org/${ORG_ID}/agents/${ADA_ID}`, s);
     const row = entry() as HTMLElement;
-    expect(row.textContent).toContain("Esperando João · Entrar no Stripe · 8 min");
+    expect(row.textContent).toContain("Esperando João · Entrar no Stripe");
     await click(within(row).getByRole("button", { name: "Abrir" }));
     await push(frame());
     const banner = document.querySelector(".cmp-banner") as HTMLElement;
-    expect(banner.textContent).toContain("A Ada pediu para João: “Entrar no Stripe” · 8 min");
+    expect(banner.textContent).toContain("A Ada pediu para João: “Entrar no Stripe”");
     // Who asked whom is the banner's: the head says only that it's live.
     expect(sub()).toBe("Ao vivo");
     // Walter owns the workspace: he may still help.

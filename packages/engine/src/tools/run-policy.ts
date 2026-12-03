@@ -1,5 +1,5 @@
 import { and, type Executor, eq, schema } from "@agenteschat/db";
-import { fedByRoutine, fromApp, type RunAuthority } from "../authority";
+import { fedByRoutine, fedByWebhook, fromApp, type RunAuthority } from "../authority";
 import { gitVerbOf } from "../git/hosts/refs";
 import { directoryRole } from "./directory";
 import type { JsonSchema } from "./json-schema";
@@ -156,7 +156,10 @@ const ROUTINE_RESUME = new Set(["follow_up", "cancel_follow_up"]);
 /** What a routine may use of `ELSEWHERE`, by name. */
 const ROUTINE_REACH = new Set(["post_message", "send_dm", "ask_agent", "tell_agent"]);
 
-/** What a run an integration app's message started reads without asking (ADR 0252): the web holds nothing of ours. */
+/**
+ * What a run an integration app's message started reads without asking (ADR 0252): the web holds nothing of ours. A
+ * run a webhook's calls feed asks for these instead (`fedByWebhook`): a fetched address can carry out what it read.
+ */
 const PUBLIC_READS = new Set(["web_search", "web_fetch", "image_search"]);
 
 /** Speaks in the run's own conversation, by name. */
@@ -278,6 +281,7 @@ const LOOKS_ONLY = new Set([
   "offer_approvals",
   "offer_open_page",
   "offer_voice_setup",
+  "offer_proxy",
   // Their card is the question: what the person may change applies from it, anything else waits on it.
   "propose_member_changes",
   "propose_instruction_change",
@@ -461,7 +465,8 @@ export function toolPolicy(
   // bounds, replies where it is, and asks a person before writing to a connected app.
   switch (what.kind) {
     case "read":
-      return ALLOW;
+      // Anyone holding a webhook's address writes what feeds the run: a page it opens could carry what it read out.
+      return fedByWebhook(authority) && PUBLIC_READS.has(tool.name) ? APPROVE : ALLOW;
     case "hand_off":
       return fed ? refuse(REFUSALS.handOffOnly) : ALLOW;
     case "elsewhere":

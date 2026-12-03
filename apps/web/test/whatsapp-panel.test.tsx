@@ -11,7 +11,7 @@ import { renderApp, screen, settle } from "./render";
 afterEach(() => cleanup());
 
 /**
- * Settings → Connectors' WhatsApp card (ADR 0262 and its addendum on several accounts): nothing without the service,
+ * Settings → Connectors' WhatsApp card (ADR 0274 and its addendum on several accounts): nothing without the service,
  * a name and then the QR to scan once someone links a phone, then each account under its name with its number, Rename
  * and Unlink, and one more phone beside it. CI's geometry check lays out each of these screens at 1280 and 320.
  */

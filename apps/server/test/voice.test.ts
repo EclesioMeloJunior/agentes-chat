@@ -274,3 +274,14 @@ test("the typed text and the files are refused as a typed message's would be, an
   expect(await errorCode(tooMany)).toBe("message.too_many_attachments");
   expect(await server.db.select().from(schema.voiceClips)).toHaveLength(0);
 });
+
+test("what was selected in a file goes only from that file's conversation, and nothing is stored otherwise", async () => {
+  const { server, owner, orgId, channelId } = await start();
+  const garbled = await send(owner, orgId, channelId, { liveRef: "not json" });
+  expect(garbled.status).toBe(400);
+  expect(await errorCode(garbled)).toBe("message.live_ref");
+  const notFile = await send(owner, orgId, channelId, { liveRef: JSON.stringify({ artifactId: crypto.randomUUID() }) });
+  expect(notFile.status).toBe(400);
+  expect(await errorCode(notFile)).toBe("message.live_ref");
+  expect(await server.db.select().from(schema.voiceClips)).toHaveLength(0);
+});

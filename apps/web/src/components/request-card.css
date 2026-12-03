@@ -81,6 +81,127 @@
   overflow-wrap: anywhere;
   white-space: pre-line;
 }
+/*
+ * An approval (ADR 0273) reads by what matters to decide: what it will do (the service's mark on its tile, the action
+ * with its object, where it acts), the agent's why under it (three lines at most), the one warning when there is one,
+ * then what will change, edge to edge, before the footer.
+ */
+/* Its mark loose at 22px on the title's first line (`.ac-iconline`): a plate beside two or three lines would own a
+   column while the words are squeezed. */
+.rq__heading {
+  gap: 10px;
+  margin-top: 8px;
+  /* The title's own line, so the mark centres on its first line. */
+  font-size: 16px;
+  line-height: 22px;
+}
+.rq__heading-tile {
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  color: var(--ink);
+}
+.rq__heading-tile .ap-conn-mark,
+.rq__heading-tile .ap-conn-mark .ap-conn__own {
+  background: none;
+  box-shadow: none;
+}
+/* Over the approvals page's own size for the mark, whichever sheet loads first. */
+.rq__heading-tile .ap-conn-mark :is(.connector-icon, .ap-conn__own) {
+  width: 22px;
+  height: 22px;
+}
+.rq__heading-words {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+/* A word breaks only when it can't fit a line of its own (a long address), never to squeeze the box. */
+.rq__heading-words b {
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 600;
+  color: var(--ink);
+  overflow-wrap: break-word;
+}
+.rq__heading-words span {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--muted);
+  overflow-wrap: break-word;
+}
+.rq__why {
+  margin: 12px 0 0;
+  font-size: 14px;
+  line-height: 21px;
+  color: var(--ink2);
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+/* An icon line (`.ac-iconline`): the icon stays on the first line's capitals when the words wrap. */
+.rq__warning {
+  gap: 6px;
+  margin: 8px 0 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--muted);
+}
+.rq__warning[data-tone="warn"] {
+  color: var(--warn);
+}
+.rq__warning .ac-icon {
+  flex: none;
+}
+.rq__heading + .rq__warning {
+  margin-top: 12px;
+}
+/* What will change, at the top of the preview: its label, then the text as the conversation draws it. */
+.rq-change {
+  padding: 10px 16px 0;
+}
+.rq-change__label {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 12.5px;
+  line-height: 18px;
+  font-weight: 600;
+  color: var(--faint);
+}
+.rq-change .md {
+  font-size: 14px;
+  line-height: 21px;
+  color: var(--ink2);
+}
+.rq-change .md > :first-child {
+  margin-top: 0;
+}
+/* On a card the text is a preview: its headings at the text's size, its parts closer than in a message. */
+.rq__preview .rq-change .md > .md__h {
+  margin: 8px 0 0;
+  font-size: inherit;
+  font-weight: 600;
+}
+.rq__preview .rq-change .md > :is(p, ul, ol) {
+  margin-block: 2px 0;
+}
+.rq__preview .rq-change .md > :first-child {
+  margin-top: 0;
+}
+/* "Ver …" under the preview, its words on the card's edge (its plate reaches out by its padding). */
+.rq > .rq__more {
+  margin: 2px 0 0 -8px;
+  height: 28px;
+}
+.rq > .rq__more + .ac-locked > .rq__foot,
+.rq > .rq__more + .rq__foot {
+  margin-top: 6px;
+}
+
 /* A card with no header (one of a summary's): what comes first opens it, with no room or hairline over it. */
 .rq > .ac-approval__sky + :is(.rq__lead, .rq__well, .rq__preview) {
   margin-top: 0;
@@ -496,12 +617,6 @@ html:not([data-pointer]) .rq__choice:focus-visible {
   font-size: 12px;
   color: var(--faint);
   white-space: nowrap;
-}
-/* The fuse in line here, not along a card's edge. */
-.rq__end .ac-expiry-fuse {
-  position: static;
-  width: 72px;
-  height: 4px;
 }
 
 /*
@@ -991,4 +1106,131 @@ html:not([data-pointer]) .rh-intro__preset:focus-visible {
   .rh-intro__presets {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+
+/*
+ * A request open in the inbox (ApprovalRead, ADR 0273): the read every inbox item has (who, title, what it says), then
+ * where it acts, the whole text it will write, its details folded, and the decision held at the pane's foot.
+ */
+.rqp {
+  display: flex;
+  flex-direction: column;
+}
+.rqp__target {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin: 8px 0 0;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--muted);
+}
+.rqp__logo {
+  display: inline-flex;
+}
+.rqp__logo .ap-conn-mark,
+.rqp__logo .ap-conn-mark .ap-conn__own {
+  background: none;
+  box-shadow: none;
+}
+/* Over the approvals page's own size for the mark, whichever sheet loads first. */
+.rqp__logo .ap-conn-mark :is(.connector-icon, .ap-conn__own) {
+  width: 18px;
+  height: 18px;
+}
+.rqp__open {
+  font-weight: 600;
+  color: var(--muted);
+  text-decoration: underline;
+  text-decoration-color: var(--line2);
+  text-underline-offset: 3px;
+}
+.rqp__open:hover {
+  color: var(--ink);
+}
+.rqp__warning {
+  margin-top: 10px;
+}
+.rqp__ahead {
+  margin-top: 8px;
+}
+.rqp__sec {
+  margin-top: 28px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.rqp .rq-change {
+  padding: 0;
+}
+.rqp .rq-change__label {
+  margin-bottom: 8px;
+  font-size: 13px;
+}
+.rqp .rq-change .md {
+  font-size: 15px;
+  line-height: 23px;
+}
+.rqp__sec--rows {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding-top: 12px;
+}
+.rqp__sec--rows > .rq__more {
+  margin-left: -8px;
+  height: 28px;
+  font-size: 14px;
+}
+.rqp__details {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 13px;
+}
+.rqp__next {
+  display: flex;
+}
+/* The decision, held at the pane's foot while the request scrolls under it. */
+.rqp__dock {
+  position: sticky;
+  bottom: 0;
+  margin: 32px -32px -64px;
+  padding: 14px 32px 18px;
+  border-top: 1px solid var(--line);
+  /* The inbox's pane surface, so what scrolls under it doesn't show through. */
+  background: var(--pane, var(--raised));
+}
+.rqp__acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.rqp__note,
+.rqp__outcome {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.rqp__outcome > span {
+  color: var(--ink2);
+}
+/* When one approved ahead runs or ran, or that it didn't in time: under how it ended, a line of its own. */
+.rqp__outcome-note {
+  flex-basis: 100%;
+  order: 1;
+  font-size: 13px;
+  color: var(--muted);
+}
+/* When, right after how it ended: never pushed to the line's far end. */
+.rqp__outcome time {
+  font-size: 13px;
+  color: var(--faint);
 }

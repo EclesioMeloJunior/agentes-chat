@@ -119,6 +119,12 @@
   border-radius: var(--control-r-lg);
   font-size: 17px;
 }
+/* "Have a code?": read off another screen, so it is set as that screen shows it. */
+.auth__codeInput.ac-input {
+  font-family: var(--font-mono);
+  letter-spacing: 0.14em;
+  text-align: center;
+}
 .auth__pass {
   position: relative;
   display: flex;
@@ -209,6 +215,28 @@ html:not([data-pointer]) .auth__fix:focus-visible,
 html:not([data-pointer]) .auth__quiet:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
+}
+/* Touch: the quiet buttons and the links between words keep their look, their targets grow to a finger's (the kit's
+   small buttons do the same). A link on a line of words grows 4 to each side too, as "Trocar" is short. */
+@media (pointer: coarse) {
+  :where(.auth__who-change, .auth__fix, .auth__quiet, .auth__place-change, .auth__fine a) {
+    position: relative;
+  }
+  :is(.auth__fix, .auth__quiet)::after {
+    content: "";
+    position: absolute;
+    inset: calc((var(--control-h-sm) - var(--touch-target)) / 2) 0;
+  }
+  :is(.auth__who-change, .auth__place-change, .auth__fine a)::after {
+    content: "";
+    position: absolute;
+    inset: calc((18px - var(--touch-target)) / 2) calc(-1 * var(--space-1));
+  }
+  @supports (top: 1lh) {
+    :is(.auth__who-change, .auth__place-change, .auth__fine a)::after {
+      inset: calc((1lh - var(--touch-target)) / 2) calc(-1 * var(--space-1));
+    }
+  }
 }
 .auth__help {
   display: flex;
@@ -514,4 +542,44 @@ html:not([data-pointer]) .auth__quiet:focus-visible {
 }
 .auth__line-copy {
   margin-left: -4px;
+}
+/* What a crash leaves under its way out (`CrashFacts`): the report's code, the version, the error's words folded. */
+.auth__facts {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-1);
+  max-width: 100%;
+}
+.auth__details {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
+  max-width: 100%;
+}
+.auth__details > summary {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--muted);
+  cursor: pointer;
+  list-style: none;
+}
+.auth__details > summary::-webkit-details-marker {
+  display: none;
+}
+.auth__details > summary:hover {
+  color: var(--ink);
+}
+.auth__details > code {
+  display: block;
+  max-width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--sunken);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--muted);
+  text-align: left;
+  overflow-wrap: anywhere;
+  user-select: text;
 }

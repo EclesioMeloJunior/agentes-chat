@@ -75,6 +75,7 @@ type Info = {
   installations: { id: string; installationId: number; accountLogin: string; manageUrl: string }[];
   setup: { source: string | null; slug: string | null; canCreate: boolean } | null;
   ownerCreates: boolean;
+  polled: boolean;
 };
 
 const signHook = (body: string, secret: string) => `sha256=${createHmac("sha256", secret).update(body).digest("hex")}`;
@@ -91,6 +92,8 @@ test("install from the app: state, callback binding, list, and the webhook unbin
     installations: [],
     setup: { source: "env", slug: "agentes-chat", htmlUrl: null, state: "ok", canCreate: false },
     ownerCreates: false,
+    // localhost: GitHub's webhook can't reach it, so agents read GitHub every minute.
+    polled: true,
   } as unknown as Info);
 
   const { installUrl } = (await (
@@ -257,8 +260,10 @@ test("GitHub's return without a session in this browser: the sign-in page first,
   const callback = `/api/app/github-app/callback?state=${state}&code=c&installation_id=7&setup_action=install`;
   const signedOut = await browser(t)(callback);
   expect(signedOut.status).toBe(302);
-  const signIn = new URL(signedOut.headers.get("location") ?? "");
-  expect(signIn.origin + signIn.pathname).toBe("http://localhost:3000/login");
+  // A path: the sign-in page at the origin the browser asked.
+  const signedOutAt = signedOut.headers.get("location") ?? "";
+  expect(signedOutAt).toStartWith("/login?");
+  const signIn = new URL(signedOutAt, "http://localhost:3000");
   expect(signIn.searchParams.get("redirect")).toBe(callback);
   // Signed in, the same address finishes.
   expect((await owner(callback)).headers.get("location")).toBe("http://localhost:3000/conectores?github_app=installed");
@@ -527,6 +532,65 @@ test("the server's own app: its owner creates it on GitHub with the manifest, th
   const removed = await owner("/api/app/github-app/settings", { method: "DELETE" });
   expect(await removed.json()).toMatchObject({ source: null, canCreate: true });
   expect(((await (await owner(`/api/app/organizations/${orgId}/github-app`)).json()) as Info).installable).toBe(false);
+});
+
+test("from the desktop app or the phone: the system browser signs in with a one-time token, once, then creates the app", async () => {
+  t = await createTestServer({ http, env: { ALLOW_SIGNUP: "true" } });
+  const app = browser(t);
+  await signUp(app, "owner@example.com");
+  const started = await app("/api/app/github-app/manifest", {
+    json: { returnTo: "/settings/connectors", handover: true },
+  });
+  const { startUrl } = (await started.json()) as { startUrl: string };
+  const start = new URL(startUrl);
+  const token = new URLSearchParams(start.hash.slice(1)).get("token") ?? "";
+  // The token rides in the fragment alone, which no server or log receives.
+  expect(token).toMatch(/^[A-Za-z0-9_-]{40,}$/);
+  expect(start.search).not.toContain(token);
+  expect(start.searchParams.get("handover")).toBe("1");
+  const state = start.searchParams.get("state") ?? "";
+  const path = `${start.pathname}?state=${encodeURIComponent(state)}`;
+
+  // The system browser, with no session of ours: off to the web app's handover page, which trades the token and
+  // comes back (the browser keeps the fragment across the redirect).
+  const system = browser(t);
+  expect((await system(path)).headers.get("location")).toStartWith("/login?");
+  const handover = await system(start.pathname + start.search);
+  expect(handover.status).toBe(302);
+  const to = new URL(handover.headers.get("location") ?? "");
+  expect(to.pathname).toBe("/desktop/handover");
+  expect(to.searchParams.get("to")).toBe(path);
+
+  // A forged token, then the real one twice: only the first trade signs in.
+  const forged = await system("/api/auth/sign-in/one-time-token", { json: { token: "x".repeat(43) } });
+  expect(forged.status).toBe(401);
+  expect(((await forged.json()) as { code: string }).code).toBe("SIGN_IN_CODE_INVALID");
+  expect((await system("/api/auth/sign-in/one-time-token", { json: { token } })).status).toBe(200);
+  const page = await system(path);
+  expect(page.status).toBe(200);
+  expect(await page.text()).toContain(
+    `action="https://github.com/settings/apps/new?state=${encodeURIComponent(state)}"`,
+  );
+  const used = await browser(t)("/api/auth/sign-in/one-time-token", { json: { token } });
+  expect(used.status).toBe(401);
+  expect(((await used.json()) as { code: string }).code).toBe("SIGN_IN_CODE_INVALID");
+
+  // GitHub comes back to that browser, now signed in: the app is saved, and it lands on Connectors.
+  const back = await system(`/api/app/github-app/manifest/callback?code=made-code&state=${encodeURIComponent(state)}`);
+  expect(back.headers.get("location")).toBe("http://localhost:3000/settings/connectors?github_app=created");
+
+  // A token past its few minutes signs nobody in.
+  await app("/api/app/github-app/settings", { method: "DELETE" });
+  const later = (await (await app("/api/app/github-app/manifest", { json: { handover: true } })).json()) as {
+    startUrl: string;
+  };
+  await t.db.update(schema.verifications).set({ expiresAt: new Date(Date.now() - 1000) });
+  const stale = new URLSearchParams(new URL(later.startUrl).hash.slice(1)).get("token") ?? "";
+  expect((await browser(t)("/api/auth/sign-in/one-time-token", { json: { token: stale } })).status).toBe(401);
+
+  // Without `handover`, the web app's own start carries no token.
+  const plain = (await (await app("/api/app/github-app/manifest", { json: {} })).json()) as { startUrl: string };
+  expect(new URL(plain.startUrl).hash).toBe("");
 });
 
 test("the server's app is the environment's when set (409), and nobody's on agentes.chat (404)", async () => {

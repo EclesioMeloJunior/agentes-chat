@@ -436,7 +436,7 @@ export function runnerFailureText(error: string | undefined, code?: string): str
   if (code === "browser_stuck") {
     return `${said.replace(/\.$/, "")}. ${NOT_RESPONDING}`;
   }
-  // A page's confirm or prompt box (ADR 0040 §21): the runner's words carry the page's question.
+  // A page's confirm or prompt box (ADR 0040 §22): the runner's words carry the page's question.
   if (code === PAGE_DIALOG_CODE) {
     // Its words are the page's: never a marker of ours, never a line of their own.
     return `${neutralizeUntrusted(said).replace(/\s+/g, " ").trim()} Nothing else runs in that tab until it is answered: answer with ${DIALOG_TOOL} (\`accept\` true for its OK, false for its Cancel; \`text\` for a prompt). Left without an answer for a minute, it is canceled.`;
@@ -445,7 +445,7 @@ export function runnerFailureText(error: string | undefined, code?: string): str
     return "The page tried to send the password in its address, and the computer stopped that request: nothing was sent. Don't type it on that page again; tell the person the site's sign-in looks wrong.";
   }
   if (code === "not_code_field") {
-    return "Those aren't fields for a code (text, number or one-time-code boxes), so nothing was typed. Read the page and give the code's boxes, in order.";
+    return "Those aren't fields for a code (text, number or one-time-code boxes), so nothing was typed. Read the page and give the code's field, or its boxes in order.";
   }
   if (code === "unguarded") {
     return `The browser didn't confirm in time that it can keep the password out of the page's addresses, so nothing was typed. Running it again won't change that on this page: ask the person to type it themselves with ${ASK_PERSON_TOOL}.`;
@@ -584,7 +584,7 @@ function emulatedLine(v: NonNullable<BrowserViewport> | undefined): string {
 }
 
 /**
- * The boxes the computer closed on the agent's pages since its last answer (ADR 0040 §21): an
+ * The boxes the computer closed on the agent's pages since its last answer (ADR 0040 §22): an
  * alert's words, and a confirm or prompt that got no answer in time. The words are the page's: data.
  */
 function dialogsLine(notes: BrowserDialogNote[]): string {
@@ -674,6 +674,10 @@ function trailOf(report: PlanReport) {
       };
     });
 }
+
+/** Before the browser: a connected app's own tools, when they can do it. */
+const APP_TOOLS_FIRST =
+  "When a connected app's tools can do the task (its API), use them instead: they take seconds where its site takes minutes.";
 
 /** A CSS selector rather than words (`#avatar`, `.dropzone input`, `input[type=file]`). */
 const CSS_SELECTOR = /^[\w-]*(?:[#.][\w-]+|\[[^\]]+\])/;
@@ -829,7 +833,7 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
 
   async function machineOf(ctx: ToolContext) {
     const mission = await missionOfRun(ctx);
-    return agentBrowserStatus(ctx.db, hub, ctx.orgId, ctx.agentId, mission?.machineId ?? null);
+    return agentBrowserStatus(ctx.db, hub, ctx.orgId, ctx.agentId, mission?.machineId ?? null, ctx);
   }
 
   /**
@@ -1526,7 +1530,7 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
   const define = (w: BrowserWording): ToolDefinition[] => [
     tool(
       "browser_do",
-      `${BROWSER_TOOL_INFO.browser_do.description} The fastest way to use the browser: write the whole task as \`steps\` in one call, from the \`open\` to the last click and wait, the way you'd do it by hand. ${w.plan} ${changes}`,
+      `${BROWSER_TOOL_INFO.browser_do.description} ${APP_TOOLS_FIRST} The fastest way to use the browser: write the whole task as \`steps\` in one call, from the \`open\` to the last click and wait, the way you'd do it by hand. ${w.plan} ${changes}`,
       {
         type: "object",
         properties: { steps: { type: "array", minItems: 1, maxItems: MAX_PLAN_STEPS, items: stepSchema(w) } },
@@ -1549,7 +1553,7 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
     ),
     tool(
       "browser_open",
-      `${BROWSER_TOOL_INFO.browser_open.description} The browser is yours alone and keeps its logins between runs. It answers with what you can act on there. To open a page and do something on it, use one browser_do that starts with \`open\` instead. To see a site as on a phone or a tablet (a responsive check), open it with \`viewport\`: \`phone\` is ${BROWSER_DEVICE_SIZES.phone.width}×${BROWSER_DEVICE_SIZES.phone.height} with touch and a phone's user agent, \`tablet\` ${BROWSER_DEVICE_SIZES.tablet.width}×${BROWSER_DEVICE_SIZES.tablet.height}; \`width\` and \`height\` set an exact size. Every tab keeps it (browser_read, browser_screenshot and the person watching see it) until you open with \`viewport\` \`desktop\` and no size, the window's own.`,
+      `${BROWSER_TOOL_INFO.browser_open.description} ${APP_TOOLS_FIRST} The browser is yours alone and keeps its logins between runs. It answers with what you can act on there. To open a page and do something on it, use one browser_do that starts with \`open\` instead. To see a site as on a phone or a tablet (a responsive check), open it with \`viewport\`: \`phone\` is ${BROWSER_DEVICE_SIZES.phone.width}×${BROWSER_DEVICE_SIZES.phone.height} with touch and a phone's user agent, \`tablet\` ${BROWSER_DEVICE_SIZES.tablet.width}×${BROWSER_DEVICE_SIZES.tablet.height}; \`width\` and \`height\` set an exact size. Every tab keeps it (browser_read, browser_screenshot and the person watching see it) until you open with \`viewport\` \`desktop\` and no size, the window's own.`,
       {
         type: "object",
         properties: {
@@ -1847,7 +1851,7 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
     ),
     step(
       "browser_type_secret",
-      `${BROWSER_TOOL_INFO.browser_type_secret.description} Give \`secret\`, the name you asked for with request_secret giving its \`site\` (it must have been delivered to this computer), or \`login\`, a Vault login's id from vault_list (type its username yourself with browser_fill). It is typed only into password or one-time-code fields, and only while the page is on that site. A code split in one box per character: give \`targets\`, every box in order, instead of \`target\`.`,
+      `${BROWSER_TOOL_INFO.browser_type_secret.description} Give \`secret\`, the name you asked for with request_secret giving its \`site\` (it must have been delivered to this computer), or \`login\`, a Vault login's id from vault_list (type its username yourself with browser_fill). A password is typed only into a password field; a code asked for with request_secret's \`code\` goes into the code's field (a plain text box too). Only while the page is on that site. A code split in one box per character: give \`targets\`, every box in order, instead of \`target\`.`,
       {
         type: "object",
         properties: {

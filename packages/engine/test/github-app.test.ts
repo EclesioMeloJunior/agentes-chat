@@ -481,8 +481,12 @@ describe("only an installation made from an install started here links (ADR 0156
 describe("the app's installation is the workspace's GitHub (ADR 0156)", () => {
   test("a first installation without a GitHub connection is one: every agent's, its accounts as the account", async () => {
     const w = await world();
+    const settled: string[] = [];
+    w.deps.onConnected = (c) => settled.push(c.id);
     await w.install(w.ana, w.orgA.id, 1);
     const [row] = (await w.github(w.orgA.id)).live;
+    // Its Connect cards settle, as a sign-in's do.
+    expect(settled).toEqual([row?.id ?? ""]);
     expect(row).toMatchObject({
       authType: "github_app",
       accountLabel: "acct1",

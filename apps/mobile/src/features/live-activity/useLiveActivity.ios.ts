@@ -1,20 +1,22 @@
 import type { ApiClient } from "@agenteschat/client";
 import { newClientId } from "@agenteschat/client";
-import { addPushToStartTokenListener, widgetsDirectory } from "expo-widgets";
+import { addActivityPushTokenListener, addPushToStartTokenListener, widgetsDirectory } from "expo-widgets";
 import { useEffect } from "react";
-import { AppState } from "react-native";
+import { AppState, Platform } from "react-native";
 import type { AgentLookInput } from "@/agent/looks";
 import { iosPushTarget } from "@/lib/push";
 import { readValueSync, STORED, writeValue } from "@/lib/storage";
 import AgentsActivity from "./AgentsActivity";
 import { writeFaces } from "./faces";
+import { takesBroadcast } from "./props";
 import { useLiveActivityOn } from "./switch";
 
 /**
  * The agents' Live Activity on this iPhone (ADR 0210): the server makes and sends what it shows; the app tells it where
- * to send (this install's push-to-start token, each running activity's id and token, the widgets directory its faces
- * are read from) and draws those faces, while its switch (Você › Notificações) is on. iOS only: Android's build takes
- * `useLiveActivity.ts`, which does nothing (expo-widgets' Live Activities are iOS's).
+ * to send (this install's push-to-start token, each running activity's id and token, whether it takes a start on a
+ * broadcast channel, the widgets directory its faces are read from) and draws those faces, while its switch ("Agents
+ * in the Dynamic Island") is on. iOS only: Android's build takes `useLiveActivity.ts`, which does nothing
+ * (expo-widgets' Live Activities are iOS's).
  */
 
 /** How often, while the app is open, it looks for an activity the server started (its token reaches only the app). */
@@ -32,8 +34,11 @@ function installId(): string {
 
 /**
  * Registers this install with the server and keeps it current: the push-to-start token as iOS hands it over, and every
- * running activity's token (an activity the server started tells its token only to the app, so it looks again when
- * the app opens and every `SYNC_MS` while it is open). Off: the registration goes and the activities end.
+ * running activity's token. On iOS 18 and later the server starts the activity on a broadcast channel and needs no
+ * token back; earlier, an activity the server started tells its token only to the app: iOS wakes the app in the
+ * background to hand it over, and the app passes it on then (`addActivityPushTokenListener`, from the expo-widgets
+ * patch), and it looks again when the app opens and every `SYNC_MS` while it is open. Off: the registration goes and
+ * the activities end.
  */
 export function useLiveActivity(
   api: ApiClient | null,
@@ -59,11 +64,12 @@ export function useLiveActivity(
     let live = true;
     const watched = new Set<string>();
     const subscriptions: { remove: () => void }[] = [];
+    const broadcast = takesBroadcast(Platform.Version);
     const register = async (fields: { pushToStartToken?: string; activity?: { id: string; token: string } }) => {
       const target = await iosPushTarget();
       if (!live) return;
       await api.push
-        .liveActivity({ installId: id, widgetsDir: widgetsDirectory, locale, ...target, ...fields })
+        .liveActivity({ installId: id, widgetsDir: widgetsDirectory, locale, broadcast, ...target, ...fields })
         .catch(() => undefined);
     };
     // Every running activity's token, and its next one when iOS changes it. One at a time: a second (a start the
@@ -88,6 +94,11 @@ export function useLiveActivity(
     subscriptions.push(
       addPushToStartTokenListener((event) => {
         void register({ pushToStartToken: event.activityPushToStartToken });
+      }),
+      // An activity's token as iOS hands it over, one a push started included, also while the app is in the
+      // background: iOS wakes it for that.
+      addActivityPushTokenListener((event) => {
+        void register({ activity: { id: event.activityId, token: event.pushToken } });
       }),
     );
     void register({});

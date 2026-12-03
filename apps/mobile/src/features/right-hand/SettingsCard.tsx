@@ -106,12 +106,7 @@ function ChangeRequestProposal({ n }: { n: AppNotification }) {
   if (p) return <SettingsRow p={p} />;
   if (!agentCard) return null;
   return (
-    <AgentProposalView
-      messageId={agentCard.messageId}
-      proposerId={agentCard.proposedByAgentId}
-      sentAt={n.createdAt}
-      card={agentCard}
-    />
+    <AgentProposalView messageId={agentCard.messageId} proposerId={agentCard.proposedByAgentId} card={agentCard} />
   );
 }
 

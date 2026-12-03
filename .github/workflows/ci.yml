@@ -258,7 +258,7 @@ jobs:
       - name: Speech server
         if: success() || failure()
         run: python3 -m unittest discover -s deploy/speech
-      # Its HTTP side with fake sessions (ADR 0262): the key, the routes' shapes, numbers, a send while unlinked.
+      # Its HTTP side with fake sessions (ADR 0274): the key, the routes' shapes, numbers, a send while unlinked.
       - name: WhatsApp service
         if: success() || failure()
         run: bun test ./deploy/whatsapp/src
@@ -327,16 +327,115 @@ jobs:
 
   # The browser-DOM tests (web app, design system) never share a process with the backend tests
   # (PGlite, servers): in one process the first PGlite database after the DOM files sometimes never
-  # came up. The phone and desktop tests (no DOM) get a process of their own too: a React update left
+  # came up. The phone and desktop tests (no DOM) get a job of their own too (test-apps): a React update left
   # over from a DOM file can land after the DOM is detached and fail whichever file runs next.
+  #
+  # On one runner the suite took 13 minutes and the geometry check over its screens 27 after it (2026-11-28), the
+  # longest wait of every pull request. Both are split in four now, on runners at once: each test shard saves the
+  # screens its files reach, and each geometry shard reads all of them, picks the same ones and lays out its slice.
   test-web:
-    name: Test (web, design system, phone, desktop)
+    name: Test (web ${{ matrix.shard }}/4)
+    needs: changes
+    if: needs.changes.outputs.shared == 'true' || needs.changes.outputs.web == 'true'
+    runs-on: ${{ vars.CI_RUNNER_LARGE || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - *setup-bun
+      - *cache-bun
+      - *install
+      - name: Test (web and design system)
+        # The limit is there to end a hang, not to fail a slow runner.
+        timeout-minutes: 25
+        # The preload saves every screen the tests reach, for the geometry job. It costs a few percent.
+        env:
+          GEOMETRY_OUT: ${{ runner.temp }}/geometry
+        # Three workers for every four cores: with every core busy, tests that wait on a timer or on work off the
+        # JS thread (a 30 ms limit, WebCrypto, a socket's retry) failed now and then, a different one each run. Bun
+        # splits the files in four by count, as the backend's five.
+        run: |
+          cores=$(nproc)
+          workers=$(( cores * 3 / 4 )); [ "$workers" -ge 1 ] || workers=1
+          bun test --parallel="$workers" --shard=${{ matrix.shard }}/4 --preload ./scripts/geometry/capture.ts apps/web packages/ui 2>&1 | tee test.log
+      # A screen is named by its shape's hash, so the four shards' folders add up to the one a whole run saves.
+      - name: Pack the screens
+        if: success() || failure()
+        run: tar -czf screens.tgz -C "$RUNNER_TEMP/geometry" .
+      - name: Upload the screens
+        if: success() || failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: geometry-screens-${{ matrix.shard }}
+          path: screens.tgz
+          if-no-files-found: ignore
+          retention-days: 1
+      - *keep-test-errors
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ci-logs-web-${{ matrix.shard }}
+          path: test.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # Lays the screens the tests reached out in the runner's Chrome at 1280, 320 and 390 px and fails on an offender that
+  # isn't in scripts/geometry/baseline.json: an action on its row's edge, uneven padding in a chip, a row wrapping word
+  # by word. A screen with messages also at the smallest and largest Tamanho do texto. Each screen is laid out twice,
+  # in the app's CSS order and the reverse one (cascadeorder). In four slices of the same pick (`--shard`), so the
+  # baseline means what it meant on one runner; a test shard that failed still sends the screens it reached.
+  geometry:
+    name: Geometry ${{ matrix.shard }}/4
+    needs: [changes, test-web]
+    if: >-
+      !cancelled() && needs.test-web.result != 'skipped' &&
+      (needs.changes.outputs.shared == 'true' || needs.changes.outputs.web == 'true')
+    runs-on: ${{ vars.CI_RUNNER_LARGE || 'ubuntu-latest' }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - *setup-bun
+      - *cache-bun
+      # The app's CSS is bundled from its sources and their packages (fonts, the kit).
+      - *install
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: ${{ runner.temp }}/packs
+          pattern: geometry-screens-*
+      - name: Unpack the screens
+        run: |
+          mkdir -p "$RUNNER_TEMP/geometry"
+          for pack in "$RUNNER_TEMP"/packs/*/screens.tgz; do tar -xzf "$pack" -C "$RUNNER_TEMP/geometry"; done
+      - name: Geometry (the layout rules on every screen the tests reach)
+        timeout-minutes: 20
+        run: GEOMETRY_BROWSERS=$(nproc) bun run check:geometry "$RUNNER_TEMP/geometry" --shard ${{ matrix.shard }}/4 --report geometry-report.md --text-size xs,xl
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ci-logs-geometry-${{ matrix.shard }}
+          path: geometry-report.md
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # The "Novo evento" dialog tests once aborted the whole DOM process (exit 134), so the web shards skip them
+  # (RUN_NEW_EVENT) and they run alone here. Alone they pass, so a failure is real. Then the phone and desktop apps.
+  test-apps:
+    name: Test (new event dialog, phone, desktop)
     needs: changes
     if: >-
       needs.changes.outputs.shared == 'true' || needs.changes.outputs.web == 'true' ||
       needs.changes.outputs.mobile == 'true' || needs.changes.outputs.desktop == 'true'
     runs-on: ${{ vars.CI_RUNNER_LARGE || 'ubuntu-latest' }}
-    timeout-minutes: 60
+    timeout-minutes: 15
     env:
       SHARED: ${{ needs.changes.outputs.shared }}
       WEB: ${{ needs.changes.outputs.web }}
@@ -347,33 +446,8 @@ jobs:
       - *setup-bun
       - *cache-bun
       - *install
-      # About 3 minutes on a runner (2026-10-20).
-      - name: Test (web and design system)
-        if: env.SHARED == 'true' || env.WEB == 'true'
-        # The whole suite takes 10 to 14 minutes on one runner now (measured on main, 2026-11-18), by the runner it
-        # gets. The limit is there to end a hang, not to fail a slow runner.
-        timeout-minutes: 25
-        # The preload saves every screen the tests reach, for the geometry check below. It costs a few percent.
-        env:
-          GEOMETRY_OUT: ${{ runner.temp }}/geometry
-        # Three workers for every four cores: with every core busy, tests that wait on a timer or on work off the
-        # JS thread (a 30 ms limit, WebCrypto, a socket's retry) failed now and then, a different one each run.
-        run: |
-          cores=$(nproc)
-          workers=$(( cores * 3 / 4 )); [ "$workers" -ge 1 ] || workers=1
-          bun test --parallel="$workers" --preload ./scripts/geometry/capture.ts apps/web packages/ui 2>&1 | tee test.log
-      # Lays those screens out in the runner's Chrome at 1280, 320 and 390 px and fails on an offender that isn't in
-      # scripts/geometry/baseline.json: an action on its row's edge, uneven padding in a chip, a row wrapping word by word.
-      # A screen with messages also at the smallest and largest Tamanho do texto. Each screen is laid out twice, in the
-      # app's CSS order and the reverse one (cascadeorder).
-      - name: Geometry (the layout rules on every screen the tests reach)
-        if: (success() || failure()) && (env.SHARED == 'true' || env.WEB == 'true')
-        timeout-minutes: 35
-        run: GEOMETRY_BROWSERS=$(nproc) bun run check:geometry "$RUNNER_TEMP/geometry" --report geometry-report.md --text-size xs,xl
-      # The "Novo evento" dialog tests once aborted the whole DOM process (exit 134), so the main run
-      # skips them (RUN_NEW_EVENT) and they run alone here. Alone they pass, so a failure is real.
       - name: Test (new event dialog, alone)
-        if: (success() || failure()) && (env.SHARED == 'true' || env.WEB == 'true')
+        if: env.SHARED == 'true' || env.WEB == 'true'
         timeout-minutes: 3
         env:
           RUN_NEW_EVENT: "1"
@@ -393,10 +467,8 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ci-logs-web
-          path: |
-            test.log
-            geometry-report.md
+          name: ci-logs-apps
+          path: test.log
           if-no-files-found: ignore
           retention-days: 7
 
@@ -608,13 +680,14 @@ jobs:
   # ship on the same tags, so the standalone compose file needs no build context. The speech image has no
   # layer cache: its models (about 700 MB) would crowd the app's layers out of the repository's cache
   # quota. It is optional like its service: a build that fails (its models come from Hugging Face)
-  # publishes the app without it. The WhatsApp service's image (ADR 0262) ships on the same tags and is
+  # publishes the app without it. The WhatsApp service's image (ADR 0274) ships on the same tags and is
   # optional the same way: its packages come from npm.
   #
   # Each platform builds on its own native runner (Bun under QEMU emulation is slow and fragile) and
   # pushes by digest only; publish then stitches the digests into one tag per image.
-  # test-web stays out of the images' gate: it covers the desktop and phone apps and screen tests, which
-  # still run and turn the run red. Product decision: a UI test's failure doesn't hold back the server image.
+  # test-web, geometry and test-apps stay out of the images' gate: they cover the desktop and phone apps and screen
+  # tests, which still run and turn the run red. Product decision: a UI test's failure doesn't hold back the server
+  # image.
   build:
     name: Image (${{ matrix.slug }})
     needs: [changes, check, test-backend, secrets, compose]
@@ -785,7 +858,7 @@ jobs:
   # `…/releases/download/v1.2.3/install.sh` is an installer the tests passed.
   release-install:
     name: Release install.sh
-    needs: [changes, check, test-backend, test-web, secrets, compose]
+    needs: [changes, check, test-backend, test-web, geometry, test-apps, secrets, compose]
     if: >-
       github.ref_type == 'tag' && !cancelled() &&
       !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
@@ -810,7 +883,7 @@ jobs:
   # release-install, which makes the release.
   release-native:
     name: Release the native packages
-    needs: [changes, check, test-backend, test-web, secrets, compose, release-install]
+    needs: [changes, check, test-backend, test-web, geometry, test-apps, secrets, compose, release-install]
     if: >-
       github.ref_type == 'tag' && !cancelled() &&
       !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
@@ -849,7 +922,22 @@ jobs:
     name: CI result
     if: always()
     needs:
-      [changes, check, test-backend, test-web, test-desktop-rust, secrets, isolation-root, compose, build, publish, release-install, release-native]
+      [
+        changes,
+        check,
+        test-backend,
+        test-web,
+        geometry,
+        test-apps,
+        test-desktop-rust,
+        secrets,
+        isolation-root,
+        compose,
+        build,
+        publish,
+        release-install,
+        release-native,
+      ]
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 2
     steps:

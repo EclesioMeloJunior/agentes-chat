@@ -27,14 +27,13 @@ import {
 import { managesAgent } from "@agenteschat/client/lib/audience";
 import { CHAT_RHYTHM } from "@agenteschat/client/lib/chat-look";
 import { can } from "@agenteschat/client/lib/permissions";
-import { isRightHand, rightHandSeenKey } from "@agenteschat/client/lib/right-hand";
+import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import { seenMessageId } from "@agenteschat/client/lib/seen";
 import { makingImage } from "@agenteschat/client/lib/work";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useIsFocused, useIsPreview } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { frameClock } from "@/agent/clock";
-import { rightHandSeen } from "@/lib/storage";
 import { useOrg } from "@/providers/org";
 import type { ComposerWorking } from "@/ui";
 import { useSetupSteps } from "../../agents/setup/SetupCard";
@@ -44,13 +43,24 @@ import { agentLook } from "../../shared/logic";
 import { ownsIn } from "../../shared/owner";
 import { browsingRuns } from "../LiveRows";
 import { useChatLive } from "../live";
-import { mayStopRun, mergeTimeline, pinnedAsListed, quietInset, sameItems, stoppableInLine } from "../logic";
+import {
+  mayStopRun,
+  mergeTimeline,
+  pinnedAsListed,
+  quietInset,
+  replyingKeyOf,
+  sameItems,
+  stoppableInLine,
+} from "../logic";
 import { useConversationLook, useConversationWallpaper } from "../look";
 import { useMentionMembers } from "../MentionPicker";
 import { rememberTurn, turnItems, turnRuns, turnSignature } from "../turn";
 
 /** A run's messages this recent are asked whether a take over still holds the agent's browser. */
 const HELD_RECENT_MS = 12 * 60 * 60_000;
+
+/** No agent replying under a message (a thread's own screen, or none at work): one map, so what reads it keeps. */
+const NO_REPLYING = new Map<string, string[]>();
 
 /**
  * What the conversation shows, read and derived: its row in the lists and its look, its messages and older pages, the
@@ -108,10 +118,6 @@ export function useChatData({
   const rightHand = isRightHand(dmAgent) && !isThread;
   // A new agent's setup checklist (ADR 0155 §2) for whoever sets it up: its greeting and the checklist on top.
   const setupIntro = useSetupSteps(dmAgent).length > 0 && !rightHand && !isThread;
-  // Its DM is open, from its row or any other way in: its row's "Novo" goes.
-  useEffect(() => {
-    if (rightHand && meId) rightHandSeen.mark(rightHandSeenKey(meId, orgId));
-  }, [rightHand, meId, orgId]);
   // Its wave on the person's first visit, kept here: the greeting moves into the list with the first message, and
   // the wave neither goes nor plays again.
   const wave = useRightHandWave(orgId, rightHand && dmAgent ? dmAgent.id : "");
@@ -142,6 +148,13 @@ export function useChatData({
   );
   const [older, setOlder] = useState<Message[]>([]);
   const [olderDone, setOlderDone] = useState(false);
+  // A page restored from the snapshot holds fewer messages than a page (`SNAPSHOT_MESSAGES`): asked for older ones
+  // before the server's page lands, that short page read as the conversation's start, for good. A full page since says
+  // there is more above it.
+  const topFull = (top.data?.length ?? 0) >= MESSAGES_PAGE;
+  useEffect(() => {
+    if (topFull && older.length === 0) setOlderDone(false);
+  }, [topFull, older.length]);
   // Going to a message far back shows the page around it on its own (`older`), apart from the latest page: newer
   // pages come as the person scrolls down, until they reach it.
   const [gap, setGap] = useState(false);
@@ -173,11 +186,16 @@ export function useChatData({
   const focused = useIsFocused();
   const peeking = useIsPreview();
   const live = useChatLive(orgId, channelId, readable, focused || peeking);
-  // Opened, or back on top: the agent that answers in this DM or thread gets ready before anything is typed.
+  // Opened, or back on top: the agent that answers here gets ready before anything is typed.
   const connection = useConnection();
   useEffect(() => {
-    if (focused && readable && (dmAgentId || isThread)) connection?.sendOpen(channelId, threadId);
-  }, [connection, focused, readable, dmAgentId, isThread, channelId, threadId]);
+    if (focused && readable) connection?.sendOpen(channelId, threadId);
+  }, [connection, focused, readable, channelId, threadId]);
+  // The field focused, or an agent picked after "@": the agents' computer may wake before the message is sent.
+  const sendIntent = useCallback(
+    (signal: "focus" | "mention", agentId?: string) => connection?.sendIntent(channelId, threadId, signal, agentId),
+    [connection, channelId, threadId],
+  );
   // Agents my message here named that won't answer me: in this conversation or this thread only.
   const notices = useMemo(
     () => live.notices.filter((n) => (isThread ? n.threadId === threadId : n.threadId === null)),
@@ -198,10 +216,15 @@ export function useChatData({
   );
   // A channel whose agents reply in threads (ADR 0214): "Ada is replying in the thread" under the message that asked,
   // until its thread has a link of its own.
-  const replying = useMemo(
-    () => (isThread ? new Map<string, string[]>() : replyingUnder(live.runs, topIds, linkThreads)),
+  const replyingNow = useMemo(
+    () => (isThread ? NO_REPLYING : replyingUnder(live.runs, topIds, linkThreads)),
     [live.runs, isThread, topIds, linkThreads],
   );
+  // New only when who replies under which message changes: the runs change with every step of every agent here, and the
+  // list's rows are drawn again with this map.
+  const replyingKey = replyingKeyOf(replyingNow);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `replyingKey` stands for the map
+  const replying = useMemo(() => replyingNow, [replyingKey]);
 
   // "Parar" in the working line (as on the web): who manages the agent (the server's `canManage`), its owner, or who
   // started it.
@@ -414,6 +437,7 @@ export function useChatData({
     runs,
     seenBy,
     seenId,
+    sendIntent,
     sendTyping,
     setGap,
     setOlder,

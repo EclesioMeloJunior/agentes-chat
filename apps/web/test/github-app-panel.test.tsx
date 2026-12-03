@@ -24,6 +24,11 @@ const go = async (state: FakeState, search = "") => {
 };
 const click = (el: Element) => act(async () => fireEvent.click(el));
 const panel = () => screen().getByRole("region", { name: "Repositórios do GitHub" });
+/** The names listed under a heading of Settings › Connectors ("Conectados", "Para configurar"). */
+const sectionNames = (heading: string) => {
+  const section = screen().getByRole("heading", { name: heading }).closest("section") as HTMLElement;
+  return [...section.querySelectorAll(".store-item__text b")].map((b) => b.textContent);
+};
 const toasts = () => [...document.querySelectorAll(".ac-toast")].map((el) => el.textContent ?? "");
 
 const installation = (login: string, over: Partial<GitHubAppInstallation> = {}): GitHubAppInstallation => ({
@@ -250,8 +255,9 @@ describe("Conectores › App do GitHub deste servidor (its owner, off agentes.ch
     expect(line.textContent).toContain(
       "Com ele, os agentes aparecem no GitHub como o app, não como a conta de alguém.",
     );
-    // What needs a person comes first in the list.
-    expect(connectedNames()[0]).toBe(NAME);
+    // A step to take, under its own heading, never under Connected.
+    expect(sectionNames("Para configurar")).toEqual([NAME]);
+    expect(sectionNames("Conectados")).not.toContain(NAME);
     // The owner makes it: the admins' hint isn't for them, and nothing can be installed yet.
     expect(screen().queryByRole("region", { name: "Repositórios do GitHub" })).toBeNull();
     // Its page says how GitHub makes it.
@@ -262,8 +268,47 @@ describe("Conectores › App do GitHub deste servidor (its owner, off agentes.ch
     await backToList();
     await click(within(connectionLine(NAME)).getByRole("button", { name: "Criar o app no GitHub" }));
     await settle(4);
-    expect(state.calls.find((c) => c.method === "githubApp.startManifest")?.args).toEqual([CONNECTORS]);
+    expect(state.calls.find((c) => c.method === "githubApp.startManifest")?.args).toEqual([CONNECTORS, false]);
     expect(left).toEqual(["https://chat.example.com/api/app/github-app/manifest/start?state=s"]);
+  });
+
+  test("in the desktop app, Create the app on GitHub asks for a page that signs the system browser in", async () => {
+    const w = window as { __agentesDesktop?: unknown };
+    w.__agentesDesktop = { version: "0.6.0" };
+    try {
+      setNavigateAway(() => {});
+      const { state } = await go(seedState({ githubApp: { installable: false, installations: [], setup: NO_APP } }));
+      await click(within(connectionLine(NAME)).getByRole("button", { name: "Criar o app no GitHub" }));
+      await settle(4);
+      expect(state.calls.find((c) => c.method === "githubApp.startManifest")?.args).toEqual([CONNECTORS, true]);
+    } finally {
+      delete w.__agentesDesktop;
+    }
+  });
+
+  test("its section by state: To set up until made and installed here, then Connected; a step's line wraps whole", async () => {
+    const made: GitHubAppSetup = {
+      source: "settings",
+      slug: "agentes-chat-example",
+      htmlUrl: "https://github.com/apps/agentes-chat-example",
+      state: "ok",
+      canCreate: false,
+    };
+    await go(seedState({ githubApp: { installable: true, installations: [], setup: made } }));
+    expect(sectionNames("Para configurar")).toEqual([NAME]);
+    expect(connectionLine(NAME).textContent).toContain("Nenhuma conta do GitHub ainda.");
+    expect(connectionLine(NAME).classList).toContain("store-item--step");
+    cleanup();
+    await go(seedState({ githubApp: { installable: true, installations: [], setup: { ...made, state: "invalid" } } }));
+    expect(sectionNames("Para configurar")).toEqual([NAME]);
+    cleanup();
+    await go(seedState({ githubApp: { installable: true, installations: [ACME], setup: made } }));
+    expect(screen().queryByRole("heading", { name: "Para configurar" })).toBeNull();
+    expect(sectionNames("Conectados")).toContain(NAME);
+    expect(connectionLine(NAME).classList).not.toContain("store-item--step");
+    // No ellipsis on a step's line: its words wrap (layout.css).
+    const css = await Bun.file(new URL("../src/layout.css", import.meta.url)).text();
+    expect(css).toMatch(/\.store-item--step \.store-item__text small \{\s*white-space: normal;/);
   });
 
   test("made here: a quiet line with its name; its page has its link on GitHub, and Remove the app after asking", async () => {
@@ -274,7 +319,7 @@ describe("Conectores › App do GitHub deste servidor (its owner, off agentes.ch
       state: "ok",
       canCreate: false,
     };
-    const { state } = await go(seedState({ githubApp: { installable: true, installations: [], setup } }));
+    const { state } = await go(seedState({ githubApp: { installable: true, installations: [ACME], setup } }));
     const line = connectionLine(NAME);
     expect(line.textContent).toContain("agentes-chat-example");
     // Nothing needs the owner: no state and no button on the line.

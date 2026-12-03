@@ -4,12 +4,10 @@ import { featureKeysPtBR } from "../../src/features/i18n/keys.pt-BR";
 import {
   agentLook,
   firstName,
-  fuseRemaining,
   genderOf,
   greetingKey,
   initialOf,
   isSafeId,
-  minutesLeft,
   previewOf,
   whenKind,
 } from "../../src/features/shared/logic";
@@ -53,17 +51,6 @@ describe("shared helpers", () => {
     expect(greetingKey(new Date(2026, 9, 17, 9))).toBe("morning");
     expect(greetingKey(new Date(2026, 9, 17, 14))).toBe("afternoon");
     expect(greetingKey(new Date(2026, 9, 17, 22))).toBe("evening");
-  });
-
-  test("the fuse of a request", () => {
-    const start = Date.parse("2026-10-17T10:00:00.000Z");
-    const created = new Date(start).toISOString();
-    const expires = new Date(start + 60 * 60_000).toISOString();
-    expect(fuseRemaining(created, expires, start + 15 * 60_000)).toBeCloseTo(0.75);
-    expect(fuseRemaining(created, expires, start + 90 * 60_000)).toBe(0);
-    expect(fuseRemaining(expires, created, start)).toBe(0);
-    expect(minutesLeft(expires, start + 59 * 60_000 + 1)).toBe(1);
-    expect(minutesLeft(expires, start + 61 * 60_000)).toBe(0);
   });
 
   test("ids safe for routes, previews without Markdown", () => {

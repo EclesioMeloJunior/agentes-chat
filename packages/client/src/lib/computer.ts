@@ -1,7 +1,65 @@
 import type { TFunction } from "i18next";
 import { useSyncExternalStore } from "react";
-import type { ComputerSetup, ComputerSetupStep, Edition, Machine } from "../api/types";
+import type { AgentOwnMcp, AgentOwnMcpServer, ComputerSetup, ComputerSetupStep, Edition, Machine } from "../api/types";
 import { type ComputerState, computerKind, machineTitle } from "./machines";
+
+/**
+ * "Usar seus servidores MCP" can't be pressed: blocked and off. Saved on and blocked since (another sign-in), it can
+ * still go off.
+ */
+export const ownMcpLocked = (v: AgentOwnMcp) => Boolean(v.blocked) && !v.on;
+
+/** A server's switch this viewer can't turn on: only the computer's owner adds, and not while blocked. */
+export const ownMcpServerLocked = (v: AgentOwnMcp, s: AgentOwnMcpServer) => !s.on && (!v.canAdd || Boolean(v.blocked));
+
+/** The Vault keys this viewer may still give `s`: a program on the computer only, from those shared with the agent. */
+export const ownMcpKeyChoices = (v: AgentOwnMcp, s: AgentOwnMcpServer) =>
+  v.canAdd && s.type === "stdio" ? (v.vaultKeys ?? []).filter((k) => !s.keys.includes(k)) : [];
+
+/**
+ * The line under "Usar seus servidores MCP" when it picks servers one by one: why nothing can be turned on (blocked,
+ * no servers there, only the computer's owner adds), then whose plan the agent thinks with, since what these
+ * servers read reaches that account. Empty when there is nothing to say.
+ */
+export function ownMcpStatus(t: TFunction, v: AgentOwnMcp, machine: string): string {
+  const why = v.blocked
+    ? t(`agentPage.computer.ownMcp.blocked.${v.blocked}`, { machine })
+    : !v.servers?.length
+      ? t("agentPage.computer.ownMcp.empty", { machine })
+      : v.canAdd
+        ? ""
+        : t("agentPage.computer.ownMcp.onlyPairer", { machine });
+  const plan = !v.plan
+    ? ""
+    : v.plan.owner
+      ? t("agentPage.computer.ownMcp.plan", { label: v.plan.label, owner: v.plan.owner })
+      : t("agentPage.computer.ownMcp.planOwnerless", { label: v.plan.label });
+  return [why, plan].filter(Boolean).join(" ");
+}
+
+/** A server's kind, the variables it waits for and those it has a default for, on one line. */
+export const ownMcpServerLine = (t: TFunction, s: AgentOwnMcpServer) =>
+  [
+    t(`agentPage.computer.ownMcp.kind.${s.type}`),
+    s.needs?.length ? t("agentPage.computer.ownMcp.needs", { names: s.needs.join(", ") }) : "",
+    s.optional?.length ? t("agentPage.computer.ownMcp.optional", { names: s.optional.join(", ") }) : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+/** The picked servers after one change to `name`: on or off, or its keys. */
+export function ownMcpPicks(
+  servers: readonly AgentOwnMcpServer[],
+  name: string,
+  change: { on?: boolean; keys?: string[] },
+): { name: string; keys?: string[] }[] {
+  return servers.flatMap((s) => {
+    const mine = s.name === name;
+    if (!(mine && change.on !== undefined ? change.on : s.on)) return [];
+    const keys = mine && change.keys ? change.keys : s.keys;
+    return [{ name: s.name, ...(keys.length ? { keys } : {}) }];
+  });
+}
 
 /** "Pronto" stays this long before the step line goes away. */
 export const READY_FLASH_MS = 1500;

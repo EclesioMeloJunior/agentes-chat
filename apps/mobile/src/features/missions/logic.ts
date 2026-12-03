@@ -1,5 +1,6 @@
 import type { MachineTask, Mission, MissionDecision, MissionReview, PlanItem } from "@agenteschat/client";
 import type { TFunction } from "i18next";
+import { latestFirst } from "../chats/logic";
 
 /**
  * Missions (ADR 0029) on the phone: the plan as pixel cells, what waits on
@@ -69,14 +70,14 @@ export function waitingCards(reviews: MissionReview[] | undefined, decisions: Mi
 export function takenDecisions(decisions: MissionDecision[] | undefined) {
   return (decisions ?? [])
     .filter((d) => d.status === "taken" && d.chosen)
-    .sort((a, b) => (b.chosenAt ?? b.createdAt).localeCompare(a.chosenAt ?? a.createdAt));
+    .sort((a, b) => latestFirst(a.chosenAt ?? a.createdAt, b.chosenAt ?? b.createdAt));
 }
 
 /** Sessions on the computer right now (this mission's running tasks), newest first. */
 export function liveSessions(tasks: MachineTask[] | undefined, missionId: string) {
   return (tasks ?? [])
     .filter((t) => t.missionId === missionId && (t.status === "running" || t.status === "queued"))
-    .sort((a, b) => (b.startedAt ?? b.createdAt).localeCompare(a.startedAt ?? a.createdAt));
+    .sort((a, b) => latestFirst(a.startedAt ?? a.createdAt, b.startedAt ?? b.createdAt));
 }
 
 /** Whole minutes a session has been running. */

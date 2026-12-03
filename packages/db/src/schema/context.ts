@@ -367,3 +367,36 @@ export const threadReflections = pgTable(
   },
   (t) => [index().on(t.orgId)],
 );
+
+/**
+ * An agent's notebook (ADR 0167, addendum of 2026-12-02): one Markdown page every run of the agent reads, and one per
+ * person for what it notes in that person's own DM with it. Each save is a row; the newest is the page. Never indexed:
+ * search, Drive and the wiki don't read it.
+ */
+export const agentNotebookVersions = pgTable(
+  "agent_notebook_versions",
+  {
+    id: uuid()
+      .primaryKey()
+      .$defaultFn(() => Bun.randomUUIDv7()),
+    orgId: uuid()
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    agentId: uuid().notNull(),
+    /** Whose own page it is (their DM with the agent); null: the agent's shared page. */
+    userId: text().references(() => users.id, { onDelete: "cascade" }),
+    content: text().notNull(),
+    /** The run and the message it answered, when the agent wrote it; a person's edit in the app has neither. */
+    runId: uuid(),
+    triggerMessageId: uuid(),
+    /** The person who wrote it in the app. */
+    editedByUserId: text(),
+    /** Written by a run that read outside content, or carried over from a version that was: read as data. */
+    fromOutside: boolean().notNull().default(false),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ columns: [t.orgId, t.agentId], foreignColumns: [agents.orgId, agents.id] }).onDelete("cascade"),
+    index().on(t.orgId, t.agentId, t.userId, t.createdAt),
+  ],
+);

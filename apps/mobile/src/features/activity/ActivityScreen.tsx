@@ -12,10 +12,11 @@ import {
   useRoutines,
 } from "@agenteschat/client";
 import { approvalLines } from "@agenteschat/client/lib/approval-card";
-import { approvalTitle } from "@agenteschat/client/lib/approval-words";
+import { approvalOriginWords } from "@agenteschat/client/lib/approval-origin";
+import { approvalDoing, approvalTitle } from "@agenteschat/client/lib/approval-words";
 import { computerOutageLine, isComputerOutage } from "@agenteschat/client/lib/computer-outage";
 import { errorText, restrictionLine } from "@agenteschat/client/lib/errors";
-import { dateFormat, timeLeft, upperFirst } from "@agenteschat/client/lib/format";
+import { dateFormat, upperFirst } from "@agenteschat/client/lib/format";
 import { mediaWord } from "@agenteschat/client/lib/media";
 import { latestText } from "@agenteschat/client/lib/message-body";
 import { canClearAll, teamWatchOf } from "@agenteschat/client/lib/notifications";
@@ -54,17 +55,20 @@ import {
 } from "@/ui";
 import { router } from "@/ui/navigation";
 import { ApproveAllByAgent } from "../approvals/parts";
+import { TalkRequestActions } from "../chat/TalkAsks";
+import { latestFirst } from "../chats/logic";
 import { dashboardWaitingCard } from "../dashboards/logic";
 import { deviceNoticeOf, isDeviceNotice } from "../devices/logic";
 import { DeviceNoticeActions, DeviceNoticeCard } from "../devices/notices";
 import { type AppHref, notificationHref, notificationWebPath, routineHref } from "../links/logic";
 import { openWebPath } from "../links/open-web";
+import { useWarm } from "../links/warm";
 import { ChangeRequestCard } from "../right-hand/SettingsCard";
 import { chooseAction } from "../settings/parts";
 import { AdminAskAdd } from "../shared/AdminAsk";
 import { AgentFace, Face } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
-import { useColors, useDirectory, useNow, useOrgId, usePullRefresh, useWhen } from "../shared/hooks";
+import { useColors, useDirectory, useOrgId, usePullRefresh, useWhen } from "../shared/hooks";
 import { Tile } from "../shared/parts";
 import { useWaitingApprovals } from "../shared/queries";
 import { RetryLine, TeamSkyEmpty } from "../shared/TeamSkyEmpty";
@@ -74,6 +78,7 @@ import {
   ACTIVITY_FILTERS,
   type ActivityFilter,
   activitySections,
+  approvalDoingLine,
   type DayGroup,
   emojisOf,
   joinRequestLine,
@@ -126,6 +131,11 @@ export function ActivityScreen() {
     items.some((n) => n.kind === "computer_ready"),
   ).data;
   const clearAll = useClearAll(listFilter, counts, items, busy);
+  // What a row opens is asked for as the finger lands on it (one function for every row).
+  const warm = useWarm();
+  // The requests behind approval rows, by id: a row says what the agent wants to do once its request is known.
+  const approvals = useApprovals(orgId).data;
+  const approvalById = useMemo(() => new Map((approvals ?? []).map((a) => [a.id, a])), [approvals]);
   // The filters, then what acts on the whole list: one menu in the bar (the system's on iOS, a sheet on Android).
   const menu: HeaderMenuItem[] = [
     ...ACTIVITY_FILTERS.map((f) => ({
@@ -243,7 +253,17 @@ export function ActivityScreen() {
               {/* Loose rows on the page, as Conversas' (no card around them). */}
               {groupItems.map((n, i) => (
                 <Animated.View key={n.id} {...rowMotion}>
-                  <ActivityRow item={n} divider={i > 0} href={notificationHref(n, ai)} busy={busy} act={act} />
+                  <ActivityRow
+                    item={n}
+                    approval={
+                      n.kind === "approval" && n.source.approvalId ? approvalById.get(n.source.approvalId) : undefined
+                    }
+                    divider={i > 0}
+                    href={notificationHref(n, ai)}
+                    busy={busy}
+                    act={act}
+                    warm={warm}
+                  />
                 </Animated.View>
               ))}
             </Animated.View>
@@ -278,20 +298,17 @@ const FILTER_ICON: Record<ActivityFilter, { icon: IconName; sf: HeaderMenuItem["
   done: { icon: "archive", sf: "archivebox" },
 };
 
-/** An approval this close to expiring is urgent: its time left takes the waiting color. */
-const URGENT_MS = 3 * 3_600_000;
-
 /**
- * One thing waiting on you, as a row of the list (no card, no buttons): who asks, how long is left to decide (or
- * when it came), and what it is about in up to two lines. A request and a question open on a screen of their own,
- * where they are answered; anything else opens where it happened.
+ * One thing waiting on you, as a row of the list (no card, no buttons): who asks, when it came, and what it is about
+ * in up to two lines. An approval says what the agent wants to do and when it asked. Nothing counts down on a request
+ * (ADR 0273). A request and a question open on a screen of their own, where they are answered; anything else opens
+ * where it happened.
  */
 function WaitingRow({ item: n, divider }: { item: AppNotification; divider: boolean }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const orgId = useOrgId();
   const dir = useDirectory();
   const when = useWhen();
-  const now = useNow();
   const c = useColors();
   const act = useNotificationAction(orgId);
   const card = waitingCardOf(n);
@@ -307,9 +324,17 @@ function WaitingRow({ item: n, divider }: { item: AppNotification; divider: bool
   const notice = useNoticeTitle(n);
   // What the right hand found (ADR 0177 §1): the problem in the reader's language.
   const found = teamWatchOf(n);
+  const actor = n.actors[0];
+  const who = actor ? { type: actor.type === "agent" ? "agent" : "person", id: actor.id } : null;
+  const name = dir.nameOf(who);
+  // An approval says what the agent wants to do (ADR 0273): its name on line 1, "Wants to update …" under it.
+  const wants =
+    card.kind === "approval" && request
+      ? approvalDoingLine(t, name, approvalDoing(t, request, i18n.language), i18n.language)
+      : null;
   const title =
     card.kind === "approval" && request
-      ? [approvalTitle(t, request), onCard > 1 ? t("approval.all.waitingCount", { count: onCard }) : null]
+      ? [wants?.action, onCard > 1 ? t("approval.all.waitingCount", { count: onCard }) : null]
           .filter(Boolean)
           .join(" · ")
       : join
@@ -324,11 +349,9 @@ function WaitingRow({ item: n, divider }: { item: AppNotification; divider: bool
     card.kind === "question" && n.source.questionId ? (`/question/${n.id}` as AppHref) : notificationHref(n, ai);
   // No screen of its own in the app (the workspace's billing hold): its page on the web, so a tap is never a dead end.
   const web = href ? null : notificationWebPath(n, orgId);
-  const actor = n.actors[0];
-  const who = actor ? { type: actor.type === "agent" ? "agent" : "person", id: actor.id } : null;
-  const name = dir.nameOf(who);
-  const left = card.expiresAt ? timeLeft(t, card.expiresAt, new Date(now)) : null;
-  const urgent = Boolean(left && card.expiresAt && new Date(card.expiresAt).getTime() - now <= URGENT_MS);
+  const warm = useWarm();
+  // When it was asked (an approval: when the agent asked), never the time left.
+  const asked = card.kind === "approval" ? (request?.createdAt ?? n.createdAt) : n.updatedAt;
   const unread = n.readAt === null;
   const sub = [title, placeOf(n)].filter(Boolean).join(" · ");
   const open = () => {
@@ -337,7 +360,7 @@ function WaitingRow({ item: n, divider }: { item: AppNotification; divider: bool
     else if (web) openWebPath(web);
   };
   const leading = who ? (
-    <Face who={who} size={who.type === "agent" ? LIST_AVATAR - 2 : LIST_AVATAR} mode="idle" live={false} />
+    <Face who={who} size={LIST_AVATAR} mode="idle" live={false} />
   ) : join ? (
     <View style={styles.faces}>
       {join.faces.map((face, i) => (
@@ -354,13 +377,13 @@ function WaitingRow({ item: n, divider }: { item: AppNotification; divider: bool
     <View>
       <ListRow
         onPress={href || web ? open : undefined}
+        onTouchStart={href ? () => warm(href) : undefined}
         accessibilityRole="button"
-        accessibilityLabel={[name, sub, left].filter(Boolean).join(", ")}
+        accessibilityLabel={[wants?.whole ?? name, wants ? placeOf(n) : sub].filter(Boolean).join(", ")}
         unread={unread}
         leading={leading}
-        title={name || title}
-        time={left ?? when.short(n.updatedAt)}
-        timeWaiting={urgent}
+        title={wants?.title || name || title}
+        time={when.short(asked)}
         sub={name ? sub || null : placeOf(n) || null}
       />
       {/* A person asks for more (ADR 0141): raised or refused right here, under the row. */}
@@ -369,7 +392,7 @@ function WaitingRow({ item: n, divider }: { item: AppNotification; divider: bool
           <UsageLimitActions n={n} />
         </View>
       ) : null}
-      {divider ? <View style={[styles.divider, { backgroundColor: c.line2 }]} /> : null}
+      {divider ? <View style={[styles.divider, { backgroundColor: c.separator }]} /> : null}
     </View>
   );
 }
@@ -384,11 +407,12 @@ function DecidedRequests() {
   const dir = useDirectory();
   const when = useWhen();
   const approvals = useApprovals(orgId);
+  const warm = useWarm();
   const decided = useMemo(
     () =>
       (approvals.data ?? [])
         .filter((a) => a.status !== "pending")
-        .sort((a, b) => (b.decidedAt ?? b.expiresAt).localeCompare(a.decidedAt ?? a.expiresAt)),
+        .sort((a, b) => latestFirst(a.decidedAt ?? a.expiresAt, b.decidedAt ?? b.expiresAt)),
     [approvals.data],
   );
   // Approved and waiting for a request asked before it: "Na fila", as the web's rows say.
@@ -404,9 +428,10 @@ function DecidedRequests() {
         <ListRow
           key={a.id}
           onPress={() => router.push(`/approval/${a.id}`)}
+          onTouchStart={() => warm(`/approval/${a.id}`)}
           accessibilityRole="button"
           divider={i > 0}
-          leading={<AgentFace agentId={a.agentId} size={LIST_AVATAR - 2} live={false} />}
+          leading={<AgentFace agentId={a.agentId} size={LIST_AVATAR} live={false} />}
           title={dir.agentById.get(a.agentId)?.name ?? t("channel.unknownAgent")}
           time={when.short(a.decidedAt ?? a.expiresAt)}
           // How it ended, in one word after what it was.
@@ -452,7 +477,7 @@ function AllClear({ cheer }: { cheer: boolean }) {
             accessibilityRole="button"
             leading={
               nextAgent ? (
-                <AgentFace agentId={nextAgent.id} size={LIST_AVATAR - 2} live={false} />
+                <AgentFace agentId={nextAgent.id} size={LIST_AVATAR} live={false} />
               ) : (
                 <Tile icon="clock" size={LIST_AVATAR} />
               )
@@ -538,12 +563,16 @@ function useClearAll(
  */
 const ActivityRow = memo(function ActivityRow({
   item: n,
+  approval,
   divider,
   href,
   busy,
   act,
+  warm,
 }: {
   item: AppNotification;
+  /** An approval row's request, when it is known: the row says what the agent wants to do (ADR 0273). */
+  approval?: Approval | undefined;
   divider: boolean;
   /**
    * Where a tap opens (`notificationHref`): a routine's trouble opens the routine; the computer being ready, Connect an
@@ -554,6 +583,8 @@ const ActivityRow = memo(function ActivityRow({
   busy: boolean;
   /** The screen's read and done (`useNotificationAction`). */
   act: NotificationAct;
+  /** Asks for what `href` opens as the finger lands (`useWarm`, the screen's one). */
+  warm: (href: string | null) => void;
 }) {
   const { t, i18n } = useTranslation();
   const orgId = useOrgId();
@@ -571,13 +602,21 @@ const ActivityRow = memo(function ActivityRow({
     const tt = t as unknown as (key: string, options?: Record<string, unknown>) => string;
     return tt(w.key, { ...w.values, defaultValue: w.fallback ? tt(w.fallback) : otherwise });
   };
+  // An approval whose request is known says what the agent wants to do: "Ada" over "Wants to update …" (ADR 0273),
+  // and under it only who asked while nobody watched (its title is that line now).
+  const wants = approval ? approvalDoingLine(t, names, approvalDoing(t, approval, i18n.language), i18n.language) : null;
+  const origin = wants ? approvalOriginWords({ origin: n.latest.origin }) : null;
   // A GIF or a sticker with no words says which (ADR 0091).
-  const line = subtitleOf(
-    n,
-    say,
-    (kind) => mediaWord(t, kind),
-    (l) => latestText(t, l),
-  );
+  const line = wants
+    ? origin
+      ? say(origin)
+      : ""
+    : subtitleOf(
+        n,
+        say,
+        (kind) => mediaWord(t, kind),
+        (l) => latestText(t, l),
+      );
   const sub = restriction
     ? restrictionLine(t, restriction.code, restriction.facts)
     : isComputerOutage(n)
@@ -598,8 +637,10 @@ const ActivityRow = memo(function ActivityRow({
   // As Conversas' rows: line 1 who (the names alone, one line, the time on their baseline), line 2 what they did and
   // where. A sentence that doesn't open with the names (or has none) is line 1 itself, on one line too.
   const [lead = "", did = ""] = parts;
-  const byNames = !failed && !restriction && parts.length === 2 && lead.trim() === "" && Boolean(names);
-  const action = byNames ? upperFirst(did.trim(), i18n.language) : "";
+  const byNames = wants
+    ? Boolean(wants.action)
+    : !failed && !restriction && parts.length === 2 && lead.trim() === "" && Boolean(names);
+  const action = wants ? wants.action : byNames ? upperFirst(did.trim(), i18n.language) : "";
   const second = byNames ? [action, sub].filter(Boolean).join(" · ") : sub;
 
   // The swipe taps on its own (SwipeRow); VoiceOver's actions call these too.
@@ -629,7 +670,7 @@ const ActivityRow = memo(function ActivityRow({
     faces.length === 0 ? (
       <Tile icon="bell" size={LIST_AVATAR} />
     ) : faces.length === 1 ? (
-      <Face who={faceOf(faces[0])} size={faces[0]?.type === "agent" ? LIST_AVATAR - 2 : LIST_AVATAR} live={false} />
+      <Face who={faceOf(faces[0])} size={LIST_AVATAR} live={false} />
     ) : (
       <View style={styles.stack}>
         <View style={styles.back}>
@@ -640,7 +681,9 @@ const ActivityRow = memo(function ActivityRow({
         </View>
       </View>
     );
-  const a11y = [title, sub, time, unread ? t("mobile.activity.unread") : null].filter(Boolean).join(", ");
+  const a11y = [wants?.whole ?? title, sub, time, unread ? t("mobile.activity.unread") : null]
+    .filter(Boolean)
+    .join(", ");
   return (
     <View>
       <SwipeRow
@@ -666,6 +709,7 @@ const ActivityRow = memo(function ActivityRow({
         <View style={{ backgroundColor: c.bg }}>
           <ListRow
             onPress={open}
+            onTouchStart={href ? () => warm(href) : undefined}
             accessibilityRole="button"
             accessibilityLabel={a11y}
             accessibilityActions={[
@@ -676,7 +720,7 @@ const ActivityRow = memo(function ActivityRow({
             dot={unread}
             unread={unread}
             leading={leading}
-            title={byNames ? names : title}
+            title={byNames ? names : (wants?.title ?? title)}
             time={time}
             sub={second || null}
             subLines={restriction ? 0 : undefined}
@@ -708,13 +752,19 @@ const ActivityRow = memo(function ActivityRow({
           <AdminAskAdd n={n} />
         </View>
       ) : null}
+      {/* Someone asks to talk to an agent I look after: decided right here. */}
+      {n.kind === "talk_request" && !n.doneAt ? (
+        <View style={styles.change}>
+          <TalkRequestActions n={n} />
+        </View>
+      ) : null}
       {/* A person asks for more (ADR 0141): raised or refused right here. */}
       {n.kind === "usage_limit" && n.latest.statusTo === "request" && !n.doneAt ? (
         <View style={styles.change}>
           <UsageLimitActions n={n} />
         </View>
       ) : null}
-      {divider ? <View style={[styles.divider, { backgroundColor: c.line2 }]} /> : null}
+      {divider ? <View style={[styles.divider, { backgroundColor: c.separator }]} /> : null}
     </View>
   );
 });

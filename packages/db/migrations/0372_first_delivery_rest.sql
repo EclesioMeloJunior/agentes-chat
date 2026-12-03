@@ -1,0 +1,1 @@
+ALTER TABLE "first_deliveries" ADD COLUMN "rest" jsonb;

@@ -1,10 +1,21 @@
 import { drawnKey } from "@agenteschat/ui/agent/engine";
 import { STICKER_STILL_T, type StickerLook, type StickerMood, stickerSeed } from "@agenteschat/ui/agent/stickers";
 import { Canvas, createPicture, Picture, type SkPicture } from "@shopify/react-native-skia";
-import { createContext, memo, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import {
+  createContext,
+  memo,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { useSharedValue } from "react-native-reanimated";
 import { useReducedMotion } from "@/ui/theme";
 import { frameClock } from "./clock";
-import { useFrameTime } from "./live";
+import { useLivePaused } from "./live";
 import { replay } from "./skia-ctx";
 import { STICKER_FPS, stickerFrame } from "./sticker";
 import type { StickerStage } from "./sticker-stage";
@@ -19,9 +30,6 @@ export function useStickerLive(id: string | undefined): boolean {
   const stage = useContext(StickerStageContext);
   return useSyncExternalStore(stage?.subscribe ?? noStage, () => Boolean(stage && id && stage.isLive(id)));
 }
-
-/** `useFrameTime`'s answer while not playing: never a moment of the clock. */
-const STOPPED = -1;
 
 /**
  * Still stickers kept across mounts, most recently used last (as `AgentAvatar` keeps still faces): a row scrolled back
@@ -72,26 +80,67 @@ function StickerCanvasView({
     const id = setTimeout(() => setDone(true), Math.max(0, start + playFor - frameClock.time()) * 1000);
     return () => clearTimeout(id);
   }, [playFor, start]);
-  const t = useFrameTime(live && !reduced && !done, STOPPED, STICKER_FPS);
+  // Playing while on its list's stage (`live`), on a screen that shows (`LivePause`), with motion allowed, until a play
+  // that runs once is done; otherwise its still frame.
+  const paused = useLivePaused();
+  const playing = live && !reduced && !done && !paused;
   const { color, eyes, accessory } = look;
   // By the colors it resolves to: `sky` follows the workspace's accent.
   const drawn = drawnKey(color);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `drawn` is what `color` draws as now
-  const picture = useMemo(() => {
-    const once = playFor === undefined ? undefined : Math.min(Math.max(0, t - start), playFor);
-    const at = t === STOPPED ? STICKER_STILL_T : (once ?? t + stickerSeed(seed));
-    const draw = () => {
-      const ops = stickerFrame({ color, eyes, accessory }, mood, size, at);
-      return createPicture((canvas) => replay(canvas, ops), { width: size, height: size });
+  // Kept by `drawn` (what `color` draws as now) and drawn with `color`.
+  const still = useMemo(
+    () =>
+      keptStill([drawn, eyes ?? "", accessory ?? "", mood, size].join("|"), () =>
+        drawSticker({ color, eyes, accessory }, mood, size, STICKER_STILL_T),
+      ),
+    [color, drawn, eyes, accessory, mood, size],
+  );
+  // Its frames go to the canvas as a value on the clock (`STICKER_FPS`), with no render of the sticker for each. Mounted
+  // playing, it starts on the clock's step, never on its still frame for the frame before the clock's next.
+  const [first] = useState(() => {
+    if (!playing) return { step: Number.NaN, picture: still };
+    const step = stepOf(frameClock.time());
+    return { step, picture: drawSticker({ color, eyes, accessory }, mood, size, momentOf(step, start, playFor, seed)) };
+  });
+  const firstStep = useRef(first.step);
+  const frame = useSharedValue<SkPicture>(first.picture);
+  useLayoutEffect(() => {
+    if (!playing) return;
+    // The step drawn as it mounted, if it was playing then: not drawn again.
+    let step = firstStep.current;
+    firstStep.current = Number.NaN;
+    const show = (now: number) => {
+      // In steps of its rate: the same step again draws nothing new.
+      const t = stepOf(now);
+      if (t === step) return;
+      step = t;
+      frame.value = drawSticker({ color, eyes, accessory }, mood, size, momentOf(t, start, playFor, seed));
     };
-    if (t !== STOPPED) return draw();
-    return keptStill([drawn, eyes ?? "", accessory ?? "", mood, size].join("|"), draw);
-  }, [color, drawn, eyes, accessory, mood, size, seed, t, start, playFor]);
+    show(frameClock.time());
+    return frameClock.subscribe(show);
+  }, [playing, color, eyes, accessory, mood, size, seed, start, playFor, frame]);
   return (
     <Canvas style={{ width: size, height: size }}>
-      <Picture picture={picture} />
+      <Picture picture={playing ? frame : still} />
     </Canvas>
   );
+}
+
+/** The clock's moment in whole steps of the sticker's rate. */
+const stepOf = (now: number) => Math.floor(now * STICKER_FPS) / STICKER_FPS;
+
+/**
+ * The moment of its loop a sticker draws at step `t`: its seed ahead of the clock, or, playing once (`playFor`), how far
+ * into that play it is.
+ */
+function momentOf(t: number, start: number, playFor: number | undefined, seed: string): number {
+  return playFor === undefined ? t + stickerSeed(seed) : Math.min(Math.max(0, t - start), playFor);
+}
+
+/** One frame of a sticker at `at` (its loop's moment), recorded as a picture. */
+function drawSticker(look: StickerLook, mood: StickerMood, size: number, at: number): SkPicture {
+  const ops = stickerFrame(look, mood, size, at);
+  return createPicture((canvas) => replay(canvas, ops), { width: size, height: size });
 }
 
 /**

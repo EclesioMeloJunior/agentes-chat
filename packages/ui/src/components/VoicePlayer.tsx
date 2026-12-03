@@ -5,12 +5,14 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
 import { cx } from "../cx";
 import { Icon } from "../icons/Icon";
-import { claimPlayback, releasePlayback, stopPlayback } from "./media-playback";
+import { claimPlayback, joinSound, soundElement, soundFailed, soundOf, stopPlayback } from "./media-playback";
+import { steadyClock } from "./voice-bars";
 import { drawVoiceWave, useWaveRepaint, waveAt } from "./voice-wave";
 
 export interface VoicePlayerLabels {
@@ -82,9 +84,10 @@ export function VoicePlayer({
   durationMs: givenMs,
 }: VoicePlayerProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const audio = useRef<HTMLAudioElement | null>(null);
   const frame = useRef(0);
   const pos = useRef(0);
+  // The one element every copy of this sound on screen shares (made on the first press of any of them).
+  const [audio, setAudio] = useState<HTMLAudioElement | null>(() => soundOf(src));
   const [on, setOn] = useState(false);
   const [gone, setGone] = useState(false);
   const [broken, setBroken] = useState(false);
@@ -102,10 +105,25 @@ export function VoicePlayer({
     [peaks, dead],
   );
   useWaveRepaint(canvas, paint);
-  // A speed picked on another player reaches this one while it plays, without starting over.
+  const failedHere = useRef(() => {});
+  failedHere.current = () => {
+    setOn(false);
+    if (onFailed) {
+      onFailed();
+      return;
+    }
+    void (isGone?.() ?? Promise.resolve(false)).then((yes) => (yes ? setGone(true) : setBroken(true)));
+  };
   useEffect(() => {
-    if (audio.current) audio.current.playbackRate = speed;
-  }, [speed]);
+    setAudio(soundOf(src));
+    return joinSound(src, { change: setAudio, failed: () => failedHere.current() });
+  }, [src]);
+  // A speed picked on another player reaches this one while it plays, without starting over. Set only when it differs:
+  // setting the rate again makes some browsers cut the sound for a moment.
+  useEffect(() => {
+    const a = soundOf(src);
+    if (a && a.playbackRate !== speed) a.playbackRate = speed;
+  }, [speed, src]);
 
   // A length not given: the sound's own, read from its first bytes, so the clock says it before a press.
   useEffect(() => {
@@ -121,20 +139,6 @@ export function VoicePlayer({
       probe.removeAttribute("src");
     };
   }, [givenMs, src]);
-  const halt = useCallback(() => {
-    cancelAnimationFrame(frame.current);
-    audio.current?.pause();
-    setOn(false);
-  }, []);
-  useEffect(
-    () => () => {
-      cancelAnimationFrame(frame.current);
-      audio.current?.pause();
-      audio.current = null;
-      releasePlayback(halt);
-    },
-    [halt],
-  );
   const to = useCallback(
     (next: number) => {
       pos.current = next;
@@ -143,68 +147,81 @@ export function VoicePlayer({
     },
     [durationMs, paint],
   );
-  const failed = useCallback(
-    (a: HTMLAudioElement) => {
-      // Once per element (its error and its play() both report it), and never for one a later press replaced.
-      if (audio.current !== a) return;
-      halt();
-      // A media element that failed stays failed: the next press makes a new one, which asks the server again (and,
-      // from a bucket, gets a new signed link).
-      audio.current = null;
-      if (onFailed) {
-        onFailed();
-        return;
-      }
-      void (isGone?.() ?? Promise.resolve(false)).then((yes) => (yes ? setGone(true) : setBroken(true)));
-    },
-    [halt, isGone, onFailed],
-  );
+  // Follows the shared element, whichever copy moved it: a copy opened while it plays (its thread) shows it playing,
+  // where it is. Before paint, so that copy never shows it stopped at 0:00 first.
+  useLayoutEffect(() => {
+    if (!audio) {
+      setOn(false);
+      return;
+    }
+    const at = () => {
+      // From the element: a length learnt after the press isn't in `durationMs`.
+      const total = durationMs > 0 ? durationMs : audio.duration * 1000;
+      if (!(total > 0) || !Number.isFinite(total)) return;
+      pos.current = Math.min(1, (audio.currentTime * 1000) / total);
+      setTime(Math.min(total, audio.currentTime * 1000));
+      paint();
+    };
+    const tick = () => {
+      at();
+      frame.current = requestAnimationFrame(tick);
+    };
+    const playing = () => {
+      setOn(true);
+      cancelAnimationFrame(frame.current);
+      tick();
+    };
+    const paused = () => {
+      cancelAnimationFrame(frame.current);
+      setOn(false);
+      at();
+    };
+    const ended = () => {
+      cancelAnimationFrame(frame.current);
+      setOn(false);
+      to(0);
+    };
+    const moved = () => audio.paused && at();
+    audio.addEventListener("play", playing);
+    audio.addEventListener("pause", paused);
+    audio.addEventListener("ended", ended);
+    audio.addEventListener("seeked", moved);
+    if (!audio.paused) playing();
+    else if (audio.currentTime > 0) at();
+    return () => {
+      cancelAnimationFrame(frame.current);
+      audio.removeEventListener("play", playing);
+      audio.removeEventListener("pause", paused);
+      audio.removeEventListener("ended", ended);
+      audio.removeEventListener("seeked", moved);
+    };
+  }, [audio, durationMs, paint, to]);
 
   const play = () => {
     if (dead) return;
     if (on) {
-      halt();
+      audio?.pause();
+      setOn(false);
       return;
     }
     setBroken(false);
-    if (!audio.current) {
-      const a = new Audio(src);
-      a.onerror = () => failed(a);
-      a.onended = () => {
-        halt();
-        to(0);
-      };
-      audio.current = a;
-    }
-    const a = audio.current;
-    claimPlayback(halt);
-    a.playbackRate = speed;
-    if (pos.current > 0) a.currentTime = (pos.current * durationMs) / 1000;
+    const { audio: a, made, stop } = soundElement(src);
+    claimPlayback(stop);
+    if (a.playbackRate !== speed) a.playbackRate = speed;
+    // A new element starts where this copy's wave was moved to; a shared one is already there.
+    if (made && pos.current > 0) a.currentTime = (pos.current * durationMs) / 1000;
     // A pause before it started rejects with AbortError: not a failure.
     a.play().catch((error: unknown) => {
-      if ((error as { name?: string } | null)?.name !== "AbortError") failed(a);
+      if ((error as { name?: string } | null)?.name !== "AbortError") soundFailed(src, a);
     });
     setOn(true);
-    const tick = () => {
-      const el = audio.current;
-      if (!el) return;
-      // From the element: a length learnt after the press isn't in this closure.
-      const total = durationMs > 0 ? durationMs : el.duration * 1000;
-      if (total > 0 && Number.isFinite(total)) {
-        pos.current = Math.min(1, (el.currentTime * 1000) / total);
-        setTime(Math.min(total, el.currentTime * 1000));
-        paint();
-      }
-      frame.current = requestAnimationFrame(tick);
-    };
-    frame.current = requestAnimationFrame(tick);
   };
 
   const seek = (next: number) => {
     if (durationMs <= 0) return;
     const clamped = Math.max(0, Math.min(0.999, next));
     to(clamped);
-    if (audio.current) audio.current.currentTime = (clamped * durationMs) / 1000;
+    if (audio) audio.currentTime = (clamped * durationMs) / 1000;
   };
   const grab = (e: PointerEvent<HTMLCanvasElement>) => {
     if (dead) return;
@@ -268,7 +285,9 @@ export function VoicePlayer({
             <span className="ac-voice__expired">{labels.expired}</span>
           ) : (
             <>
-              <span className="ac-voice__time">{clock(on || time > 0 ? time : durationMs)}</span>
+              <span className="ac-voice__time">
+                {steadyClock(clock(on || time > 0 ? time : durationMs), clock(durationMs))}
+              </span>
               <button
                 type="button"
                 className="ac-voice__speed"

@@ -55,4 +55,34 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
   return context.resolveRequest(context, moduleName, platform);
 };
 
+/**
+ * Inline requires: an import is required where it is first used instead of when its importer loads, so a launch runs
+ * the modules its first screen draws, not every module the layouts and providers import (Expo ships this off).
+ * `experimentalImportSupport` stays Expo's default.
+ *
+ * What still runs in order at launch: side-effect imports (`import "x"`) and calls at a module's top level are never
+ * inlined (app/_layout's error handlers and orientation, providers/push's foreground handler, the i18n setup in
+ * AppProviders), and the modules below are required as their importer loads:
+ * - Metro's own list (React, its JSX runtime, React Native): hot everywhere and loaded at launch anyway.
+ * - Gesture Handler, Reanimated and Worklets install their native bindings as they load, which their setup asks to
+ *   happen first, before any screen.
+ * - expo-router: the entry's own, loaded first anyway, and hot in every screen.
+ * Modules with state of their own (`SINGLETONS` above) don't care when they load, only that there is one copy.
+ */
+const NOT_INLINED = [
+  "React",
+  "react",
+  "react/jsx-dev-runtime",
+  "react/jsx-runtime",
+  "react-compiler-runtime",
+  "react-native",
+  "react-native-gesture-handler",
+  "react-native-reanimated",
+  "react-native-worklets",
+  "expo-router",
+];
+config.transformer.getTransformOptions = async () => ({
+  transform: { experimentalImportSupport: true, inlineRequires: true, nonInlinedRequires: NOT_INLINED },
+});
+
 module.exports = config;

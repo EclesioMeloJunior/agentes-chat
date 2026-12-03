@@ -1,12 +1,11 @@
+import { type CopySlot, nextCopy } from "@agenteschat/client/lib/next-copy";
 import { isApple } from "@agenteschat/ui";
 import type RFB from "@novnc/novnc";
 import { type RefObject, useCallback, useEffect, useRef } from "react";
 import { liveCanvas } from "@/lib/canvas";
+import { copyBack } from "@/lib/copy-back";
 import { composes, copies, isModifier, keyInit, locksOf, macCopy, pastes } from "@/lib/keys";
 import { CONTROL, INSERT, PASTE_MAX_BYTES, pasteBytes, SHIFT } from "./paste";
-
-/** What the computer copies this soon after the person's copy keys goes to their clipboard. */
-const COPY_WAIT_MS = 2_000;
 
 /**
  * The person's keyboard on the agent's screen while in control (ADR 0058 §16). It goes to `field`, a text field
@@ -36,7 +35,7 @@ export function useScreenKeys({
 }) {
   const on = useRef({ onRefused, onCopied });
   on.current = { onRefused, onCopied };
-  const waiting = useRef<((text: string) => void) | null>(null);
+  const waiting: CopySlot = useRef<CopySlot["current"]>(null);
 
   useEffect(() => {
     const el = field.current;
@@ -74,36 +73,7 @@ export function useScreenKeys({
       // With no code, noVNC presses and lets go of the key's character.
       else for (const key of text) replay("keydown", { key, ...locks });
     };
-    const copyBack = () => {
-      const next = new Promise<string>((resolve, reject) => {
-        const settle = (text: string) => {
-          clearTimeout(timer);
-          if (waiting.current === settle) waiting.current = null;
-          resolve(text);
-        };
-        const timer = setTimeout(() => {
-          if (waiting.current === settle) waiting.current = null;
-          reject(new Error("nothing copied"));
-        }, COPY_WAIT_MS);
-        waiting.current = settle;
-      });
-      const notWritten = () =>
-        next.then(
-          (text) => on.current.onCopied(text, false),
-          () => {},
-        );
-      try {
-        const blob = next.then((text) => new Blob([text], { type: "text/plain" }));
-        // Rejected when nothing is copied in time, which only fails the write.
-        blob.catch(() => {});
-        // Started in the keydown itself, the text to come: Safari allows no later write.
-        void navigator.clipboard
-          .write([new ClipboardItem({ "text/plain": blob })])
-          .then(() => next.then((text) => on.current.onCopied(text, true)), notWritten);
-      } catch {
-        void notWritten();
-      }
-    };
+    const copied = () => copyBack(nextCopy(waiting), (text, written) => on.current.onCopied(text, written));
     const keydown = (e: KeyboardEvent) => {
       e.stopPropagation();
       locks = locksOf(e);
@@ -111,12 +81,12 @@ export function useScreenKeys({
       e.preventDefault();
       if (macCopy(e, apple)) {
         press([CONTROL, INSERT]);
-        return copyBack();
+        return copied();
       }
       const init = keyInit(e);
       down.set(e.code, init);
       replay("keydown", init);
-      if (copies(e)) copyBack();
+      if (copies(e)) copied();
     };
     const keyup = (e: KeyboardEvent) => {
       e.stopPropagation();

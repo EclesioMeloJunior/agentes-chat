@@ -43,13 +43,15 @@ describe("swiping a message to answer it", () => {
     expect(chat).not.toContain("NATIVE_MENU && !m.local");
     // Its menu then holds what works before the server has it: no reactions, no empty palette.
     const menu = src("features/chat/MessageMenu.tsx");
-    expect(menu).toContain("reactions={armed && !context.message.local ? QUICK_REACTIONS : NO_REACTIONS}");
+    expect(menu).toContain("reactions={context.message.local ? NO_REACTIONS : QUICK_REACTIONS}");
     expect(menu).toContain("{reactions.length > 0 ? (");
-    // Built once a finger lands on the row (or with a screen reader on), never for every row a scroll mounts.
+    // Built once a finger lands on the row (or with a screen reader on), never for every row a scroll mounts: until
+    // then the row has the menu's frame and none of its views, nor what they read.
     expect(menu).toContain("onArm={armed ? undefined : arm}");
-    expect(menu).toContain(
-      '{groups === null ? <NativeLinkPreviewAction identifier="building" title="" hidden onSelected={noop} /> : null}',
-    );
+    expect(menu).toContain("actions={armed ? <BuiltMenu context={context} /> : null}");
+    const shell = menu.slice(menu.indexOf("export function MessageMenuFor("), menu.indexOf("function BuiltMenu("));
+    for (const read of ["useRowEnv()", "useQueryClient()", "useToast()", "useRowDirectory()"])
+      expect({ read, beforeTouch: shell.includes(read) }).toEqual({ read, beforeTouch: false });
     // A plain box around the row, never expo-router's Link: its native view takes `display: contents`, and in there the
     // row's frames went stale as its words changed size (a long message's bubble drew empty space under its words).
     expect(menu).toContain("<NativeLinkPreview previewActivationPath={undefined}>");
@@ -173,6 +175,10 @@ describe("older pages", () => {
     );
     expect(chat).toContain("const gone = error === undefined || (error instanceof ApiError && error.status === 404);");
     expect(chat).toContain('toast({ title: gone ? t("channel.jumpMissing") : t("common.loadFailed"), icon: "x" });');
+    // In a thread, one of the conversation outside it (a long work's report) opens in the conversation, at it.
+    expect(chat).not.toContain("if (isThread || (around?.id === seek && around.done))");
+    expect(chat).toContain(".messages(orgId, channelId, { around: seek, limit: 1 })");
+    expect(chat).toContain("router.push(chatHref(channelId, null, seek));");
     // Away from the latest page: newer pages as the person scrolls down, never pinned to that end.
     expect(chat).toContain("onEndReached={gap ? loadNewer : undefined}");
     expect(chat).toContain("maintainScrollAtEnd={readHold || gap ? false : GLIDE}");
@@ -282,14 +288,22 @@ describe("the working line", () => {
     // The web's rings, light and colours, drawn on the UI thread from a clock that runs only while it moves: still
     // with Reduce Motion and on a screen that isn't showing.
     expect(orbit).toContain('} from "@agenteschat/ui/agent/orbit";');
-    expect(orbit).toContain("const clock = useDrawingClock(!reduced && !paused);");
+    expect(orbit).toContain("const clock = useOrbitClock(!reduced && !paused);");
     expect(orbit).not.toMatch(/requestAnimationFrame|setInterval/);
+    // Paced: a step 30 times a second, not at the display's rate, and held on the UI thread while a list moves (or a
+    // screen slides in, or the app is away), carrying on from where it was.
+    expect(orbit).toContain("const ORBIT_FPS = 30;");
+    expect(orbit).toContain("if (livingStill.value) return;");
+    expect(orbit).toContain("const next = Math.floor(exact.value / ORBIT_STEP_MS) * ORBIT_STEP_MS;");
+    // One value per layer, the whole layer recorded in one picture, its paints made once on the JS thread.
+    expect(orbit.match(/useDerivedValue\(/g)).toHaveLength(1);
+    expect(orbit).toContain("return createPicture((canvas) => drawLayer(canvas, rings, c, back, still, ms), bounds);");
+    expect(orbit).not.toMatch(/<(Path|Circle|Oval|Group)\b/);
     // The rings themselves turn round the face on that clock (the web's `ac-orbit__roll`), their light riding them.
     // With Reduce Motion each rests at its tilt whatever the clock reached before the setting came on.
-    expect(orbit).toContain("{ rotate: still ? (ring.tilt * Math.PI) / 180 : ringAngle(ring, roll, clock.value) },");
-    expect(orbit).toContain("return ((ring.tilt + (360 * (ms / 1000 + roll)) / ring.spin) * Math.PI) / 180;");
+    expect(orbit).toContain("canvas.rotate(ringDegrees(ring, r.roll, ms, still), 0, 0);");
+    expect(orbit).toContain("return still ? ring.tilt : ring.tilt + (360 * (ms / 1000 + roll)) / ring.spin;");
     expect(orbit).toContain("still={reduced}");
-    expect(orbit).not.toContain("{ rotate: (ring.tilt * Math.PI) / 180 }]");
   });
 
   test("a ring turned upright is never clipped or into a name: the line and the pinned strip have room", () => {
@@ -413,7 +427,10 @@ describe("a voice message's row", () => {
     expect(row).toContain("const starting = useSyncExternalStore(subscribePlayback, startingId) === clipId;");
     expect(row).toContain('<ActivityIndicator size="small" color={c.bg} />');
     const toggle = between(row, "const toggle = () => {", "const seek =");
-    expect(toggle.indexOf("isGone?.()")).toBeGreaterThan(toggle.indexOf("const failed = () => {"));
+    expect(toggle.indexOf("const failed = (reason?: unknown) => {")).toBeGreaterThan(-1);
+    expect(toggle.indexOf("isGone?.()")).toBeGreaterThan(toggle.indexOf("const failed = (reason?: unknown) => {"));
+    // A sound that should have played says why in the error reports; one past its retention doesn't.
+    expect(toggle).toContain('where: "voice.playback",');
     expect(row).toContain("isGone={() => voiceAudioGone(url, authedFetch as typeof fetch)}");
     expect(toggle).toContain("onError: failed,");
     expect(toggle).toContain("}).catch(failed);");

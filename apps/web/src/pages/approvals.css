@@ -1,7 +1,7 @@
 /*
  * Aprovações: the agents waiting on you, one card per
- * request (exact action, why, risk chips, a pixel fuse to the deadline), the
- * history, and a request's details (the centered DetailsDialog). Pixel pieces: ExpiryFuse, WorkSweep and
+ * request (exact action, why, risk chips; nothing counts down, ADR 0273), the
+ * history, and a request's details (the centered DetailsDialog). Pixel pieces: WorkSweep and
  * CriteriaPixels from @agenteschat/ui (their holders are `position: relative`).
  */
 .ap {
@@ -735,9 +735,6 @@ html:not([data-pointer]) .ap-li:focus-visible {
   flex: none;
   font-weight: 600;
   color: var(--muted);
-}
-.ap-li__left.is-urgent {
-  color: var(--attention);
 }
 .ap-li .ac-chip {
   flex: none;

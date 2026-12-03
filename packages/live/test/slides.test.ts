@@ -41,7 +41,7 @@ import {
   updateElement,
   validateSlides,
 } from "../src/slides";
-import { deckMapOf, slideMapOf, slideOrderOf, slidesMapOf } from "../src/slides/store";
+import { cleanChart, deckMapOf, slideMapOf, slideOrderOf, slidesMapOf } from "../src/slides/store";
 
 function deck(): Y.Doc {
   const doc = new Y.Doc();
@@ -573,5 +573,21 @@ describe("restoring a version", () => {
     expect(readDeck(doc)).toEqual(readDeck(old));
     expect(slidesMapOf(doc).get(keep)).toBe(keptMap);
     expect(validateSlides(doc)).toEqual([]);
+  });
+});
+
+describe("slide charts", () => {
+  const two = [
+    { name: "Online", values: [6, 3] },
+    { name: "In store", values: [2, 1] },
+  ];
+  test("a bar keeps columns and a stack of several series; a negative part sits side by side; a line keeps neither", () => {
+    const bar = { type: "bar", title: "Orders", labels: ["a", "b"], series: two };
+    expect(cleanChart({ ...bar, vertical: true, stacked: true })).toMatchObject({ vertical: true, stacked: true });
+    const negative = cleanChart({ ...bar, stacked: true, series: [two[0], { name: "Out", values: [-1, 2] }] });
+    expect(negative?.stacked).toBeUndefined();
+    const line = cleanChart({ ...bar, type: "line", vertical: true, stacked: true });
+    expect(line?.vertical).toBeUndefined();
+    expect(line?.stacked).toBeUndefined();
   });
 });

@@ -45,8 +45,8 @@ const asked = (approvalId: string, agentId = ADA_ID) =>
     actors: [{ type: "agent", id: agentId }],
     source: { approvalId, channelId: ENG_ID },
   });
-/** The request open beside the inbox's list: the conversation's own card. */
-const opened = () => document.querySelector(".ib-read .rq") as HTMLElement;
+/** The request open beside the inbox's list: the inbox's own read of it (ADR 0273). */
+const opened = () => document.querySelector(".ib-read .rqp") as HTMLElement;
 const approveCalls = (state: ReturnType<typeof seedState>) =>
   state.calls.filter((c) => c.method === "approvals.approve").map((c) => c.args);
 
@@ -56,13 +56,13 @@ describe("Aprovar sempre on a request", () => {
     const { router } = await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
     await settle(4);
     const card = screen().getByRole("group", { name: "Pedido de aprovação" });
-    // Beside Aprovar and Agora não, without opening Ver detalhes.
+    // Beside Aprovar and Recusar, without opening "See all".
     expect(card.querySelector(".rq__details")).toBeNull();
     // One row of buttons under the text, in this order, and no line of words among them.
     const foot = card.querySelector(".rq__foot") as HTMLElement;
     expect([...foot.querySelectorAll(":scope > button")].map((b) => b.textContent).slice(1)).toEqual([
+      "Recusar",
       "Aprovar sempre",
-      "Agora não",
     ]);
     expect(foot.querySelector(":scope > p")).toBeNull();
     expect(card.textContent).not.toContain(HINT);
@@ -164,13 +164,13 @@ describe("Aprovar sempre on a request", () => {
     expect(within(opened()).queryByRole("button", { name: "Aprovar sempre" })).not.toBeNull();
     await click(document.querySelector('.ib-row[data-n="n-ap-merge"]') as HTMLElement);
     const card = opened();
-    // Between Approve and Not now, in one row of buttons alone: what it covers is in its tip.
-    const foot = card.querySelector(".rq__foot") as HTMLElement;
+    // After Approve and Refuse, in one row of buttons alone: what it covers is in its tip.
+    const foot = card.querySelector(".rqp__acts") as HTMLElement;
     expect(foot.querySelector(":scope > p")).toBeNull();
     const buttons = [...foot.querySelectorAll(":scope > button")];
-    expect(buttons.map((b) => b.textContent)).toEqual(["Aprovar", "Aprovar sempre", "Agora não"]);
+    expect(buttons.map((b) => b.textContent)).toEqual(["Aprovar", "Recusar", "Aprovar sempre"]);
     expect(buttons[0]?.getAttribute("data-approve")).toBe("ap-merge");
-    expect(buttons[1]?.getAttribute("aria-description")).toBe(HINT);
+    expect(buttons[2]?.getAttribute("aria-description")).toBe(HINT);
     await click(within(card).getByRole("button", { name: "Aprovar sempre" }));
     expect(approveCalls(state)).toEqual([[ORG_ID, "ap-merge", undefined, true]]);
   });
@@ -190,7 +190,7 @@ describe("Aprovar sempre on a request", () => {
     await renderApp(`/org/${ORG_ID}/notifications`, { api: createFakeApi(state) });
     await settle(4);
     // The card's two like requests in a row are one run, beside the one through another connection.
-    const run = opened().querySelector(".rq__run") as HTMLElement;
+    const run = document.querySelector(".ib-read .rq .rq__run") as HTMLElement;
     await click(within(run).getByRole("button", { name: "Aprovar sempre" }));
     expect(approveCalls(state)).toEqual([[ORG_ID, "ap-c1", undefined, true]]);
     expect(state.calls.find((c) => c.method === "approvals.decideMany")?.args).toEqual([ORG_ID, ["ap-c2"], "approve"]);
@@ -317,7 +317,7 @@ describe("a custom server's own tool, as Higgsfield's", () => {
     await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
     await settle(4);
     const card = screen().getByRole("group", { name: "Pedido de aprovação" });
-    expect(card.querySelector(".rq__wt b")?.textContent).toBe("Gerar imagem");
+    expect(card.querySelector(".rq__heading b")?.textContent).toBe("Gerar imagem");
     expect(card.textContent).not.toContain("generate_image");
     const always = within(card).getByRole("button", { name: "Aprovar sempre" });
     expect(always.getAttribute("aria-description")).toBe(
@@ -397,6 +397,8 @@ describe("git requests", () => {
     await settle(4);
     const card = opened();
     expect(card.textContent).toContain("Apagar 7 branches em acme/app");
+    // The batch is in the request's details.
+    await click(within(card).getByRole("button", { name: "Detalhes do pedido" }));
     expect(card.textContent).toContain("old-1, old-2, old-3");
     expect(within(card).queryByRole("button", { name: "Aprovar sempre" })).toBeNull();
     expect(within(card).getByRole("button", { name: "Aprovar exclusão: segure para confirmar" })).toBeTruthy();

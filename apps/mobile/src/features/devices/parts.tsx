@@ -227,7 +227,7 @@ export function PhoneNameField({ phone }: { phone: Pick<PhoneDevice, "id" | "nam
       return;
     }
     rename.mutate(clean, {
-      onSuccess: () => toast({ title: t("mobile.devices.page.renamed", { name: clean }), icon: "check" }),
+      onSuccess: successHaptic,
       onError: (err) => {
         setName(phone.name);
         toast({ title: errorText(t, err), icon: "x" });

@@ -7,6 +7,7 @@ import {
   applyLiveEvent,
   applyMachineEvent,
   applyNotificationEvent,
+  applyTalkAskEvent,
   applyUnreadEvent,
   applyWorkspaceEvent,
   cacheApproval,
@@ -59,6 +60,8 @@ export function useUserEvents() {
       }
       // Unread marks: a message where you are, and your reads and mutes from any device.
       applyUnreadEvent(qc, orgId, event);
+      // "Pedir para falar": an ask of mine, or one I may decide, changed in that conversation.
+      applyTalkAskEvent(qc, orgId, event);
       // "Seguir" changed on one of your devices.
       if (event.type === "thread.follow" && "threadId" in event) {
         const follow = event as ThreadFollowEvent;

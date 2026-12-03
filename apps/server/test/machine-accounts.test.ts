@@ -243,6 +243,12 @@ test("accounts on a computer: the runner's list, signing in with a sealed code, 
   expect(agent?.brainAccountId).toBeNull();
   const after = (await (await api(`${base}/accounts`)).json()) as { accounts: Account[] };
   expect(after.accounts.map((a) => a.id)).toEqual([OLD_ACCOUNT]);
+  // Usar on the account a sign-in again came back as: a removed account is gone.
+  const kept = await api(`${base}/accounts/${login.loginId}/use-signed-in`, {
+    method: "POST",
+    json: { email: "ana@example.com" },
+  });
+  expect(kept.status).toBe(404);
 });
 
 test("an offline computer: no sign-in starts, renaming works, and removing leaves a tombstone until it is back", async () => {
@@ -354,6 +360,7 @@ test("the OpenAPI document lists the account routes", async () => {
   for (const path of [
     "/app/organizations/{orgId}/machines/{machineId}/accounts",
     "/app/organizations/{orgId}/machines/{machineId}/accounts/{accountId}",
+    "/app/organizations/{orgId}/machines/{machineId}/accounts/{accountId}/use-signed-in",
     "/app/organizations/{orgId}/machines/{machineId}/account-logins",
     "/app/organizations/{orgId}/machines/{machineId}/account-logins/{loginId}",
     "/app/organizations/{orgId}/machines/{machineId}/account-logins/{loginId}/code",

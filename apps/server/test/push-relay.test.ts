@@ -220,10 +220,18 @@ describe("push relay routes, Live Activities (ADR 0210)", () => {
     const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
     const der = Buffer.from(await crypto.subtle.exportKey("pkcs8", pair.privateKey)).toString("base64");
     const pem = `-----BEGIN PRIVATE KEY-----\n${der.match(/.{1,64}/g)?.join("\n")}\n-----END PRIVATE KEY-----\n`;
-    const calls: { path: string; headers: Record<string, string>; body: unknown }[] = [];
+    const calls: { method: string; path: string; headers: Record<string, string>; body: unknown }[] = [];
+    let opened = 0;
     const http2: Http2Client = {
       async request(_origin, request) {
-        calls.push({ path: request.path, headers: request.headers, body: JSON.parse(request.body) });
+        const method = request.method ?? "POST";
+        const body = request.body === undefined ? undefined : JSON.parse(request.body);
+        calls.push({ method, path: request.path, headers: request.headers, body });
+        // Apple's channel management: a new channel's id in a header, a deleted one answered 204.
+        if (request.path.endsWith("/channels")) {
+          if (method === "DELETE") return { status: 204, body: "" };
+          return { status: 201, body: "", headers: { "apns-channel-id": btoa(`apple-channel-${++opened}`) } };
+        }
         return { status: 200, body: "" };
       },
       close() {},
@@ -282,6 +290,43 @@ describe("push relay routes, Live Activities (ADR 0210)", () => {
         "stale-date": 1_800_001_800,
       },
     });
+  });
+
+  test("an installation's broadcast channel opens, carries its activity and closes at Apple through the relay", async () => {
+    const { apns, calls } = await relayApns();
+    const { app, post, register } = relay(createPhonePushSender({ android: createFakePushSender(), ios: apns }));
+    const { sender, paths } = installation(app);
+    const opened = await sender.openLiveActivityChannel?.({ topic: "chat.agentes.app" });
+    const channel = btoa("apple-channel-1");
+    expect(opened).toEqual({ ok: true, channel });
+    const broadcast = { ...activity(1), to: channel, channel: true };
+    expect(await sender.sendLiveActivity?.([broadcast])).toEqual([{ token: channel, ok: true, unregistered: false }]);
+    expect(await sender.closeLiveActivityChannel?.(channel, { topic: "chat.agentes.app" })).toEqual({
+      token: channel,
+      ok: true,
+      unregistered: false,
+    });
+    expect(paths).toEqual([
+      "/instances",
+      "/live-activities/channels",
+      "/live-activities",
+      "/live-activities/channels/close",
+    ]);
+    expect(calls.map((c) => [c.method, c.path, c.headers["apns-channel-id"] ?? null])).toEqual([
+      ["POST", "/1/apps/chat.agentes.app/channels", null],
+      ["POST", "/4/broadcasts/apps/chat.agentes.app", channel],
+      ["DELETE", "/1/apps/chat.agentes.app/channels", channel],
+    ]);
+    expect(await db.select().from(schema.liveActivityChannels)).toEqual([]);
+
+    // Another installation can neither broadcast to it nor close it; a malformed close is a 400.
+    const { auth } = await register();
+    const foreign = await post("/live-activities", { activities: [broadcast] }, auth);
+    expect(((await foreign.json()) as { results: unknown[] }).results).toMatchObject([{ unregistered: true }]);
+    const closing = await post("/live-activities/channels/close", { channel }, auth);
+    expect(await closing.json()).toMatchObject({ result: { unregistered: true } });
+    expect((await post("/live-activities/channels/close", { channel: "x" }, auth)).status).toBe(400);
+    expect(calls).toHaveLength(3);
   });
 
   test("a relay with no Apple key answers them skipped; a malformed one is a 400", async () => {

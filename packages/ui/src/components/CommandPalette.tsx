@@ -10,6 +10,8 @@ export interface PaletteItem {
   label: string;
   /** "canal", "agente · PM", "configurações". */
   sub?: string;
+  /** A time at the row's end ("12 min"): every row's ends on one edge. */
+  trail?: string;
   /** A small leading mark (an avatar, an icon). */
   mark?: ReactNode;
   /** Extra words to match ("settings", the handle). */
@@ -152,6 +154,7 @@ export function CommandPalette({
                       <span className="ac-palette__label">{item.label}</span>
                       {item.sub && <span className="ac-palette__sub">{item.sub}</span>}
                       {i === current && <Kbd className="ac-palette__enter">↵</Kbd>}
+                      {item.trail && <span className="ac-palette__trail">{item.trail}</span>}
                     </div>
                   </div>
                 );

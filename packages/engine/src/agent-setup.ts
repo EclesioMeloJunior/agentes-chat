@@ -25,7 +25,7 @@ import {
   setAgentBrain,
 } from "./brain-settings";
 import { planIsOwners } from "./brains/select";
-import type { BrainKind } from "./brains/types";
+import { type BrainKind, isComputerBrain } from "./brains/types";
 import { caches } from "./cache";
 import { ValidationError } from "./errors";
 import { defaultAccountLabel, listMachineAccounts, type MachineAccountView } from "./machine-accounts";
@@ -99,7 +99,21 @@ export interface SetupResult {
    * (ADR 0059 §5), so the apps ask first.
    */
   opensPlan?: true;
+  /** Changed (not a preview): what it thought with before, as a setup that puts it back. */
+  before?: SetupBefore;
+  /**
+   * An undo (`remember: false`): it took the setup, yet doesn't think as it says in every part (it kept an account of
+   * its own, whom it answers, its Autonomia), so it isn't back as it was.
+   */
+  differs?: true;
 }
+
+/** An agent's AI as a setup that puts it back (`setupBefore`). */
+export type SetupBefore = Omit<schema.AgentSetup, "autonomy"> & {
+  speed?: BrainSpeed;
+  onlyOwner?: boolean;
+  autonomy?: CommandApproval;
+};
 
 const nullableId = (v: unknown, what: string): string | null => {
   if (v === null || v === undefined || v === "") return null;
@@ -202,13 +216,14 @@ class PreviewOnly extends Error {}
  * savepoint, audited as its own change (`agent.brain`, `agent.mission_command_approval`, with `via: "setup"`). Its
  * Autonomia goes to every agent the person may set it on by hand, through the editor that sets it on one agent ("Usar
  * como padrão": an admin or the agent's owner), even one that can't take the AI. With `preview`, the same run rolled
- * back: what each would do, nothing kept. Taken whole by one of them, it is what new agents start with.
+ * back: what each would do, nothing kept. Taken whole by one of them, it is what new agents start with, unless
+ * `remember` is false (an undo puts agents back without changing that).
  */
 export async function applyAgentSetup(
   deps: { db: Database },
   userId: string,
   orgId: string,
-  input: { setup: AgentSetupInput; agentIds: readonly string[]; preview?: boolean },
+  input: { setup: AgentSetupInput; agentIds: readonly string[]; preview?: boolean; remember?: boolean },
 ): Promise<SetupResult[]> {
   const membership = await requirePermission(deps.db, userId, orgId, "read");
   // An admin of each agent, not of the workspace: who manages it (`managesAgent`, ADR 0085 addendum of 2026-11-17).
@@ -325,9 +340,11 @@ export async function applyAgentSetup(
             }
           });
           applied.push(t.id);
+          const before = input.preview ? null : setupBefore(t, autonomy ? from : null);
           results.set(t.id, {
             agentId: t.id,
             ...ai,
+            ...(before ? { before } : {}),
             ...(autonomy ? { autonomy: { from, to: autonomy } } : {}),
             ...(opensPlan ? { opensPlan: true as const } : {}),
           });
@@ -338,13 +355,29 @@ export async function applyAgentSetup(
         }
       }
       if (input.preview) throw new PreviewOnly();
+      if (input.remember === false) {
+        const now = await tx
+          .select()
+          .from(schema.agents)
+          .where(and(eq(schema.agents.orgId, orgId), inArray(schema.agents.id, ids)));
+        for (const row of now) {
+          const r = results.get(row.id);
+          const p = r && r.status !== "skipped" ? plan(row) : null;
+          const back =
+            p?.status === "same" &&
+            // One back on a plan lent to it (ADR 0059 §3) thinks so with "its own" account: back if that is the setup's.
+            (!p.ownAccount || row.brainAccountId === (setup.account ?? null)) &&
+            (!setup.autonomy || agentMissionApproval(row) === setup.autonomy);
+          if (r && p && !back) results.set(row.id, { ...r, differs: true });
+        }
+      }
       const [saved] = whole
         ? await tx
             .select()
             .from(schema.agents)
             .where(and(eq(schema.agents.orgId, orgId), eq(schema.agents.id, whole)))
         : [];
-      if (saved) await rememberAgentSetup(tx, membership, setupOfAgent(saved));
+      if (saved && input.remember !== false) await rememberAgentSetup(tx, membership, setupOfAgent(saved));
     });
   } catch (error) {
     if (!(error instanceof PreviewOnly)) throw error;
@@ -353,6 +386,43 @@ export async function applyAgentSetup(
   for (const id of applied) caches.agents.delete(`${orgId}:${id}`);
   if (applied.length) caches.agents.delete(`${orgId}:team`);
   return ids.flatMap((id) => results.get(id) ?? []);
+}
+
+/**
+ * An agent's AI as a setup that puts it back ("Desfazer" after a change to many agents): its speed with a computer
+ * brain, "Atende outras pessoas" off where it answered its owner alone, on where it answered others on its computer's
+ * own sign-in (a move back onto that sign-in would narrow it), never on with a plan account (that opens the account to
+ * others, only its owner's to do; a move onto one keeps whom it answers), and its Autonomia only when the change moved
+ * it (`autonomy`: what it was). Null when it could not be applied again (a computer brain with no computer).
+ */
+function setupBefore(t: Agent, autonomy: CommandApproval | null): SetupBefore | null {
+  const { autonomy: _, ...setup } = setupOfAgent(t);
+  if (setup.brain !== "model" && !setup.machineId) return null;
+  const computer = setup.brain !== "model";
+  return {
+    ...setup,
+    ...(computer && isBrainSpeed(t.brainSpeed) ? { speed: t.brainSpeed } : {}),
+    ...(computer && !answersOthers(audienceOf(t), t.ownerUserId)
+      ? { onlyOwner: true }
+      : computer && setup.account === null
+        ? { onlyOwner: false }
+        : {}),
+    ...(autonomy ? { autonomy } : {}),
+  };
+}
+
+/**
+ * What a change of owner did to an agent's AI, as the setup that puts it back once its owner is back: a plan thinks
+ * only for its owner's agents (ADR 0059 §3), so a new owner sends it to the API, or makes it theirs alone on their own
+ * plan. Null where its AI stayed as it was.
+ */
+export function aiBeforeOwnerChange(before: Agent, after: Agent): SetupBefore | null {
+  if (!isComputerBrain(before.brain)) return null;
+  const same =
+    after.brain === before.brain &&
+    after.brainAccountId === before.brainAccountId &&
+    after.audienceMode === before.audienceMode;
+  return same ? null : setupBefore(before, null);
 }
 
 /** What the setup does to one agent, from what is known before any change; `setAgentBrain` decides again. */

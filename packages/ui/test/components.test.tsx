@@ -1145,6 +1145,13 @@ describe("Diff", () => {
     expect(diffBlocks(diffLines(["a", "b", "c", "d", "e"], ["a", "b", "c", "d", "e"]))).toEqual([
       { kind: "same", text: "a\nb\nc\nd\ne" },
     ]);
+    // Beside a change, the nearest line with words: never a blank line or a code fence alone.
+    const code = ["# Revisão", "1. Leia.", "", "```bash", "bun test", "```", ""];
+    expect(diffBlocks(diffLines(code, [...code, "2. Aponte a linha."]))).toEqual([
+      { kind: "fold", count: 6 },
+      { kind: "same", text: "bun test" },
+      { kind: "add", text: "2. Aponte a linha." },
+    ]);
   });
 
   test("prose: each block drawn by the caller, no mark column, a fold says how many lines it hides", async () => {

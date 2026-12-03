@@ -29,6 +29,7 @@ import {
 } from "@agenteschat/engine";
 import { createRoute, z } from "@hono/zod-openapi";
 import { apiError, errorResponse } from "../../http/errors";
+import { Approval } from "./approvals";
 import { ArtifactDetail, BlockState, Choices, Poll } from "./artifacts";
 import {
   type AppDeps,
@@ -123,6 +124,8 @@ export function chatRoutes(deps: AppDeps) {
             can: r.can,
             agentIds: r.agentIds,
             agentCount: r.agentCount,
+            personIds: r.personIds,
+            personCount: r.personCount,
             lastMessage: r.lastMessage ? { ...r.lastMessage, createdAt: r.lastMessage.createdAt.toISOString() } : null,
           })),
         },
@@ -624,11 +627,15 @@ export function chatRoutes(deps: AppDeps) {
                 polls: z.array(Poll),
                 choices: z.array(Choices),
                 blocks: z.array(BlockState),
+                approvals: z.array(Approval).optional().openapi({
+                  description:
+                    "The approvals these messages' cards ask for (`meta.approvalId`), each as `GET …/approvals/{approvalId}` answers it. Absent from an older server.",
+                }),
               })
               .optional()
               .openapi({
                 description:
-                  "With `include=cards`: each card on these messages at the version it shows, with its state (cards the reader can't see are left out).",
+                  "With `include=cards`: each card on these messages at the version it shows, with its state, the details of the files they attach (in `artifacts`, as `GET …/artifacts/{artifactId}` answers them, the newest 40) and the approvals their cards ask for (cards the reader can't see are left out).",
               }),
           }),
         ),

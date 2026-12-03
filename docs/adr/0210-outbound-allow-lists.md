@@ -62,3 +62,32 @@ it. A server open to sign-up had no way to allow one network without opening all
   agent may open too. The lists are the operator's to keep narrow.
 - The switch's plain `fetch` stays where no list is set, so a self-hosted server that reached public addresses
   through a proxy the plain `fetch` honours keeps doing so.
+
+## Addendum (2026-12-01): custom MCP servers over http:// and on loopback (#288, #872)
+
+A self-hosted install often runs its MCP servers as plain HTTP on the LAN, a tailnet or the same machine, with no
+TLS. Those were refused twice: http:// everywhere, loopback always.
+
+1. **Only a custom MCP server's addresses, only where listed.** The connect check (`connectors/custom.ts`,
+   `own-client.ts`), its OAuth discovery, registration and token calls (`oauth-mcp.ts`, `connections.ts`
+   `namedTokenFetch`) and the MCP transport (`mcp.ts` `connectOverHttp`) pass `{ localMcp: true }`
+   (`OutboundReach`) to `assertPublicHttpsUrl`, `publicHttpsFetch` and `outboundFetch`. With it, an `http://`
+   address passes when every address it resolves to is private and allowed by the lists (§2), and the request goes
+   over `node:http` to the same pinned address. Every other caller (pages agents read, skills, webhooks, a
+   workspace's bucket, a database, a mail server) keeps https:// only and no loopback.
+2. **http:// never reaches a public address.** A key or a token sent there would cross the internet in clear text.
+   The refusal is `url.http_not_listed`, with the host; the apps say to use https:// or to list the host.
+3. **Loopback only when written down as such.** Under `localMcp`, a loopback address passes when the operator put
+   it in `OUTBOUND_ALLOW_CIDRS` itself, alone (`127.0.0.1`, `::1`, or with `/32` or `/128`; a range such as
+   `0.0.0.0/0` or `127.0.0.0/8` never opens loopback), or the name typed is `localhost` and
+   `OUTBOUND_ALLOW_HOSTS` holds `localhost` (the one single-label entry the setting takes). A listed suffix or name
+   whose DNS answers loopback doesn't count: its DNS isn't the operator saying "this machine". `*.localhost`,
+   unspecified, link-local and metadata addresses stay refused (§4).
+4. **No new setting.** The lists stay the opt-in, so agentes.chat Cloud, which never sets them, is unchanged. The
+   apps' forms take `http://` for a server by address (`isServerUrl`) and leave the refusal to the server, which
+   knows its lists.
+
+Consequences: listing loopback opens every port on the server's machine to everyone who can add a custom MCP
+server, so the docs say to do it only with sign-up closed. In a container, `localhost` is the container itself, so a server on the host is reached at its LAN or
+`host.docker.internal` address, listed. A program that speaks MCP over stdio on a paired computer is out of reach
+here: the server never runs programs there.

@@ -398,6 +398,11 @@ test("who changes an agent's model in place: an admin or its owner, never on the
   expect(mayPickModel(agent, "u2", true)).toBe(true);
   expect(mayPickModel({ builtin: "right_hand", ownerUserId: "u1" }, "u1", true)).toBe(false);
   expect(mayPickModel(undefined, "u1", true)).toBe(false);
+  // A role owns it: whoever holds the role (the server's `owns`) picks, whoever doesn't needs to be an admin.
+  const roleOwned = { builtin: null, ownerUserId: null };
+  expect(mayPickModel({ ...roleOwned, owns: true }, "u2", false)).toBe(true);
+  expect(mayPickModel({ ...roleOwned, owns: false }, "u2", false)).toBe(false);
+  expect(mayPickModel({ ...roleOwned, owns: false }, "u2", true)).toBe(true);
 });
 
 describe("the model picker: the agent's AI changed in place", () => {

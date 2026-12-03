@@ -12,10 +12,10 @@ import { MessageText } from "../chat/MessageText";
 import { LiveCover } from "../live-files/shared/LiveCover";
 import { useColors, useOrgId } from "../shared/hooks";
 import { MONO } from "../shared/parts";
-import { extensionOf, type FileInfo, type FileRef, fileInfo, isCodeName } from "./logic";
+import { extensionOf, type FileInfo, type FileRef, fileInfo, isCodeName, makesSmall } from "./logic";
 import { openFile } from "./open";
 import { PdfCover } from "./pdf-preview";
-import { pictureDrawn, pictureFade, usePicture } from "./source";
+import { pictureFade, useTilePicture } from "./source";
 
 /**
  * An attachment as a tile (as on the web): what it holds drawn small on top (its cover: a document's start, a table's
@@ -95,6 +95,11 @@ export function AttachmentTile({
   const open = () => {
     if (detail) openFile({ id: file.id, version: file.version, title: file.title, detail }, siblings);
   };
+  const coverHeight = single ? 150 : 104;
+  // A picture draws its small copy from the first frame, at the message's version, never waiting for its details (the
+  // same version they load at, so nothing draws again when they come); by its details once they're here.
+  const pictureVersion =
+    info?.view === "image" ? detail?.shownVersion : !detail && seen && !failed ? file.version : undefined;
   return (
     // Opening it is navigation: the tile gives under the finger, no tap.
     <PressScale
@@ -106,20 +111,23 @@ export function AttachmentTile({
       style={[styles.tile, { width, backgroundColor: c.raised, borderColor: picture ? c.line : c.line2 }, cardCorners]}
     >
       <View
-        style={[
-          styles.cover,
-          !picture && styles.coverOverFoot,
-          { height: single ? 150 : 104, borderBottomColor: c.line },
-        ]}
+        style={[styles.cover, !picture && styles.coverOverFoot, { height: coverHeight, borderBottomColor: c.line }]}
         accessible={false}
         importantForAccessibility="no-hide-descendants"
       >
-        {!detail ? (
+        {pictureVersion !== undefined ? (
+          <PictureCover
+            fileId={file.id}
+            version={pictureVersion}
+            points={Math.max(width, coverHeight)}
+            small={makesSmall(detail, file.title)}
+          />
+        ) : !detail ? (
           <View style={[StyleSheet.absoluteFill, { backgroundColor: c.sunken }]}>
             {failed ? <TypeCover icon="file" label={extensionOf(file.title).toUpperCase()} /> : null}
           </View>
         ) : (
-          <Cover detail={detail} fileId={file.id} width={width} height={single ? 150 : 104} />
+          <Cover detail={detail} width={width} height={coverHeight} />
         )}
       </View>
       {picture ? null : (
@@ -189,17 +197,8 @@ function metaOf(t: TFunction, detail: ArtifactDetail, locale: string) {
   return `${kind} · ${t("artifacts.version", { version: detail.shownVersion })}`;
 }
 
-function Cover({
-  detail,
-  fileId,
-  width,
-  height,
-}: {
-  detail: ArtifactDetail;
-  fileId: string;
-  width: number;
-  height: number;
-}) {
+/** What a file that isn't a picture holds, drawn small (a picture's is `PictureCover`). */
+function Cover({ detail, width, height }: { detail: ArtifactDetail; width: number; height: number }) {
   const content = detail.content;
   switch (content.kind) {
     case "spreadsheet":
@@ -214,7 +213,6 @@ function Cover({
       return <FilesCover files={content.files} />;
     case "file": {
       const info = fileInfo(detail);
-      if (info.view === "image") return <PictureCover fileId={fileId} version={detail.shownVersion} />;
       // A PDF shows its first page (`PdfCover`), over what it showed before until the page is drawn.
       if (info.view === "pdf") return <PdfCover detail={detail}>{fileCover(info, content.text)}</PdfCover>;
       return fileCover(info, content.text);
@@ -321,10 +319,23 @@ function FilesCover({ files }: { files: { path: string; patch: string }[] }) {
   );
 }
 
-function PictureCover({ fileId, version }: { fileId: string; version: number }) {
+/** A picture's cover: the server's small copy at the cover's pixels (`useTilePicture`), cropped to the cover. */
+function PictureCover({
+  fileId,
+  version,
+  points,
+  small,
+}: {
+  fileId: string;
+  version: number;
+  /** The cover's longest side. */
+  points: number;
+  /** The server makes it small (`makesSmall`). */
+  small: boolean;
+}) {
   const orgId = useOrgId();
   const c = useColors();
-  const picture = usePicture(orgId, fileId, version);
+  const picture = useTilePicture(orgId, fileId, version, { points, small });
   const { key, source, failed } = picture;
   return (
     <View style={[StyleSheet.absoluteFill, { backgroundColor: c.sunken }]}>
@@ -335,7 +346,7 @@ function PictureCover({ fileId, version }: { fileId: string; version: number }) 
           cachePolicy="memory-disk"
           contentFit="cover"
           transition={pictureFade(key)}
-          onLoad={() => pictureDrawn(key)}
+          onLoad={picture.drawn}
           style={StyleSheet.absoluteFill}
           onError={picture.onError}
           accessible={false}

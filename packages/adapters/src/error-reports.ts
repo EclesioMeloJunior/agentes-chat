@@ -8,8 +8,11 @@ export type ErrorTags = Record<string, string | number | boolean | null | undefi
 
 /** Where the server's unexpected errors go besides its log (ADR 0104). */
 export interface ErrorReporter {
-  /** Reports `error`; `unhandled`: nothing caught it. Returns the report's id, or undefined when none is sent. */
-  capture(error: unknown, tags?: ErrorTags, unhandled?: boolean): string | undefined;
+  /**
+   * Reports `error`; `unhandled`: nothing caught it; `eventId`: the id to send it under (`newReportId`). Returns the
+   * report's id, or undefined when none is sent.
+   */
+  capture(error: unknown, tags?: ErrorTags, unhandled?: boolean, eventId?: string): string | undefined;
   /** Waits up to `timeoutMs` for the reports still on their way, before the process exits. */
   flush(timeoutMs: number): Promise<boolean>;
 }
@@ -26,6 +29,19 @@ export interface ReportedError extends Error {
 }
 
 export const noErrorReports: ErrorReporter = { capture: () => undefined, flush: async () => true };
+
+/** A report's id (32 hex characters), made before it is sent so an error screen can show it at once. */
+export function newReportId(): string {
+  const bytes = new Uint8Array(16);
+  // `crypto.randomUUID` is missing on a plain-http address and `crypto` itself may be on a phone's engine: an id
+  // needs to be unique, not secret.
+  if (typeof globalThis.crypto?.getRandomValues === "function") globalThis.crypto.getRandomValues(bytes);
+  else for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+/** The short code an error screen shows for a report, also its `error_id` tag so support can look it up. */
+export const shortErrorId = (eventId: string) => eventId.slice(0, 8);
 
 export interface ErrorReportsOptions {
   /** A project's DSN on a Sentry-compatible server (`SENTRY_DSN`); absent: no reports. */
@@ -82,7 +98,7 @@ export async function createErrorReporter(
   });
   client.init();
   return {
-    capture(error, tags = {}, unhandled = false) {
+    capture(error, tags = {}, unhandled = false, eventId) {
       const scope = new sentry.Scope();
       scope.setClient(client);
       for (const [name, value] of Object.entries(tags)) {
@@ -92,7 +108,10 @@ export async function createErrorReporter(
       if (Array.isArray(told.fingerprint)) scope.setFingerprint(told.fingerprint);
       if (told.level) scope.setLevel(told.level);
       for (const [name, context] of Object.entries(told.contexts ?? {})) scope.setContext(name, context);
-      return scope.captureException(error, { data: { mechanism: { type: "generic", handled: !unhandled } } });
+      return scope.captureException(error, {
+        ...(eventId ? { event_id: eventId } : {}),
+        data: { mechanism: { type: "generic", handled: !unhandled } },
+      });
     },
     flush: async (timeoutMs) => client.flush(timeoutMs),
   };
@@ -100,11 +119,11 @@ export async function createErrorReporter(
 
 /** For tests: keeps what was reported. */
 export function createFakeErrorReporter() {
-  const reports: { error: unknown; tags: ErrorTags; unhandled: boolean }[] = [];
+  const reports: { error: unknown; tags: ErrorTags; unhandled: boolean; eventId?: string }[] = [];
   const reporter: ErrorReporter = {
-    capture(error, tags = {}, unhandled = false) {
-      reports.push({ error, tags, unhandled });
-      return `report-${reports.length}`;
+    capture(error, tags = {}, unhandled = false, eventId) {
+      reports.push({ error, tags, unhandled, ...(eventId ? { eventId } : {}) });
+      return eventId ?? `report-${reports.length}`;
     },
     flush: async () => true,
   };

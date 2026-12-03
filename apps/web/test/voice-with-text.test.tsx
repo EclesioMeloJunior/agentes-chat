@@ -4,6 +4,7 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 setupDom();
 
 import { type ApiClient, ApiError } from "@agenteschat/client";
+import { ptBR } from "@agenteschat/i18n";
 import { fakeMicrophone } from "@agenteschat/ui/testing";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { createFakeApi, ENG_ID, ORG_ID, seedState } from "./fake-api";
@@ -71,12 +72,16 @@ describe("a voice note with typed text and files", () => {
     expect(document.querySelector(".ac-composer__voice")).toBeNull();
   });
 
-  test("a take the server refuses gives the typed text and the files back to the box", async () => {
+  test("a take the server refuses stays, with its text and files, says why, and goes again or is let go", async () => {
     restore = fakeMicrophone();
     const state = seedState({ media: { voiceAvailable: true } });
     const api = createFakeApi(state);
-    api.voice.send = async () => {
-      throw new ApiError(400, "voice.limit", "Too many voice messages");
+    const sent: VoiceInput[] = [];
+    let refuse = true;
+    api.voice.send = async (_org, _channel, input) => {
+      sent.push(input);
+      if (refuse) throw new ApiError(429, "voice_limit", "Too many voice messages");
+      return { clipId: "clip-1" };
     };
     await open(state, api);
     const input = document.querySelector(".ac-composer input[type=file]") as HTMLInputElement;
@@ -91,8 +96,131 @@ describe("a voice note with typed text and files", () => {
     await act(async () => fireEvent.change(composer(), { target: { value: "olha as notas" } }));
     await act(async () => fireEvent.click(screen().getByRole("button", { name: "Enviar áudio" })));
     await settle(6);
-    expect(composer().value).toBe("olha as notas");
+    // Never lost: the take, its text and its file stay on their row, which says why in the limit's own words.
+    const failed = screen().getByRole("alert");
+    expect(failed.textContent).toContain(`Não enviada. ${ptBR.voice.limit}`);
+    const take = failed.closest("article") as HTMLElement;
+    expect(take.textContent).toContain("olha as notas");
+    expect(take.querySelector(".ac-voice")).toBeTruthy();
+    expect(composer().value).toBe("");
+    // Sent again: the same take, the same clientId, with its text and file.
+    refuse = false;
+    await act(async () => fireEvent.click(within(failed).getByRole("button", { name: "Tentar de novo" })));
+    await settle(4);
+    expect(sent).toHaveLength(2);
+    expect(sent[1]?.clientId).toBe(sent[0]?.clientId ?? "");
+    expect(sent[1]?.text).toBe("olha as notas");
+    expect(sent[1]?.attachments).toHaveLength(1);
+    expect(screen().queryByRole("alert")).toBeNull();
+  });
+
+  test("a refused take let go leaves the list and its text and files go back to the box", async () => {
+    restore = fakeMicrophone();
+    const state = seedState({ media: { voiceAvailable: true } });
+    const api = createFakeApi(state);
+    api.voice.send = async () => {
+      throw new ApiError(409, "voice.unavailable", "Voice messages are off here");
+    };
+    await open(state, api);
+    const input = document.querySelector(".ac-composer input[type=file]") as HTMLInputElement;
+    const file = new File([new Uint8Array([1, 2, 3])], "notas.txt", { type: "text/plain" });
+    await act(async () => fireEvent.change(input, { target: { files: [file] } }));
+    await settle(4);
+    await act(async () => {
+      fireEvent.pointerDown(screen().getByRole("button", { name: "Gravar áudio" }), { button: 0 });
+      fireEvent.pointerUp(window);
+    });
+    await act(() => Bun.sleep(800));
+    await act(async () => fireEvent.change(composer(), { target: { value: "olha isto" } }));
+    await act(async () => fireEvent.click(screen().getByRole("button", { name: "Enviar áudio" })));
+    await settle(6);
+    const failed = screen().getByRole("alert");
+    await act(async () => fireEvent.click(within(failed).getByRole("button", { name: "Apagar gravação" })));
+    await settle(2);
+    expect(screen().queryByRole("alert")).toBeNull();
+    expect(document.querySelector("article .ac-voice")).toBeNull();
+    expect(composer().value).toBe("olha isto");
     expect(document.querySelector(".ac-composer__file")?.textContent).toContain("notas.txt");
+  });
+
+  test("my take playing as it is sent goes on when the server's message takes its place", async () => {
+    restore = fakeMicrophone();
+    const made: { src: string; paused: boolean }[] = [];
+    const realAudio = globalThis.Audio;
+    class FakeAudio extends EventTarget {
+      currentTime = 0;
+      duration = 4;
+      paused = true;
+      playbackRate = 1;
+      onerror: (() => void) | null = null;
+      constructor(readonly src: string) {
+        super();
+        made.push(this);
+      }
+      play() {
+        this.paused = false;
+        this.dispatchEvent(new Event("play"));
+        return Promise.resolve();
+      }
+      pause() {
+        if (this.paused) return;
+        this.paused = true;
+        this.dispatchEvent(new Event("pause"));
+      }
+    }
+    globalThis.Audio = FakeAudio as unknown as typeof Audio;
+    const back = restore;
+    restore = () => {
+      back();
+      globalThis.Audio = realAudio;
+    };
+    const state = seedState({ media: { voiceAvailable: true } });
+    const api = createFakeApi(state);
+    const sent: VoiceInput[] = [];
+    api.voice.send = async (_org, _channel, input) => {
+      sent.push(input);
+      return { clipId: "clip-1" };
+    };
+    const { socket } = await open(state, api);
+    await act(async () => {
+      fireEvent.pointerDown(screen().getByRole("button", { name: "Gravar áudio" }), { button: 0 });
+      fireEvent.pointerUp(window);
+    });
+    await act(() => Bun.sleep(800));
+    await act(async () => fireEvent.click(screen().getByRole("button", { name: "Enviar áudio" })));
+    await settle(4);
+    const bubble = document.querySelector("article .ac-voice") as HTMLElement;
+    await act(async () => fireEvent.click(within(bubble).getByRole("button", { name: "Ouvir" })));
+    expect(made).toHaveLength(1);
+    expect(made[0]?.paused).toBe(false);
+    const me = state.me?.user.id ?? "";
+    await act(async () =>
+      socket.push({
+        type: "event",
+        channelId: ENG_ID,
+        event: {
+          channelId: ENG_ID,
+          type: "message.created",
+          messageId: "m-take",
+          message: {
+            id: "m-take",
+            channelId: ENG_ID,
+            threadId: null,
+            author: { type: "person", id: me },
+            body: "",
+            mentionedAgentIds: [],
+            agentRunId: null,
+            clientId: sent[0]?.clientId,
+            meta: { voice: { clipId: "clip-1", durationMs: 4000, peaks: [0.2, 0.6] } },
+            createdAt: new Date().toISOString(),
+          },
+        },
+      }),
+    );
+    await settle(4);
+    expect(row("m-take")?.querySelector(".ac-voice")).toBeTruthy();
+    expect(made).toHaveLength(1);
+    expect(made[0]?.paused).toBe(false);
   });
 
   test("a take with nothing typed or attached goes as before: no text, no files", async () => {

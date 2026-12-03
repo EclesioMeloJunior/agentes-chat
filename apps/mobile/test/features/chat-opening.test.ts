@@ -56,6 +56,69 @@ describe("a conversation opening", () => {
     expect(reveal).not.toContain("settled");
   });
 
+  test("the list mounts right after the screen's first frame, never in it: the push starts on the bar, the composer and the background", () => {
+    // Placing itself, the list draws and measures its first rows in the task it mounts in, and the push waits for
+    // that task: it mounts at the frame after the screen's first layout is heard, 120 ms at the latest.
+    expect(chatFile).toContain("const [listUp, setListUp] = useState(LIST_WITH_SCREEN);");
+    // Only on iOS, whose push is animated apart from the app's threads: Android's runs on the thread that mounts views.
+    expect(chatFile).toContain('const LIST_WITH_SCREEN = Platform.OS !== "ios";');
+    expect(chatFile).toContain("const listUpAsked = useRef(LIST_WITH_SCREEN);");
+    expect(chatFile).toMatch(/\{listUp \? \(\s*<ChatList\b/);
+    expect(chatFile).toMatch(/setWallSize\([^\n]*\n\s*askListUp\(\);/);
+    expect(chatFile).toContain("requestAnimationFrame(mount);");
+    expect(chatFile).toContain("setTimeout(mount, LIST_UP_FRAME_MS);");
+    expect(chatFile).toContain("const timer = setTimeout(askListUp, LIST_UP_MAX_MS);");
+    expect(chatFile).toContain("const LIST_UP_MAX_MS = 120;");
+    // What places the list and listens to it starts with it; a message to go to is scrolled to once it is there.
+    expect(chatFile).toContain("const listShows = showList && listUp;");
+    expect(chatFile).toContain("showList: listShows,");
+    expect(chatScreenPiece("useConversationActions.tsx")).toMatch(/if \(index >= 0\) \{\s*if \(!listUp\) return;/);
+    // The requests waiting out of view are read with it (their line shows only once it is placed).
+    expect(chatFile).toContain("{listUp ? <AskProbes messages={shownMessages} /> : null}");
+    // An empty conversation's greeting, the skeleton and the dock never wait for it.
+    expect(chatFile).toContain("{showList ? null : (");
+    expect(chatFile).toContain("{loading || (showList && !placed) ? (");
+    expect(chatFile).toContain("showList={showList}");
+  });
+
+  test("the background is in the first frame of an iPhone's push, from the window it fills", () => {
+    expect(chatFile).toContain('walled && Platform.OS === "ios" && !peeking && pane === null ? windowSize() : null');
+    expect(chatFile).toContain('const { width, height } = Dimensions.get("window");');
+    // The screen's own layout still corrects it, and the same size draws nothing again.
+    expect(chatFile).toContain(
+      "setWallSize((now) => (now && now.width === width && now.height === height ? now : { width, height }));",
+    );
+  });
+
+  test("a skeleton that a held conversation never shows starts no pulse", () => {
+    const skeleton = readFileSync(join(import.meta.dir, "../../src/features/chat/ChatSkeleton.tsx"), "utf8");
+    expect(skeleton).toContain("return late ? <Bones look={look} top={top} bottom={bottom} /> : null;");
+    const outer = skeleton.slice(
+      skeleton.indexOf("export function ChatSkeleton("),
+      skeleton.indexOf("function Bones("),
+    );
+    expect(outer).not.toContain("usePulse");
+    expect(skeleton.slice(skeleton.indexOf("function Bones("))).toContain("const pulse = usePulse();");
+  });
+
+  test("measuring builds time each part of the first render and the task that hands it over; others skip the marks", () => {
+    const chat = chatScreenSource();
+    for (const stage of ["data", "rows", "follow", "send", "actions", "hooks", "header", "dock", "composer", "voice"])
+      expect({ stage, marked: chat.includes(`if (PERF_BENCH) markChatOpening("${stage}");`) }).toEqual({
+        stage,
+        marked: true,
+      });
+    for (const at of ["wall", "body", "renderEnd"])
+      expect(chat).toContain(`{PERF_BENCH ? <OpeningMark at="${at}" /> : null}`);
+    expect(chat).toContain('{PERF_BENCH ? <OpeningMark at="commitStart" commit /> : null}');
+    expect(chatFile).toContain('markChatOpeningAfter("taskEnd", "frame");');
+    expect(chatScreenPiece("ChatList.tsx")).toContain('setTimeout(() => markChatOpening("listTask"), 0);');
+    const bench = readFileSync(join(import.meta.dir, "../../src/lib/perf-bench.ts"), "utf8");
+    expect(bench).toMatch(
+      /export function markChatOpeningAfter\(task: string, frame: string\) \{\s*if \(!PERF_BENCH\) return;/,
+    );
+  });
+
   test("an idle step runs once after its gap, and never once cancelled", async () => {
     let runs = 0;
     await new Promise<void>((done) =>

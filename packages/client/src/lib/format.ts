@@ -44,7 +44,7 @@ export function formatUsd(locale: string, value: number) {
 
 /** "$10", "US$ 12,50": a budget's dollars, whole amounts without cents, as the language writes them. */
 export const formatBudgetUsd = (locale: string, n: number) =>
-  new Intl.NumberFormat(locale, {
+  numberFormat(locale, {
     style: "currency",
     currency: "USD",
     minimumFractionDigits: 0,
@@ -129,6 +129,18 @@ export const formatShortDate = (locale: string, iso: string, year = false) =>
       p.type === "month" ? p.value.replace(/\.$/, "") : p.type === "literal" ? p.value.replace(/^ de $/, " ") : p.value,
     )
     .join("");
+
+/**
+ * When a conversation last moved, as a list of conversations says it (the phone's home and the web's sidebar): the
+ * clock today, "Ontem", the short weekday this week ("seg"), then the date ("12 out", with the year another year).
+ */
+export function listTime(t: TFunction, locale: string, iso: string, now = new Date()) {
+  const days = daysBetween(iso, now);
+  if (days <= 0) return formatTime(locale, iso);
+  if (days === 1) return t("common.yesterday");
+  if (days < 7) return dateFormat(locale, { weekday: "short" }).format(new Date(iso)).replace(/\.$/, "");
+  return formatShortDate(locale, iso, new Date(iso).getFullYear() !== now.getFullYear());
+}
 
 /** "outubro" */
 export const formatMonth = (locale: string, date: Date) => dateFormat(locale, { month: "long" }).format(date);

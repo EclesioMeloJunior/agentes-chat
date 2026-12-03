@@ -22,6 +22,7 @@ import {
   lockedByOwner,
   lockedText,
   newestUsage,
+  nextAccountOf,
   offersSignInAgain,
   orderAccounts,
   orderDrop,
@@ -885,4 +886,31 @@ test("an order row of an account signed in once per agent shows its newest readi
   const fresh = usage("2026-11-02T10:00:00Z", 20);
   expect(newestUsage([{ usage: old }, { usage: null }, { usage: fresh }])).toBe(fresh);
   expect(newestUsage([{ usage: null }])).toBeNull();
+});
+
+test("nextAccountOf: where a removed account's agents go, as the server picks it", () => {
+  const gemini = (id: string, over: Partial<MachineAccount & { machineId: string }> = {}) =>
+    login(id, {
+      kind: "antigravity",
+      provider: null,
+      keyHint: null,
+      shared: true,
+      email: `${id}@example.com`,
+      ...over,
+    });
+  const gone = [gemini("a")];
+  const others = [
+    gemini("out", { status: "signed_out" }),
+    gemini("one", { shared: false }),
+    gemini("theirs", { ownerId: "u_bo" }),
+    gemini("elsewhere", { machineId: "m2" }),
+    login("claude", { shared: true }),
+  ];
+  expect(nextAccountOf(gone, [...gone, ...others])).toBeNull();
+  // First in the order of use, the unplaced after.
+  const all = [...gone, ...others, gemini("b"), gemini("c", { useOrder: 0 })];
+  expect(nextAccountOf(gone, all)?.id).toBe("c");
+  expect(nextAccountOf(gone, all.slice(0, -1))?.id).toBe("b");
+  // Nobody's account goes nowhere.
+  expect(nextAccountOf([gemini("x", { ownerId: null })], all)).toBeNull();
 });

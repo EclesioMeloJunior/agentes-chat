@@ -14,6 +14,7 @@ import {
   checkInWork,
   continueRun,
   createAgent,
+  createAgentRuns,
   createChannel,
   createIssue,
   createJobHandlers,
@@ -32,6 +33,7 @@ import {
   markChannelRead,
   moveRun,
   moveToBackground,
+  notifyMessage,
   openDm,
   POST_UPDATE_TOOL,
   postPersonMessage,
@@ -1415,6 +1417,53 @@ test("a work's done end takes what was passed on to it and never read: the follo
   expect((await runById(run.id))?.pendingMessageIds).toEqual([]);
   // The second line started no run: had it stayed in the inbox, the release would hand it on.
   expect(await releaseInbox(f.db, f.pubsub, ended, { reason: "done" })).toBeNull();
+});
+
+test("a check-in or move note its turn never read starts no run of its own when that turn ends", async () => {
+  f = await setup({ workTools: true });
+  const run = await working("@dev roda a migração da cobrança");
+  const { work, anchor } = await moved(run, { title: "Migração da cobrança" });
+  const note = await f.db.transaction((tx) =>
+    deliverNoticeToRun(
+      tx,
+      { ...run, threadRootId: anchor.id },
+      { kind: "work_check_in", text: "This is now background work.", refs: { workId: work.id, kind: "moved" } },
+    ),
+  );
+  expect((await runById(run.id))?.pendingMessageIds).toContain(note.message.id);
+  const before = (await runs()).length;
+  // Cut off before it read it (its computer stopped the turn): nothing goes on from an instruction meant for that turn.
+  const ended = await finishRun(run.id);
+  expect(await releaseInbox(f.db, f.pubsub, ended, { reason: "done" })).toBeNull();
+  expect(await runs()).toHaveLength(before);
+});
+
+test("a turn a work's own notice starts is for the person who asked the work: its answer tells them", async () => {
+  f = await setup({ workTools: true });
+  const run = await working("@dev roda a migração da cobrança");
+  const { work, anchor } = await moved(run, { title: "Migração da cobrança" });
+  const note = await f.db.transaction((tx) =>
+    deliverNoticeToRun(
+      tx,
+      { ...run, threadRootId: anchor.id },
+      { kind: "work_check_in", text: "This is now background work.", refs: { workId: work.id, kind: "moved" } },
+    ),
+  );
+  // Its turn ended before it read it; a turn that notice starts after it is the work's.
+  await finishRun(run.id);
+  const [turn] = await f.db.transaction((tx) => createAgentRuns(tx, note.message, [run.agentId], "mention"));
+  if (!turn) throw new Error("no turn");
+  expect((await runAuthority(f.db, turn)).personId).toBe(f.owner.id);
+  const answer = await insertMessage(f.db, {
+    orgId: f.org.id,
+    channelId: f.general.id,
+    threadId: anchor.id,
+    author: { type: "agent", agentId: run.agentId, runId: turn.id, hop: turn.hop },
+    body: "Migração concluída.",
+  });
+  await notifyMessage(deps(), f.org.id, answer.id);
+  const told = await f.db.select().from(schema.notifications).where(eq(schema.notifications.userId, f.owner.id));
+  expect(told.map((n) => n.kind)).toEqual(["agent_reply"]);
 });
 
 test("a work that ends at its step cap keeps what its asker passed on to it and it never read, for Continuar", async () => {

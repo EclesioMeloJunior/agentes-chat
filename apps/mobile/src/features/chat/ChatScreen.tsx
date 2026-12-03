@@ -5,12 +5,22 @@ import { CodeConversation } from "@agenteschat/client/lib/work-context";
 import type { LegendListRef } from "@legendapp/list/react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { HeaderHeightContext } from "expo-router/react-navigation";
-import { type ComponentRef, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ComponentRef,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
-import { type LayoutChangeEvent, ScrollView, StyleSheet, View } from "react-native";
+import { Dimensions, type LayoutChangeEvent, Platform, ScrollView, StyleSheet, View } from "react-native";
 import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
 import { useAnimatedStyle, useDerivedValue, useSharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { markChatOpening, markChatOpeningAfter, noteChatScreen, PERF_BENCH } from "@/lib/perf-bench";
 import { holdOpenConversation } from "@/lib/push";
 import { usePush } from "@/providers/push";
 import { useToast } from "@/ui";
@@ -46,7 +56,7 @@ import type { RowHands } from "./screen/ChatMessage";
 import { DOCK_SIDE } from "./screen/constants";
 import { useLatest, useTurnEndTap } from "./screen/hooks";
 import { useSettled } from "./screen/opening";
-import { ChannelGreeting, DockGestureArea, DockRoom, ReadMark } from "./screen/parts";
+import { ChannelGreeting, DockGestureArea, DockRoom, OpeningMark, ReadMark } from "./screen/parts";
 import { useChatData } from "./screen/useChatData";
 import { useChatRows, useRowReceipts } from "./screen/useChatRows";
 import { useChatSend } from "./screen/useChatSend";
@@ -74,6 +84,22 @@ const LIST_END_AIR = 22;
 const DOCK_TOP = 6;
 /** The notifications line was shown and answered here: it doesn't come back on this screen. */
 const OFFER_DONE = "done";
+/**
+ * The list mounts with the screen's first commit (`listUp` from the start) where the push is drawn on the thread that
+ * mounts views: Android's slide runs on its UI thread, and rows mounting there during it would make it stutter. iOS
+ * animates the push apart from the app's threads, so there the rows come in during it.
+ */
+const LIST_WITH_SCREEN = Platform.OS !== "ios";
+/** The list mounts by then at the latest, whether or not the screen's first layout was heard (ms, `listUp`). */
+const LIST_UP_MAX_MS = 120;
+/** Asked to mount, the list waits for the next frame, or this long where none comes (ms, `listUp`). */
+const LIST_UP_FRAME_MS = 50;
+
+/** The window's size: what an iPhone's pushed conversation fills, its bar clear over it. */
+const windowSize = () => {
+  const { width, height } = Dimensions.get("window");
+  return { width, height };
+};
 
 /**
  * A conversation: a channel, a DM, a thread or a mission's thread (`threadId`). `handoffId`: a request
@@ -92,6 +118,14 @@ export function ChatScreen({
   /** Open at this message: paged in, scrolled to and lit for a moment (a pin). */
   focusId?: string | null;
 }) {
+  // Measuring builds only: the screen's first render starts the opening's moments, and its first commit is one of them,
+  // as are the end of the task that made it (its views handed to the system: the push can start) and the next frame.
+  useState(noteChatScreen);
+  useLayoutEffect(() => {
+    if (!PERF_BENCH) return;
+    markChatOpening("screenCommit");
+    markChatOpeningAfter("taskEnd", "frame");
+  }, []);
   // Where the same conversation was being read on the other display (ADR 0212: an iPhone Duo opened or closed), taken
   // once as it opens, when no message was asked for: it opens there, as a pin opens at its message, without the light.
   const [handed] = useState(() => (focusId ? null : takeHandedPlace(placeKey(channelId, threadId ?? null))));
@@ -203,20 +237,61 @@ function Chat({
     waveFrom,
     working,
   } = data;
+  // Measuring builds only: each part of the screen's first render (`perf-bench`).
+  if (PERF_BENCH) markChatOpening("data");
   // The push has ended (or there was none, as in a peek): what the first frame doesn't show mounts from here.
   const settled = useSettled(peeking);
+  useEffect(() => {
+    if (PERF_BENCH && settled) markChatOpening("pushEnd");
+  }, [settled]);
+  const pane = usePane();
   // The screen's size: the background and its band under the bar are one picture, cut to the same place. Kept in the
   // screen's state only while there is a background: without one, its layout drew the conversation again for nothing.
-  const [wallSize, setWallSize] = useState<{ width: number; height: number } | null>(null);
+  // On an iPhone's own push the screen is the window (its bar clear over it): the background is painted in the first
+  // frame from the window's size, and the screen's layout corrects it where that is wrong. Peeked at (a preview of
+  // another size), in a pane (ADR 0212) and on Android, it waits for that layout as before.
+  const [wallSize, setWallSize] = useState<{ width: number; height: number } | null>(() =>
+    walled && Platform.OS === "ios" && !peeking && pane === null ? windowSize() : null,
+  );
   const screenSize = useRef<{ width: number; height: number } | null>(null);
   const walledRef = useRef(walled);
   walledRef.current = walled;
-  const onScreenLayout = useCallback((e: LayoutChangeEvent) => {
-    const { width, height } = e.nativeEvent.layout;
-    screenSize.current = { width, height };
-    if (walledRef.current)
-      setWallSize((now) => (now && now.width === width && now.height === height ? now : { width, height }));
+  // The list mounts right after the screen's first frame (`listUp`), never in it: placing itself at its end, the list
+  // draws and measures its first rows in the very task it mounts in (it measures in its layout effects), and the system
+  // starts the push only once that task hands its views over. So the push starts on the bar, the composer and the
+  // background, and the rows come in during it, hidden until placed (`placed`). At the frame after the screen's first
+  // layout is heard: what that layout sets (the bar's pill measured, the background's size, the dock's height) is drawn
+  // before the rows' task, never behind it. `LIST_UP_MAX_MS` at the latest. Only on iOS (`LIST_WITH_SCREEN`).
+  const [listUp, setListUp] = useState(LIST_WITH_SCREEN);
+  const listUpAsked = useRef(LIST_WITH_SCREEN);
+  const askListUp = useCallback(() => {
+    if (listUpAsked.current) return;
+    listUpAsked.current = true;
+    let up = false;
+    const mount = () => {
+      if (up) return;
+      up = true;
+      if (PERF_BENCH) markChatOpening("listUp");
+      setListUp(true);
+    };
+    requestAnimationFrame(mount);
+    // Where no frame comes (the app not in front), it still mounts.
+    setTimeout(mount, LIST_UP_FRAME_MS);
   }, []);
+  useEffect(() => {
+    const timer = setTimeout(askListUp, LIST_UP_MAX_MS);
+    return () => clearTimeout(timer);
+  }, [askListUp]);
+  const onScreenLayout = useCallback(
+    (e: LayoutChangeEvent) => {
+      const { width, height } = e.nativeEvent.layout;
+      screenSize.current = { width, height };
+      if (walledRef.current)
+        setWallSize((now) => (now && now.width === width && now.height === height ? now : { width, height }));
+      askListUp();
+    },
+    [askListUp],
+  );
   useEffect(() => {
     const size = screenSize.current;
     if (walled && size)
@@ -224,6 +299,7 @@ function Chat({
   }, [walled]);
   const rowData = useChatRows({ channelId, threadId, orgId, t, data });
   const { consultData, consultFolds, lineBase, rows, shownMessages, stoppedRuns, stopsMoved } = rowData;
+  if (PERF_BENCH) markChatOpening("rows");
   const follow = useFollowEnd({ channelId, threadId, orgId, meId, myHandle, keyboardAt, awayAsk, rows, data });
   const {
     atEnd,
@@ -251,6 +327,7 @@ function Chat({
     markTouched,
   } = follow;
   const { freeze, leavePlace, placeNow, stickers } = useKeepPlace({ sheet, follow });
+  if (PERF_BENCH) markChatOpening("follow");
   const {
     afterVoice,
     canAttach,
@@ -266,8 +343,11 @@ function Chat({
     onReply,
     onResend,
     onRetry,
+    onDiscard,
     onSend,
     onType,
+    onText,
+    onFocusField,
     openNewMission,
     openRemind,
     pending,
@@ -278,7 +358,6 @@ function Chat({
     talkable,
     voiceFromField,
     voiceOn,
-    voiceTakeBack,
     voiceAsk,
   } = useChatSend({
     channelId,
@@ -295,6 +374,7 @@ function Chat({
     leavePlace,
     data,
   });
+  if (PERF_BENCH) markChatOpening("send");
   // A personal workspace's group conversation (ADR 0159), from a server that lists its agents: its cover at its start,
   // in its greeting while it is empty.
   const group = useGroupConversation(dm || isThread ? null : channel, roster.data);
@@ -337,6 +417,7 @@ function Chat({
     threadId,
     focusId,
     quietFocus,
+    listUp,
     orgId,
     api,
     t,
@@ -353,6 +434,7 @@ function Chat({
     follow,
     data,
   });
+  if (PERF_BENCH) markChatOpening("actions");
 
   const placeholder = isThread
     ? rootTask
@@ -372,7 +454,6 @@ function Chat({
       : t("mobile.chat.messageIn", { channel: channel ? `#${channel.name}` : "" });
   rowsRef.current = rows;
   // Where the person reads, for this conversation opened on the other display (ADR 0212); in a pane, kept as it leaves.
-  const pane = usePane();
   useReadingPlace(placeKey(channelId, threadId), () => placeMessage(placeNow(), rowsRef.current), pane !== null);
   const pinned = mission && isOpenMission(mission) ? mission : null;
   const hasPins = useMemo(() => pinsIn(pinsData ?? [], threadId).length > 0, [pinsData, threadId]);
@@ -428,8 +509,8 @@ function Chat({
   // What every message row is handed alike (`ChatMessage`), each keeping its identity across the screen's redraws.
   const onOfferDone = useCallback(() => setOfferAt(OFFER_DONE), []);
   const hands = useMemo<RowHands>(
-    () => ({ onReply, onMission, onRemind, onLongPress, onRetry, onQuote, onResend, onOfferDone }),
-    [onReply, onMission, onRemind, onLongPress, onRetry, onQuote, onResend, onOfferDone],
+    () => ({ onReply, onMission, onRemind, onLongPress, onRetry, onDiscard, onQuote, onResend, onOfferDone }),
+    [onReply, onMission, onRemind, onLongPress, onRetry, onDiscard, onQuote, onResend, onOfferDone],
   );
 
   // Pushes about this conversation stay quiet while it is on screen (no banner, no buzz), and so does the island.
@@ -525,6 +606,8 @@ function Chat({
     [listRef, listEnd],
   );
   const showList = !loading && !(rows.length === 0 && runs.length === 0);
+  // The list is mounted and has rows: what places it and listens to it starts with it (`listUp`).
+  const listShows = showList && listUp;
   // Who works and who types here, and at rest who comes back when: the conversation's last line, under its last
   // message and scrolling with it (the list's footer, `WORK_FOOTER`), as a reply on its way. Pinned above the composer,
   // it stayed over the words being read and moved the conversation's end each time an agent started or finished.
@@ -551,9 +634,6 @@ function Chat({
             runs,
             consults: lineBase,
             consultData,
-            typing: live.typing,
-            meId,
-            threadId,
             onSeeConsult: seeConsult,
             // The agent's browser card is in the conversation, its page always in view: go to it at the end.
             onOpenBrowser: openBrowserLine,
@@ -562,21 +642,7 @@ function Chat({
             style: lineInList,
           }
         : null,
-    [
-      member,
-      showList,
-      runs,
-      lineBase,
-      consultData,
-      live.typing,
-      meId,
-      threadId,
-      seeConsult,
-      openBrowserLine,
-      lineStop,
-      listReturns,
-      lineInList,
-    ],
+    [member, showList, runs, lineBase, consultData, seeConsult, openBrowserLine, lineStop, listReturns, lineInList],
   );
   // The conversation starts below the clear bar by our own padding, on both platforms (the pinned card, when there
   // is one, already holds that room). iOS's automatic inset made keyboard moves land short at the end.
@@ -599,7 +665,7 @@ function Chat({
       hasPin,
       headerHeight,
       lift,
-      showList,
+      showList: listShows,
       rowsRef,
       setAround,
       setSeek,
@@ -609,11 +675,17 @@ function Chat({
     });
   const openPinsHere = useLatest(openPins);
   const goToPinHere = useLatest(goToPin);
+  if (PERF_BENCH) markChatOpening("hooks");
 
   return (
     <CodeConversation.Provider value={codeId !== null}>
       <AskStoreProvider store={asks}>
-        <AskProbes messages={shownMessages} />
+        {/* Measuring builds only: the first layout effect of the screen's commit, and where React reaches each of its
+          pieces as it draws them (`perf-bench`). */}
+        {PERF_BENCH ? <OpeningMark at="commitStart" commit /> : null}
+        {/* Which requests wait here, read with the list (`listUp`): the line above the composer says one waits out of
+          view only once the list is placed, so the screen's first frame has nothing to read them for. */}
+        {listUp ? <AskProbes messages={shownMessages} /> : null}
         {/* Seen up to the message posted last (`ReadMark`, drawn with the screen). Peeked at from the list (iOS's long
           press preview, `peeking`): nothing is read until it is opened. Mounted after the push (`settled`): marking
           read rewrites the conversation lists, which redraws this screen and the one under it mid-slide. */}
@@ -629,6 +701,7 @@ function Chat({
           />
         ) : null}
         <View style={[styles.screen, { backgroundColor: c.bg }]} onTouchStart={markTouched} onLayout={onScreenLayout}>
+          {PERF_BENCH ? <OpeningMark at="wall" /> : null}
           {walled && wallSize ? (
             <ChatWallpaper
               wallpaper={backdrop.wallpaper}
@@ -677,87 +750,91 @@ function Chat({
               ) : null}
             </View>
           ) : null}
+          {PERF_BENCH ? <OpeningMark at="body" /> : null}
           <DockGestureArea dock={dock} lift={lift}>
             {loading ? null : (
               <>
                 {/* Mounted before the first message too: a list that appears while the keyboard is already up never
-                  hears it open, and its first message landed under it. */}
-                <ChatList
-                  when={when}
-                  dir={dir}
-                  meId={meId}
-                  canMission={canMission}
-                  canReply={canReply}
-                  flashId={flashId}
-                  channelId={channelId}
-                  threadId={threadId}
-                  orgId={orgId}
-                  connectInline={connectInline}
-                  hands={hands}
-                  offerAt={offerAt}
-                  consultFolds={consultFolds}
-                  isFresh={isFresh}
-                  isThread={isThread}
-                  linkThreads={linkThreads}
-                  replying={replying}
-                  quiet={quiet}
-                  rhythm={rhythm}
-                  seenBy={seenBy}
-                  seenId={seenId}
-                  walled={walled}
-                  markAt={markAt}
-                  receipt={receipt}
-                  receiptId={receiptId}
-                  receipts={receipts}
-                  atStart={atStart}
-                  startCover={startCover}
-                  headerHeight={headerHeight}
-                  keyboardDragSettled={keyboardDragSettled}
-                  keyboardDragStarted={keyboardDragStarted}
-                  dmAgent={dmAgent}
-                  fetchOlder={fetchOlder}
-                  loadingOlder={loadingOlder}
-                  olderFailed={olderFailed}
-                  rightHand={rightHand}
-                  setupIntro={setupIntro}
-                  waveFrom={waveFrom}
-                  dragging={dragging}
-                  releaseAtEnd={releaseAtEnd}
-                  openPinsHere={openPinsHere}
-                  goToPinHere={goToPinHere}
-                  hasPins={hasPins}
-                  stickers={stickers}
-                  placed={placed}
-                  settled={settled}
-                  listFade={listFade}
-                  listFrame={listFrame}
-                  watchList={watchList}
-                  rightHandId={rightHandId}
-                  dm={dm}
-                  thread={thread}
-                  jumpToMessage={jumpToMessage}
-                  rowLook={rowLook}
-                  stoppedRuns={stoppedRuns}
-                  stopsMoved={stopsMoved}
-                  openedMessages={openedMessages}
-                  workLine={workLine}
-                  timePull={timePull}
-                  timePan={timePan}
-                  attachList={attachList}
-                  listScroll={listScroll}
-                  shownRows={shownRows}
-                  readHold={readHold}
-                  gap={gap}
-                  freeze={freeze}
-                  onListReady={onListReady}
-                  loadOlder={loadOlder}
-                  loadNewer={loadNewer}
-                  onListScroll={onListScroll}
-                  lift={lift}
-                  listEnd={listEnd}
-                  listPad={listPad}
-                  hasPin={hasPin}
-                />
+                  hears it open, and its first message landed under it. Right after the first frame (`listUp`). */}
+                {listUp ? (
+                  <ChatList
+                    when={when}
+                    dir={dir}
+                    meId={meId}
+                    canMission={canMission}
+                    canReply={canReply}
+                    flashId={flashId}
+                    channelId={channelId}
+                    threadId={threadId}
+                    orgId={orgId}
+                    connectInline={connectInline}
+                    hands={hands}
+                    offerAt={offerAt}
+                    consultFolds={consultFolds}
+                    isFresh={isFresh}
+                    isThread={isThread}
+                    linkThreads={linkThreads}
+                    replying={replying}
+                    quiet={quiet}
+                    rhythm={rhythm}
+                    seenBy={seenBy}
+                    seenId={seenId}
+                    walled={walled}
+                    markAt={markAt}
+                    receipt={receipt}
+                    receiptId={receiptId}
+                    receipts={receipts}
+                    atStart={atStart}
+                    startCover={startCover}
+                    headerHeight={headerHeight}
+                    keyboardDragSettled={keyboardDragSettled}
+                    keyboardDragStarted={keyboardDragStarted}
+                    dmAgent={dmAgent}
+                    fetchOlder={fetchOlder}
+                    loadingOlder={loadingOlder}
+                    olderFailed={olderFailed}
+                    rightHand={rightHand}
+                    setupIntro={setupIntro}
+                    waveFrom={waveFrom}
+                    dragging={dragging}
+                    releaseAtEnd={releaseAtEnd}
+                    openPinsHere={openPinsHere}
+                    goToPinHere={goToPinHere}
+                    hasPins={hasPins}
+                    stickers={stickers}
+                    placed={placed}
+                    settled={settled}
+                    listFade={listFade}
+                    listFrame={listFrame}
+                    watchList={watchList}
+                    rightHandId={rightHandId}
+                    dm={dm}
+                    thread={thread}
+                    jumpToMessage={jumpToMessage}
+                    rowLook={rowLook}
+                    stoppedRuns={stoppedRuns}
+                    stopsMoved={stopsMoved}
+                    openedMessages={openedMessages}
+                    workLine={workLine}
+                    timePull={timePull}
+                    timePan={timePan}
+                    attachList={attachList}
+                    listScroll={listScroll}
+                    shownRows={shownRows}
+                    readHold={readHold}
+                    far={far}
+                    gap={gap}
+                    freeze={freeze}
+                    onListReady={onListReady}
+                    loadOlder={loadOlder}
+                    loadNewer={loadNewer}
+                    onListScroll={onListScroll}
+                    lift={lift}
+                    listEnd={listEnd}
+                    listPad={listPad}
+                    hasPin={hasPin}
+                  />
+                ) : null}
                 {showList ? null : (
                   // A conversation with nothing yet: the agent's first day or a quiet line, over the empty list, above
                   // the dock (its height read here alone).
@@ -924,13 +1001,14 @@ function Chat({
                 longFromField={longFromField}
                 mentionCard={mentionCard}
                 onType={onType}
+                onText={onText}
+                onFocusField={onFocusField}
                 orgId={orgId}
                 dmAgentId={dmAgentId}
                 quote={quote}
                 voiceOn={voiceOn}
                 afterVoice={afterVoice}
                 voiceFromField={voiceFromField}
-                voiceTakeBack={voiceTakeBack}
                 voiceAsk={voiceAsk}
                 onRecording={onRecording}
                 admin={admin}
@@ -939,6 +1017,7 @@ function Chat({
             )}
           </DockGestureArea>
           <TeamFlight barHeight={headerHeight} />
+          {PERF_BENCH ? <OpeningMark at="renderEnd" /> : null}
         </View>
       </AskStoreProvider>
     </CodeConversation.Provider>

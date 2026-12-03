@@ -133,9 +133,10 @@ describe("Mudar quando perguntar", () => {
     );
     await renderApp(`/org/${ORG_ID}/notifications`, { api: createFakeApi(state) });
     await settle(4);
-    const open = document.querySelector(".ib-read .rq") as HTMLElement;
+    // The inbox's own read of the request (ADR 0273): "Change when it asks" under "Next time".
+    const open = document.querySelector(".ib-read .rqp") as HTMLElement;
     expect(open.querySelector("[data-approve]")?.getAttribute("data-approve")).toBe("ap-merge");
-    expect(within(open).getByRole("button", { name: "Mudar quando perguntar" }).closest(".rq__under")).toBeTruthy();
+    expect(within(open).getByRole("button", { name: "Mudar quando perguntar" }).closest(".rqp__next")).toBeTruthy();
     const dialog = await openChoices(open);
     await click(within(dialog).getByRole("radio", { name: /Sempre perguntar/ }));
     expect(calls(state, "agents.update")).toEqual([[ORG_ID, ADA_ID, { approvalsLevel: "always" }]]);

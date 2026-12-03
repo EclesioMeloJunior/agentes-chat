@@ -57,6 +57,8 @@ export interface LargeTitleScreenProps {
   bottomInset?: number;
   /** The person starts scrolling the list (Conversas closes its open "Esperando você" card). */
   onScrollBeginDrag?: () => void;
+  /** The list came to rest after a scroll (let go without a glide, or at the glide's end): the Drive's cards look. */
+  onScrollEnd?: () => void;
   /**
    * Drawn fixed over the screen's foot, under the bar's band and the tab foot, never scrolling: what shows as the list
    * is pulled past its end (Conversas: the team peeking up from behind the tab bar), handed the list's scroll view to
@@ -77,7 +79,7 @@ export interface LargeTitleScreenProps {
 }
 
 /**
- * A tab's root screen (Agentes, Atividade, Threads, Buscar, Conversas). On iOS the large title is the system's, as on
+ * A tab's root screen (Conversas, Drive, Agentes, Caixa, Buscar). On iOS the large title is the system's, as on
  * the pushed screens (`PushedLargeTitle`): it folds into the bar as the list scrolls and the bar takes the system's
  * material over what passes under it, so the title and the buttons always read. Where art stands behind the bar
  * (`drawnTitle`), and on Android, the title is drawn in the content instead. Agents inside stop moving while the
@@ -92,15 +94,22 @@ export function LargeTitleScreen(own: LargeTitleScreenProps) {
 /**
  * The list's drag and glide handlers that hold the faces still while it moves, as a conversation's do
  * (`useStillWhileScrolling`: their frames share the thread that places the rows): a drag or a glide holds them, its
- * end lets them go. Each also runs the screen's own handler for that event (`then`).
+ * end lets them go. Each also runs the screen's own handler for that event (`then`), and either end the screen's
+ * `onScrollEnd`, as the pushed screens' large title does (`PushedLargeTitle`).
  */
 function useStillList(then: {
   onScrollBeginDrag?: (() => void) | undefined;
   onScrollEndDrag?: ((e: ScrollEvent) => void) | undefined;
   onMomentumScrollEnd?: ((e: ScrollEvent) => void) | undefined;
+  onScrollEnd?: (() => void) | undefined;
 }) {
   const { hold, settle } = useStillWhileScrolling();
-  const { onScrollBeginDrag: began, onScrollEndDrag: dragEnded, onMomentumScrollEnd: glideEnded } = then;
+  const {
+    onScrollBeginDrag: began,
+    onScrollEndDrag: dragEnded,
+    onMomentumScrollEnd: glideEnded,
+    onScrollEnd: ended,
+  } = then;
   const onScrollBeginDrag = useCallback(() => {
     hold();
     began?.();
@@ -109,15 +118,17 @@ function useStillList(then: {
     (e: ScrollEvent) => {
       settle();
       dragEnded?.(e);
+      ended?.();
     },
-    [settle, dragEnded],
+    [settle, dragEnded, ended],
   );
   const onMomentumScrollEnd = useCallback(
     (e: ScrollEvent) => {
       settle();
       glideEnded?.(e);
+      ended?.();
     },
-    [settle, glideEnded],
+    [settle, glideEnded, ended],
   );
   return { onScrollBeginDrag, onScrollEndDrag, onMomentumScrollBegin: hold, onMomentumScrollEnd };
 }
@@ -138,6 +149,7 @@ function SystemTitleScreen({
   pull,
   bottomInset = 24,
   onScrollBeginDrag,
+  onScrollEnd,
   grouped = false,
   collapsed = false,
 }: LargeTitleScreenProps) {
@@ -146,7 +158,7 @@ function SystemTitleScreen({
   const foot = useContext(TabFoot);
   const bar = useScrollUnderPushedOptions();
   const actionOptions = useHeaderActionOptions({ right: actions, left, leftActions });
-  const still = useStillList({ onScrollBeginDrag });
+  const still = useStillList({ onScrollBeginDrag, onScrollEnd });
   // Stable options: `setOptions` runs when the title or the actions change, not on every render.
   const options = useMemo<NativeStackNavigationOptions>(
     () => ({
@@ -210,6 +222,7 @@ function DrawnTitleScreen({
   pull,
   bottomInset = 24,
   onScrollBeginDrag,
+  onScrollEnd,
   grouped = false,
   collapsed = false,
   pastEnd,
@@ -230,6 +243,7 @@ function DrawnTitleScreen({
     onScrollBeginDrag,
     onScrollEndDrag: titled.onScrollEndDrag,
     onMomentumScrollEnd: titled.onMomentumScrollEnd,
+    onScrollEnd,
   });
   const scroll = { ...titled, ...still };
   const { y } = scroll;
@@ -275,10 +289,19 @@ function DrawnTitleScreen({
           onMomentumScrollBegin={scroll.onMomentumScrollBegin}
           onMomentumScrollEnd={scroll.onMomentumScrollEnd}
           scrollEventThrottle={16}
-          // The pixel orbit stands in for the wheel, hidden on iOS (Android keeps its own over the content).
+          // The pixel orbit stands in for the wheel, hidden on iOS (Android keeps its own over the content). Android's
+          // comes down under the clear bar (the list starts under it, at the top of the screen: from there it stopped
+          // under the status bar, behind the bar's buttons), in the theme's colors (its white disc stayed in dark).
           refreshControl={
             pull ? (
-              <RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} tintColor={PULL_TINT} />
+              <RefreshControl
+                refreshing={pull.refreshing}
+                onRefresh={pull.onRefresh}
+                tintColor={PULL_TINT}
+                {...(IOS
+                  ? {}
+                  : { progressViewOffset: headerHeight, colors: [colors.ink], progressBackgroundColor: colors.raised })}
+              />
             ) : undefined
           }
           contentInsetAdjustmentBehavior="never"

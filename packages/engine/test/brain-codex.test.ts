@@ -169,7 +169,7 @@ test("a first turn sends the context and the conversation; events pass through; 
       { type: "tool_call", id: "i1", name: "shell", input: { command: "npm test" }, executed: { content: "ok" } },
       { type: "usage", input: 100, output: 5, source: "plan" },
       { type: "text_delta", text: "Tests pass." },
-      { type: "done", text: "Tests pass.", session: { id: "whatever" } },
+      { type: "done", text: "Tests pass.", session: { id: "whatever" }, timings: { warm: true, firstEventMs: 420 } },
     ],
   });
   const brain = new CodexBrain({
@@ -180,7 +180,13 @@ test("a first turn sends the context and the conversation; events pass through; 
   expect(brain.kind).toBe("codex");
   const events = await collect(brain.run(turn({ model: "gpt-5.5" }), io()));
   expect(events.map((e) => e.type)).toEqual(["tool_call", "usage", "text_delta", "done"]);
-  expect(events[3]).toEqual({ type: "done", text: "Tests pass.", session: { id: SESSION } });
+  // The runner's timings stay on it, for the run's profile.
+  expect(events[3]).toEqual({
+    type: "done",
+    text: "Tests pass.",
+    session: { id: SESSION },
+    timings: { warm: true, firstEventMs: 420 },
+  });
   expect(l.sent[0]).toMatchObject({
     kind: "codex",
     session: { id: SESSION, resume: false },

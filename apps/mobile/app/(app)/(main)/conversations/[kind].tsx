@@ -1,20 +1,19 @@
-import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import { useLocalSearchParams } from "expo-router";
 import { ConversationListScreen } from "@/features/chats/ConversationListScreen";
 import { isListKind } from "@/features/chats/logic";
 import { ThreadsScreen } from "@/features/chats/ThreadsScreen";
-import { useOrg } from "@/providers/org";
 import { LandOn } from "@/ui/navigation";
 
 /**
- * Recentes' "See all" from Conversas (`recent`): every conversation by latest activity. Threads and missions are a tab;
- * a personal workspace has no Threads tab (ADR 0159), so its row in You › Work pushes them here. Any other kind (an
- * older link to a list the home no longer has) lands back on its tab (never a second copy of the tabs).
+ * Lists of conversations pushed over the tabs. Recentes' "See all" from Conversas (`recent`): every conversation by
+ * latest activity. Threads (`threads`): threads and missions, from You › Work in every workspace, a link to them
+ * (`agenteschat://threads`, the website's `/org/<id>/threads`) and the old Threads tab's `/threads` (a redirect in
+ * `app.config.ts`): the tab bar has the Drive in their place (ADR 0035, addendum of 2026-11-29). Any other kind (an
+ * older link to a list the home no longer has) lands back on Conversas (never a second copy of the tabs).
  */
 export default function ConversationListRoute() {
   const { kind } = useLocalSearchParams<{ kind: string }>();
-  const personal = isPersonal(useOrg().org);
   if (isListKind(kind)) return <ConversationListScreen />;
-  if (kind === "threads" && personal) return <ThreadsScreen pushed />;
-  return <LandOn href={kind === "threads" ? "/threads" : "/"} />;
+  if (kind === "threads") return <ThreadsScreen />;
+  return <LandOn href="/" />;
 }

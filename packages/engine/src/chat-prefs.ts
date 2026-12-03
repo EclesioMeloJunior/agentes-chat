@@ -15,6 +15,12 @@ export type ChatOpenAt = (typeof CHAT_OPEN_AT)[number];
 /** Tamanho do texto of the messages, smallest first. */
 export const CHAT_TEXT_SIZES = ["xs", "sm", "md", "lg", "xl"] as const;
 export type ChatTextSize = (typeof CHAT_TEXT_SIZES)[number];
+/** How the sidebar lists people and agents: with the last message under each, or one compact line. */
+export const CHAT_LIST_STYLES = ["detailed", "compact"] as const;
+export type ChatListStyle = (typeof CHAT_LIST_STYLES)[number];
+/** Where the sidebar lists agents: with the people in Mensagens diretas, or in a part of their own by sector. */
+export const CHAT_AGENT_LISTS = ["dms", "sections"] as const;
+export type ChatAgentList = (typeof CHAT_AGENT_LISTS)[number];
 
 /** Only what the person chose: a key not here keeps the app's default. */
 export interface ChatPrefs {
@@ -24,6 +30,10 @@ export interface ChatPrefs {
   dmTone?: ChatTone;
   openAt?: ChatOpenAt;
   textSize?: ChatTextSize;
+  /** The sidebar's list of people and agents (`CHAT_LIST_STYLES`). */
+  listStyle?: ChatListStyle;
+  /** Where the sidebar lists agents (`CHAT_AGENT_LISTS`). */
+  agentList?: ChatAgentList;
   /** Show every message in full, without folding it behind See more. */
   fullMessages?: boolean;
   /**
@@ -126,6 +136,8 @@ export function chatPrefsOf(stored: unknown): ChatPrefs {
     dmTone: oneOf(CHAT_TONES, o.dmTone),
     openAt: oneOf(CHAT_OPEN_AT, o.openAt),
     textSize: oneOf(CHAT_TEXT_SIZES, o.textSize),
+    listStyle: oneOf(CHAT_LIST_STYLES, o.listStyle),
+    agentList: oneOf(CHAT_AGENT_LISTS, o.agentList),
     fullMessages: typeof o.fullMessages === "boolean" ? o.fullMessages : undefined,
     feedbackAuto: typeof o.feedbackAuto === "boolean" ? o.feedbackAuto : undefined,
     wallpaper: wallpaperOf(o.wallpaper),

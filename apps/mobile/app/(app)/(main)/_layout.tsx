@@ -1,9 +1,11 @@
 import { type ErrorBoundaryProps, type NativeStackNavigationOptions, Stack } from "expo-router";
 import { useMemo } from "react";
 import { slideListeners } from "@/agent/live";
+import { noteScreenMove } from "@/features/lightbox/screen";
 import { isStill, STILL_PARAM } from "@/features/links/landing";
 import { ScreenError } from "@/features/shared/ScreenError";
 import { coverBarOptions, usePushedOptions, useScrollUnderPushedOptions, useSideInsets, useTheme } from "@/ui";
+import { noteTransitionEnd } from "@/ui/transition";
 
 /** A link straight to a pushed screen still has the tabs under it (the back button works). */
 export const unstable_settings = { anchor: "(tabs)" };
@@ -24,8 +26,9 @@ export function ErrorBoundary(props: ErrorBoundaryProps) {
  * in without its slide.
  */
 /**
- * The stack's listeners: the slide's hold on the shared clock (`slideListeners`), and a screen opened in place
- * (`stillHref`) dropping that mark once it is up, so going back slides as from any pushed screen. A conversation drops
+ * The stack's listeners: the slide's hold on the shared clock (`slideListeners`), the lightbox told as a screen
+ * starts to come or go (`noteScreenMove`: it comes back as the screen it opened over slides back in), and a screen
+ * opened in place (`stillHref`) dropping that mark once it is up, so going back slides as from any pushed screen. A conversation drops
  * it itself too (`useSettleStill`); the pages a split pushes in place when an iPhone Duo closes (ADR 0212: You's, the
  * settings' sections, an agent's) and a start screen that isn't a conversation have only this.
  */
@@ -34,11 +37,18 @@ const stackListeners = ({
   route,
 }: {
   navigation: { setParams: (params: object) => void };
-  route: { params?: object | undefined };
+  route: { key: string; params?: object | undefined };
 }) => ({
-  transitionStart: slideListeners.transitionStart,
+  transitionStart: (e: { data?: { closing?: boolean } }) => {
+    slideListeners.transitionStart();
+    noteScreenMove(route.key, e.data?.closing ? "disappear" : "appear");
+  },
+  gestureCancel: () => noteScreenMove(route.key, "cancel"),
   transitionEnd: (e: { data?: { closing?: boolean } }) => {
     slideListeners.transitionEnd();
+    // What the screen holds back for its slide (`useTransitionDone`) comes at once from now on, even in a part that
+    // mounts later.
+    if (!e.data?.closing) noteTransitionEnd(route.key);
     if (!e.data?.closing && isStill(route.params)) navigation.setParams({ [STILL_PARAM]: undefined });
   },
 });
@@ -123,9 +133,10 @@ export default function MainStack() {
       ...Object.fromEntries(NEW_AGENT_ROUTES.map((name) => [name, connectAi])),
       // Código: its grouped screens on the gray they draw on, as the steps above (no white flash in a push).
       ...Object.fromEntries(CODING_GROUPED_ROUTES.map((name) => [name, connectAi])),
-      // A message's pictures: pushed (faded in, as a photo opens), black, the viewer's own bars over the picture. A
-      // screen of the stack, so the file's conversation pushes over it and its back comes back to the picture (ADR
-      // 0208); as a modal, whatever was pushed from it opened hidden under it.
+      // Pictures and videos opened from the Drive, a link or a notice (a message's open in the lightbox): pushed,
+      // faded in as a photo opens, black, the viewer's own bars over the picture. A screen of the stack, so the file's
+      // conversation pushes over it and its back comes back to the picture (ADR 0208); as a modal, whatever was pushed
+      // from it opened hidden under it.
       images: {
         ...base,
         animation: "fade",
@@ -162,7 +173,8 @@ export default function MainStack() {
     };
     return ({ route }: { route: { name: string; params?: object } }): NativeStackNavigationOptions => {
       const options = own[route.name] ?? page;
-      return isStill(route.params) ? { ...options, animation: "none" } : options;
+      if (isStill(route.params)) return { ...options, animation: "none" };
+      return options;
     };
   }, [colors, pushed, scrollUnder, side]);
   return (

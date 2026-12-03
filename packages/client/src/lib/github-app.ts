@@ -18,6 +18,8 @@ export interface GitHubAppPanel {
   connectAccount: boolean;
   /** No app on this server: its owner makes one (a hint for the admins who aren't the owner). */
   ownerHint: boolean;
+  /** Installed, on a server GitHub's webhook doesn't reach: agents read GitHub every minute (`githubApp.polled`). */
+  polled: boolean;
 }
 
 /** What the panel shows, or null when there is nothing: no app here, none installed, nobody to point to. */
@@ -38,6 +40,7 @@ export function githubAppPanel(
       info.installable && installations.length === 0 && github && !appOnly ? (github.accountLabel ?? null) : null,
     connectAccount: admin && appOnly,
     ownerHint,
+    polled: installations.length > 0 && info.polled === true,
   };
 }
 
@@ -71,6 +74,23 @@ export const missingEventsText = (t: TFunction, setup: Pick<GitHubAppSetup, "eve
         ),
       })
     : null;
+
+/**
+ * What this server's GitHub app still waits on, for its owner in Connectors (web and phone): not created, a saved app
+ * this server can't open, events to tick on GitHub, or installed nowhere here; null when nothing.
+ */
+export function serverAppNeedText(t: TFunction, info: GitHubAppInfo | undefined): string | null {
+  const setup = info?.setup;
+  if (!setup) return null;
+  if (setup.canCreate) return t("connectors.store.appMissing");
+  if (setup.state === "invalid") return t("githubApp.server.state.invalid");
+  if (missingEventsText(t, setup)) return t("connectors.store.appEvents");
+  return info.installations.length ? null : t("githubApp.none");
+}
+
+/** Until it exists and is installed here, this server's app is a step to set up, never a connection. */
+export const serverAppToSetUp = (info: GitHubAppInfo | undefined) =>
+  Boolean(info?.setup && (info.setup.state !== "ok" || !info.installations.length));
 
 /** An installation's state: suspended on GitHub, or which of its account's repositories it reaches. */
 export const installationReach = (t: TFunction, i: Pick<GitHubAppInstallation, "suspended" | "repositorySelection">) =>

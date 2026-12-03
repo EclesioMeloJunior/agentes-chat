@@ -217,9 +217,8 @@ describe("an approval's title", () => {
   test("a catalog action says what it touches in the person's words", () => {
     const merge = { tool: "github_merge_pull_request", connector: "github", email: null };
     const params = { pullNumber: 42, owner: "acme", repo: "app" };
-    expect(approvalTitle(pt, { ...merge, title: "Merge PR #42 in acme/app", params })).toBe(
-      "Fazer merge do PR #42 em acme/app",
-    );
+    // The repository is said where it acts, under the title (ADR 0273).
+    expect(approvalTitle(pt, { ...merge, title: "Merge PR #42 in acme/app", params })).toBe("Fazer merge do PR #42");
     expect(
       approvalTitle(pt, {
         tool: "github_actions_run_trigger",

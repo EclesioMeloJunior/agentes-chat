@@ -3,6 +3,7 @@ import {
   CHANNEL_KEYS,
   channelMembersDetail,
   deleteChannel,
+  duplicateChannel,
   listArchivedChannels,
   listChannelOverrides,
   listPins,
@@ -234,6 +235,69 @@ export function channelRoutes(deps: AppDeps) {
       const { orgId, channelId } = c.req.valid("param");
       await unarchiveChannel(db, c.get("user").id, orgId, channelId, opts);
       return c.body(null, 204);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "post",
+      path: "/organizations/{orgId}/channels/{channelId}/duplicate",
+      tags,
+      security,
+      summary: "Duplicate a channel (who manages it): its settings, people and agents, never its messages",
+      request: {
+        params: ChannelParams,
+        body: body(
+          z.object({
+            name: z.string().min(1).max(80).optional().openapi({
+              description: "The copy's name; by default the first free `<name>-2`, `-3`…",
+            }),
+          }),
+        ),
+      },
+      responses: {
+        201: json(
+          z.object({
+            channel: Channel,
+            left: z.number().int().openapi({
+              description: "People, agents or exceptions you may not place there, kept out of the copy.",
+            }),
+          }),
+          "Created",
+        ),
+        ...errors,
+      },
+    }),
+    async (c) => {
+      const { orgId, channelId } = c.req.valid("param");
+      const { channel: r, left } = await duplicateChannel(
+        db,
+        c.get("user").id,
+        orgId,
+        channelId,
+        c.req.valid("json"),
+        opts,
+      );
+      return c.json(
+        {
+          channel: {
+            id: r.id,
+            name: r.name,
+            topic: r.topic,
+            visibility: r.visibility,
+            audienceRoleIds: r.audienceRoleIds,
+            isMember: true,
+            createdByUserId: r.createdByUserId,
+            createdAt: r.createdAt.toISOString(),
+            groupId: r.groupId,
+            position: r.position,
+            replyInThreads: r.replyInThreads,
+            leadAgentId: r.leadAgentId,
+          },
+          left,
+        },
+        201,
+      );
     },
   );
 

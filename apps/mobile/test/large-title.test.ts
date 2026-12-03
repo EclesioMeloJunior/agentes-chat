@@ -25,7 +25,9 @@ describe("large titles settle", () => {
     // A release that won't glide settles at once; one that glides settles when it stops.
     expect(head).toContain("if (target && Math.abs(target.y - e.nativeEvent.contentOffset.y) < 1) settle(e);");
     expect(head).toContain("return { y, onScroll, ref, onScrollEndDrag, onMomentumScrollEnd: settle };");
-    for (const file of ["ui/LargeTitleScreen.tsx", "features/shared/PushedLargeTitle.tsx"]) {
+    // A pushed screen's title is the bar's own on Android too (beside the back button): only the tabs draw theirs.
+    expect(src("features/shared/PushedLargeTitle.tsx")).not.toContain("<LargeTitleHead");
+    for (const file of ["ui/LargeTitleScreen.tsx"]) {
       const screen = src(file);
       for (const piece of [
         "useLargeTitleScroll(",
@@ -73,7 +75,7 @@ describe("large titles settle", () => {
       "features/chats/ChatsScreen.tsx",
       "features/agents/AgentsScreen.tsx",
       "features/activity/ActivityScreen.tsx",
-      "features/chats/ThreadsScreen.tsx",
+      "features/drive/DriveScreen.tsx",
     ]) {
       const screen = src(file);
       expect({ file, pull: screen.includes("pull={pull}"), orbit: screen.includes("PullOrbit") }).toEqual({

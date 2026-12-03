@@ -84,7 +84,8 @@ describe("linkPill", () => {
       for (const path of ["a".repeat(50_000), "a/".repeat(25_000), "a-".repeat(25_000)]) {
         const started = performance.now();
         linkPill(`https://${host}/${path}`);
-        expect(performance.now() - started).toBeLessThan(100);
+        // Reading by whole segments took seconds; now a few ms here and up to ~160 ms on a busy CI runner.
+        expect(performance.now() - started).toBeLessThan(1000);
       }
     },
   );

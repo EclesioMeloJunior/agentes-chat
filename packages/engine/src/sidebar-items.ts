@@ -296,15 +296,14 @@ export interface SidebarChannelSection {
 }
 
 /**
- * How the person sees the sidebar and what they keep in it (`view` in the same `sidebar_items` row): the agents' order
- * and whether a manager shows the agents that don't talk to them; the old per-section pins (ADR 0080's "Fixar no
+ * How the person sees the sidebar and what they keep in it (`view` in the same `sidebar_items` row): the agents' order;
+ * the old per-section pins (ADR 0080's "Fixar no
  * topo", read only to start `favorites`); `favorites`, Favoritos in order (`null`: never saved, the apps start it from
  * the pins); `sections`, the person's own channel sections (`null`: never saved, none); `dms`, who Mensagens diretas
  * lists.
  */
 export interface SidebarView {
   agentSort: AgentSort;
-  showAllAgents: boolean;
   pins: SidebarPins | null;
   favorites: string[] | null;
   sections: SidebarChannelSection[] | null;
@@ -358,7 +357,6 @@ export function sidebarViewOf(raw: unknown): SidebarView {
   const dms = (SIDEBAR_DM_SHOWS as readonly unknown[]).includes(v.dms) ? (v.dms as SidebarDmShow) : "all";
   return {
     agentSort: sort,
-    showAllAgents: v.showAllAgents === true,
     pins,
     favorites,
     sections: sectionsOf(v.sections),

@@ -28,6 +28,7 @@ import {
   type RunnerDesktopInfo,
 } from "@agenteschat/adapters/machine-protocol";
 import type { Launcher } from "./agent-users";
+import { cpuTimes } from "./computer-now";
 import { BROWSER_SOCKET, closeBrowser, serveBrowser } from "./desktop-browser";
 import {
   desktopName,
@@ -334,8 +335,48 @@ export function freeMemoryNow(): number | null {
   return r.status === 0 ? pressureLevelBytes(r.stdout, os.totalmem()) : null;
 }
 
-/** The processor has stayed over 90% busy for the last minute: the 1-minute load average against its CPUs (0 on Windows). */
-export const cpuBusyNow = (load = os.loadavg()[0] ?? 0, cpus = os.availableParallelism()) => load >= 0.9 * cpus;
+export interface CpuMark {
+  at: number;
+  busy: number;
+  total: number;
+}
+
+const CPU_WINDOW_MS = 60_000;
+const CPU_MARK_EVERY_MS = 10_000;
+
+/**
+ * Whether the processor was at least 90% busy since the newest of `marks` at least a minute old (the oldest while none
+ * is): busy time out of all of `/proc/stat`'s, idle and disk wait not busy, steal busy (`cpuTimes`). Keeps `marks`,
+ * one every 10 seconds; false with no mark at least 10 seconds old.
+ */
+export function cpuBusySince(marks: CpuMark[], stat: string, now: number): boolean {
+  const t = cpuTimes(stat);
+  if (!t) return false;
+  while (marks.length > 1 && now - (marks[1] as CpuMark).at >= CPU_WINDOW_MS) marks.shift();
+  const base = marks[0];
+  if (now - (marks.at(-1)?.at ?? Number.NEGATIVE_INFINITY) >= CPU_MARK_EVERY_MS) marks.push({ at: now, ...t });
+  // A window shorter than one mark's spacing is a few ticks: too few to tell busy from noise.
+  if (!base || now - base.at < CPU_MARK_EVERY_MS) return false;
+  const total = t.total - base.total;
+  return total > 0 && (t.busy - base.busy) / total >= 0.9;
+}
+
+const cpuMarks: CpuMark[] = [];
+
+/**
+ * The processor was at least 90% busy for about the last minute; shown on the computer's page, never a reason to hold a
+ * task. Linux: its CPU time (`cpuBusySince`), not the load average, which counts processes waiting on the disk and
+ * reads full on a computer whose disk is slow while its processor idles. macOS: the 1-minute load average against its
+ * CPUs (no disk wait in it). Windows: false (its load average is 0).
+ */
+export function cpuBusyNow(): boolean {
+  if (process.platform !== "linux") return (os.loadavg()[0] ?? 0) >= 0.9 * os.availableParallelism();
+  try {
+    return cpuBusySince(cpuMarks, readFileSync("/proc/stat", "utf8"), Date.now());
+  } catch {
+    return false;
+  }
+}
 
 /** What a background task's start reads (`TaskManagerOptions.room`). */
 export const taskRoomNow = () => ({ free: freeMemoryNow(), cpuBusy: cpuBusyNow() });

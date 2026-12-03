@@ -20,6 +20,7 @@ import {
   MigrateError,
   noCounts,
   noLeft,
+  originOf,
   tilde,
   walk,
 } from "./collect";
@@ -148,16 +149,6 @@ export function keyOf(name: string, taken: Set<string>, fallback: string): strin
   for (let n = 2; taken.has(key); n++) key = `${base}-${n}`;
   taken.add(key);
   return key;
-}
-
-/** Only where a server answers: a path, a query or a user in an address can hold its key. */
-function originOf(url: string): string {
-  try {
-    const u = new URL(url);
-    return u.protocol === "http:" || u.protocol === "https:" ? u.origin : "";
-  } catch {
-    return "";
-  }
 }
 
 const SKILL_FOLDERS = [".agents/skills", ".claude/skills"];

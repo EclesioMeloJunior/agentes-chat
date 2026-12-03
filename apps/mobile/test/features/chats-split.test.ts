@@ -5,7 +5,6 @@ import type { ConversationRow } from "../../src/features/chats/logic";
 import {
   chatOfHref,
   chatOfRow,
-  chatOwner,
   chatSplit,
   chooseChat,
   chosenChat,
@@ -14,7 +13,6 @@ import {
   handoffOf,
   pushedChatOf,
   sameChat,
-  threadSplit,
 } from "../../src/features/chats/split";
 import { featureKeysEn } from "../../src/features/i18n/keys.en";
 import { featureKeysPtBR } from "../../src/features/i18n/keys.pt-BR";
@@ -153,7 +151,7 @@ describe("Conversas in two panes (ADR 0212)", () => {
       "{opener ? <OpenFirstChat channelId={first?.channelId ?? null} threadId={first?.threadId ?? null} /> : null}",
     );
     const split = src("chats/ChatsSplit.tsx");
-    // In the split the list is in (Conversas' or Threads').
+    // In the split the list is in.
     expect(split).toContain('const key = (opener?.store ?? chatSplit).useShownKey(opener?.orgId ?? "");');
     expect(split).toContain("if (opener && !key && channelId) opener.open({ channelId, threadId });");
     expect(split).toContain('{t("mobile.chats.splitEmpty")}');
@@ -163,7 +161,7 @@ describe("Conversas in two panes (ADR 0212)", () => {
 
   test("a row opens its conversation beside the list instead of pushing it, and stays lit while it is open", () => {
     const rows = src("chats/ConversationRowView.tsx");
-    // Lit in the split it is in: Conversas and Threads each keep their own.
+    // Lit in the split it is in (its opener's).
     expect(rows).toContain("const chosen = useIsChosen(opener, chatOfRow(r));");
     expect(src("chats/split.ts")).toContain(
       "return (opener?.store ?? chatSplit).useIsShown(opener?.orgId ?? null, target);",
@@ -192,31 +190,38 @@ describe("Conversas in two panes (ADR 0212)", () => {
 
   test("the window changing size class hands the conversation and its reading place over", () => {
     const split = src("chats/ChatsSplit.tsx");
-    expect(split).toContain('return <ChatHandoff wide={wide} store={chatSplit} owner="chats" home="/" />;');
-    const handoff = split.slice(split.indexOf("export function ChatHandoff("));
+    const handoff = split.slice(split.indexOf("export function SplitHandoff("));
     expect(handoff).toContain("handPlace(place, readingPlace(place));");
-    // A conversation pushed from the Threads tab is Threads' to take back; Conversas takes any other.
-    expect(handoff).toContain("pushed: chatOwner(selectedTab()) === owner ? pushedChatOf(segments, params) : null,");
+    // Any conversation pushed over the tabs is Conversas' to take back (Threads is a pushed list with no split).
+    expect(handoff).toContain(
+      "() => ({ splitShown: focused, chosen: chatSplit.chosen(orgId), pushed: pushedChatOf(segments, params) }),",
+    );
     // Closing: pushed in place, without the slide (the conversation was already on screen).
     expect(handoff).toContain("router.push(stillHref(chatHref(chat.channelId, chat.threadId)) as never);");
-    // Opening: afresh in the pane at the place handed over, then back to its tab.
-    expect(handoff).toMatch(/store\.choose\(orgId, chat, true\);\s*landOn\(home\);/);
+    // Opening: afresh in the pane at the place handed over, then back on Conversas.
+    expect(handoff).toMatch(/chatSplit\.choose\(orgId, chat, true\);\s*landOn\("\/"\);/);
     const shared = src("shared/SplitPanes.tsx");
     const moving = shared.slice(shared.indexOf("export function useSplitHandoff<T>("));
     expect(moving).toContain("const step = splitHandoff(before, wide, latest.current.read());");
     expect(moving).toContain("}, [wide]);");
   });
 
-  test("the tab under a pushed conversation decides whose split takes it back", () => {
-    expect(chatOwner("threads")).toBe("threads");
-    expect(chatOwner("(chats)")).toBe("chats");
-    expect(chatOwner("agents")).toBe("chats");
-    expect(chatOwner(null)).toBe("chats");
-    // Threads' own choice, never Conversas'.
+  test("Conversas is the only split of conversations: Threads is a pushed list, one pane (ADR 0212, 2026-11-29)", () => {
+    const split = src("chats/split.ts");
+    expect(split).not.toContain("threadSplit");
+    expect(split).not.toContain("chatOwner");
+    expect(src("chats/ChatsSplit.tsx")).not.toContain("useSelectedTab");
+    const threads = src("chats/ThreadsScreen.tsx");
+    for (const piece of ["useWide", "ChatSplit", "SplitHandoff", "OpenFirstChat", "LargeTitleScreen"])
+      expect({ piece, there: threads.includes(piece) }).toEqual({ piece, there: false });
+    expect(threads).toContain("<PushedLargeTitle");
+    // What the app opens beside a list is Conversas' own choice.
     chooseChat("org-split-c", { channelId: "c1", threadId: null });
-    threadSplit.choose("org-split-c", { channelId: "c9", threadId: "t9" });
-    expect(chosenChat("org-split-c")).toEqual({ channelId: "c1", threadId: null });
-    expect(threadSplit.chosen("org-split-c")).toEqual({ channelId: "c9", threadId: "t9" });
     expect(chatSplit.chosen("org-split-c")).toEqual({ channelId: "c1", threadId: null });
+    // A thread opened from it is a conversation pushed over the tabs: the chat route on top, with its thread.
+    expect(pushedChatOf(["(app)", "(main)", "chat", "[channelId]"], { channelId: "c1", thread: "t1" })).toEqual({
+      channelId: "c1",
+      threadId: "t1",
+    });
   });
 });

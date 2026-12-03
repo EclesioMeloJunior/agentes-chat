@@ -7,8 +7,9 @@ import type { Agent } from "./agents";
 import { accountOrderSql } from "./ai-accounts/chain";
 import { accountServesSql } from "./ai-accounts/serves";
 import { recordAudit } from "./audit";
-import { accountablePerson, fedByRoutine, fromApp, personOfMessage, runAuthorityById } from "./authority";
+import { accountablePerson, fedByRoutine, fedByWebhook, fromApp, personOfMessage, runAuthorityById } from "./authority";
 import type { BrainUnavailability, ModelScope } from "./brains/select";
+import { isComputerBrain } from "./brains/types";
 import { ForbiddenError } from "./errors";
 import type { ModelGateway } from "./gateway";
 import type { MachineStatus } from "./machine-hub";
@@ -17,6 +18,7 @@ import { personBehindCall } from "./requester";
 import type { RoutineBrief } from "./routine-brief";
 import { runnerUpdateWay } from "./runner-update";
 import { type AgentRun, isCliFailure } from "./runs";
+import { SANDBOX_SCOPE } from "./sandbox-scope";
 import { scrubSignIns } from "./tool-detail";
 import type { ToolContext } from "./tools/types";
 
@@ -61,7 +63,7 @@ export const RIGHT_HAND_ROUTING_ABOUT =
 
 /**
  * What it holds whatever its grant rows say (`loadScopeKeys` adds the rows on top: apps, mailboxes, databases, a
- * tool turned off): every built-in scope an agent can be given but a computer's and WhatsApp's (ADR 0262, given by an
+ * tool turned off): every built-in scope an agent can be given but a computer's and WhatsApp's (ADR 0274, given by an
  * admin like any agent's), and the setup cards. A computer's
  * (`sandbox:run`, `browser:use`, `desktop:use`) are rows like any agent's, given when it is made
  * (`RIGHT_HAND_COMPUTER_GRANTS`, ADR 0175), so an admin turns them off on its page. One row answers everyone, so what
@@ -210,10 +212,15 @@ export async function ensureRightHands(db: Database, batch = 200): Promise<numbe
 export const rightHandPermanent = (what: string) =>
   new ForbiddenError(`The team's right hand can't be ${what}`, "agent.right_hand_permanent");
 
-/** What admins may change on it (ADR 0137): its name and handle, AI and model, budget, how much it asks. Look and audience have their own calls. */
+/**
+ * What may change on it, as on any agent and by whoever may (ADR 0137, addendum of 2026-12-02): its name and handle,
+ * its instructions, AI and model, budget, how much it asks. Look and audience have their own calls. Its role, owner
+ * and built-in powers are the product's.
+ */
 export const RIGHT_HAND_EDITABLE: ReadonlySet<string> = new Set([
   "name",
   "handle",
+  "instructions",
   "model",
   "credentialId",
   "monthlyBudgetNanoUsd",
@@ -277,7 +284,8 @@ export async function scrubRightHandReply(
 /**
  * Who a run of the right hand reads for (ADR 0137 §13): the person behind it, in their own DM with it. A routine's own
  * run reads for its creator where only they read what it says (`readByCreatorAlone`): only they set what it does
- * (`updateRoutine`). Null anywhere else, since others read a reply in a channel, and for any other agent.
+ * (`updateRoutine`), unless a webhook's calls feed it (`fedByWebhook`). Null anywhere else, since others read a reply in
+ * a channel, and for any other agent.
  */
 export async function rightHandReader(
   ctx: Pick<ToolContext, "orgId" | "agentId" | "channelId" | "runId" | "triggerMessageId"> & { db: Executor },
@@ -286,7 +294,7 @@ export async function rightHandReader(
   const behind = await personBehindCall(ctx);
   if (behind) return (await readsAlone(ctx.db, ctx.channelId, behind, ctx.agentId)) ? behind : null;
   const authority = ctx.runId ? await runAuthorityById(ctx.db, ctx.orgId, ctx.runId) : null;
-  const creator = authority ? accountablePerson(authority) : null;
+  const creator = authority && !fedByWebhook(authority) ? accountablePerson(authority) : null;
   if (!creator) return null;
   if (await readsAlone(ctx.db, ctx.channelId, creator, ctx.agentId)) return creator;
   const brief = authority?.kind === "routine" ? authority.brief : null;
@@ -325,16 +333,6 @@ export async function soleReader(db: Executor, channelId: string, agentId?: stri
   return alone ? (people[0]?.userId ?? null) : null;
 }
 
-/** The one person who reads the right hand's DM where its run answers, when that run is theirs too (`rightHandPerson`). */
-export async function dmPersonBehind(
-  db: Executor,
-  agent: { builtin?: string | null },
-  run: Pick<AgentRun, "orgId" | "id" | "triggerMessageId" | "channelId">,
-): Promise<string | null> {
-  const reader = await soleReader(db, run.channelId);
-  return reader && (await rightHandPerson(db, agent, run)) === reader ? reader : null;
-}
-
 /** Whether `person` is the one person who reads `channelId` (`soleReader`). */
 export const readsAlone = async (db: Executor, channelId: string, person: string, agentId?: string) =>
   (await soleReader(db, channelId, agentId)) === person;
@@ -362,16 +360,42 @@ export async function rightHandAwayRun(db: Executor, run: { orgId: string; agent
 export const RIGHT_HAND_TURN = { mode: "chat" } as const;
 
 /**
- * Whether a computer turn is locked to our tools (`RIGHT_HAND_TURN`): the right hand's, and one of a run an integration
+ * Whether a computer turn is locked to our tools (`RIGHT_HAND_TURN`): the right hand's; one of a run an integration
  * app's message started (ADR 0252), where the CLI's own shell and files would read the computer, unasked, for someone
- * outside.
+ * outside; and a computer-brain agent's whose "Run code" (`sandbox:run`) is off, or on a computer whose Commands switch
+ * is off (ADR 0252 addendum), so either switch means no shell for every brain. Grants are read fresh, never cached.
+ * `turn.computer` marks a turn known to think on a computer: a model agent's mission turn runs Claude Code there, so the
+ * Commands switch applies to it too, while Run code stays a computer-brain agent's (the agents migration 0378 covers).
  */
 export async function locksTurn(
   db: Executor,
-  agent: Parameters<typeof isRightHand>[0],
-  turn: { orgId: string; runId: string },
+  agent: { id: string; builtin?: string | null; brain?: string | null; machineId?: string | null } | null | undefined,
+  turn: { orgId: string; runId: string; machineId?: string | null; computer?: boolean },
 ): Promise<boolean> {
-  return isRightHand(agent) || fromApp(await runAuthorityById(db, turn.orgId, turn.runId));
+  if (isRightHand(agent) || fromApp(await runAuthorityById(db, turn.orgId, turn.runId))) return true;
+  if (!agent || !(turn.computer ?? isComputerBrain(agent.brain))) return false;
+  const machineId = turn.machineId ?? agent.machineId;
+  const [[grant], [machine]] = await Promise.all([
+    db
+      .select({ id: schema.agentScopes.id })
+      .from(schema.agentScopes)
+      .where(
+        and(
+          eq(schema.agentScopes.orgId, turn.orgId),
+          eq(schema.agentScopes.agentId, agent.id),
+          isNull(schema.agentScopes.connectionId),
+          eq(schema.agentScopes.scope, SANDBOX_SCOPE),
+        ),
+      )
+      .limit(1),
+    machineId
+      ? db
+          .select({ access: schema.machines.access })
+          .from(schema.machines)
+          .where(and(eq(schema.machines.orgId, turn.orgId), eq(schema.machines.id, machineId)))
+      : [],
+  ]);
+  return (isComputerBrain(agent.brain) && !grant) || machine?.access?.tools.commands === false;
 }
 
 type ThinkingAgent = Pick<Agent, "orgId" | "brainAccountId" | "machineId"> &

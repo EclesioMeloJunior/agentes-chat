@@ -53,8 +53,11 @@ describe("Agentes in two panes (ADR 0212)", () => {
     expect(screen).toContain("if (opener) agentSplit.offer(opener.orgId, firstId);");
     const row = screen.slice(screen.indexOf("const AgentRow = memo("), screen.indexOf("function useGreeting("));
     expect(row).toContain("const chosen = agentSplit.useIsShown(opener?.orgId ?? null, a.id);");
+    expect(row).toContain("opener\n            ? opener.open(a.id)");
+    // On the phone, one tap talks: its DM where it opens for me, else its page (the DM's header has the page too).
+    expect(row).toContain("? void openDm({ agentId: a.id }, { push: true })");
     // biome-ignore lint/suspicious/noTemplateCurlyInString: the row's source
-    expect(row).toContain("onPress={() => (opener ? opener.open(a.id) : router.push(`/agent/${a.id}`))}");
+    expect(row).toContain(": router.push(`/agent/${a.id}`)");
     expect(row).toContain("opens={!opener}");
     expect(row).toContain("background: withAlpha(c.ink, CHOSEN_TINT), accessibilityState: { selected: true }");
   });

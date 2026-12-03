@@ -155,7 +155,8 @@ describe("slides", () => {
     await act(async () => fireEvent.keyDown(thumbs()[2] as HTMLElement, { key: "Delete" }));
     expect(slideIdsOf(doc())).not.toContain(added);
     expect(thumbs()).toHaveLength(3);
-    expect(await screen().findByText("Slide excluído")).toBeTruthy();
+    // The rail losing it is the answer: no toast says so.
+    expect(screen().queryByText("Slide excluído")).toBeNull();
 
     // Undo brings the slide back, then puts it back where it was.
     await act(async () => tool("Desfazer")?.click());

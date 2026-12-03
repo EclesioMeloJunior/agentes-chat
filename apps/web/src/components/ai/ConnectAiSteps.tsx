@@ -56,6 +56,7 @@ import {
   planMark,
   planOfAccount,
   planPickText,
+  planTiers,
   planTitle,
   signsInOnce,
 } from "@agenteschat/client/lib/no-ai";
@@ -640,7 +641,18 @@ export function ExistingThinks({ agent, used }: { agent: PlanAgent; used: Existi
  * A panel's head: the option's mark, its name with what it covers under it (the name's capitals at the mark's top),
  * and (aside) for whom.
  */
-function PanelHead({ lead, title, sub, aside }: { lead: ReactNode; title: string; sub: string; aside?: ReactNode }) {
+function PanelHead({
+  lead,
+  title,
+  sub,
+  aside,
+}: {
+  lead: ReactNode;
+  title: string;
+  /** Its line under the name; none for a plan named alone (`planTiers`). */
+  sub: string | null;
+  aside?: ReactNode;
+}) {
   return (
     <div className="ai-panel__head ac-mediarow ac-mediarow--row">
       <span className="ac-mediarow__face">{lead}</span>
@@ -648,7 +660,7 @@ function PanelHead({ lead, title, sub, aside }: { lead: ReactNode; title: string
         <b className="ai-panel__name">{title}</b>
       </span>
       {aside && <span className="ac-mediarow__end ac-mediarow__end--wrap">{aside}</span>}
-      <span className="ac-mediarow__body ai-panel__sub">{sub}</span>
+      {sub && <span className="ac-mediarow__body ai-panel__sub">{sub}</span>}
     </div>
   );
 }
@@ -834,11 +846,7 @@ export function PlanWithoutAgent({
   const pairsOwn = elsewhere && can(org, "pair_computers");
   return (
     <Card as="section" className="ai-panel ai-panel--plan" aria-label={title}>
-      <PanelHead
-        lead={<ProviderLogo id={planMark(choice)} size="sm" />}
-        title={title}
-        sub={t(`connectAi.plan.${choice}.tiers`)}
-      />
+      <PanelHead lead={<ProviderLogo id={planMark(choice)} size="sm" />} title={title} sub={planTiers(t, choice)} />
       {has ? (
         <>
           <SettingNote icon="check" live>
@@ -915,7 +923,7 @@ export function PlanPanel(props: PlanPanelProps) {
         <PanelHead
           lead={<ProviderLogo id={planMark(choice)} size="sm" />}
           title={title}
-          sub={t(`connectAi.plan.${choice}.tiers`)}
+          sub={planTiers(t, choice)}
           aside={
             agents.length > 1 &&
             forWhom.length > 0 &&

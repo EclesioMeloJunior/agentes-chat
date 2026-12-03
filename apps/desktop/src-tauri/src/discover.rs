@@ -1,7 +1,9 @@
 //! "Found" on Connect: where an agentes.chat server may be. This computer first (a server installed from the
 //! terminal writes `~/.agentes/server.json`; the usual ports otherwise), then the person's Tailscale network
-//! when its command-line tool answers: the setup's default name, `agentes.<the tailnet>`, and online devices
-//! whose name starts with "agentes". Only addresses: the welcome window asks each one whether it is a server.
+//! when its command-line tool answers: the setup's default name, `agentes.<the tailnet>`, then online devices whose
+//! name starts with "agentes" and the person's own online computers (where "Run on this computer" serves its server,
+//! at the device's own name on 443, or 8443 when 443 was taken). Only addresses: the welcome window asks each one's
+//! `/api/instance` whether it is an agentes.chat server, and lists only those that are.
 //! No scan of the local network: servers listen on their own machine, and plain http across it is refused.
 
 use std::path::Path;
@@ -10,8 +12,12 @@ use serde::Serialize;
 use serde_json::Value;
 use tauri::{AppHandle, Manager};
 
-/// Devices named agentes… on the tailnet, at most.
-const MAX_PEERS: usize = 5;
+/// Tailnet devices asked, at most: each one is asked at both `PORTS`.
+const MAX_PEERS: usize = 8;
+/// Where a server shared on the tailnet answers (`tailscale::https_port`): 443, or 8443 when 443 was taken.
+const PORTS: &[&str] = &["", ":8443"];
+/// Systems that never run a server: phones and tablets aren't asked.
+const NO_SERVER_OS: &[&str] = &["iOS", "android", "tvOS"];
 /// How long a program on a loopback port here gets to answer whether it is the page's server.
 const PROBE_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 /// Where the native server and a Docker install answer on this computer, when nothing says otherwise.
@@ -40,7 +46,8 @@ fn here(home: &Path) -> Vec<String> {
     out
 }
 
-/// The tailnet, from `tailscale status --json`: `agentes.<suffix>`, then online peers named agentes….
+/// The tailnet, from `tailscale status --json`: `agentes.<suffix>`, then online peers named agentes…, then the
+/// person's own online computers, each at both `PORTS`.
 fn tailnet(status: &Value) -> Vec<String> {
     let suffix = status
         .get("MagicDNSSuffix")
@@ -52,15 +59,24 @@ fn tailnet(status: &Value) -> Vec<String> {
     if !suffix.is_empty() {
         out.push(format!("https://agentes.{suffix}"));
     }
-    if let Some(peers) = status.get("Peer").and_then(Value::as_object) {
-        let named = peers.values().filter(|p| {
-            p.get("Online").and_then(Value::as_bool).unwrap_or(false)
-                && p.get("HostName").and_then(Value::as_str).unwrap_or("").to_ascii_lowercase().starts_with("agentes")
-        });
-        for peer in named.take(MAX_PEERS) {
-            if let Some(name) = peer.get("DNSName").and_then(Value::as_str).map(|n| n.trim_end_matches('.')) {
-                out.push(format!("https://{name}"));
-            }
+    let me = status.pointer("/Self/UserID").and_then(Value::as_u64);
+    let mut peers: Vec<&Value> = status
+        .get("Peer")
+        .and_then(Value::as_object)
+        .map(|p| p.values().filter(|p| p.get("Online").and_then(Value::as_bool).unwrap_or(false)).collect())
+        .unwrap_or_default();
+    let named = |p: &Value| p.get("HostName").and_then(Value::as_str).unwrap_or("").to_ascii_lowercase().starts_with("agentes");
+    let mine = |p: &Value| {
+        me.is_some()
+            && p.get("UserID").and_then(Value::as_u64) == me
+            && !NO_SERVER_OS.contains(&p.get("OS").and_then(Value::as_str).unwrap_or(""))
+    };
+    peers.retain(|p| named(p) || mine(p));
+    // Named ones first, then by name: the same order on every look.
+    peers.sort_by_key(|p| (!named(p), p.get("DNSName").and_then(Value::as_str).unwrap_or("").to_string()));
+    for peer in peers.into_iter().take(MAX_PEERS) {
+        if let Some(name) = peer.get("DNSName").and_then(Value::as_str).map(|n| n.trim_end_matches('.')) {
+            out.extend(PORTS.iter().map(|port| format!("https://{name}{port}")));
         }
     }
     out.retain(|s| crate::servers::origin_of(s).as_deref() == Some(s.as_str()));
@@ -167,22 +183,48 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn the_tailnet_by_its_names() {
+    fn the_tailnet_by_its_names_and_the_person_s_own_computers() {
         let status = json!({
             "MagicDNSSuffix": "tail1234.ts.net",
+            "Self": { "UserID": 7, "DNSName": "ana-laptop.tail1234.ts.net." },
             "Peer": {
-                "a": { "HostName": "agentes-mini", "DNSName": "agentes-mini.tail1234.ts.net.", "Online": true },
+                "a": { "HostName": "agentes-mini", "DNSName": "agentes-mini.tail1234.ts.net.", "Online": true, "UserID": 9 },
                 "b": { "HostName": "agentes-old", "DNSName": "agentes-old.tail1234.ts.net.", "Online": false },
-                "c": { "HostName": "ana-phone", "DNSName": "ana-phone.tail1234.ts.net.", "Online": true },
-                "d": { "HostName": "Agentes", "DNSName": "evil name.tail1234.ts.net.", "Online": true }
+                "c": { "HostName": "ana-phone", "DNSName": "ana-phone.tail1234.ts.net.", "Online": true, "UserID": 7, "OS": "iOS" },
+                "d": { "HostName": "Agentes", "DNSName": "evil name.tail1234.ts.net.", "Online": true },
+                "e": { "HostName": "ana-mac", "DNSName": "ana-mac.tail1234.ts.net.", "Online": true, "UserID": 7, "OS": "macOS" },
+                "f": { "HostName": "bo-pc", "DNSName": "bo-pc.tail1234.ts.net.", "Online": true, "UserID": 9, "OS": "windows" },
+                "g": { "HostName": "ana-nas", "DNSName": "ana-nas.tail1234.ts.net.", "Online": false, "UserID": 7, "OS": "linux" }
             }
         });
         assert_eq!(
             tailnet(&status),
-            vec!["https://agentes.tail1234.ts.net".to_string(), "https://agentes-mini.tail1234.ts.net".to_string()]
+            vec![
+                "https://agentes.tail1234.ts.net",
+                "https://agentes-mini.tail1234.ts.net",
+                "https://agentes-mini.tail1234.ts.net:8443",
+                "https://ana-mac.tail1234.ts.net",
+                "https://ana-mac.tail1234.ts.net:8443",
+            ]
         );
         assert_eq!(tailnet(&json!({ "CurrentTailnet": { "MagicDNSSuffix": "x.ts.net" } })), vec!["https://agentes.x.ts.net"]);
         assert!(tailnet(&json!({})).is_empty());
+    }
+
+    #[test]
+    fn own_computers_are_asked_at_most_max_peers() {
+        let peers: serde_json::Map<String, Value> = (0..20)
+            .map(|i| {
+                let name = format!("box{i:02}.t.ts.net.");
+                (i.to_string(), json!({ "DNSName": name, "Online": true, "UserID": 1, "OS": "linux" }))
+            })
+            .collect();
+        let found = tailnet(&json!({ "Self": { "UserID": 1 }, "Peer": peers }));
+        assert_eq!(found.len(), MAX_PEERS * PORTS.len());
+        assert_eq!(found[0], "https://box00.t.ts.net");
+        // Without knowing who this device belongs to, no device counts as the person's own.
+        let peers = json!({ "a": { "DNSName": "box.t.ts.net.", "Online": true, "UserID": 1, "OS": "linux" } });
+        assert!(tailnet(&json!({ "Peer": peers })).is_empty());
     }
 
     #[test]

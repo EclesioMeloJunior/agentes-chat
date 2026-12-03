@@ -1,4 +1,5 @@
 import type { AppNotification, Routine, StartChoice } from "../api/types";
+import { type AgentOwnerLike, ownsAgentMe } from "./agent-owner";
 import { isVisible, sortWaiting } from "./notifications";
 import { can } from "./permissions";
 
@@ -81,10 +82,10 @@ export function upcomingRoutines<T extends Pick<Routine, "active" | "nextRunAt">
 export const stepPermissions = (
   org: { permissions?: readonly string[] } | null | undefined,
   meId: string | null | undefined,
-  agents: readonly { ownerUserId: string | null }[],
+  agents: readonly (AgentOwnerLike & { owns?: boolean })[],
 ) => ({
   createAgents: can(org, "create_agents"),
-  connectAi: can(org, "manage_credentials") || (meId != null && agents.some((a) => a.ownerUserId === meId)),
+  connectAi: can(org, "manage_credentials") || agents.some((a) => ownsAgentMe(a, meId)),
   talk: can(org, "talk_to_agents"),
   invite: can(org, "invite_people"),
   routines: can(org, "manage_routines"),

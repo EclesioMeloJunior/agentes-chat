@@ -23,6 +23,7 @@ import { createBetterAuthClient } from "./auth/better-auth";
 import { copyPillAddresses } from "./chat/link-pill-copy";
 import { ErrorScreen } from "./components/ErrorScreen";
 import { onUnknownHost, showUnknownHost } from "./components/UnknownHost";
+import { overlayEntries } from "./hooks/useBackCloses";
 import { withComposerDraftsSignOut } from "./hooks/useComposerDraft";
 import { brandTabTitle, loadI18n, savedLocale, translateTabTitle } from "./i18n";
 import { accountInLink, followAccountChanges, takeAccountMove, watchAccount, withoutAccount } from "./lib/accounts";
@@ -34,6 +35,7 @@ import {
   loadedBuild,
   loadedEntry,
   reloadForNewVersion,
+  reloadOnNavigation,
   reloadWhenSafe,
   startVersionWatch,
   VERSION_CHECK_MS,
@@ -51,6 +53,7 @@ import { dropKeylessKeyEvents, tolerateForeignDomEdits } from "./lib/dom-guard";
 import { announceConfirmation, emailConfirmedToast } from "./lib/email-confirmation";
 import { catchEarlyErrors, reportError, setErrorScope, startErrorReports } from "./lib/error-reports";
 import { pageScrollReset } from "./lib/page-scroll";
+import { rememberPublicUrl } from "./lib/public-origin";
 import { showReturnNotices } from "./lib/return-notices";
 import { snapshotStore } from "./lib/snapshot-store";
 import { installSounds } from "./lib/sounds";
@@ -87,6 +90,12 @@ earlyInstance.catch(() => undefined);
 void authConfig.then(
   (config) => startErrorReports(config.errorReports ?? null),
   () => startErrorReports(null),
+);
+// The address people open, for the links this page hands out (ADR 0265 §5: the desktop app's own server opens here at
+// its loopback address).
+void authConfig.then(
+  (config) => rememberPublicUrl(config.publicUrl ?? null),
+  () => undefined,
 );
 // The language's file is the app's own too: index.html's boot fallback reloads or says so, and the error is reported.
 const i18n = await loadI18n(savedLocale()).catch((error: unknown) => {
@@ -171,6 +180,8 @@ window.addEventListener("pagehide", () => void snapshot.flush());
 const SNAPSHOT_WAIT_MS = 300;
 
 const pageScroll = pageScrollReset();
+// Before the router: its history listens for popstate after this.
+overlayEntries();
 const router = createRouter({
   routeTree,
   context: { queryClient, api },
@@ -200,8 +211,8 @@ router.subscribe("onResolved", () => {
   });
 });
 
-// A deploy while this tab is open: say so; the next page change loads the new app, and so does the first moment
-// nothing would be lost and nobody is using the tab.
+// A deploy while this tab is open: say so, and load the new app at the first moment nothing would be lost and nobody
+// is using the tab (`reloadWhenSafe`); an urgent one also at the next page change.
 watchTyping();
 const versionWatch = startVersionWatch(
   createVersionWatch({
@@ -218,7 +229,7 @@ const versionWatch = startVersionWatch(
   }),
 );
 router.subscribe("onBeforeNavigate", ({ toLocation, fromLocation }) => {
-  if (versionWatch.stale && fromLocation && toLocation.href !== fromLocation.href) {
+  if (reloadOnNavigation(versionWatch) && fromLocation && toLocation.href !== fromLocation.href) {
     window.location.assign(toLocation.href);
   }
 });

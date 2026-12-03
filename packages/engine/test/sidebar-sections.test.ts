@@ -67,12 +67,10 @@ test("a view saved without Favoritos or sections (an app built before them) keep
   });
   const saved = await setMySidebarView(f.db, f.org.id, f.owner.id, {
     agentSort: "mine",
-    showAllAgents: false,
     pins: null,
   });
   expect(saved).toEqual({
     agentSort: "mine",
-    showAllAgents: false,
     pins: null,
     favorites: ["agent:a1", "channel:c1"],
     sections: [{ id: "s1", name: "Vendas", channelIds: ["c2", "c3"] }],

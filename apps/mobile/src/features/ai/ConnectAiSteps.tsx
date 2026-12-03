@@ -61,6 +61,7 @@ import {
   planOfAccount,
   planOffSystem,
   planPickText,
+  planTiers,
 } from "@agenteschat/client/lib/no-ai";
 import { can } from "@agenteschat/client/lib/permissions";
 import { geminiPersonal, isPlanId, planOf, providerFitsChoice, signInProviderOf } from "@agenteschat/client/lib/plans";
@@ -705,7 +706,7 @@ function Plans({
       options={PLAN_CHOICES.map((c) => ({
         value: c,
         label: planLabel(t, c),
-        description: offSystem(c) ? t("connectAi.offSystem", { system: offSystem(c) }) : t(`connectAi.plan.${c}.tiers`),
+        description: offSystem(c) ? t("connectAi.offSystem", { system: offSystem(c) }) : (planTiers(t, c) ?? undefined),
         mark: planMark(c),
         off: dims(c),
         keywords: planPickText(t, c),
@@ -752,13 +753,15 @@ function Makers({ form, onDone }: { form: ConnectKey; onDone: () => void }) {
  * A page's head under the bar that names it: the option's mark, big, and what it covers ("Pro, Max, Ultra…"). The
  * name itself is the bar's title, never drawn twice.
  */
-function Hero({ mark, sub }: { mark: ReactNode; sub: string }) {
+function Hero({ mark, sub }: { mark: ReactNode; sub: string | null }) {
   return (
     <View style={styles.hero}>
       {mark}
-      <Text variant="subhead" tone="muted" style={styles.center}>
-        {sub}
-      </Text>
+      {sub && (
+        <Text variant="subhead" tone="muted" style={styles.center}>
+          {sub}
+        </Text>
+      )}
     </View>
   );
 }
@@ -1093,7 +1096,7 @@ function PlanPage(
   }
   return (
     <View>
-      <Hero mark={<ProviderLogo id={planMark(choice)} size="hero" />} sub={t(`connectAi.plan.${choice}.tiers`)} />
+      <Hero mark={<ProviderLogo id={planMark(choice)} size="hero" />} sub={planTiers(t, choice)} />
       {locked ? (
         <Note icon="lock" inset>
           {locked}

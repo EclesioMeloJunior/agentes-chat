@@ -2,7 +2,13 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import type { KeyWrapper } from "@agenteschat/adapters";
 import { and, asc, type Database, eq, isNull, schema } from "@agenteschat/db";
 import { type AuditEntry, recordAudit } from "../audit";
-import { clientRefused, OAUTH_STATE_TTL_MS, type OAuthApps, syncGitHubAppConnection } from "../connectors/connections";
+import {
+  type ConnectorDeps,
+  clientRefused,
+  OAUTH_STATE_TTL_MS,
+  type OAuthApps,
+  syncGitHubAppConnection,
+} from "../connectors/connections";
 import { desktopReturnPath, isDesktopReturn, oauthReturnTo } from "../connectors/oauth-return";
 import { randomToken, sealSecret, sha256 } from "../crypto";
 import { ConflictError, ForbiddenError, MisconfiguredError, NotFoundError, ValidationError } from "../errors";
@@ -17,7 +23,7 @@ import {
 } from "./github-app";
 import { forgetOrgRepositories } from "./repo-listing";
 
-const { githubAppInstallations, oauthStates } = schema;
+const { connectorConnections, githubAppInstallations, oauthStates } = schema;
 
 /** `oauth_states.connector` of the install flow (no PKCE: the install link carries none). */
 export const GITHUB_APP_STATE = "github_app";
@@ -34,6 +40,8 @@ export interface GitHubAppInstallDeps {
   /** GitHub's REST API; the OAuth code exchange goes to `webUrl` (tests: fakes). */
   http?: GitHubHttp & { webUrl?: string };
   now?: () => Date;
+  /** The team's GitHub connection is usable after an installation: its Connect cards settle. */
+  onConnected?: ConnectorDeps["onConnected"];
 }
 
 /** GitHub's page of an installation, where its account's admins pick the repositories it reaches. */
@@ -310,6 +318,20 @@ export async function completeGitHubAppInstall(
   });
   forgetInstallationTokens(input.installationId);
   forgetOrgRepositories(row.orgId);
+  if (deps.onConnected) {
+    const [github] = await deps.db
+      .select()
+      .from(connectorConnections)
+      .where(
+        and(
+          eq(connectorConnections.orgId, row.orgId),
+          eq(connectorConnections.connector, "github"),
+          isNull(connectorConnections.revokedAt),
+          isNull(connectorConnections.ownerUserId),
+        ),
+      );
+    if (github) deps.onConnected(github);
+  }
   return { installation, returnTo: row.returnTo };
 }
 

@@ -131,6 +131,7 @@ export function createBetterAuthClient(origin = window.location.origin, language
       )?.code ?? null,
     desktopHandoff: (requestId) => toResult(client.$fetch("/desktop/handoff", { method: "POST", body: { requestId } })),
     signInOneTime: (token) => toResult(client.$fetch("/sign-in/one-time-token", { method: "POST", body: { token } })),
+    signInCode: (code) => toResult(client.$fetch("/sign-in/code", { method: "POST", body: { code } })),
     desktopRedeem: async (verifier) =>
       (
         await dataOr(

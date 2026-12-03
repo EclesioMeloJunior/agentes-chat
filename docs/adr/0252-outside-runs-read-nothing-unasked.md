@@ -58,3 +58,26 @@ reads without a card: that level lifts every card on every run, by its admins' c
 
 - Only the prompt line (ADR 0251's): the model can be talked out of it.
 - Refusing reads outright: a person who wants the agent to look something up for a customer couldn't let it.
+
+## Addendum (2026-12-02): "Run code" and the computer's Commands switch lock the turn too
+
+A computer brain's own shell and files ran whatever the agent's "Run code" (`sandbox:run`) said, and whatever its
+computer's Commands switch said: both switches only took our tools away. Now `locksTurn` also locks the turn of a
+computer-brain agent without `sandbox:run`, and of any computer-brain agent on a computer whose Commands switch is off
+(`access.tools.commands === false`, read for the turn's own computer). Such a turn is the same locked `chat` turn as
+above: our tools only, no checkout, none of the owner's MCP servers.
+
+- Grants and the switch are read from the database on every turn, never from a cache, so a switch turned off holds
+  from the next turn.
+- Migration 0378 gives `sandbox:run` to every existing computer-brain agent that lacked it (not the right hand, whose
+  tools are fixed), so Run code takes no agent's shell the day this ships; the lock applies to agents people switch off
+  from then on. The migration covers Run code only: the Commands switch lives on the device, so an agent on a computer
+  whose Commands switch is already off locks from the deploy (no shell, checkout, browser or secrets env), and on a
+  runner older than `LOCKED_BRAIN_PROTOCOL` its turns end asking for an update.
+- The Commands switch applies to every turn that thinks on that computer, a model agent's mission turn (Claude Code
+  on the mission's computer) included. Run code stays a computer-brain agent's: a model agent's grants decide nothing
+  about the CLI yet.
+- The "Run code" row says it for a computer-brain agent, on the web and on the phone: off, it thinks on its computer
+  but acts only through agentes.chat tools, with no shell or files.
+- No runner change: every runner that locks (`LOCKED_BRAIN_PROTOCOL`) takes it. An older one ends the turn with a way
+  to update. The turn-end judge never suggests shell or files to a locked turn.

@@ -28,7 +28,7 @@ import { runnerVault } from "./vault";
 interface Stored {
   name: string;
   /** `site`: only the agent browser types it, on that site; never a command's environment. */
-  target: { kind: "env" } | { kind: "file"; path: string } | { kind: "site"; site: string };
+  target: { kind: "env" } | { kind: "file"; path: string } | { kind: "site"; site: string; code?: true };
   value: string;
   deliveredAt: string;
   requestId?: string;
@@ -191,7 +191,7 @@ function targetOf(raw: Stored["target"] | undefined): Stored["target"] {
   const site = String(raw.site);
   if (originOf(site) !== site)
     throw new RunnerError("bad_request", "A site secret's site must be its origin (https://host)");
-  return { kind: "site", site };
+  return raw.code === true ? { kind: "site", site, code: true } : { kind: "site", site };
 }
 
 /** `agentes-secret|v1|<request>|<org>|<name>|<target>`: the server's AAD must name this request, secret and target. */
@@ -471,6 +471,7 @@ async function installLocked(
     runnerVault.putSite(dir, {
       name: req.name,
       site: target.site,
+      ...(target.code ? { code: true as const } : {}),
       value: req.value,
       requestId: req.requestId,
       order: req.order,
@@ -539,7 +540,7 @@ export async function activatedSecret(
     action: "install",
     requestId,
     name: site.name,
-    target: { kind: "site", site: site.site },
+    target: site.code ? { kind: "site", site: site.site, code: true } : { kind: "site", site: site.site },
     value: site.value,
     order: site.order,
   };
@@ -609,13 +610,13 @@ export async function secretValue(
   root: string | undefined,
   agent: AgentScope,
   name: string,
-): Promise<{ value: string; site: string | null } | null> {
+): Promise<{ value: string; site: string | null; code?: true } | null> {
   if (!root) return null;
   const dir = dirOf(root, agent);
   purgeSoon(dir);
   // A site's password: in memory only (ADR 0144).
   const site = runnerVault.site(dir, name);
-  if (site?.value) return { value: site.value, site: site.site };
+  if (site?.value) return { value: site.value, site: site.site, ...(site.code ? { code: true as const } : {}) };
   const secrets = await readStore(dir).catch(() => [] as Stored[]);
   const held = secrets.filter((s) => s.name === name).at(-1);
   return held ? { value: held.value, site: null } : null;

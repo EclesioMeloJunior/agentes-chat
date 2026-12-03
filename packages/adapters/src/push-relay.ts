@@ -1,5 +1,13 @@
-import { type LiveActivityMessage, PushError, type PushMessage, type PushResult, type PushSender } from "./push";
-import { APNS_ACTIVITY_TOKEN, APNS_PUSH_TOKEN } from "./push-apns";
+import {
+  type ApnsTarget,
+  type LiveActivityChannelResult,
+  type LiveActivityMessage,
+  PushError,
+  type PushMessage,
+  type PushResult,
+  type PushSender,
+} from "./push";
+import { APNS_ACTIVITY_TOKEN, APNS_CHANNEL_ID, APNS_PUSH_TOKEN } from "./push-apns";
 import { FCM_PUSH_TOKEN } from "./push-fcm";
 
 /**
@@ -28,7 +36,9 @@ type RegisterBody = RelayErrorBody & { instanceId?: unknown; secret?: unknown };
  * Registers lazily (`POST {url}/instances`) and saves the credentials. A 401 means the relay no longer
  * knows this installation: the server registers again once and retries once. A 403 `blocked` never
  * retries; a 429 or a relay failure does (the outbox retries). Message text is never logged. Live Activity
- * pushes (ADR 0210) go to `POST {url}/live-activities`; a relay that doesn't know that path sends none.
+ * pushes (ADR 0210) go to `POST {url}/live-activities`; a relay that doesn't know that path sends none. Their
+ * broadcast channels are opened and closed at the relay (`POST {url}/live-activities/channels` and `…/close`), which
+ * holds them at Apple for this installation; a relay from before them opens none.
  */
 export function createRelayPushSender(options: {
   url: string;
@@ -147,8 +157,11 @@ export function createRelayPushSender(options: {
       const results = new Array<PushResult>(messages.length);
       const sendable: number[] = [];
       messages.forEach((m, i) => {
-        if (APNS_ACTIVITY_TOKEN.test(m.to)) sendable.push(i);
-        else results[i] = { token: m.to, ok: false, unregistered: true, error: "not an APNs activity token" };
+        if ((m.channel ? APNS_CHANNEL_ID : APNS_ACTIVITY_TOKEN).test(m.to)) sendable.push(i);
+        else {
+          const error = m.channel ? "not an APNs channel id" : "not an APNs activity token";
+          results[i] = { token: m.to, ok: false, unregistered: true, error };
+        }
       });
       for (let i = 0; i < sendable.length; i += PUSH_RELAY_BATCH) {
         const at = sendable.slice(i, i + PUSH_RELAY_BATCH);
@@ -175,6 +188,56 @@ export function createRelayPushSender(options: {
         });
       }
       return results;
+    },
+    async openLiveActivityChannel(target?: ApnsTarget): Promise<LiveActivityChannelResult> {
+      let payload: { ok?: unknown; channel?: unknown; retryable?: unknown; error?: unknown };
+      try {
+        payload = (await call("/live-activities/channels", target ? { apns: target } : {})) as typeof payload;
+      } catch (error) {
+        // A relay from before broadcast channels opens none: the activity gets a token of its own.
+        if (error instanceof PushError && error.status === 404)
+          return { ok: false, retryable: false, error: "the push relay opens no channel" };
+        const retryable = !(error instanceof PushError) || error.retryable;
+        return { ok: false, retryable, error: error instanceof Error ? error.message : String(error) };
+      }
+      if (payload.ok === true && typeof payload.channel === "string" && APNS_CHANNEL_ID.test(payload.channel))
+        return { ok: true, channel: payload.channel };
+      const error = typeof payload.error === "string" ? payload.error : "the push relay opened no channel";
+      return { ok: false, retryable: payload.retryable === true, error };
+    },
+    async closeLiveActivityChannel(channel: string, target?: ApnsTarget): Promise<PushResult> {
+      if (!APNS_CHANNEL_ID.test(channel))
+        return { token: channel, ok: false, unregistered: true, error: "not an APNs channel id" };
+      let payload: { result?: unknown };
+      try {
+        payload = (await call("/live-activities/channels/close", {
+          channel,
+          ...(target ? { apns: target } : {}),
+        })) as typeof payload;
+      } catch (error) {
+        // A relay from before them never opened it: nothing there to close.
+        if (error instanceof PushError && error.status === 404)
+          return { token: channel, ok: false, unregistered: true, error: "the push relay knows no channel" };
+        const retryable = !(error instanceof PushError) || error.retryable;
+        return {
+          token: channel,
+          ok: false,
+          unregistered: false,
+          retryable,
+          error: error instanceof Error ? error.message : String(error),
+        };
+      }
+      const result = payload.result;
+      if (!result || typeof result !== "object") {
+        return {
+          token: channel,
+          ok: false,
+          unregistered: false,
+          retryable: true,
+          error: "push relay answered without a result",
+        };
+      }
+      return resultOf(channel, result as Partial<PushResult>);
     },
   };
 }
@@ -214,6 +277,8 @@ function relayActivityOf(m: LiveActivityMessage) {
     ...(m.attributesType ? { attributesType: m.attributesType } : {}),
     ...(m.attributes ? { attributes: m.attributes } : {}),
     ...(m.inputPushToken ? { inputPushToken: true } : {}),
+    ...(m.channel ? { channel: true } : {}),
+    ...(m.inputPushChannel ? { inputPushChannel: m.inputPushChannel } : {}),
     ...(m.apns ? { apns: m.apns } : {}),
   };
 }

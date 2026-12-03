@@ -42,7 +42,6 @@ import {
   waitingCount,
   waitingInThreads,
   waitingItems,
-  waitingMinutes,
   waitingStack,
   waitingVerbKey,
 } from "../../src/features/chats/waiting";
@@ -135,7 +134,7 @@ describe("the list", () => {
   });
 });
 
-describe("a personal workspace's group conversations by their agents (ADR 0159, amendment of 2026-11-26)", () => {
+describe("a channel's face: who is in it (ADR 0159, amendments of 2026-11-26 and 2026-11-29)", () => {
   const rows = (personal: boolean, c: Partial<Channel>) =>
     buildConversations({ channels: [{ ...channel("c1", "Viagem pra Lisboa"), ...c }], dms: [], threads: [], personal });
   const face = (personal: boolean, c: Partial<Channel>) => {
@@ -144,13 +143,30 @@ describe("a personal workspace's group conversations by their agents (ADR 0159, 
   };
 
   test("a server that lists the channel's agents: they are its face, with how many it has", () => {
-    expect(face(true, { agentIds: ["a1", "a2"], agentCount: 5 })).toEqual({ agentIds: ["a1", "a2"], count: 5 });
-    expect(face(true, { agentIds: [], agentCount: 0 })).toEqual({ agentIds: [], count: 0 });
+    expect(face(true, { agentIds: ["a1", "a2"], agentCount: 5 })).toEqual({
+      agentIds: ["a1", "a2"],
+      personIds: [],
+      count: 5,
+    });
+    expect(face(true, { agentIds: [], agentCount: 0 })).toEqual({ agentIds: [], personIds: [], count: 0 });
   });
 
-  test("an older server (no agentIds) or a team's workspace: a channel with its #", () => {
+  test("a team's channel too, its people after its agents: never a #", () => {
+    expect(face(false, { agentIds: ["a1"], agentCount: 1, personIds: ["p1", "p2"], personCount: 3 })).toEqual({
+      agentIds: ["a1"],
+      personIds: ["p1", "p2"],
+      count: 4,
+    });
+    expect(face(false, { agentIds: [], agentCount: 0, personIds: ["p1"], personCount: 1 })).toEqual({
+      agentIds: [],
+      personIds: ["p1"],
+      count: 1,
+    });
+  });
+
+  test("an older server (no agentIds): no face, the quiet tile", () => {
     expect(face(true, {})).toBeUndefined();
-    expect(face(false, { agentIds: ["a1"], agentCount: 1 })).toBeUndefined();
+    expect(face(false, {})).toBeUndefined();
   });
 });
 
@@ -358,7 +374,7 @@ describe("the home's Recentes", () => {
     expect(recentRows([])).toEqual([]);
   });
 
-  test("Recentes leaves out the agents whose DM wouldn't open for me, and who manages one keeps it", () => {
+  test("Recentes leaves out an empty DM whose agent wouldn't open for me; one it wrote me lists and counts", () => {
     // The server's flags are each viewer's own: A answers neither of them, and only the manager manages it.
     const forMember = [
       { id: "a-A", canTalk: false },
@@ -378,13 +394,20 @@ describe("the home's Recentes", () => {
     // 0085 addendum of 2026-11-17): its DM stays off the lists.
     const editedOnly = { id: "a-A", canTalk: false, canManage: false, canEdit: true };
     expect([...hiddenAgentIds(manager, [editedOnly])]).toEqual(["a-A"]);
-    const recentOf = (hidden: ReadonlySet<string>) =>
-      recentRows(buildConversations({ channels: [], dms, threads: [], hiddenAgents: hidden })).map((r) => r.key);
-    expect(recentOf(hiddenOf.member)).toEqual(["d:p1", "d:d1"]);
-    expect(recentOf(hiddenOf.manager)).toEqual(["d:p1", "d:d0", "d:d1"]);
-    // The tab's badge counts what the home lists: A's unread stays out for the member.
-    expect(unreadConversationCount({ channels: [], dms, hiddenAgents: hiddenOf.member })).toBe(0);
+    const recentOf = (hidden: ReadonlySet<string>, list = dms) =>
+      buildConversations({ channels: [], dms: list, threads: [], hiddenAgents: hidden }).map((r) => r.key);
+    // A wrote them (ADR 0085 addendum of 2026-11-29): listed and counted for both, whoever it answers.
+    expect(
+      recentRows(buildConversations({ channels: [], dms, threads: [], hiddenAgents: hiddenOf.member })).map(
+        (r) => r.key,
+      ),
+    ).toEqual(["d:p1", "d:d0", "d:d1"]);
+    expect(unreadConversationCount({ channels: [], dms, hiddenAgents: hiddenOf.member })).toBe(1);
     expect(unreadConversationCount({ channels: [], dms, hiddenAgents: hiddenOf.manager })).toBe(1);
+    // An empty DM with A: off the member's list, the manager's still.
+    const empty = [dm("d0", "A", 0, null)];
+    expect(recentOf(hiddenOf.member, empty)).toEqual([]);
+    expect(recentOf(hiddenOf.manager, empty)).toEqual(["d:d0"]);
   });
 
   test("the Threads tab: threads and missions by latest activity", () => {
@@ -487,10 +510,6 @@ describe("the Esperando você strip", () => {
       "mobile.chats.wait.verb.question",
     ]);
     expect(waitingChipKey("question")).toBe("mobile.chats.wait.chip.question");
-  });
-
-  test("'expira em' only for a request, in minutes", () => {
-    expect(items.map((i) => waitingMinutes(i, now))).toEqual([46, null, null]);
   });
 
   test("the copies behind show only while more waits; 'e mais N' and the next agents' faces", () => {
@@ -703,11 +722,11 @@ describe("unread marks, as on the web", () => {
     });
   });
 
-  test("the app icon's number: DM messages and mentions of me, DMs the home hides left out", () => {
+  test("the app icon's number: DM messages and mentions of me, an agent's that won't answer me included", () => {
     const channels = [channel("c1", "geral", true, { unreadCount: 30, mentionCount: 2 })];
-    const dms = [dm("d1", "Atlas", 3, 1), dm("d2", "Hidden", 5, 1)];
+    const dms = [dm("d1", "Atlas", 3, 1), dm("d2", "Private", 5, 1)];
     expect(appBadgeCount({ channels, dms })).toBe(10);
-    expect(appBadgeCount({ channels, dms, hiddenAgents: new Set(["a-Hidden"]) })).toBe(5);
+    expect(appBadgeCount({ channels, dms, hiddenAgents: new Set(["a-Private"]) })).toBe(10);
   });
 });
 
@@ -719,108 +738,65 @@ describe("the app icon's number", () => {
   });
 });
 
-describe("Conversas by sector (a team's Setores)", () => {
-  test("each sector's agents, then the agents in none, the direct messages and the channels; empty ones left out", () => {
-    const dm = (id: string, type: "agent" | "person", at: string) =>
-      ({
-        kind: "dm",
-        key: `dm:${id}`,
-        channelId: `c-${id}`,
-        with: { type, id, name: id, handle: id },
-        last: null,
-        at,
-        unread: 0,
-        working: false,
-      }) as const;
-    const channel = {
+describe("Conversas by my own sections (a team's Seções, ADR 0260)", () => {
+  const dm = (id: string, type: "agent" | "person", at: string, over: { unread?: number; working?: boolean } = {}) =>
+    ({
+      kind: "dm",
+      key: `dm:${id}`,
+      channelId: `c-${id}`,
+      with: { type, id, name: id, handle: id },
+      last: null,
+      at,
+      unread: over.unread ?? 0,
+      working: over.working ?? false,
+    }) as const;
+  const channel = (id: string, at: string, over: { unread?: number; mentions?: number } = {}) =>
+    ({
       kind: "channel",
-      key: "ch:geral",
-      channelId: "geral",
-      name: "geral",
+      key: `ch:${id}`,
+      channelId: id,
+      name: id,
       topic: "",
       groupId: null,
       last: null,
-      at: "2026-11-22T09:00:00Z",
-      unread: 0,
-      mentions: 0,
-    } as const;
+      at,
+      unread: over.unread ?? 0,
+      mentions: over.mentions ?? 0,
+    }) as const;
+
+  test("each of my sections with its channels in their order, then the channels in none, then every DM; no sector", () => {
     const rows = [
       dm("atlas", "agent", "3"),
       dm("bruno", "person", "2"),
-      dm("theo", "agent", "1"),
-      dm("otto", "agent", "0"),
-      channel,
+      channel("seo", "5"),
+      channel("marketing", "1"),
+      channel("geral", "4"),
     ];
-    const groups = [
-      { id: "g1", name: "Design", agentIds: ["atlas"], color: "violet", icon: "pen" },
-      { id: "g2", name: "Marketing", agentIds: ["theo"] },
-      { id: "g3", name: "Vendas", agentIds: ["nina"] },
-    ];
-    const sections = sectorSections(rows, groups);
-    expect(sections.map((s) => [s.key, s.rows.map((r) => r.key)])).toEqual([
-      ["sector:g1", ["dm:atlas"]],
-      ["sector:g2", ["dm:theo"]],
-      ["agents", ["dm:otto"]],
-      ["dms", ["dm:bruno"]],
-      ["channels", ["ch:geral"]],
+    const sections = sectorSections(rows, [
+      { id: "s1", name: "Go-to-market", channelIds: ["marketing", "seo", "gone"] },
+      { id: "s2", name: "Vazia", channelIds: ["gone"] },
     ]);
-    expect(sections[0]?.group).toEqual({ id: "g1", name: "Design", color: "violet", icon: "pen" });
+    expect(sections.map((s) => [s.key, s.rows.map((r) => r.key)])).toEqual([
+      ["section:s1", ["ch:marketing", "ch:seo"]],
+      ["channels", ["ch:geral"]],
+      ["dms", ["dm:atlas", "dm:bruno"]],
+    ]);
+    expect(sections[0]?.group).toEqual({ id: "s1", name: "Go-to-market" });
     expect(homeViewOf("sectors")).toBe("sectors");
     expect(homeViewOf(null)).toBe("recent");
     expect(homeViewOf("anything")).toBe("recent");
   });
 
-  test("a sector holds its channels after its agents (ADR 0240); channels in none stay in Canais", () => {
-    const agent = (id: string, at: string, over: { unread?: number; working?: boolean } = {}) =>
-      ({
-        kind: "dm",
-        key: `dm:${id}`,
-        channelId: `c-${id}`,
-        with: { type: "agent", id, name: id, handle: id },
-        last: null,
-        at,
-        unread: over.unread ?? 0,
-        working: over.working ?? false,
-      }) as const;
-    const channel = (
-      id: string,
-      groupId: string | null,
-      at: string,
-      over: { unread?: number; mentions?: number } = {},
-    ) =>
-      ({
-        kind: "channel",
-        key: `ch:${id}`,
-        channelId: id,
-        name: id,
-        topic: "",
-        groupId,
-        last: null,
-        at,
-        unread: over.unread ?? 0,
-        mentions: over.mentions ?? 0,
-      }) as const;
+  test("closed, a section keeps its unread channels in sight and counts them as one", () => {
     const rows = [
-      agent("ada", "5"),
-      agent("bento", "4", { unread: 2 }),
-      agent("clara", "3", { working: true }),
-      channel("suporte-n1", "sup", "2", { unread: 3 }),
-      channel("bugs", "sup", "1"),
-      channel("geral", null, "6"),
-      channel("old", "gone", "0"),
+      channel("seo", "2", { unread: 3 }),
+      channel("ads", "1"),
+      dm("clara", "agent", "3", { working: true }),
     ];
-    const groups = [{ id: "sup", name: "Suporte", agentIds: ["ada", "bento", "clara"] }];
-    const sections = sectorSections(rows, groups);
-    expect(sections.map((s) => [s.key, s.rows.map((r) => r.key), s.channelsFrom])).toEqual([
-      ["sector:sup", ["dm:ada", "dm:bento", "dm:clara", "ch:suporte-n1", "ch:bugs"], 3],
-      // A channel whose sector isn't listed shows with the ones in none.
-      ["channels", ["ch:geral", "ch:old"], 0],
-    ]);
-    // Closed: one line that keeps who wrote to me, who works and the unread channels, and one count for them all.
-    const sector = sections[0]?.rows ?? [];
-    expect(sector.filter(keptWhenClosed).map((r) => r.key)).toEqual(["dm:bento", "dm:clara", "ch:suporte-n1"]);
-    expect(closedUnread(sector)).toBe(5);
-    expect(closedUnread([channel("muted", "sup", "1", { mentions: 1 })])).toBe(1);
+    const [section] = sectorSections(rows, [{ id: "s1", name: "Marketing", channelIds: ["seo", "ads"] }]);
+    expect(section?.rows.filter(keptWhenClosed).map((r) => r.key)).toEqual(["ch:seo"]);
+    expect(closedUnread(section?.rows ?? [])).toBe(3);
+    expect(closedUnread([channel("muted", "1", { mentions: 1 })])).toBe(1);
   });
 
   test("the view is a bar button with the system's menu, only in a team; an agent's row says its role", () => {
@@ -831,7 +807,7 @@ describe("Conversas by sector (a team's Setores)", () => {
     const row = readFileSync(join(import.meta.dir, "../../src/features/chats/ConversationRowView.tsx"), "utf8");
     expect(row).toContain("const role = facts.role;");
     expect(readFileSync(join(import.meta.dir, "../../src/features/chats/rowFacts.ts"), "utf8")).toContain(
-      "role: agentDm ? dir.agentById.get(r.with.id)?.role?.trim() || null : null,",
+      "role: (id) => ctx.roleName?.(id),",
     );
     // Beside the name as a tag, as the web's lists show it (not a line of its own).
     expect(row).toContain("{...(role ? { titleAside: <Tag label={role} /> } : {})}");
@@ -842,15 +818,18 @@ describe("Conversas by sector (a team's Setores)", () => {
 });
 
 describe("an agent's role as the web's tag", () => {
-  test("a soft plate as wide as its words, the small corner, muted words on an 18-point line, one line", () => {
+  test("quiet words in the time's tone, no plate, whole or not shown, never ending in an ellipsis", () => {
     const tag = readFileSync(join(import.meta.dir, "../../src/ui/Tag.tsx"), "utf8");
-    expect(tag).toContain("plate: { flexShrink: 1, minWidth: 0, paddingHorizontal: 6, borderRadius: RADIUS.sm },");
-    expect(tag).toContain("backgroundColor: colors.plateSoft");
-    expect(tag).toContain("words: { lineHeight: 18 },");
-    expect(tag).toContain("numberOfLines={1}");
-    // Beside the title on its line, the title keeping its words and the tag ending in "…" first.
+    expect(tag).toContain('variant="footnote"');
+    expect(tag).toContain('tone="faint"');
+    expect(tag).not.toContain("plateSoft");
+    expect(tag).toContain("style={{ flexShrink: 0 }}");
+    // Beside the title on its line; short of room it wraps onto a line the row's height hides.
     const row = readFileSync(join(import.meta.dir, "../../src/ui/ListRow.tsx"), "utf8");
-    expect(row).toContain('titleRow: { flexDirection: "row", alignItems: "center", gap: 6 },');
+    expect(row).toContain(
+      'titleRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", columnGap: 6, overflow: "hidden" },',
+    );
+    expect(row).toContain("styles.titleRow, { height: titleLine }");
   });
 });
 
@@ -860,6 +839,6 @@ describe("a handed work's bubble", () => {
     expect(line).toContain(
       '<IconButton icon="stop" small label={halt.label} disabled={halt.disabled} onPress={halt.onPress} />',
     );
-    expect(line).toContain("handedWords: { flexShrink: 1, minWidth: 0, gap: 1 },");
+    expect(line).toContain("handedWords: { flexShrink: 1, flexGrow: 1, minWidth: 0, gap: 1 },");
   });
 });

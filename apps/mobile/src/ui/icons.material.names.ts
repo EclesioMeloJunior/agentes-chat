@@ -139,10 +139,10 @@ export const MATERIAL_NAMES: Record<IconName, string | null> = {
   heading: "format_size",
 };
 
-/** The tab bar's glyphs on Android (`tabGlyphs.ts`): Agentes keeps our agent. */
+/** The tab bar's glyphs on Android (`tabGlyphs.ts`): Agentes keeps our agent; the Drive is the folder (as `drive`). */
 export const TAB_MATERIAL = {
   chats: "forum",
-  threads: "chat",
+  drive: "folder",
   agents: null,
   activity: "notifications",
   search: "search",

@@ -5,7 +5,9 @@ import {
   type RelayInstance,
   RelayRateLimitError,
   registerRelayInstance,
+  relayCloseLiveActivityChannel,
   relayLiveActivities,
+  relayOpenLiveActivityChannel,
   relaySend,
   ValidationError,
 } from "@agenteschat/engine";
@@ -108,6 +110,42 @@ export function pushRelayRoutes(deps: PushRelayDeps) {
 
   app.post("/send", relayed("messages", relaySend, "sent"));
   app.post("/live-activities", relayed("activities", relayLiveActivities, "Live Activities sent"));
+
+  /** A channel request's failure the route answers itself: a malformed one, or one over the installation's share. */
+  const refused = (c: Context<Vars>, error: unknown) => {
+    if (error instanceof ValidationError) return apiError(c, 400, error.code, error.message, error.params);
+    if (error instanceof RelayRateLimitError) {
+      log?.warn("push relay: installation over its Live Activity channels", { instanceId: c.get("instance").id });
+      return limited(c, error.resetAt);
+    }
+    throw error;
+  };
+
+  /**
+   * A Live Activity's broadcast channel (ADR 0210 addendum of 2026-12-01), opened at Apple for the installation:
+   * `{ apns? }` → `{ ok: true, channel }`, or `{ ok: false, retryable, error }` when Apple opens none.
+   */
+  app.post("/live-activities/channels", async (c) => {
+    const instance = c.get("instance");
+    try {
+      const opened = await relayOpenLiveActivityChannel({ db, sender, rateLimiter }, instance, await readJson(c));
+      if (!opened.ok) log?.warn("push relay: Apple opened no Live Activity channel", { error: opened.error });
+      return c.json(opened, 200);
+    } catch (error) {
+      return refused(c, error);
+    }
+  });
+
+  /** One of its channels closed by the installation: `{ channel, apns? }` → `{ result }`. */
+  app.post("/live-activities/channels/close", async (c) => {
+    const instance = c.get("instance");
+    try {
+      const result = await relayCloseLiveActivityChannel({ db, sender, rateLimiter }, instance, await readJson(c));
+      return c.json({ result }, 200);
+    } catch (error) {
+      return refused(c, error);
+    }
+  });
 
   app.notFound((c) => apiError(c, 404, "not_found", "Route not found"));
   app.onError((error, c) => {

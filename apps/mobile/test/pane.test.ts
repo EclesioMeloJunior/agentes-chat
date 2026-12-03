@@ -60,7 +60,8 @@ describe("a screen in a pane (ADR 0212)", () => {
     expect(pane).toMatch(/\{value \? \(\s*<PaneContext\.Provider value=\{value\}>/);
     // What the screen sizes by the window's width it sizes by the pane's inside one.
     expect(body(pane, "export function useContentWidth()", "\n}\n")).toContain("return pane ? pane.width : width;");
-    expect(src("features/chat/look.ts")).toContain("const width = useContentWidth();");
+    // A row's sizes are kept by the width it lays out in: its pane's inside one, else the window's (read once, `RowEnv`).
+    expect(src("features/chat/look.ts")).toContain("const width = pane ? pane.width : windowWidth;");
   });
 
   test("its own safe area where a tab bar floats over its foot, and how far that foot stands above the window's", () => {

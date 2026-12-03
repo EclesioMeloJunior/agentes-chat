@@ -99,11 +99,13 @@ export function statusView(
         null,
         s.withHost && hostName
           ? t("mobile.devices.status.withHost", { host: hostName })
-          : s.cause && s.lastSeenAt
-            ? offlineCauseText(t, s.cause, clockAt(when.locale ?? "en", s.lastSeenAt), "detail")
-            : s.lastSeenAt
-              ? t("mobile.devices.status.seen", { when: when.short(s.lastSeenAt) })
-              : null,
+          : s.elsewhere
+            ? t("devices.detail.offlineElsewhere")
+            : s.cause && s.lastSeenAt
+              ? offlineCauseText(t, s.cause, clockAt(when.locale ?? "en", s.lastSeenAt), "detail")
+              : s.lastSeenAt
+                ? t("mobile.devices.status.seen", { when: when.short(s.lastSeenAt) })
+                : null,
       );
     case "unsupported":
       return view(t("mobile.devices.status.unsupported"), "x", reasonText(t, s.reason));

@@ -1,11 +1,12 @@
 import type { AppNotification, MediaKind, NotificationActor, Routine } from "@agenteschat/client";
 import { approvalOriginWords } from "@agenteschat/client/lib/approval-origin";
-import { namesText } from "@agenteschat/client/lib/format";
+import { namesText, upperFirst } from "@agenteschat/client/lib/format";
 import { upcomingRoutines } from "@agenteschat/client/lib/home";
 import { mediaKindOf } from "@agenteschat/client/lib/media";
 import { askersOf, runFailedGroupOf } from "@agenteschat/client/lib/notifications";
 import { routineNotificationWords, type Words } from "@agenteschat/client/lib/routine-view";
 import type { TFunction } from "i18next";
+import { latestFirst } from "../chats/logic";
 import { isDeviceNotice } from "../devices/logic";
 import { daysAgo } from "../shared/logic";
 
@@ -34,7 +35,7 @@ export const isVisible = (n: Pick<AppNotification, "doneAt" | "snoozedUntil">, n
 
 export function sortWaiting(list: AppNotification[]) {
   return [...list].sort(
-    (a, b) => WAITING_ORDER.indexOf(a.kind) - WAITING_ORDER.indexOf(b.kind) || b.updatedAt.localeCompare(a.updatedAt),
+    (a, b) => WAITING_ORDER.indexOf(a.kind) - WAITING_ORDER.indexOf(b.kind) || latestFirst(a.updatedAt, b.updatedAt),
   );
 }
 
@@ -74,7 +75,7 @@ export function activitySections(
 
 function byDay(list: AppNotification[], at: (n: AppNotification) => string, now: Date) {
   const groups = new Map<DayGroup, AppNotification[]>(DAY_GROUPS.map((g) => [g, []]));
-  for (const n of [...list].sort((a, b) => at(b).localeCompare(at(a)))) groups.get(dayGroupOf(at(n), now))?.push(n);
+  for (const n of [...list].sort((a, b) => latestFirst(at(a), at(b)))) groups.get(dayGroupOf(at(n), now))?.push(n);
   return [...groups].filter(([, l]) => l.length > 0);
 }
 
@@ -129,6 +130,34 @@ export function subtitleOf(
   // Its title names the device and whom the agent works for (`latest.title`): only what it is doing goes under it.
   if (isDeviceNotice(n.kind)) return l.text ?? "";
   return written(l) || word || (l.text ?? l.title ?? "");
+}
+
+/** Stands in for the name in an approval's sentence, so the row can set it on a line of its own. */
+const NAME = "\u2063name\u2063";
+
+/**
+ * An approval as the inbox says it once the request is known (ADR 0273): what the agent wants to do ("Ada wants to
+ * update the description of PR #128", `notifications.what.approvalDoing`), split as the inbox's rows draw a sentence
+ * that opens with who did it: the name as the row's title, "Wants to update …" opening the line under it. A language
+ * whose sentence doesn't open with the name keeps it whole as the title (`action` empty). `whole`: read aloud.
+ */
+export function approvalDoingLine(
+  t: TFunction,
+  name: string,
+  doing: string,
+  locale: string,
+): { title: string; action: string; whole: string } {
+  const tt = t as unknown as (key: string, options?: Record<string, unknown>) => string;
+  // The name is marked to be set apart; the string's own tags only say where it goes.
+  const sentence = tt("notifications.what.approvalDoing", {
+    name: NAME,
+    doing,
+    interpolation: { escapeValue: false },
+  }).replace(/<\/?b>/g, "");
+  const [before = "", after = ""] = sentence.split(NAME);
+  const whole = sentence.split(NAME).join(name);
+  if (name && before.trim() === "") return { title: name, action: upperFirst(after.trim(), locale), whole };
+  return { title: whole, action: "", whole };
 }
 
 /** Where it happened ("#produto", the thread's title, the mission's name); a device's notice names it already. */

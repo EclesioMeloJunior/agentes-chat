@@ -1,6 +1,7 @@
 import type { Message } from "@agenteschat/client";
 import { voiceAudioGone, voiceAudioUrl, voiceClock, voiceExpired, voiceOf } from "@agenteschat/client/lib/voice";
-import { Skia } from "@shopify/react-native-skia";
+import { steadyClock } from "@agenteschat/ui/voice/bars";
+import { Skia, type SkPath } from "@shopify/react-native-skia";
 import type { AudioSource } from "expo-audio";
 import { memo, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
@@ -9,12 +10,16 @@ import { GestureDetector, useExclusiveGestures, usePanGesture, useTapGesture } f
 import { useSharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import { appHeaders, authedFetch, lastCookie } from "@/lib/auth";
+import { reportError } from "@/lib/error-reports";
 import { serverUrl } from "@/lib/server";
 import { Icon, PressScale, Text, TOUCH } from "@/ui";
+import { useRowDirectory } from "../chat/row-data";
+import { withOpacity } from "../chat/turn";
 import { useColors, useOrgId } from "../shared/hooks";
 import { nextSpeed, spokenWords, waveAt } from "./logic";
 import {
   lengthOf,
+  type NowPlaying,
   placeOf,
   playingId,
   seekPlayback,
@@ -28,26 +33,65 @@ import {
 import { setVoiceSpeed, subscribeVoiceSpeed, voiceSpeed } from "./speed";
 import { PixelWave, wavePaths } from "./VoiceBars";
 
-/** Six rows of the sky's cells. */
+/** Six rows of the sky's cells: the wave the take was recorded with, the app's own. */
 const WAVE = 24;
-/** The speed chip's height. */
+/** A column's top and bottom cells in a half tone of the column's, so it reads round, as the agents' sky. */
+const ENDS = 0.55;
+/** Clear around the handle: the columns there step aside instead of running under it. */
+const HANDLE_ROOM = 2;
+/** The speed chip, as the web's: one width for 1×, 1,5× and 2×, so nothing beside it moves as the speed goes round. */
 const SPEED_H = 22;
+const SPEED_W = 36;
 /** The play button: big enough to hit at a glance, its glyph filled. */
 const PLAY = 36;
+/** Between the play button, the wave, the clock and the speed. */
+const ROW_GAP = 12;
 /** Past this many characters the first line is cut, so "Ver tudo" is offered without measuring the text. */
 const ONE_LINE = 40;
 /** The list recycles rows: what a message had open lives outside them (where a clip stands: `placeOf`). */
 const opened = new Set<string>();
 const expired = new Set<string>();
 
+/** The wave's path until it is measured: one, made the first time a player shows, for all of them (never changed). */
+let blank: SkPath | null = null;
+const blankPath = (): SkPath => {
+  blank ??= Skia.Path.Make();
+  return blank;
+};
+
+/** The speed's number as each language writes it, made once per language (not on each player's mount). */
+const speedFormats = new Map<string, Intl.NumberFormat>();
+function speedFormatOf(locale: string): Intl.NumberFormat {
+  let format = speedFormats.get(locale);
+  if (!format) {
+    format = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
+    speedFormats.set(locale, format);
+  }
+  return format;
+}
+
 /**
  * A voice message: the audio is the message, with one line of its words under the wave, in the same card, and nowhere
  * else; a tap opens the rest there. A recording the server no longer keeps stays as a dimmed wave with its words.
  */
-export const VoiceMessage = memo(function VoiceMessage({ message }: { message: Message }) {
+export const VoiceMessage = memo(function VoiceMessage({
+  message,
+  bare = false,
+  tone,
+}: {
+  message: Message;
+  /** Inside the message's bubble (a conversation of bubbles): the bubble is its frame, no card of its own. */
+  bare?: boolean;
+  /** What it has played, in who said it: their name's color over the bubble. Ink when not given. */
+  tone?: string;
+}) {
+  const { t } = useTranslation();
   const orgId = useOrgId();
+  const dir = useRowDirectory();
   const voice = voiceOf(message.meta);
   const words = useMemo(() => spokenWords(message), [message]);
+  // On the Lock Screen and in the notification: who said it, as a voice note.
+  const nowPlaying = { title: dir.nameOf(message.author), artist: t("mobile.voice.nowPlaying") };
   if (!voice) return null;
   const url = voiceAudioUrl(orgId, voice.clipId, serverUrl());
   return (
@@ -62,6 +106,9 @@ export const VoiceMessage = memo(function VoiceMessage({ message }: { message: M
       sending={Boolean(message.local)}
       expiredAtStart={voiceExpired(voice)}
       isGone={() => voiceAudioGone(url, authedFetch as typeof fetch)}
+      bare={bare}
+      nowPlaying={nowPlaying}
+      {...(tone ? { tone } : {})}
     />
   );
 });
@@ -81,6 +128,9 @@ export function VoiceClip({
   expiredAtStart = false,
   isGone,
   onFailed,
+  bare = false,
+  nowPlaying,
+  tone,
 }: {
   /** The playback's id: one sound plays at a time, and each keeps its place. */
   clipId: string;
@@ -97,6 +147,12 @@ export function VoiceClip({
   isGone?: () => Promise<boolean>;
   /** Given: a sound that can't play hands its place back instead of offering to try again. */
   onFailed?: () => void;
+  /** Inside a bubble: no card of its own. */
+  bare?: boolean;
+  /** What the system shows while it plays (the Lock Screen, the notification): who said it, or the file's name. */
+  nowPlaying?: NowPlaying;
+  /** What it has played, and its handle: who said it (`VoiceMessage`'s `tone`), ink when not given. */
+  tone?: string;
 }) {
   const { t, i18n } = useTranslation();
   const c = useColors();
@@ -108,8 +164,9 @@ export function VoiceClip({
   const progress = useSharedValue(placeOf(clipId));
   // A finger on the wave: what the player says meanwhile doesn't move it (the two fought over the handle).
   const scrubbing = useSharedValue(false);
-  const inner = useSharedValue(Skia.Path.Make());
-  const edge = useSharedValue(Skia.Path.Make());
+  // Until it is measured, an empty wave: one path for every player, never two made on each render to be dropped.
+  const inner = useSharedValue(blankPath());
+  const edge = useSharedValue(blankPath());
   const [width, setWidth] = useState(0);
   // The clock, from the clip's place read whole once a second: its length while it has no place.
   const second = useSyncExternalStore(subscribePlace, () => {
@@ -144,7 +201,7 @@ export function VoiceClip({
   }, [playing, rate, clipId]);
   useEffect(() => {
     if (width <= 0) return;
-    const wave = wavePaths(peaks, width, WAVE);
+    const wave = wavePaths(peaks, width, WAVE, false, true);
     inner.value = wave.inner;
     edge.value = wave.edge;
   }, [width, peaks, inner, edge]);
@@ -163,12 +220,28 @@ export function VoiceClip({
     setBroken(false);
     // It plays at once; only a player that failed asks the server why (a player says nothing of it): a recording the
     // server no longer keeps dims, anything else offers to try again (or hands its place back, `onFailed`).
-    const failed = () => {
+    const failed = (reason?: unknown) => {
+      // What the player said (or what threw), kept for a sound that should have played: a phone where clips don't play
+      // says why in the error reports. A recording past its retention is no failure.
+      const report = () =>
+        reportError(
+          new Error(`Voice playback failed: ${reason instanceof Error ? reason.message : String(reason ?? "")}`),
+          {
+            where: "voice.playback",
+          },
+        );
       if (onFailed) {
+        report();
         onFailed();
         return;
       }
-      void (isGone?.() ?? Promise.resolve(false)).then((yes) => (yes ? lose() : setBroken(true)));
+      void (isGone?.() ?? Promise.resolve(false)).then((yes) => {
+        if (yes) lose();
+        else {
+          report();
+          setBroken(true);
+        }
+      });
     };
     void startPlayback({
       id: clipId,
@@ -177,6 +250,7 @@ export function VoiceClip({
       from: placeOf(clipId),
       speed: voiceSpeed(),
       onError: failed,
+      ...(nowPlaying ? { nowPlaying } : {}),
     }).catch(failed);
   };
   const seek = (at: number) => seekPlayback(clipId, at);
@@ -234,14 +308,14 @@ export function VoiceClip({
   const scrub = useExclusiveGestures(pan, tap);
 
   // The speed as the language writes it ("1,5×" in Portuguese).
-  const speedFormat = useMemo(
-    () => new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 1 }),
-    [i18n.language],
-  );
+  const speedFormat = speedFormatOf(i18n.language);
   const more = words && !open && (words.length > ONE_LINE || words.includes("\n"));
+  // The played part in who said it, the rest quiet; a column's ends in a half tone of each.
+  const played = tone ?? c.ink;
+  const off = gone ? c.line2 : c.faint;
   return (
     <View style={styles.box}>
-      <View style={[styles.card, { backgroundColor: c.raised, borderColor: c.line }]}>
+      <View style={bare ? styles.bare : [styles.card, { backgroundColor: c.raised, borderColor: c.line }]}>
         <View style={styles.player}>
           {gone ? null : (
             <PressScale
@@ -273,8 +347,10 @@ export function VoiceClip({
                 inner={inner}
                 edge={edge}
                 progress={progress}
-                tones={[c.ink, c.ink]}
-                off={gone ? c.line2 : c.faint}
+                tones={[played, withOpacity(played, ENDS)]}
+                off={off}
+                offEdge={withOpacity(off, ENDS)}
+                room={HANDLE_ROOM}
                 onWidth={setWidth}
                 height={WAVE}
                 handle={!gone}
@@ -286,8 +362,8 @@ export function VoiceClip({
               {t("voice.expired")}
             </Text>
           ) : (
-            <Text variant="caption" tone="muted" style={styles.time}>
-              {voiceClock(time)}
+            <Text variant="footnote" tone="muted" style={styles.time}>
+              {steadyClock(voiceClock(time), voiceClock(durationMs))}
             </Text>
           )}
           {canPlay ? (
@@ -300,7 +376,7 @@ export function VoiceClip({
               accessibilityValue={{ text: `${speedFormat.format(rate)}×` }}
               // 22 drawn, the 44 a finger needs.
               hitSlop={(TOUCH - SPEED_H) / 2}
-              style={[styles.speed, { backgroundColor: c.sunken }]}
+              style={[styles.speed, { backgroundColor: c.plate }]}
               contentStyle={styles.speedIn}
             >
               <Text variant="caption" tone="muted" style={styles.speedText}>
@@ -351,29 +427,33 @@ export function VoiceClip({
 
 const styles = StyleSheet.create({
   box: { gap: 6, maxWidth: 320 },
-  // The chat's card (files, tools, media): 14 round, the corner cut at the bottom left.
+  // The chat's card (files, tools, media): 14 round, the conversation's corner cut at the top left; the web's voice
+  // card's room inside.
   card: {
-    gap: 4,
-    padding: 8,
-    borderTopLeftRadius: 14,
+    gap: 6,
+    paddingVertical: 8,
+    paddingLeft: 10,
+    paddingRight: 14,
+    borderTopLeftRadius: 6,
     borderTopRightRadius: 14,
     borderBottomRightRadius: 14,
-    borderBottomLeftRadius: 6,
+    borderBottomLeftRadius: 14,
     borderWidth: StyleSheet.hairlineWidth,
   },
-  player: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: PLAY },
+  // In a bubble: the bubble's own room and fill around it.
+  bare: { gap: 6, marginTop: 4 },
+  player: { flexDirection: "row", alignItems: "center", gap: ROW_GAP, minHeight: PLAY },
   play: { width: PLAY, height: PLAY, borderRadius: PLAY / 2 },
   playNudge: { marginLeft: 2 },
   center: { flex: 1, alignItems: "center", justifyContent: "center" },
   wave: { flex: 1, minWidth: 0, height: WAVE, flexDirection: "row" },
   dim: { opacity: 0.5, marginLeft: 6 },
   time: { minWidth: 30, textAlign: "right", fontVariant: ["tabular-nums"] },
-  // A count chip: the number on a sunken pill.
-  speed: { height: SPEED_H, minWidth: 32, borderRadius: 11 },
-  speedIn: { paddingHorizontal: 7, alignItems: "center", justifyContent: "center" },
-  speedText: { fontVariant: ["tabular-nums"], fontWeight: "600" },
+  speed: { width: SPEED_W, height: SPEED_H, borderRadius: 6 },
+  speedIn: { alignItems: "center", justifyContent: "center" },
+  speedText: { fontVariant: ["tabular-nums"], fontWeight: "700" },
   pressed: { opacity: 0.6 },
   retry: { fontWeight: "600", textDecorationLine: "underline" },
-  // Under the wave, past the play button (its 36 and the row's 10); "Ver tudo" on its own line below the words.
-  words: { paddingLeft: PLAY + 10, paddingBottom: 2, gap: 2 },
+  // Under the wave, past the play button and the row's gap; "Ver tudo" on its own line below the words.
+  words: { paddingLeft: PLAY + ROW_GAP, paddingBottom: 2, gap: 2 },
 });

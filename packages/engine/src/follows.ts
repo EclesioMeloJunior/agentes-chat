@@ -22,6 +22,26 @@ export function followsThreadSql(orgId: string | SQL, userId: string | SQL, root
   )`;
 }
 
+/**
+ * These people follow the thread from now on (a card in it waits on them): its replies count as unread for them. A
+ * choice already made, following or muted, stays.
+ */
+export async function followThread(
+  db: Executor,
+  orgId: string,
+  channelId: string,
+  rootId: string,
+  userIds: readonly string[],
+): Promise<void> {
+  if (userIds.length === 0) return;
+  await db
+    .insert(threadFollows)
+    .values(
+      [...new Set(userIds)].map((userId) => ({ orgId, channelId, rootMessageId: rootId, userId, following: true })),
+    )
+    .onConflictDoNothing();
+}
+
 /** Explicit choices about one thread: who follows it on purpose and who muted it. */
 export async function threadFollowChoices(db: Executor, orgId: string, rootId: string) {
   const rows = await db
@@ -34,10 +54,18 @@ export async function threadFollowChoices(db: Executor, orgId: string, rootId: s
   };
 }
 
-/** When this person last read a thread's replies on their own (`thread_reads`); -infinity if never. */
-export function threadReadAtSql(userId: string, root: SQL): SQL {
-  return sql`coalesce((select tr.last_read_at from ${schema.threadReads} tr
-    where tr.root_message_id = ${root} and tr.user_id = ${userId}), '-infinity'::timestamptz)`;
+/**
+ * When this person last read a thread's replies (`thread_reads`), or closed or archived it themselves while it still
+ * is: setting a thread aside deals with what came before, often from the Threads list without opening it. -infinity
+ * if neither.
+ */
+export function threadReadAtSql(orgId: string, userId: string, root: SQL): SQL {
+  return sql`greatest(
+    (select tr.last_read_at from ${schema.threadReads} tr where tr.root_message_id = ${root} and tr.user_id = ${userId}),
+    (select greatest(case when st.closed_by = ${userId} then st.closed_at end,
+        case when st.archived_by = ${userId} then st.archived_at end)
+      from ${schema.threads} st where st.org_id = ${orgId}::uuid and st.root_message_id = ${root}),
+    '-infinity'::timestamptz)`;
 }
 
 /**

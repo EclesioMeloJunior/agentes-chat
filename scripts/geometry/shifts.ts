@@ -396,7 +396,8 @@ type Tab = Awaited<ReturnType<typeof openTab>>;
 
 /**
  * `shifts-fixture.html`'s cases: a shift Chromium counts, a jump in a list pinned to its end that it doesn't, and a list
- * that starts to overflow, which it reports moved when only its scroll followed (and that does jump when it follows late).
+ * that starts to overflow, which it reports moved when only its scroll followed (and that does jump when it follows late),
+ * and a corner's stack of notes, whose older note moved by a transform is no shift (the kit's toasts).
  */
 export const TWINS = [
   "bad-shift--grow",
@@ -407,6 +408,8 @@ export const TWINS = [
   "good-shift--overflow",
   "bad-shift--fresh",
   "good-shift--fresh",
+  "bad-shift--stack",
+  "good-shift--stack",
 ];
 
 /** The fixture's twins: each `bad-` case must score over the limit, each `good-` one stay under it. */

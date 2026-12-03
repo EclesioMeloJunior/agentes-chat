@@ -4,6 +4,7 @@ import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import type { WorkItem } from "@agenteschat/client/lib/working";
 import type { TFunction } from "i18next";
 import { needsHeaderBlur } from "@/lib/nav";
+import { latestFirst } from "../chats/logic";
 import { type AppHref, chatHref } from "../links/logic";
 
 /**
@@ -33,7 +34,7 @@ export function workAlong(work: readonly WorkItem[], now: number): { lead: WorkI
   if (long.length === 0) return null;
   const waiting = long.filter((w) => w.waiting);
   const pool = waiting.length > 0 ? waiting : long;
-  const lead = [...pool].sort((a, b) => b.since.localeCompare(a.since))[0];
+  const lead = [...pool].sort((a, b) => latestFirst(a.since, b.since))[0];
   return lead ? { lead, others: long.length - 1 } : null;
 }
 

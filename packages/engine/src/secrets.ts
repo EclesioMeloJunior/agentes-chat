@@ -171,7 +171,7 @@ export function secretResult(row: SecretRequestRow | undefined): { content: stri
         const host = new URL(target.site).host;
         // A one-time code and the account's username, when the request had them (ADR 0144).
         const code = row.codeDigits
-          ? ` It is a ${row.codeDigits}-digit code: type it now, into the code field; when the site shows one box per digit, give \`targets\` with every box in order.`
+          ? ` It is a ${row.codeDigits}-digit code: type it now, into the code field (a plain text box too); when the site shows one box per digit, give \`targets\` with every box in order.`
           : "";
         const user = row.username
           ? ` The account is ${JSON.stringify(row.username)}: type that yourself (a \`fill\` step) where the site asks for it.`
@@ -521,8 +521,10 @@ export async function deliverSecret(
   if (!box) throw new ValidationError("Invalid secret box");
   const target = targetOf(row);
   const aad = secretAad({ requestId: row.id, orgId, name: row.name, target });
+  // Outside the AAD, so a box sealed by an older app still opens. A runner that predates it ignores it.
+  const wire = target.kind === "site" && row.codeDigits ? { ...target, code: true as const } : target;
   const reply = await onRequestComputer(deps, row, (computer) =>
-    secretOnComputer(computer, { action: "deliver", requestId: row.id, name: row.name, target, aad, box }),
+    secretOnComputer(computer, { action: "deliver", requestId: row.id, name: row.name, target: wire, aad, box }),
   ).catch(async (error: unknown) => {
     // No computer can open this box anymore: the request ends here, or its card would go on taking values for nothing.
     if (!keyIsGone(error)) throw error;

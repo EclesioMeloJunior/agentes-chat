@@ -14,15 +14,18 @@ export function MarkIcon({
   size = 20,
   color,
   fallback,
+  own = false,
 }: {
   uri: string | null;
   size?: number;
   color?: string;
   fallback: IconName;
+  /** The fallback in our own line icon on every platform (`Icon`'s `own`). */
+  own?: boolean;
 }) {
   const { colors } = useTheme();
   const [failed, setFailed] = useState<string | null>(null);
-  if (!uri || failed === uri) return <Icon name={fallback} size={size} {...(color ? { color } : {})} />;
+  if (!uri || failed === uri) return <Icon name={fallback} size={size} own={own} {...(color ? { color } : {})} />;
   const drawn = Math.round((size * 16) / 24);
   return (
     <View style={{ width: size, height: size, alignItems: "center", justifyContent: "center" }} accessible={false}>

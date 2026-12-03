@@ -4,10 +4,11 @@ import { createSplitStore, type SplitStore, splitHandoff } from "../shared/split
 import type { ConversationRow } from "./logic";
 
 /**
- * Conversas and Threads in two panes (ADR 0212: the iPhone Duo's inner display, a large screen): the conversation open
- * beside each list, kept per workspace while the app runs (through redraws, remounts and the device opening and
- * closing; `split-store.ts`), and what the window changing size class does with it. Pure but for the stores and their
- * hooks, so the tests run it.
+ * Conversas in two panes (ADR 0212: the iPhone Duo's inner display, a large screen): the conversation open beside its
+ * list, kept per workspace while the app runs (through redraws, remounts and the device opening and closing;
+ * `split-store.ts`), and what the window changing size class does with it. Threads, a pushed list since the Drive took
+ * its tab (ADR 0035, addendum of 2026-11-29), has no split of its own. Pure but for the store and its hooks, so the
+ * tests run it.
  */
 
 /** A conversation the split shows: a channel or a DM, or a thread of one. */
@@ -24,11 +25,6 @@ const chatKey = (c: ChatTarget) => `${c.channelId}:${c.threadId ?? ""}`;
 
 /** The conversation open beside Conversas' list. */
 export const chatSplit: SplitStore<ChatTarget> = createSplitStore(chatKey);
-/** The thread or mission open beside Threads' list: its own, so the two tabs never swap each other's. */
-export const threadSplit: SplitStore<ChatTarget> = createSplitStore(chatKey);
-
-/** The Threads tab's name in the tabs' navigator (`(tabs)/_layout.tsx`). */
-export const THREADS_TAB = "threads";
 
 /** The conversation a row of Conversas opens; null for an agent with none yet (`channelId: ""`). */
 export function chatOfRow(row: ConversationRow): ChatTarget | null {
@@ -71,7 +67,7 @@ export function useChosenKey(orgId: string): string | null {
 /** How the list opens a conversation while a split shows: beside it, in its pane, rather than pushed. */
 export interface ChatOpener {
   orgId: string;
-  /** The split's own choice (Conversas' or Threads'), which its rows light. */
+  /** The split's own choice (Conversas'), which its rows light. */
   store: SplitStore<ChatTarget>;
   open: (target: ChatTarget) => void;
 }
@@ -146,9 +142,3 @@ export function handoffOf(
   const step = splitHandoff(before, wide, state);
   return step ? { kind: step.kind, chat: step.item } : null;
 }
-
-/**
- * Which split takes a conversation pushed over the tabs when the device opens: Threads' when it was pushed from the
- * Threads tab (the tab selected under it), Conversas' from any other or where that can't be told (null).
- */
-export const chatOwner = (tab: string | null): "threads" | "chats" => (tab === THREADS_TAB ? "threads" : "chats");

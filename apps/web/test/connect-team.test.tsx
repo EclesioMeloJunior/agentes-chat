@@ -166,9 +166,9 @@ describe("whom it is for: the right hand never picks the computer", () => {
     expect(calls(state, "agents.setBrain").map((c) => c.args[1])).toEqual([ADA_ID, ATLAS_ID]);
     // The right hand is counted by its own AI status: still none, so it is named apart, with its own Connect.
     expect(shownText(dialog)).toContain("2 agentes acordaram");
-    expect(shownText(dialog)).toMatch(/(O|A) Lodi ainda não tem IA para você\./);
+    expect(shownText(dialog)).toContain("O Lodi ainda não tem IA para você.");
     expect(facesOf(dialog)).toEqual(["done", "done", "failed"]);
-    expect(within(dialog).getByRole("button", { name: /^Conectar (o|a) Lodi$/ })).toBeTruthy();
+    expect(within(dialog).getByRole("button", { name: "Conectar o Lodi" })).toBeTruthy();
     // Once the status says it thinks (the person's own AI now serves it), the whole team is awake.
     state.aiStatus = {
       any: true,
@@ -187,9 +187,9 @@ describe("whom it is for: the right hand never picks the computer", () => {
     for (const n of [1, 2, 3]) machines?.endLogin(`login_${n}`, { state: "done", account: max(n) });
     await pickPlan(dialog, "Claude");
     for (const _ of [1, 2, 3]) await signIn(dialog);
-    await click(within(dialog).getByRole("button", { name: /^Conectar (o|a) Lodi$/ }));
+    await click(within(dialog).getByRole("button", { name: "Conectar o Lodi" }));
     await settle(4);
-    const own = screen().getByRole("dialog", { name: /^Conectar uma IA para (o|a) Lodi$/ });
+    const own = screen().getByRole("dialog", { name: "Conectar uma IA para o Lodi" });
     expect(inBand(own)).toBe(true);
     expect(own.querySelector(".ai-picker")).toBeNull();
   });
@@ -199,7 +199,7 @@ describe("whom it is for: the right hand never picks the computer", () => {
     expect(inBand(dialog)).toBe(true);
     expect(dialog.querySelector(".ai-picker")).toBeNull();
     // Its own dialog, named for it, never the generic one over agents that already think.
-    expect(screen().getByRole("dialog", { name: /^Conectar uma IA para (o|a) Lodi$/ })).toBe(dialog);
+    expect(screen().getByRole("dialog", { name: "Conectar uma IA para o Lodi" })).toBe(dialog);
     expect(within(dialog).queryByRole("combobox", { name: "Agentes que usam este plano" })).toBeNull();
   });
 });
@@ -224,11 +224,14 @@ describe("the arrival's Connect: the right hand never picks the computer either"
     machines?.setAiAccounts({ accounts: [], computers: [MAC] });
     await renderApp(`/org/${ORG_ID}?arrival=1`, { api });
     await settle(6);
-    await click(
-      within(screen().getByRole("dialog", { name: "Você chegou cedo. Que bom." })).getByRole("button", {
-        name: /Continuar/,
-      }),
-    );
+    // The welcome wizard first (ADR 0160), taken to its last step with Next (it has no Skip), whose button goes on to
+    // Connect.
+    screen().getByRole("dialog", { name: "Boas-vindas à Acme, Walter" });
+    for (let n = 1; n < 7; n++) {
+      await click(within(screen().getByRole("dialog")).getByRole("button", { name: /^Próximo/ }));
+      await settle(2);
+    }
+    await click(within(screen().getByRole("dialog")).getByRole("button", { name: /^Começar/ }));
     await settle(6);
     const dialog = screen().getByRole("dialog", { name: "Conecte uma IA para o seu time pensar" });
     await pickPlan(dialog, "Claude");
@@ -353,16 +356,20 @@ describe("the team dialog's styles", () => {
     expect(still).not.toMatch(/\.ai-strip__badge[^{]*\{[^}]*animation/);
   });
 
-  test("a choice's title and its line sit as one block on the tile's middle, with what ends the card", async () => {
-    // The choices are the kit's rows (OptionLinks): the row centres the tile, the text and the chevron.
+  test("the choices are flat rows: the mark, the title and the chevron on one line, its line under them", async () => {
+    // The kit's flat rows (OptionLinks `flat`, ADR 0264): a grid whose first line is the mark, the title, what ends
+    // it and the chevron, the description under the title alone, never under what ends the row; no card, no tile.
     const kit = await stylesheet("../../../packages/ui/src/styles/components.css");
-    const rule = kit.split(/\n\.ac-optrow \{/)[1]?.split("}")[0] ?? "";
-    expect(rule).toContain("align-items: center");
+    const rule = (selector: string) =>
+      kit.split(new RegExp(`\\n${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} \\{`))[1]?.split("}")[0] ?? "";
+    const lead = rule(".ac-optlinks--flat > .ac-optrow--link.ac-optrow--lead");
+    expect(lead).toContain('"lead title side go"');
+    expect(lead).toContain('". desc . ."');
+    expect(rule(".ac-optlinks--flat > .ac-optrow--link")).toContain("background: none");
     const css = await stylesheet("../src/components/arrival/arrival.css");
-    // No nudge pulling the title up to the tile's top any more.
-    expect(css).not.toContain(
-      ".arrival-opts .ac-option > :is(.ac-brand, .arrival-opts__tile):first-child + .ac-option__text > .ac-option__title {",
-    );
+    // One mark column on every row, as wide as the other plans' stack; no tile drawn behind a mark any more.
+    expect(css).toContain(".arrival-opts.ac-optlinks--flat {");
+    expect(css).not.toContain(".arrival-opts__tile");
   });
 
   test("an account row's name and lines wrap whole, never cut", async () => {

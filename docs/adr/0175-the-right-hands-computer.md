@@ -3,7 +3,8 @@
 - Status: Accepted (built: engine, the shared client's lists, the web and the phone app's row; not yet run on a real
   system-mode computer, see "Before it ships"); amended 2026-11-13 (§3, §8, §9: a shared seat wherever others read,
   see "Amendment: the shared seat"); amended 2026-11-22 (§3: a seat on a computer that runs every agent as one user); amended 2026-11-23
-  (a run nobody asked for in a person's DM uses the shared seat)
+  (a run nobody asked for in a person's DM uses the shared seat); amended 2026-12-02 (§3: a person's own seat may sit
+  on a computer they connected)
 - Date: 2026-11-12
 - Amends: ADR 0137 (§1 "it is on no computer", §4 and §13 "no computer", the 2026-11-12 amendment's "No computer
   yet"), ADR 0057 (§2: an OS user per id the server sends, not only per agent), ADR 0169 (§9: a seat has its
@@ -382,3 +383,59 @@ agent. The owner decided it uses the workspace's computer, as any other agent's 
   run there and whoever may open it can read. Its prompt tells it to keep nothing from the private conversation there.
 - In that DM the cards of such a run's browser or screen still read the viewer's own seat (`conversationSeat`): the
   apps don't know a run's seat yet.
+
+## Amendment (2026-12-02): a person's own seat on a computer they connected
+
+### Context
+
+Every other agent picks where it works on its page, its owner's own computers included. The right hand could only use
+the workspace's computer, so a person who wanted it on their own laptop (their network, their files, a browser signed
+in to their accounts) had to give that laptop to the whole workspace. The owner decided the right hand should work like
+any other agent here, and that one simple choice beats a page of rules.
+
+### Decision
+
+- **`right_hand_seats.machine_id`** (migration `0384_right_hand_seat_computer`): where a person's seat sits, a
+  computer that person connected, or null for the workspace's. The shared seat never carries one: it stays on the
+  workspace's computer.
+- **`seatPlaceOf` decides where a seat is, once, for everything.** A person's choice stands while that computer is
+  still theirs to use (`ownPlaceComputers`): kind `connected`, paired by them and still paired, not marked the
+  workspace's, not set up to keep users apart (`system` mode), where any agent may live on one (`mayBeHome`, so not
+  where workspaces have their own computer, as on Cloud), and while their role holds `own_computers`. Otherwise the
+  seat is on the workspace's computer and the view says why (`fallback`: `gone` or `role`, with the computer picked).
+  Nothing is deleted on fallback: the choice comes back if the role does, and moving copies no files or sign-ins.
+- **The pick at first use is saved** (`seatOf` with its `machineId`): the workspace's computer when there is one,
+  else the person's most recently seen computer that is online and that nobody else may use. Saved, the place never
+  moves by itself: a workspace computer added later takes nothing away.
+- **Only the computer's owner places their own seat** (`setSeatPlace`, `PUT …/me/right-hand-place`): nobody, an
+  admin included, places another person's, and no other person's seat and no shared seat ever reaches that computer.
+- **Which runs use it is unchanged** (`runSeat`): only what that person asks in their own DM. Channels, routines,
+  webhooks, other agents' messages and the daily brief keep the shared seat on the workspace's computer.
+- **Everything that resolved "the workspace's computer" for a seat now asks `seatPlaceOf`:** `toolMachineId` (with
+  the run behind a call), `seatOn`, `viewerScope`, `seatPlace` (state `own`, so its prompt says it runs as that
+  person's user and what to say when the computer is offline), `computerDriving`, `machineViews` (the right hand is
+  listed on the viewer's own place), `machineAgents` (a computer's `agents` frame lists the seats that sit on it,
+  `seatPlaces`), `seatScopes` (stops reach each seat on its computer), `screenAccess`, `browserMachineOf`,
+  `browserOnDesktop`, and the git credential checks (`rightHandPlaceOn`).
+- **Its page** (web and phone): the "Computador" row picks the workspace's computer or one of the viewer's, each
+  saying whether it is online and who else may use it ("only you use it", or that others' agents can read its
+  folder). On its own computer the row says it runs there as the person's user and that agents using that computer
+  can read its folder. Offline, it says so and offers the workspace's computer as the way out. Back on the
+  workspace's, it says why.
+
+### What stays guarded, and why
+
+- The reason this ADR refused a person's computer ("a seat there would run other people's work as that person") is
+  gone for the owner's own seat: only their own typed DM runs land there. The exposure is the one any agent they own
+  on that computer already has, under that computer's own switches.
+- A computer that keeps users apart stays the workspace's to give, and the workspace's own computers never show the
+  choice.
+- `claude` and `codex` background tasks stay off for a seat, as before.
+
+### Consequences
+
+- On a self-hosted server, a member can keep their right hand's browser and files on their own Mac or PC. On Cloud,
+  where no agent lives on a computer a person brought, nothing changes.
+- A seat on a person's laptop is offline when the laptop is. Its runs say so in one line, with the workspace's
+  computer as the way out.
+

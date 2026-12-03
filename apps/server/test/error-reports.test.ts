@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { createFakeErrorReporter } from "@agenteschat/adapters";
+import { createFakeErrorReporter, StorageError } from "@agenteschat/adapters";
 import { schema, sql } from "@agenteschat/db";
 import { createTestDatabase } from "@agenteschat/db/testing";
 import { createOutboxPump, enqueue, NotFoundError } from "@agenteschat/engine";
@@ -33,6 +33,9 @@ describe("error reports (ADR 0104)", () => {
         });
         api.get("/failing/:orgId/broken", () => {
           throw new TypeError("Cannot destructure property 'context' of 'f' as it is undefined.");
+        });
+        api.get("/failing/:orgId/storage", () => {
+          throw new StorageError("other", "ServiceUnavailable: Please try again", 503);
         });
         api.get("/failing/:orgId/missing", () => {
           throw new NotFoundError("No such thing");
@@ -69,6 +72,16 @@ describe("error reports (ADR 0104)", () => {
       org_id: ORG_ID,
       user_id: USER_ID,
     });
+
+    // The file storage down: reported, and the person reads what failed and to try again.
+    const storage = await app.request(`/api/failing/${ORG_ID}/storage`);
+    expect(storage.status).toBe(503);
+    expect(await storage.json()).toEqual({
+      error: { code: "storage.unavailable", message: "The file storage didn't answer. Try again in a moment" },
+    });
+    expect(errors.reports).toHaveLength(2);
+    expect(errors.reports[1]?.tags).toMatchObject({ status: 503, route: "/api/failing/:orgId/storage" });
+    errors.reports.pop();
 
     expect((await app.request(`/api/failing/${ORG_ID}/missing`)).status).toBe(404);
     expect((await app.request("/api/nowhere")).status).toBe(404);

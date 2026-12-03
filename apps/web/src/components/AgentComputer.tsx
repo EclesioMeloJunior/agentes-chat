@@ -1,9 +1,22 @@
-import type { Agent, ComputerTarget, Machine } from "@agenteschat/client";
-import { useAgents, useComputer, useComputerSetup, useMachines, useSetComputerTarget } from "@agenteschat/client";
+import type { Agent, AgentOwnMcp, ComputerTarget, Machine } from "@agenteschat/client";
+import {
+  useAgents,
+  useComputer,
+  useComputerSetup,
+  useMachines,
+  useSetAgentOwnMcp,
+  useSetComputerTarget,
+} from "@agenteschat/client";
 import { ownsAgentAs } from "@agenteschat/client/lib/agent-owner";
 import {
   type NoComputer,
   noComputerChoice,
+  ownMcpKeyChoices,
+  ownMcpLocked,
+  ownMcpPicks,
+  ownMcpServerLine,
+  ownMcpServerLocked,
+  ownMcpStatus,
   type SetupView,
   setupPending,
   setupPortrait,
@@ -24,6 +37,7 @@ import { can } from "@agenteschat/client/lib/permissions";
 import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import { modeKey } from "@agenteschat/client/lib/workspace-mode";
 import {
+  Button,
   Card,
   CardHeader,
   ComputerIcon,
@@ -33,6 +47,8 @@ import {
   List,
   Select,
   type SelectOption,
+  SettingRow,
+  Switch,
 } from "@agenteschat/ui";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -177,8 +193,159 @@ export function AgentComputerPanel({ agent, machineNote }: { agent: Agent; machi
           {machineNote}
         </div>
       )}
+      {target.kind === "machine" &&
+        pc.data.ownMcp &&
+        (pc.data.ownMcp.servers ? (
+          <OwnMcpServers agent={agent} machine={target.name} value={pc.data.ownMcp} />
+        ) : (
+          <OwnMcpSwitch agent={agent} machine={target.name} value={pc.data.ownMcp} />
+        ))}
       {target.kind === "machine" && <AgentMachineFolders agent={agent} machineId={target.machineId} />}
     </div>
+  );
+}
+
+/** "Usar seus servidores MCP": only whoever connected the agent's computer has it (the server says). */
+function OwnMcpSwitch({ agent, machine, value }: { agent: Agent; machine: string; value: AgentOwnMcp }) {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  const toast = useToast();
+  const set = useSetAgentOwnMcp(org.id, agent.id);
+  const title = t("agentPage.computer.ownMcp.title");
+  const id = `own-mcp-${agent.id}`;
+  return (
+    <SettingRow
+      title={title}
+      htmlFor={id}
+      hint={{
+        name: t("common.about", { label: title }),
+        text: t("agentPage.computer.ownMcp.hint", { machine, name: agent.name }),
+      }}
+      status={value.blocked ? t(`agentPage.computer.ownMcp.blocked.${value.blocked}`, { machine }) : undefined}
+    >
+      <Switch
+        id={id}
+        checked={value.on}
+        disabled={set.isPending || ownMcpLocked(value)}
+        onCheckedChange={(on) => set.mutate(on, { onError: (e) => toast.show(errorText(t, e), "error") })}
+      />
+    </SettingRow>
+  );
+}
+
+/**
+ * "Usar seus servidores MCP", one row per server the computer reports (runner protocol 100): whoever connected it turns
+ * one on and gives it Vault keys; anyone who manages the agent turns them off. Saved at once.
+ */
+function OwnMcpServers({ agent, machine, value }: { agent: Agent; machine: string; value: AgentOwnMcp }) {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  const toast = useToast();
+  const set = useSetAgentOwnMcp(org.id, agent.id);
+  const servers = value.servers ?? [];
+  const title = t("agentPage.computer.ownMcp.title");
+  const save = (name: string, change: { on?: boolean; keys?: string[] }) =>
+    set.mutate(
+      { servers: ownMcpPicks(servers, name, change) },
+      { onError: (e) => toast.show(errorText(t, e), "error") },
+    );
+  return (
+    <div className="stack-4" style={{ gap: 8 }} data-own-mcp>
+      <SettingRow
+        title={title}
+        hint={{
+          name: t("common.about", { label: title }),
+          text: t("agentPage.computer.ownMcp.hintPick", { machine, name: agent.name }),
+        }}
+        status={ownMcpStatus(t, value, machine) || undefined}
+      />
+      {servers.map((server) => {
+        const id = `own-mcp-${agent.id}-${server.name}`;
+        const choices = ownMcpKeyChoices(value, server);
+        return (
+          <div key={server.name} className="stack-4" style={{ gap: 4 }} data-own-mcp-server={server.name}>
+            <SettingRow title={<code>{server.name}</code>} htmlFor={id} status={ownMcpServerLine(t, server)}>
+              <Switch
+                id={id}
+                checked={server.on}
+                disabled={set.isPending || ownMcpServerLocked(value, server)}
+                onCheckedChange={(on) => save(server.name, { on })}
+              />
+            </SettingRow>
+            {server.on && server.type === "stdio" && (
+              <OwnMcpKeys
+                agent={agent}
+                keys={server.keys}
+                choices={choices}
+                vaultOff={value.vaultKeys === null && value.canAdd === true}
+                noneShared={value.canAdd === true && value.vaultKeys?.length === 0}
+                pending={set.isPending}
+                onChange={(keys) => save(server.name, { keys })}
+              />
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** A server's Vault keys: each one with a way to take it off, and a select of the ones the viewer may add. */
+function OwnMcpKeys({
+  agent,
+  keys,
+  choices,
+  vaultOff,
+  noneShared,
+  pending,
+  onChange,
+}: {
+  agent: Agent;
+  keys: string[];
+  choices: string[];
+  vaultOff: boolean;
+  /** The viewer adds keys, and none is shared with the agent. */
+  noneShared: boolean;
+  pending: boolean;
+  onChange: (keys: string[]) => void;
+}) {
+  const { t } = useTranslation();
+  const title = t("agentPage.computer.ownMcp.keys.title");
+  const options: SelectOption[] = choices.map((k) => ({ value: k, label: k }));
+  if (keys.length === 0 && options.length === 0 && !vaultOff && !noneShared) return null;
+  return (
+    <SettingRow
+      title={title}
+      hint={{ name: t("common.about", { label: title }), text: t("agentPage.computer.ownMcp.keys.hint") }}
+      status={vaultOff ? t("agentPage.computer.ownMcp.keys.vaultOff") : undefined}
+    >
+      {keys.map((k) => (
+        <Button
+          key={k}
+          size="sm"
+          variant="ghost"
+          aria-label={t("agentPage.computer.ownMcp.keys.remove", { name: k })}
+          disabled={pending}
+          onClick={() => onChange(keys.filter((x) => x !== k))}
+        >
+          <code>{k}</code> <Icon name="close" size={14} />
+        </Button>
+      ))}
+      {options.length > 0 && (
+        <Select
+          size="sm"
+          aria-label={t("agentPage.computer.ownMcp.keys.add")}
+          placeholder={t("agentPage.computer.ownMcp.keys.add")}
+          value={undefined}
+          options={options}
+          disabled={pending}
+          onValueChange={(k) => onChange([...keys, k])}
+        />
+      )}
+      {keys.length === 0 && noneShared && (
+        <span className="small muted">{t("agentPage.computer.ownMcp.keys.none", { name: agent.name })}</span>
+      )}
+    </SettingRow>
   );
 }
 
@@ -290,7 +457,7 @@ function AgentComputerRow({
   const value = current?.id ?? NO_COMPUTER;
   const none = noComputer.choice(value === NO_COMPUTER);
   const choices = machines.filter((m) => admin || m.pairedBy?.id === me.user.id || m.id === value);
-  // The right hand always uses the workspace's own computer (ADR 0175): its row only says which.
+  // Each person picks where their own right hand works on its page (ADR 0175): its row here only says which.
   const canPick = !isRightHand(agent) && (admin || ownsAgentAs(agent, me.user.id, myRoleIds)) && choices.length > 0;
   const iconOf = (id: string) =>
     id === NO_COMPUTER && none ? (

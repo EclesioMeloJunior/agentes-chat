@@ -87,3 +87,38 @@ On Android the app now draws Google's own symbols, as it draws Apple's on iOS.
 - **How.** The symbols are path data, not a font: `scripts/material-icons.ts` generates `icons.material.data.ts` from the `@material-symbols/svg-600` npm package (Apache-2.0, credited in NOTICE). Only the 95 symbols the app names are included. `Icon` draws them with react-native-svg on the symbols' own grid. Weight 600 at the package's 48 optical size comes to 2-point strokes on a 24-point icon, the weight of the system's own icons. An outline is drawn by default; the filled form goes on a colored tile and on the selected tab. The tab bar rasterizes Google's symbols for every tab except Agentes, which keeps our agent.
 - **Only Android carries them.** `icons.material.ios.ts` has no paths, so none of the data reaches the iPhone's bundle.
 
+## Addendum (2026-11-29): our own tiles, smaller faces, two-line rows centred
+
+Seen on Android first, where the system's look made the app read as any app's settings: tiles of flat system colors
+with Google's filled symbols, faces that outweighed the names beside them, a row's icon above its words.
+
+- **Tiles are ours, on both platforms.** `IconTile` paints a subject's color (`TILE_TINTS`) in the agents' own palette
+  and their body's dither, as a role's mark does (`RoleMark`, `ditherPaths`), cornered like a face (30%), with our line
+  icon in white over a one-point shadow (`Icon`'s `own`: never the system's symbol on a tile). Red and brown, which no
+  agent color has, keep their hue in the same dither. The symbols elsewhere (bars, menus, rows without a tile) stay the
+  system's. This replaces the 2026-11-17 tiles and the filled form the 2026-11-18 addendum put on them.
+- **Faces at the names' weight.** A list row's face is 40 (was 48) and the home's Favoritos 48 (was 60).
+- **Two lines centred.** A grouped row whose label and small line take two lines centres its tile and its end on the
+  row, as both systems do; only past two lines (or with more under them) do they stay on the label's first line.
+  `GroupedRow` measures the lines its text took instead of the lines it may take.
+- **Android's text box.** `Text` turns off Android's extra font padding, so a line is the height the type scale sets
+  and the letters sit in its middle, as on iOS.
+
+## Addendum (2026-11-29): the Drive takes Threads' tab
+
+The tab bar, shared by iOS and Android, is now Conversas, Drive, Agentes, Caixa and Buscar, the same five in a team's
+and a personal workspace (no tab is a team's alone any more). The Drive was a screen pushed from You; in the second
+place it is one tap away from anywhere in the app, and Threads moves to You › Work.
+
+- **The Drive tab.** `(tabs)/drive` holds its stack under the Drive's large title, the workspace's mark at its start
+  and its own "+" (new file, folder or upload) for who may add files. `?artifact=` ("Ver no Drive") outlines that
+  file. On iOS the system's folder (`folder`, `folder.fill` when selected), as the Files app draws one; on Android
+  Google's `folder`; our line folder (`tabGlyphs.ts`) where neither is drawn. A folder is a screen of its own pushed
+  over the tabs (`folder/[id]`), so `/drive` is only ever the tab; a screen that falls back to the Drive lands on it
+  (`landOn`).
+- **Threads.** A list pushed over the tabs at `/conversations/threads`, opened from its row in You › Work in every
+  workspace (first in a team's), from a link to them, and from the old `/threads` (`agenteschat://threads`), now a
+  redirect. One pane on every window, a large one included (ADR 0212, addendum of 2026-11-29).
+- **Its badge.** The tab bar no longer counts threads and missions with something new; their row in You › Work shows
+  that count instead. Conversas' badge (channels and DMs) and Caixa's (what waits on you) stay.
+- **You › Work** loses its Drive row: the Drive is a tab.

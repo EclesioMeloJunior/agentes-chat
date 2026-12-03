@@ -4,6 +4,7 @@ import {
   baseName,
   cronTrigger,
   type Draft,
+  type DraftAgent,
   dirName,
   everyMinutes,
   first,
@@ -32,7 +33,9 @@ import {
  *   model choices or chat history.
  * - the headless team file (`openmausbot team export`, `version: 1`, YAML or
  *   JSON): `server/headless/team-file.ts`, `docs/headless-cli.md`. Engine keys
- *   are `{ env: NAME }` or `{ file: PATH }` and are never read.
+ *   are `{ env: NAME }` or `{ file: PATH }` and are never read. The runner's
+ *   migrate puts `mcp-servers.json` beside it: the MCP servers of
+ *   `config.json`, by name only (`MCP_SERVERS_FILE`).
  * - the Grok Bot reply to its export prompt, `openmaus.grok/1` (or
  *   `grokbot-bundle/v1`), pasted fenced or bare: `shared/grok-import.ts`.
  */
@@ -40,6 +43,8 @@ import {
 const PACKAGE_FORMAT = "openmaus.package";
 const GROK_FORMATS = ["openmaus.grok/1", "grokbot-bundle/v1"];
 const TEAM_FILE_KEYS = new Set(["version", "engines", "defaults", "teams", "bots", "rooms"]);
+/** Written by the runner's migrate beside the team file (apps/server/runner/migrate/tools.ts). */
+const MCP_SERVERS_FILE = "mcp-servers.json";
 
 /** OpenMausBot's colors (package-format.ts COLORS) in our palette. */
 const MAUS_COLORS: Record<string, AgentColor> = {
@@ -141,6 +146,8 @@ function fromPackage(pkg: Record<string, unknown>, d: Draft) {
         brief ? section(d.name, [brief]) : "",
       ]),
       color: MAUS_COLORS[str(appearance.color)],
+      // A package is anyone's file: it may make an agent ask more ("ask"), never less.
+      ...(str(raw.approval) === "ask" ? { approvals: "always" as const } : {}),
       skills: list(raw.skills)
         .map(str)
         .flatMap((n) => {
@@ -185,6 +192,8 @@ function fromPackage(pkg: Record<string, unknown>, d: Draft) {
       channel: str(r.room) || null,
       trigger: schedule(obj(r.schedule)),
       label: owner ? `${name} (${owner})` : name,
+      // OpenMausBot's own rule: file imports always arrive paused.
+      paused: true,
     });
   }
 
@@ -243,6 +252,7 @@ function fromTeamFile(doc: Record<string, unknown>, file: ImportFile, d: Draft) 
 
   const defaults = obj(doc.defaults);
   const keys = new Map<string, string>();
+  const scopes = new Map<string, Record<string, unknown> | null>();
   for (const raw of list(doc.bots).map(obj)) {
     const bot = { ...defaults, ...raw };
     const name = str(bot.name);
@@ -271,8 +281,12 @@ function fromTeamFile(doc: Record<string, unknown>, file: ImportFile, d: Draft) 
       instructions: join([read(bot.soul) || str(bot.description), brief ? section(str(team?.name), [brief]) : ""]),
       model: bot.model,
       skills,
+      ...approvalsOf(str(bot.approval)),
     });
+    scopes.set(key, bot.tools ? obj(bot.tools) : null);
+    if (str(bot.cwd)) d.need("computer", str(bot.cwd), [key]);
   }
+  localServers(d, dir, scopes);
 
   for (const room of list(doc.rooms).map(obj)) {
     const name = str(room.name);
@@ -297,6 +311,50 @@ function fromTeamFile(doc: Record<string, unknown>, file: ImportFile, d: Draft) 
       if (str(ref.env)) d.need("secret", str(ref.env));
       else if (str(ref.file)) d.need("secret", `${engine} ${field}`);
     }
+  }
+}
+
+/**
+ * The team file is the person's own export, so its "full" (no approvals) may land as `never`: the server still sets it
+ * only for who manages agents. "edits" and "auto" follow the workspace.
+ */
+function approvalsOf(mode: string): Pick<DraftAgent, "approvals"> {
+  if (mode === "ask") return { approvals: "always" };
+  if (mode === "full") return { approvals: "never" };
+  return {};
+}
+
+/** A bot's tool selection (`docs/tool-selection.md`) offers `server`'s tools: no selection is every tool. */
+function offers(scope: Record<string, unknown> | null, server: string): boolean {
+  if (!scope) return true;
+  const named = (s: unknown) => str(s) === `mcp:${server}:*` || str(s).startsWith(`mcp:${server}:`);
+  if (list(scope.deny).some((s) => str(s) === `mcp:${server}:*`)) return false;
+  return scope.allow === undefined || list(scope.allow).some(named);
+}
+
+/**
+ * The MCP servers the team's bots used, by name: a URL one is connected again here, one that runs a command is set up
+ * on the agent's computer. Without the runner's list, the servers the bots' tool selections name.
+ */
+function localServers(d: Draft, dir: string, scopes: Map<string, Record<string, unknown> | null>) {
+  const file = d.file(resolvePath(dir, MCP_SERVERS_FILE));
+  const listed = file ? jsonOf(file) : null;
+  const servers = new Map<string, { url: string; env: string[]; remote?: boolean }>();
+  for (const s of list(listed?.servers).map(obj)) {
+    const env = list(s.env).map(str).filter(Boolean);
+    if (str(s.name)) servers.set(str(s.name), { url: str(s.url), env, remote: s.remote === true });
+  }
+  for (const scope of scopes.values()) {
+    for (const sel of list(scope?.allow)) {
+      const name = /^mcp:([^:]+):/.exec(str(sel))?.[1];
+      if (name && !servers.has(name)) servers.set(name, { url: "", env: [] });
+    }
+  }
+  for (const [name, server] of servers) {
+    const agents = [...scopes].filter(([, scope]) => offers(scope, name)).map(([key]) => key);
+    if (agents.length === 0) continue;
+    if (server.url || server.remote) d.connection(name, server.url, agents);
+    else d.need("computer", server.env.length ? `${name} (${server.env.join(", ")})` : name, agents);
   }
 }
 
@@ -340,6 +398,7 @@ function fromGrok(root: Record<string, unknown>, d: Draft) {
       // A routine that starts on an event has no cron: it stays behind, with its description.
       trigger: cron ? cronTrigger(cron, first(r.timeZone, r.timezone, r.tz) || null) : null,
       label: [title, first(r.schedule, r.when, r.trigger)].filter(Boolean).join(" · "),
+      paused: true,
     });
   }
   for (const p of list(root.plugins ?? root.apps ?? root.integrations)) {

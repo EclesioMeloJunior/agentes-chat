@@ -3,8 +3,9 @@ import { useSyncExternalStore } from "react";
 /**
  * A list beside its detail on a regular-width window (ADR 0212: the iPhone Duo's inner display, a large screen): what
  * the detail pane shows, kept per workspace while the app runs (through redraws, remounts and the device opening and
- * closing), and what the window changing size class does with it. Conversations, Threads, Agents, You and the
- * workspace's settings each keep one. Pure but for the stores and their hooks, so the tests run it.
+ * closing), and what the window changing size class does with it. Conversations, Agents, You and the workspace's
+ * settings each keep one (Threads is a pushed list, one pane). Pure but for the stores and their hooks, so the tests
+ * run it.
  */
 
 /** What a split keeps of the person's choice: the item and its visit (`choose`'s `again`). */

@@ -694,13 +694,13 @@ export async function stopOrgWork(
         agentId ? eq(agents.id, agentId) : undefined,
       ),
     );
-  // The right hand's desktops are its people's seats on the workspace's own computer (ADR 0175).
-  const seats = !agentId || (await isRightHandId(deps.db, orgId, agentId)) ? await seatScopes(deps.db, orgId) : null;
+  // The right hand's desktops are its people's seats, each on the computer it sits on (ADR 0175).
+  const seats = !agentId || (await isRightHandId(deps.db, orgId, agentId)) ? await seatScopes(deps.db, orgId) : [];
   const stops: { machineId: string; agent: AgentScope }[] = desktops.map(({ machineId, ...agent }) => ({
     machineId,
     agent,
   }));
-  if (seats) stops.push(...seats.agents.map((agent) => ({ machineId: seats.machineId, agent })));
+  stops.push(...seats);
   await Promise.all(
     stops.map(({ machineId, agent }) =>
       hub.call(machineId, { op: "desktop.session.stop", agent }, { timeoutMs: 15_000 }).catch(() => null),

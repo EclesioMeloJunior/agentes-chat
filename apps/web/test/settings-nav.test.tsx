@@ -89,10 +89,14 @@ describe("finding the settings", () => {
     ]);
   });
 
-  test("the account card is one button, no gear beside it (settings open from its menu and the workspace's)", async () => {
+  test("the account card is one button, no gear beside it (settings open from its menu, the workspace's and the column's)", async () => {
     await go("issues");
+    const foot = document.querySelector(".sidebar__foot") as HTMLElement;
+    expect(within(foot).queryByRole("link", { name: "Configurações" })).toBeNull();
+    // The one gear in the sidebar is the tool column's, under Agora (ADR 0260).
     const nav = screen().getByRole("navigation", { name: "Navegação do workspace" });
-    expect(within(nav).queryByRole("link", { name: "Configurações" })).toBeNull();
+    const gears = within(nav).getAllByRole("link", { name: "Configurações" });
+    expect(gears.map((g) => g.closest(".sidebar__col") !== null)).toEqual([true]);
   });
 
   test("every section has its own URL, with the sub-nav marking it", async () => {

@@ -5,6 +5,7 @@ import {
   useArtifact,
   useArtifactVersions,
   useFileConversation,
+  useFileUnread,
   useLivePeers,
   useRestoreLiveVersion,
   useSaveLiveVersion,
@@ -48,7 +49,7 @@ import {
   useFileTalkColumn,
   useFileTalkLive,
 } from "./FileConversation";
-import { LiveHeader } from "./LiveHeader";
+import { LiveHeader, type LivePanelControls } from "./LiveHeader";
 import { FollowingIsland, usePeerLooks } from "./peers";
 import { usePageRoom } from "./room";
 import { Slides } from "./slides";
@@ -98,10 +99,13 @@ export function LiveFilePage({
   fileId,
   search,
   onSearch,
+  panel,
 }: {
   fileId: string;
   search: LiveFileSearch;
   onSearch: (patch: Partial<LiveFileSearch>) => void;
+  /** In the panel beside a conversation (`FilePanel`): its × and ↗ in the header, and the conversation inside it. */
+  panel?: LivePanelControls;
 }) {
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
@@ -132,9 +136,12 @@ export function LiveFilePage({
   const save = useSaveLiveVersion(org.id, fileId);
   const restore = useRestoreLiveVersion(org.id, fileId);
   const share = useFileShare();
-  const remover = useDeleteArtifact(() => void navigate({ to: "/org/$orgId/drive", params: { orgId: org.id } }));
-  // The window's title in the desktop app (its Window menu, Mission Control) and the browser's tab: the file's name.
-  useDocumentTitle(artifact?.title);
+  const remover = useDeleteArtifact(() =>
+    panel ? panel.onClose() : void navigate({ to: "/org/$orgId/drive", params: { orgId: org.id } }),
+  );
+  // The window's title in the desktop app (its Window menu, Mission Control) and the browser's tab: the file's name,
+  // on its own page (beside a conversation, the conversation keeps the title).
+  useDocumentTitle(panel ? undefined : artifact?.title);
 
   // Not a live file (an old link, a file that changed kind): the Drive's viewer shows it, a picture's, a video's or a
   // PDF's comments open at the message named (ADR 0208).
@@ -234,9 +241,12 @@ export function LiveFilePage({
 
   // On its way to the Drive's viewer (not a live file): its socket was refused, which says nothing about the file.
   const leaving = Boolean(artifact) && !kind;
-  const column = useFileTalkColumn(artifact);
+  // Closed unless it is for the person: they came from one of its messages, or it has a mention of them.
+  const { mentions } = useFileUnread(org.id, fileId);
+  const column = useFileTalkColumn(Boolean(search.m) || mentions > 0);
   const talkOpen = column.open && Boolean(artifact && kind) && !presenting;
-  const docked = talkOpen && wide;
+  const docked = talkOpen && wide && !panel;
+  const inline = talkOpen && Boolean(panel);
   // Its own width decides the header's folding (the conversation beside it takes its part) and, docked, whether the
   // sidebar folds to its rail to give the file room.
   const pageRoom = usePageRoom(pageEl, docked);
@@ -245,12 +255,11 @@ export function LiveFilePage({
   const fileAgent = useFileAgent(artifact);
   // "Conversa N" follows the conversation with the panel closed too.
   useFileTalkLive(fileId, artifact?.conversation?.channelId ?? at?.channelId);
-  // A link or a notice named one of its messages: the conversation opens there.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: once per message named; the column's state is read then
+  // A link or a notice named one of its messages: the conversation opens there, even after it was closed.
+  const showTalk = column.show;
   useEffect(() => {
-    if (search.m && !column.open) column.toggle();
-  }, [search.m]);
-  const closeTalk = () => (column.sheet ? column.closeSheet() : column.toggle());
+    if (search.m) showTalk();
+  }, [search.m, showTalk]);
 
   // What the person selected, as the quote over the composer: until they drop it (or a message carries it), and never
   // the cell a spreadsheet simply opens on.
@@ -291,9 +300,9 @@ export function LiveFilePage({
       // A request about something in particular; else what is selected now rides along, even after its ×.
       if (request.selection !== undefined) setAsked({ selection: request.selection });
       else setDropped(null);
-      if (!column.open) column.toggle();
+      showTalk();
     },
-    [dir.agentById, fileAgent, column],
+    [dir.agentById, fileAgent, showTalk],
   );
 
   /** Pedir para editar (ADR 0202): the conversation opens with the words for who made the file, mine to send. */
@@ -302,8 +311,8 @@ export function LiveFilePage({
     const handle = maker?.type === "person" ? dir.memberById.get(maker.id)?.handle : undefined;
     const text = handle ? `@${handle} ${t("live.shell.requestEditText")}` : t("live.shell.requestEditAnyone");
     setPrefill({ text, key: Date.now() });
-    if (!column.open) column.toggle();
-  }, [artifact, dir.memberById, column, t]);
+    showTalk();
+  }, [artifact, dir.memberById, showTalk, t]);
 
   const talk = useMemo<FileTalk | null>(
     () =>
@@ -337,12 +346,18 @@ export function LiveFilePage({
           icon="file"
           title={t("live.shell.notFound.title")}
           actions={
-            <Button
-              variant="primary"
-              onClick={() => void navigate({ to: "/org/$orgId/drive", params: { orgId: org.id } })}
-            >
-              {t("live.shell.notFound.back")}
-            </Button>
+            panel ? (
+              <Button variant="primary" onClick={panel.onClose}>
+                {t("common.close")}
+              </Button>
+            ) : (
+              <Button
+                variant="primary"
+                onClick={() => void navigate({ to: "/org/$orgId/drive", params: { orgId: org.id } })}
+              >
+                {t("live.shell.notFound.back")}
+              </Button>
+            )
           }
         />
       </div>
@@ -356,14 +371,21 @@ export function LiveFilePage({
           icon="alert"
           title={t("live.shell.failed.title")}
           actions={
-            <Button
-              onClick={() => {
-                void query.refetch();
-                live.room?.checkAlive();
-              }}
-            >
-              {t("live.shell.failed.retry")}
-            </Button>
+            <>
+              <Button
+                onClick={() => {
+                  void query.refetch();
+                  live.room?.checkAlive();
+                }}
+              >
+                {t("live.shell.failed.retry")}
+              </Button>
+              {panel && (
+                <Button variant="ghost" onClick={panel.onClose}>
+                  {t("common.close")}
+                </Button>
+              )}
+            </>
           }
         >
           {query.isError ? errorText(t, query.error, i18n.language) : t("live.shell.failed.body")}
@@ -414,6 +436,7 @@ export function LiveFilePage({
                 onShortcuts={() => setKeysOpen(true)}
                 onDelete={() => artifact && remover.ask(artifact)}
                 onRequestEdit={artifact?.myAccess === "view" ? requestEdit : undefined}
+                panel={panel}
               />
             )}
             <div className="lf-body">
@@ -488,14 +511,24 @@ export function LiveFilePage({
                   }}
                 />
               )}
+              {inline && kind && (
+                <FileConversationPanel
+                  kind={kind}
+                  rootId={at?.rootId ?? null}
+                  docked={false}
+                  inline
+                  focusMessageId={search.m}
+                  onClose={column.close}
+                />
+              )}
             </div>
-            {talkOpen && artifact && kind && (
+            {talkOpen && !inline && artifact && kind && (
               <FileConversationPanel
                 kind={kind}
                 rootId={at?.rootId ?? null}
                 docked={docked}
                 focusMessageId={search.m}
-                onClose={closeTalk}
+                onClose={column.close}
               />
             )}
             <SaveVersionDialog

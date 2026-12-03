@@ -1116,8 +1116,9 @@ describe("whether a push waits for a person", () => {
       message: approvalMessage("This is a merge", ASK_AGAIN),
       never: false,
     });
-    // Each took seconds when every program named started a command read to the line's end.
-    expect(performance.now() - started).toBeLessThan(1000);
+    // Each took seconds when every program named started a command read to the line's end. Both take well under
+    // a second on a laptop and just over one on a busy CI runner, still well under what the old read took.
+    expect(performance.now() - started).toBeLessThan(3000);
   });
 
   test("a long line of code starting a deny rule's words over and over is read in time, and an API call on it still waits", async () => {

@@ -16,6 +16,8 @@ import { kickRoomQueue } from "./computer-queue";
 import { getContextItems, personMayRead } from "./context/items";
 import { ValidationError } from "./errors";
 import { cutText } from "./format";
+import { readAtToolBoundary } from "./live-steer";
+import { localToolPrompt } from "./local-mcp";
 import { fullMachinePath } from "./machine-access";
 import type { MachineMissionHooks } from "./machine-hub";
 import { createMachineSandboxProvider } from "./machine-provider";
@@ -49,8 +51,9 @@ import {
 } from "./missions";
 import { missionBrain } from "./missions-engine";
 import { resumeRunsWaitingForMachine } from "./run-resume";
-import { type BridgeIdentity, verifyRunToolToken } from "./run-tool-tokens";
+import { type RunToolTokenCheck, verifyRunToolToken } from "./run-tool-tokens";
 import { bridgeToolsFor, invokeToolForRun } from "./run-tools";
+import { addRunStep } from "./runs";
 import { SANDBOX_SCOPE } from "./sandbox";
 import { agentSearchChannels, searchVisible } from "./search";
 import { standingRefusal } from "./standing";
@@ -291,6 +294,11 @@ export function createMissionRunToolSource(deps: Omit<MissionDeps, "db">): ToolS
             const granted = await grantedScopeKeys(c.db, c.orgId, c.agentId).catch(() => new Set<string>());
             const asksFirst = (await approvalsLevelOf(c.db, c.orgId, c.agentId)) === "always";
             const canRun = granted.has(grantKey(null, SANDBOX_SCOPE));
+            // A tool of the owner's own MCP servers: a card per the agent's approvals level, waited on.
+            const local = canRun
+              ? await localToolPrompt({ db: c.db, pubsub: deps.pubsub }, c, masked(input) as Record<string, unknown>)
+              : null;
+            if (local) return { content: local };
             return { content: runPermissionPrompt(input, { canRun, asksFirst }) };
           }
           if (!live) return refused("mission.not_allowed", "This conversation has no open mission.");
@@ -348,7 +356,7 @@ async function identityOf(
   deps: HookDeps,
   machineId: string,
   frame: { taskId: string; token?: string },
-): Promise<{ ok: true; identity: BridgeIdentity } | { ok: false; error: { code: string; message: string } }> {
+): Promise<RunToolTokenCheck> {
   if (frame.token) return verifyRunToolToken(deps.db, machineId, frame.token);
   // Legacy (protocol 5 to 7): the runner's own token check proves the call came from the task's MCP process.
   const task = /^[0-9a-f-]{36}$/i.test(frame.taskId) ? await getTask(deps.db, frame.taskId) : null;
@@ -378,7 +386,17 @@ export async function handleMissionMcpCall(
   frame: McpCallFrame,
 ): Promise<McpOutcome> {
   const who = await identityOf(deps, machineId, frame);
-  if (!who.ok) return refuse(who.error.code, who.error.message);
+  if (!who.ok) {
+    // Never reaches the gateway, so nothing else records it: the run's trace shows its calls were refused.
+    if (who.run) {
+      await addRunStep(deps.db, who.run, "error", {
+        reason: "bridge_refused",
+        code: who.error.code,
+        tool: frame.tool,
+      }).catch(() => {});
+    }
+    return refuse(who.error.code, who.error.message);
+  }
   const id = who.identity;
   const held = await standingRefusal(deps.db, id.orgId, id.agentId);
   if (held) return refuse(held.code, held.message);
@@ -390,7 +408,10 @@ export async function handleMissionMcpCall(
       input: frame.args,
     });
     if (!out.result.isError) {
-      return { ok: true, text: out.result.content, ...(out.result.images ? { images: out.result.images } : {}) };
+      // What people wrote meanwhile rides on the result: a turn that can't take messages live reads them now.
+      const heard = id.taskId ? null : await readAtToolBoundary(deps, id.runId).catch(() => null);
+      const text = heard ? `${out.result.content}\n\n${heard}` : out.result.content;
+      return { ok: true, text, ...(out.result.images ? { images: out.result.images } : {}) };
     }
     const code = out.code ?? "tool.failed";
     return refuse((id.taskId && TASK_CODES[code]) || code, out.result.content);

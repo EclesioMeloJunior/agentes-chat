@@ -533,7 +533,8 @@ export function ImportPreview({ imp, orgId }: { imp: AgentImport; orgId: string 
           const status = a.status === "create" ? "" : t(`onboarding.import.status.${a.status}`);
           const why = a.reason ? t(`onboarding.import.why.${a.reason}`) : "";
           const renamed = a.wanted ? t("onboarding.import.renamed", { handle: a.handle, wanted: a.wanted }) : "";
-          const note = [status, why, renamed].filter(Boolean).join(" · ");
+          const asks = a.asks ? t(`onboarding.import.asks.${a.asks}`) : "";
+          const note = [status, why, renamed, asks].filter(Boolean).join(" · ");
           const sub = [a.role, !a.wanted && a.handle && `@${a.handle}`].filter(Boolean).join(" · ");
           return (
             <GroupedRow
@@ -588,10 +589,11 @@ export function ImportPreview({ imp, orgId }: { imp: AgentImport; orgId: string 
                   labelLines={0}
                   {...(href
                     ? {
-                        value: t(`onboarding.import.needDo.${todo.kind as "connection" | "app" | "file"}`),
+                        value: t(`onboarding.import.needDo.${todo.kind as "connection" | "app" | "file" | "computer"}`),
                         chevron: true,
                         disabled: applying,
-                        onPress: () => router.push(href),
+                        // Navigated to: the Drive is a tab, never pushed as a second copy of the tabs.
+                        onPress: () => router.navigate(href),
                       }
                     : {})}
                 />

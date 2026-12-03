@@ -21,6 +21,11 @@ const seat = query.get("s") === SHARED_SEAT ? SHARED_SEAT : undefined;
 
 // noVNC loads apart, as on the web. The app waits for `ready` before it asks for anything.
 if (target && orgId && agentId) {
+  // As it loads, noVNC decodes a test H.264 frame and waits for it (a top-level await in its `core/util/browser.js`),
+  // only to offer H.264 where the device decodes it. The agents' desktops (Xvnc, ADR 0058) never send H.264, and in
+  // Android's WebView that wait may never end: noVNC never loaded, the page never said `ready`, and the screen stayed
+  // on opening (ADR 0098). With no `VideoDecoder` the check answers no at once.
+  Reflect.deleteProperty(window, "VideoDecoder");
   void import("@novnc/novnc").then(({ default: RFB }) => {
     window.agentScreen = new ScreenSession(
       target,

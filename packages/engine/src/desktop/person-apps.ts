@@ -11,7 +11,7 @@ import { MAX_PAGE_TEXT } from "../browser/tools";
 import { DESKTOP_SCOPE } from "../browser/types";
 import { callWhenBack, type MachineCaller, MachineRequestError } from "../machine-hub";
 import { REMOVED_COMPUTER_MESSAGE } from "../machines";
-import { machineScope, toolMachineId } from "../right-hand-seats";
+import { machineScope, type RunRef, toolMachineId } from "../right-hand-seats";
 import { codeRunning, RUN_CODE_TOOL, SandboxUnavailableError } from "../sandbox";
 import type { JsonSchema } from "../tools/json-schema";
 import { accessWithNeeds, grantedScopeKeys, isAllowed } from "../tools/scopes";
@@ -104,10 +104,12 @@ export async function agentPersonAppsStatus(
   hub: Pick<MachineCaller, "status"> | undefined,
   orgId: string,
   agentId: string,
+  /** The call behind it: where the right hand's seat for it sits (`toolMachineId`). */
+  run?: RunRef,
 ): Promise<PersonAppsStatus> {
   const no = (text: string) => ({ available: false as const, text });
   const agent = await getAgentCached(db, orgId, agentId);
-  const machineId = await toolMachineId(db, agent);
+  const machineId = await toolMachineId(db, agent, run);
   if (!machineId || !hub) return no("Using apps needs a connected computer, and you don't use one.");
   const status = await hub.status(machineId);
   if (!status || status.orgId !== orgId) return no(REMOVED_COMPUTER_MESSAGE);
@@ -323,7 +325,7 @@ export function createPersonAppsToolSource(deps: PersonAppsToolDeps): ToolSource
     const g = await gate(ctx);
     if ("refused" in g) return { refused: g.refused };
     if (!hub) return { refused: "Connected computers are not available on this server." };
-    const status = await agentPersonAppsStatus(ctx.db, hub, ctx.orgId, ctx.agentId);
+    const status = await agentPersonAppsStatus(ctx.db, hub, ctx.orgId, ctx.agentId, ctx);
     if (!status.available) return { refused: status.text };
     const caller = hub;
     try {
@@ -459,7 +461,7 @@ export function createPersonAppsToolSource(deps: PersonAppsToolDeps): ToolSource
       if (!definitions.some((t) => isAllowed(accessWithNeeds(granted, t).state))) return definitions;
       const g = await gate(ctx, granted);
       if ("refused" in g) return [];
-      if (!(await agentPersonAppsStatus(ctx.db, hub, ctx.orgId, ctx.agentId)).available) return [];
+      if (!(await agentPersonAppsStatus(ctx.db, hub, ctx.orgId, ctx.agentId, ctx)).available) return [];
       // Where every command asks a person first, so does every action in an app.
       return g.approvals
         ? definitions.map((t) => (t.name === "apps_act" ? { ...t, asksNobody: undefined } : t))

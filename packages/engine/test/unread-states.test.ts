@@ -1,8 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { chatActivityTopic, type RealtimeEvent, userTopic } from "@agenteschat/adapters";
+import { eq, schema } from "@agenteschat/db";
 import {
   activityAudience,
   addChannelMember,
+  archiveThread,
+  closeThread,
   countUnreadThreads,
   createThreadFromRange,
   getThread,
@@ -10,10 +13,13 @@ import {
   listChannels,
   listDms,
   listMembers,
+  markAllThreadsRead,
   markChannelRead,
   markThreadRead,
   messageView,
   moveContextIntoThread,
+  notify,
+  notifyApproval,
   openDm,
   postPersonMessage,
   publishMessageCreated,
@@ -45,6 +51,9 @@ const heard = (userId: string) => {
   f.pubsub.subscribe(userTopic(f.org.id, userId), (e) => events.push(e));
   return events;
 };
+
+const threadsRead = (events: RealtimeEvent[]) =>
+  events.flatMap((e) => (e.type === "thread.read" ? [(e as unknown as { threadId: string }).threadId] : []));
 
 async function withBia() {
   const bia = await addMember(f.db, f.org.id, "member", "bia");
@@ -195,6 +204,111 @@ describe("threads I follow", () => {
     expect((await getThread(f.db, bia.id, f.org.id, root.id)).unread).toBe(1);
     expect(await countUnreadThreads(f.db, bia.id, f.org.id)).toBe(1);
     expect((await general(bia.id)).unreadCount).toBe(0);
+  });
+
+  test("closing or archiving a thread myself reads it; a later reply counts again", async () => {
+    f = await setup();
+    const bia = await withBia();
+    const closed = await post(bia.id, f.general.id, "Release checklist");
+    const archived = await post(bia.id, f.general.id, "Old plan");
+    await nextMillisecond();
+    await post(f.owner.id, f.general.id, "a reply", closed.id);
+    await post(f.owner.id, f.general.id, "a reply", archived.id);
+    expect(await countUnreadThreads(f.db, bia.id, f.org.id)).toBe(2);
+    const [reply] = await notify(deps(), {
+      orgId: f.org.id,
+      userIds: [bia.id],
+      kind: "thread_reply",
+      groupKey: `thread:${closed.id}`,
+      actor: { type: "user", id: f.owner.id },
+      source: { channelId: f.general.id, threadId: closed.id },
+      latest: { quote: "a reply" },
+    });
+    await nextMillisecond();
+    const events = heard(bia.id);
+    await closeThread(deps(), bia.id, f.org.id, closed.id);
+    await archiveThread(deps(), bia.id, f.org.id, archived.id);
+    expect(await countUnreadThreads(f.db, bia.id, f.org.id)).toBe(0);
+    // Her other devices clear it too.
+    expect(threadsRead(events)).toEqual([closed.id, archived.id]);
+    // Its inbox row too.
+    const [inbox] = await f.db
+      .select()
+      .from(schema.notifications)
+      .where(eq(schema.notifications.id, reply?.id ?? ""));
+    expect(inbox?.readAt).not.toBeNull();
+    expect((await getThread(f.db, bia.id, f.org.id, closed.id)).unread).toBe(0);
+    expect((await general(bia.id)).unreadCount).toBe(0);
+
+    await nextMillisecond();
+    await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      threadId: closed.id,
+      author: { type: "agent", agentId: f.agent.id, runId: null, hop: 1, stretchId: null },
+      body: "done, here is the result",
+    });
+    expect(await countUnreadThreads(f.db, bia.id, f.org.id)).toBe(1);
+  });
+
+  test("Marcar tudo como lido reads every thread I follow, heard on my topic; nothing left reads nothing", async () => {
+    f = await setup();
+    const bia = await withBia();
+    const one = await post(bia.id, f.general.id, "Release checklist");
+    const two = await post(bia.id, f.general.id, "Old plan");
+    await nextMillisecond();
+    await post(f.owner.id, f.general.id, "a reply", one.id);
+    await post(f.owner.id, f.general.id, "a reply", two.id);
+    await post(f.owner.id, f.general.id, "another", two.id);
+    expect(await countUnreadThreads(f.db, bia.id, f.org.id)).toBe(2);
+    await nextMillisecond();
+    const events = heard(bia.id);
+    expect(await markAllThreadsRead(deps(), bia.id, f.org.id)).toBe(2);
+    expect(await countUnreadThreads(f.db, bia.id, f.org.id)).toBe(0);
+    expect((await getThread(f.db, bia.id, f.org.id, two.id)).unread).toBe(0);
+    expect((await general(bia.id)).unreadCount).toBe(0);
+    expect(new Set(threadsRead(events))).toEqual(new Set([one.id, two.id]));
+    // A second time finds nothing; a new reply counts again.
+    expect(await markAllThreadsRead(deps(), bia.id, f.org.id)).toBe(0);
+    await nextMillisecond();
+    await post(f.owner.id, f.general.id, "news", one.id);
+    expect(await countUnreadThreads(f.db, bia.id, f.org.id)).toBe(1);
+  });
+
+  test("an approval in a thread follows the people it waits on: the thread's replies count for them", async () => {
+    f = await setup();
+    const bia = await withBia();
+    const root = await post(f.owner.id, f.general.id, "Deploy the fix");
+    const agentReply = (body: string) =>
+      insertMessage(f.db, {
+        orgId: f.org.id,
+        channelId: f.general.id,
+        threadId: root.id,
+        author: { type: "agent", agentId: f.agent.id, runId: null, hop: 1, stretchId: null },
+        body,
+      });
+    await agentReply("on it");
+    expect(await countUnreadThreads(f.db, bia.id, f.org.id)).toBe(0);
+    const [approval] = await f.db
+      .insert(schema.approvals)
+      .values({
+        orgId: f.org.id,
+        agentId: f.agent.id,
+        channelId: f.general.id,
+        threadRootId: root.id,
+        toolUseId: "toolu_1",
+        tool: "github.merge_pull_request",
+        scope: "github:merge",
+        params: { pr: 42 },
+        actionHash: "hash",
+        title: "Merge PR #42",
+        expiresAt: new Date(Date.now() + 3600_000),
+      })
+      .returning();
+    if (!approval) throw new Error("no approval");
+    await notifyApproval(deps(), approval, [bia.id]);
+    expect((await getThread(f.db, bia.id, f.org.id, root.id)).following).toBe(true);
+    expect(await countUnreadThreads(f.db, bia.id, f.org.id)).toBe(1);
   });
 
   test("a thread I don't follow is never unread", async () => {

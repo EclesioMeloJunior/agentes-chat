@@ -4,12 +4,17 @@
     "send": "Invia"
   },
   "categories": {
-    "where": "Dove appare #{{channel}}",
-    "whereHelp": "Cambia per tutti. Chi partecipa al canale resta lo stesso.",
-    "order": "Posizione nell'elenco",
     "up": "Sposta su",
     "down": "Sposta giù",
     "channelPosition": "{{at}} di {{count}}."
+  },
+  "sections": {
+    "title": "Sezione",
+    "where": "Dove sta #{{channel}} per te",
+    "whereHelp": "Cambia solo la tua lista. Ognuno ordina le proprie sezioni.",
+    "none": "Nessuna sezione",
+    "order": "Posto nella sezione",
+    "tooLong": "Usa al massimo 40 caratteri."
   },
   "blocks": {
     "send": "Invia",
@@ -101,7 +106,6 @@
   },
   "tabs": {
     "chats": "Chat",
-    "threads": "Thread",
     "agents": "Agenti",
     "activity": "In arrivo",
     "search": "Cerca",
@@ -124,11 +128,10 @@
     "directChat": "Chat diretta"
   },
   "approval": {
+    "cancelAheadTitle": "Annullare questa azione programmata?",
+    "cancelAheadText": "Non viene eseguita all’ora prevista. Per farla più tardi, approvala di nuovo quando l’agente lo chiede.",
     "asksIn": "chiede la tua approvazione · #{{channel}}",
     "asksYou": "chiede la tua approvazione",
-    "expiresIn_one": "scade tra {{count}} min",
-    "expiresIn_many": "scade tra {{count}} min",
-    "expiresIn_other": "scade tra {{count}} min",
     "refuse": "Rifiuta",
     "approve": "Approva",
     "hold": "Tieni premuto per approvare",
@@ -147,6 +150,13 @@
       "why": "Perché",
       "service": "Servizio",
       "nextTime": "La prossima volta"
+    },
+    "fromMailbox": "da {{from}}",
+    "details": {
+      "does": "Cosa farà {{name}}",
+      "exact": "Solo questa volta e con questi valori. La chiamata esatta: `{{call}}`",
+      "from": "Da dove arriva",
+      "asked": "Richiesta"
     },
     "whyPlaceholderF": "Perché? Facoltativo, ma {{name}} impara da questo",
     "whyPlaceholderM": "Perché? Facoltativo, ma {{name}} impara da questo",
@@ -195,11 +205,11 @@
       "text": "Potrebbe essere offline o fuori dalla tua rete. Le chat compaiono da sole appena torna disponibile.",
       "kept": "Mostra quello che era già nell'app."
     },
-    "pinned": "Fissati",
+    "favorites": "Preferiti",
     "recent": "Recenti",
     "view": {
       "title": "Mostra le conversazioni",
-      "sectors": "Settori",
+      "sections": "Sezioni",
       "dms": "Messaggi diretti",
       "channels": "Canali"
     },
@@ -338,12 +348,16 @@
     "recording": "Registrazione",
     "discard": "Elimina",
     "send": "Invia",
-    "seeAll": "Vedi tutto"
+    "seeAll": "Vedi tutto",
+    "nowPlaying": "Messaggio vocale",
+    "nowPlayingFile": "Audio"
   },
   "chat": {
+    "followUpCancelTitle": "Annullare il seguito di {{name}} {{when}}?",
     "someone": "Qualcuno",
     "handedTo": "Passato a {{name}}",
     "handedTo_female": "Passato a {{name}}",
+    "inBackground": "In background",
     "pairAsked": "{{from}} ha chiesto",
     "messageTo": "Scrivi a {{name}}",
     "messageIn": "Scrivi in {{channel}}",
@@ -793,8 +807,7 @@
     "section": {
       "missions": "Missioni",
       "threads": "Thread"
-    },
-    "splitEmpty": "I tuoi thread si aprono qui."
+    }
   },
   "agents": {
     "title": "Agenti",
@@ -975,6 +988,7 @@
       "admin_ask_create_agents": "{{names}} chiede di poter creare agenti",
       "admin_ask_webhook": "{{names}} ti chiede di configurare il webhook di {{service}} per le routine",
       "admin_ask_voice": "{{names}} ti chiede di attivare i messaggi vocali",
+      "admin_ask_connector": "{{names}} ti chiede di collegare {{service}}",
       "routine_paused_one": "Routine in pausa",
       "routine_paused_many": "Routine in pausa",
       "routine_paused_other": "Routine in pausa",
@@ -1223,7 +1237,6 @@
     "issuesWithMe_one": "{{count}} con te",
     "issuesWithMe_many": "{{count}} con te",
     "issuesWithMe_other": "{{count}} con te",
-    "drive": "Drive",
     "connectors": "Connettori e MCP",
     "preferences": "Preferenze",
     "editProfile": "Modifica profilo",
@@ -1269,14 +1282,21 @@
     "teamServerFoot": "Non esci da nessun workspace: il server del tuo team entra nella tua lista, con il tuo account lì.",
     "workspacesHoldHint": "Tieni premuto per cambiare spazio di lavoro",
     "workspacesSheetFoot": "Resti connesso a tutti. Le notifiche di ciascuno ti arrivano qui.",
-    "addWorkspaceTeamShort": "Entra nel server del tuo team",
+    "addWorkspaceTeamShort": "Accedi a un server",
     "addWorkspaceTeamSubShort": "Indirizzo o codice QR del computer",
     "addWorkspaceFoot": "Non esci da nessuno spazio di lavoro.",
-    "addAccount": "Accedi a un altro account",
-    "addAccountSub": "Su {{host}}, senza uscire da questo",
+    "addAccount": "Aggiungi un altro account",
+    "addAccountSub": "L'accesso di un'altra persona su {{host}}, accanto al tuo",
     "accountNoWorkspace": "Ancora nessuno spazio di lavoro",
-    "teamServerLeadShort": "Quello che il tuo team apre nel browser.",
-    "teamServerQuestion": "Qual è l'indirizzo del tuo team?",
+    "teamServerLeadShort": "Lo stesso che apri nel browser.",
+    "teamServerQuestion": "Qual è l'indirizzo del server?",
+    "computerSignIn": {
+      "title": "Accedi su un computer",
+      "stepOpen": "Sul computer, apri {{server}}.",
+      "stepCode": "Scegli {{ask}} nella pagina di accesso e scrivi questo codice.",
+      "stepLink": "Mandati questo link e aprilo sul computer.",
+      "share": "Condividi il link"
+    },
     "account": {
       "title": "Account",
       "save": "OK",
@@ -1285,8 +1305,6 @@
       "fromCamera": "Scatta una foto",
       "removePhoto": "Rimuovi foto",
       "noCamera": "Nessun accesso alla fotocamera",
-      "photoSaved": "Foto salvata",
-      "photoRemoved": "Foto rimossa",
       "photoFailed": "Non è stato possibile caricare la foto",
       "photoTooBig": "La foto è troppo grande. Provane un'altra.",
       "name": "Nome",
@@ -1449,7 +1467,9 @@
       "priority": "Priorità",
       "assignee": "Chi la fa",
       "cancel": "Annulla attività",
-      "canceled": "#{{number}} annullata"
+      "canceled": "#{{number}} annullata",
+      "cancelTitle": "Annullare l’attività #{{number}}?",
+      "cancelText": "Esce dalle attività aperte. Potrai riaprirla in seguito."
     },
     "nobody": "Nessuno",
     "you": "Tu",
@@ -1593,7 +1613,40 @@
       "lastDay": "Ultimo giorno"
     }
   },
+  "calendar": {
+    "proposalBy": "Proposta di {{name}}",
+    "confirm": "Conferma",
+    "due": "scadenza",
+    "allDay": "tutto il giorno",
+    "until": "fino alle {{time}}",
+    "nothingThatDay": "Niente in programma.",
+    "after": "Dopo",
+    "showWeek": "Mostra solo la settimana",
+    "showMonth": "Mostra il mese",
+    "day": "Giorno",
+    "time": "Orario",
+    "repeats": "Si ripete",
+    "going": "Partecipi?",
+    "participantsCount": "Partecipanti · {{count}}",
+    "timeRange": "Dalle {{from}} alle {{to}}",
+    "dayRange": "Dal {{from}} al {{to}}",
+    "noAnswer": "non ha ancora risposto",
+    "agentPrepares": "Prepara un riassunto prima",
+    "task": "Attività",
+    "conversation": "Conversazione",
+    "deleteEvent": "Elimina evento",
+    "deleteAsk": "Eliminare questo evento?",
+    "starts": "Inizia",
+    "ends": "Finisce",
+    "noRepeat": "Non si ripete",
+    "addPeople": "Aggiungi persona o agente"
+  },
   "coding": {
+    "removeTitle": "Togliere {{name}} dalla sessione?",
+    "removeText": "Non vede più la sessione né la sua conversazione. Per richiamarla, scrivi @ e il nome nella conversazione.",
+    "removeConfirm": "Togli dalla sessione",
+    "leaveTitle": "Uscire dalla sessione?",
+    "leaveText": "Sparisce dalla tua lista. Per tornare, qualcuno della sessione deve chiamarti.",
     "pill": "{{who}}. Vedi il codice",
     "seeChanges": "Vedi le modifiche",
     "project": "Progetto",
@@ -1618,9 +1671,26 @@
   "taskManager": {
     "loadFailed": "Impossibile caricare le attività.",
     "gone": "Questa attività non c'è più.",
-    "quiet": "Niente in corso",
-    "doneToday_one": "{{count}} completata oggi",
-    "doneToday_other": "{{count}} completate oggi",
+    "title": "In corso",
+    "sections": {
+      "you": "In attesa di te",
+      "working": "Al lavoro",
+      "later": "Più tardi"
+    },
+    "computerBusy": "{{name}} è occupato.",
+    "wantsOk": "Vuole il tuo ok",
+    "asked": "Ti ha fatto una domanda",
+    "routine": "Routine",
+    "asks": "Cosa chiede {{name}}",
+    "approveNote": "{{name}} prosegue appena approvi.",
+    "answer": "Rispondi nella conversazione",
+    "progress": "Avanzamento",
+    "allSteps_one": "Vedi il passaggio",
+    "allSteps_many": "Vedi tutti i {{count}} passaggi",
+    "allSteps_other": "Vedi tutti i {{count}} passaggi",
+    "stopAll_one": "Ferma l’attività",
+    "stopAll_many": "Ferma le {{count}} attività",
+    "stopAll_other": "Ferma le {{count}} attività",
     "request": "Richiesta",
     "stopTitle": "Fermare “{{title}}”?",
     "stopBody": "{{name}} si ferma subito e racconta nella conversazione cosa ha fatto finora."
@@ -2057,8 +2127,9 @@
       "shareNote": "Condividere un telefono non condivide mai {{host}}.",
       "showHow": "Mostrami come",
       "name": "Nome",
-      "renamed": "Ora si chiama {{name}}",
       "stop": "Ferma {{name}}",
+      "stopTitle": "Fermare {{name}} su {{device}}?",
+      "stopText": "Quello che ci sta girando si ferma ora. Potrai chiederlo di nuovo più tardi.",
       "stopped": "{{device}} è tornato da {{name}}",
       "forget": "Dimentica questo telefono",
       "forgetTitle": "Dimenticare {{name}}?",
@@ -2212,7 +2283,8 @@
       "allowOnce": "Consenti una volta",
       "always": "Consenti sempre a {{name}}",
       "no": "No",
-      "stop": "Ferma"
+      "stop": "Ferma",
+      "stopTitle": "Smettere di usare {{device}}?"
     },
     "wait": {
       "waiting": "In attesa di {{device}}",
@@ -2419,6 +2491,8 @@
     "failed": "Non è stato possibile salvare. Riprova."
   },
   "ai": {
+    "dontRunTitle": "Non eseguire questa richiesta?",
+    "dontRunText": "Viene annullata e non verrà eseguita quando il limite tornerà.",
     "yourPlan": "Il tuo piano di IA",
     "plansSub": "Claude, ChatGPT, Gemini, GLM e altri",
     "plansFoot": "Gli agenti pensano con il tuo piano, senza bisogno di una chiave API. L'accesso avviene sul computer dell'agente.",
@@ -2453,7 +2527,7 @@
     "stepOf": "{{step}} di {{total}}"
   },
   "crash": {
-    "title": "Qualcosa è andato storto in questa schermata",
+    "text": "Riprova per continuare.",
     "retry": "Riprova"
   },
   "notFound": {

@@ -9,7 +9,7 @@ import {
 import { and, type Database, eq, gte, schema, sql } from "@agenteschat/db";
 import { type ArtifactDeps, createFileArtifact, fileForModel, fileReach } from "../artifacts";
 import { recordAudit } from "../audit";
-import { fedByRoutine, runAuthorityById } from "../authority";
+import { fedByRoutine, fedByWebhook, runAuthorityById } from "../authority";
 import { mailboxConnector } from "../connector-usage";
 import { cutText } from "../format";
 import { recordOperatorEvent } from "../operator-events";
@@ -883,8 +883,12 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
       const active = accounts.filter((a) => a.status === "active" && connectorFor(deps, a.via));
       if (active.length === 0) return [];
       const authority = ctx.runId ? await runAuthorityById(ctx.db, ctx.orgId, ctx.runId) : null;
-      // With nobody behind the run a mailbox serves as its grants say; the right hand uses only its owner's.
-      const personalUse = await personalUseCheck(ctx, authority, { nobody: true, rightHandTeam: false });
+      // With nobody behind the run a mailbox serves as its grants say; the right hand uses only its owner's. A run a
+      // webhook's calls feed uses nobody's (`fedByWebhook`): anyone holding the address wrote what it reads.
+      const personalUse = await personalUseCheck(ctx, authority, {
+        nobody: !fedByWebhook(authority),
+        rightHandTeam: false,
+      });
       const usable = active.filter((a) => personalUse(a.createdByUserId));
       if (usable.length === 0) return [];
       const policies = await agentMailPolicies(

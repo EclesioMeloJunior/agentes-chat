@@ -63,7 +63,7 @@ test("every overlay that reaches the window's top starts under the buttons", asy
   expect(await at("components/live/slides/slides.css", ".sl-present", "inset")).toEqual(["var(--window-top) 0 0"]);
   expect(await at("components/members/members.css", ".members-sheet", "top")).toEqual(["var(--window-top)"]);
   expect(await at("components/threads/threads.css", ".thread-panel", "top")).toEqual([
-    "calc(10px + var(--window-top))",
+    "calc(var(--shell-top, 0px) + var(--sheet-top))",
   ]);
   expect(await at("components/threads/threads.css", ".thread-panel", "inset", "@media (max-width: 860px)")).toEqual([
     "var(--window-top) 0 0",
@@ -77,7 +77,43 @@ test("every overlay that reaches the window's top starts under the buttons", asy
 test("in the app, the sidebar's workspace header and the work's sheet start on one line under the title bar", async () => {
   const wide = atRule(await web("desktop.css"), "@media (min-width: 761px)");
   const top = (selector: string) => value(wide, selector, "padding-top");
-  expect(top("html[data-desktop] .shell__work")).toEqual(["0"]);
+  expect(value(wide, "html[data-desktop]", "--sheet-top")).toEqual(["0px"]);
   // The same on every system: Windows and Linux draw the app's bar too, under their own.
-  expect(top("html[data-desktop] .shell .sidebar")).toEqual(top("html[data-desktop] .shell__work"));
+  expect(top("html[data-desktop] .shell .sidebar")).toEqual(["0"]);
+  expect(top("html[data-desktop] .shell .sidebar :is(.sidebar__col, .sidebar__main)")).toEqual(["0"]);
+});
+
+test("the sheet and every panel beside it or over it start on one top line, in a browser and under the app's bar", async () => {
+  const layout = topLevel(await web("layout.css"));
+  expect(value(layout, ":root", "--sheet-top")).toEqual(["8px"]);
+  expect(value(layout, ".shell__work", "padding")).toEqual(["var(--sheet-top) 8px 8px 0"]);
+  // A file's docked conversation and its size handle, hung from the work area.
+  expect(value(topLevel(await web("components/live/live.css")), ".thread-panel.lf-talk", "top")).toEqual([
+    "var(--sheet-top)",
+  ]);
+  expect(value(topLevel(await web("components/live/talk-grip.css")), ".lf-talk-grip", "top")).toEqual([
+    "var(--sheet-top)",
+  ]);
+  // A floating panel is fixed to the window: the shell's own top (the app's bar, on every system) comes first.
+  const threads = topLevel(await web("components/threads/threads.css"));
+  expect(value(threads, ".thread-panel", "top")).toEqual(["calc(var(--shell-top, 0px) + var(--sheet-top))"]);
+  for (const edge of ["right", "bottom"]) expect(value(threads, ".thread-panel", edge)).toEqual(["var(--space-2)"]);
+  expect(value(topLevel(await web("desktop.css")), "html[data-desktop]", "--shell-top")).toEqual(["var(--titlebar-h)"]);
+});
+
+test("in the app, the sidebar's sky runs on from the bar's with no seam under the window's buttons", async () => {
+  const wide = atRule(await web("desktop.css"), "@media (min-width: 761px)");
+  const side = "html[data-desktop] .shell .workspace-sky--side";
+  // It starts where the bar's ends and fades out past the workspace's name.
+  expect(value(wide, side, "top")).toEqual(["0"]);
+  expect(value(wide, `${side}>.ac-sky`, "mask-image")).toEqual(["linear-gradient(to bottom, #000, transparent)"]);
+  // A team's sidebar: over the tool column too, as wide as the bar's, and the column has no hairline.
+  expect(value(wide, 'html[data-desktop] .shell .sidebar[data-layout="column"] .workspace-sky--side', "left")).toEqual([
+    "calc(-12px - 64px)",
+  ]);
+  const col = 'html[data-desktop] .shell .sidebar[data-layout="column"]>.sidebar__col';
+  expect(value(wide, col, "border-right")).toEqual(["0"]);
+  expect(value(wide, col, "z-index")).toEqual(["2"]);
+  // The web keeps its sidebar as it was.
+  expect(value(topLevel(await web("layout.css")), ".sidebar__col", "border-right")).toEqual(["1px solid var(--line)"]);
 });

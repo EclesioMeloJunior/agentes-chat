@@ -1,9 +1,10 @@
 import { checkServer, normalizeServer, type ServerCheck, serverHost } from "@agenteschat/client/lib/server";
 import { useLocalSearchParams } from "expo-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Quiet } from "@/features/auth/AuthFlow";
 import { connectToServer, problemText } from "@/features/server";
+import { PERF_BENCH } from "@/lib/perf-bench";
 import { ALLOW_HTTP, serverUrl, signedInServers } from "@/lib/server";
 import { connectPlan } from "@/lib/server-choice";
 import { useSession } from "@/providers/session";
@@ -61,6 +62,18 @@ export default function Connect() {
     }, SIGN_IN_WAIT_MS);
     return () => clearTimeout(timer);
   }, [signingIn, session.signedIn]);
+
+  // Measuring builds only (`perf-bench`): the Simulator they run in takes no taps, so a link with a token signs in on
+  // its own once the server answers. Store builds always wait for the person's confirmation.
+  const autoConfirmed = useRef(false);
+  useEffect(() => {
+    if (!PERF_BENCH || !token || !check?.ok || autoConfirmed.current) return;
+    autoConfirmed.current = true;
+    void connectToServer({ server: check.server, token }).then((ok) => {
+      if (ok) setSigningIn(true);
+      else setRefused(true);
+    });
+  }, [check, token]);
 
   const leave = () => landOn(session.signedIn ? "/" : "/sign-in");
 

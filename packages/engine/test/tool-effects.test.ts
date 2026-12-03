@@ -5,7 +5,10 @@ import {
   absorbBrowserCall,
   absorbToolData,
   BROWSER_TRAIL_MAX,
+  filesLeftOff,
+  filesLeftOffNote,
   mergeToolEffects,
+  REPLY_FILES_MAX,
   storedTranscript,
   type ToolSideEffects,
   takeBridgeResult,
@@ -30,6 +33,24 @@ describe("files a run's tools leave for its reply", () => {
       { id: "a", version: 2, title: "launch plan.md" },
       { id: "b", version: 1, title: "chart.png" },
     ]);
+  });
+
+  test("a reply carries at most REPLY_FILES_MAX files; the call whose files found no room says how many", () => {
+    const t: ToolSideEffects = {};
+    const file = (i: number, version = 1) => ({ id: `f${i}`, version, title: `clip-${i}.mp4` });
+    for (let i = 0; i < REPLY_FILES_MAX - 1; i++) absorbToolData(t, { artifact: file(i) });
+    const batch = { artifacts: [file(100), file(101), file(102)] };
+    absorbToolData(t, batch);
+    expect(t.artifacts?.length).toBe(REPLY_FILES_MAX);
+    expect(filesLeftOff(t, batch)).toBe(2);
+    // A new version of a file already on it still replaces its card; a file the bridge kept finds no room either.
+    absorbToolData(t, { artifact: file(0, 2) });
+    expect(t.artifacts?.[0]).toEqual(file(0, 2));
+    expect(filesLeftOff(t, { artifact: file(0, 2) })).toBe(0);
+    mergeToolEffects(t, { artifacts: [file(200)] });
+    expect(t.artifacts?.some((a) => a.id === "f200")).toBe(false);
+    expect(filesLeftOff(t, undefined)).toBe(0);
+    expect(filesLeftOffNote(2)).toContain(`2 files are saved in the Drive but not attached to your reply`);
   });
 
   test("the engine saving its copy keeps what the bridge left on the run, and never brings back what it took", async () => {

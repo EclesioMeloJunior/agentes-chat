@@ -28,7 +28,7 @@ import { appCreatedLine } from "@agenteschat/client/lib/apps";
 import { computerOutageLine, isComputerOutage } from "@agenteschat/client/lib/computer-outage";
 import { deviceNoticeOf } from "@agenteschat/client/lib/devices";
 import { errorText, restrictionLine } from "@agenteschat/client/lib/errors";
-import { daysBetween, formatShortDate, formatTime, namesText, timeLeft } from "@agenteschat/client/lib/format";
+import { daysBetween, formatShortDate, formatTime, namesText } from "@agenteschat/client/lib/format";
 import { agentGrammar, isFeminineName } from "@agenteschat/client/lib/grammar";
 import { plainLine } from "@agenteschat/client/lib/markdown";
 import { mediaKindOf, mediaWord, messageMediaOf, textOrMedia } from "@agenteschat/client/lib/media";
@@ -58,6 +58,7 @@ import {
 import { usageLimitLine } from "@agenteschat/client/lib/person-usage";
 import { routineNotificationWords } from "@agenteschat/client/lib/routine-view";
 import { secretNoticeLine } from "@agenteschat/client/lib/secret-requests";
+import { teamWatchLine } from "@agenteschat/client/lib/team-watch";
 import {
   Button,
   cx,
@@ -86,7 +87,8 @@ import { Fragment, type ReactNode, useCallback, useEffect, useLayoutEffect, useR
 import { useTranslation } from "react-i18next";
 import { AdminAskActions } from "@/components/AdminAsk";
 import { AgentAvatar } from "@/components/AgentAvatar";
-import { ApprovalAsk, ApprovalGroupAsk } from "@/components/ApprovalAsk";
+import { ApprovalGroupAsk } from "@/components/ApprovalAsk";
+import { ApprovalRead } from "@/components/ApprovalRead";
 import { useConnectAi } from "@/components/connect-ai-context";
 import { DeviceNoticeActions, deviceNoticeLine } from "@/components/devices/DeviceNotice";
 import { ErrorState, LoadingCards } from "@/components/Loading";
@@ -98,6 +100,7 @@ import { AllowTalkButton } from "@/components/ReachLines";
 import { RequestCard, RequestChoices, RequestKeys } from "@/components/RequestCard";
 import { ChangeRequestCard } from "@/components/RightHandCards";
 import { CardSky, colorOf, prepareBurst } from "@/components/Sky";
+import { TalkRequestActions } from "@/components/TalkAsks";
 import { WidgetNoticeActions, widgetNoticeLine } from "@/components/widgets/WidgetNotice";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useInboxWaiting } from "@/hooks/useInboxWaiting";
@@ -119,8 +122,6 @@ const NARROW = "(max-width: 900px)";
 
 /** An agent stopped this long on my answer is late (the chip turns to attention). */
 const LATE_MS = 20 * 60_000;
-/** An approval this close to expiring is urgent. */
-const URGENT_MS = 3 * 3_600_000;
 /** The exit: slide out, then fold the space (approvals use the same timing). */
 const LEAVE_MS = 450;
 
@@ -187,6 +188,8 @@ function sourceOf(t: TFunction, n: AppNotification, channelName: (id: string) =>
   if (device) [icon, label] = [device.phoneId ? "phone" : "computer", t("devices.notice.source")];
   else if (WIDGET_NOTICES.has(n.kind)) [icon, label] = ["grid", t("notifications.source.dashboard")];
   else if (n.kind === "approval") [icon, label] = ["shield", t("notifications.source.approval")];
+  // A sign-in on another device: Your account, where a new password ends every other session.
+  else if (n.kind === "new_sign_in") [icon, label] = ["lock", t("settings.section.account")];
   else if (n.kind === "approval_cover" || n.kind === "right_hand_paused")
     [icon, label] = ["approve", t("settings.section.approvals")];
   // A request opens People › Convites, where it is answered (ADR 0184); someone who joined, Members.
@@ -667,8 +670,8 @@ function ItemFace({
 }
 
 /**
- * One item in the inbox's list: who, what they want in one line, what it is about under it, and when (how long is left
- * to decide, for an approval). No buttons: a click opens it beside the list, where it is answered.
+ * One item in the inbox's list: who, what they want in one line, what it is about under it, and when it came (never
+ * the time left to decide, ADR 0273). No buttons: a click opens it beside the list, where it is answered.
  */
 function InboxRow({
   n,
@@ -698,16 +701,13 @@ function InboxRow({
         ? asked.total > 1
           ? t("notifications.wait.joinRequestNames", { names: namesText(t, asked.names, 2, asked.total) })
           : t("notifications.wait.joinRequest", { count: 1, name: asked.names[0] })
-        : ((n.kind === "invitation_accepted" ? joinerOf(t, dir, n) : undefined) ?? name);
+        : ((n.kind === "invitation_accepted" ? joinerOf(t, dir, n) : undefined) ??
+          // A computer's own sign-in row has no one behind it: its headline is the name.
+          (name || (teamWatchLine(t, n) ?? "")));
   const words = itemWords(t, n, dir, channelName, i18n.language);
   const sub = n.waiting
     ? [words.where, waitingWords(t, n, dir)].filter(Boolean).join(" · ")
     : [words.where, words.lead, words.text].filter(Boolean).join(" · ");
-  // What waits with a deadline (an approval, a secret, a hand in the browser) says how long is left; anything else
-  // when it came.
-  const expires = n.waiting ? n.latest.expiresAt : undefined;
-  const left = expires ? timeLeft(t, expires) : null;
-  const urgent = Boolean(expires && left && new Date(expires).getTime() - Date.now() <= URGENT_MS);
   return (
     <button
       type="button"
@@ -741,9 +741,38 @@ function InboxRow({
         </span>
         {sub && <span className="ib-row__sub">{plainLine(sub)}</span>}
       </span>
-      <span className={cx("ib-row__end", urgent && "is-urgent")}>
-        {left ?? whenText(t, i18n.language, n.updatedAt)}
+      {/* When it came, never the time left on a request (ADR 0273). */}
+      <span className="ib-row__end">{whenText(t, i18n.language, n.updatedAt)}</span>
+    </button>
+  );
+}
+
+/**
+ * One inbox item as Não lidas lists it (ADR 0260): the inbox's face, headline and line, and when it came; a click
+ * opens it (`onOpen`), where it is answered.
+ */
+export function InboxItemRow({ n, onOpen }: { n: AppNotification; onOpen: (n: AppNotification) => void }) {
+  const { t, i18n } = useTranslation();
+  const { org } = useOrg();
+  const dir = useDirectory(org.id);
+  const channels = useChannels(org.id);
+  const channelName = (id: string) => channels.data?.find((c) => c.id === id)?.name ?? "";
+  const words = itemWords(t, n, dir, channelName, i18n.language);
+  const sub = n.waiting
+    ? [words.where, waitingWords(t, n, dir)].filter(Boolean).join(" · ")
+    : [words.where, words.lead, words.text].filter(Boolean).join(" · ");
+  return (
+    <button type="button" className={cx("ib-row", n.readAt === null && "is-unread")} onClick={() => onOpen(n)}>
+      <span className="ib-row__face">
+        <ItemFace n={n} dir={dir} state={n.waiting ? "waiting" : undefined} />
       </span>
+      <span className="ib-row__text">
+        <span className="ib-row__line nt-what">
+          <Headline n={n} dir={dir} channelName={channelName} />
+        </span>
+        {sub && <span className="ib-row__sub">{plainLine(sub)}</span>}
+      </span>
+      <span className="ib-row__end">{whenText(t, i18n.language, n.updatedAt)}</span>
     </button>
   );
 }
@@ -789,7 +818,7 @@ function WaitApproval({
   const items = a.messageId ? approvalCardItems(approvals.data, a.messageId, a) : [a];
   if (items.filter((x) => x.status === "pending").length > 1)
     return <ApprovalGroupAsk items={items} agent={agent} members={members} who={who} />;
-  return <ApprovalAsk approval={a} agent={agent} members={members} who={who} />;
+  return <ApprovalRead approval={a} agent={agent} members={members} />;
 }
 
 /** "Mais" on the open item: open where it happened, done (or back to the inbox), and remind me later. */
@@ -1019,6 +1048,7 @@ function InboxRead({
         {n.kind === "usage_limit" && <UsageLimitActions n={n} />}
         <DeviceNoticeActions n={n} />
         <AdminAskActions n={n} />
+        <TalkRequestActions n={n} />
         {n.kind === "agent_unreached" && n.source.agentId && n.source.userId && (
           <UnreachedAllow agentId={n.source.agentId} userId={n.source.userId} />
         )}
@@ -1141,7 +1171,7 @@ function RequestRead({ approval, dir, onBack }: { approval: Approval; dir: Dir; 
             <AgentAvatar agentId={approval.agentId} name={name} size="lg" framed={false} />
           </span>
         </header>
-        <ApprovalAsk approval={approval} agent={agent} members={dir.memberById} who={name} />
+        <ApprovalRead approval={approval} agent={agent} members={dir.memberById} />
       </div>
     </section>
   );
@@ -1264,7 +1294,7 @@ export function NotificationsPage({
   const rest = doneView ? items : items.filter((n) => !n.waiting);
   const days = groupByDay(rest, undefined, doneView ? (n) => n.doneAt ?? n.updatedAt : undefined);
   const unreadTotal = counts?.unread ?? badge.data?.unread ?? 0;
-  const waitingTotal = useInboxWaiting(org.id);
+  const waitingTotal = useInboxWaiting(org.id, counts?.waiting);
   const nothing = list.isSuccess && (counts?.all ?? 0) === 0 && items.length === 0;
 
   // The tab says how many are unread.
@@ -1621,6 +1651,10 @@ export function NotificationsPage({
     .filter(Boolean)
     // Tied to the part before it: a line that wraps beside the filter never starts with the dot.
     .join("\u00a0· ");
+  // The filter ends this line: with no words it would stand alone under the title. Until the counts come, the line
+  // keeps its room empty rather than saying nothing is new.
+  const countsKnown = counts !== undefined || badge.data !== undefined;
+  const meta = summary || (countsKnown ? t("notifications.summaryNothing") : false);
   const back = () => {
     setReplying(null);
     setCur(null);
@@ -1644,7 +1678,7 @@ export function NotificationsPage({
         <PageHeader
           className="ib-head"
           title={title}
-          meta={summary || undefined}
+          meta={meta}
           // In sight while something is unread: the menu keeps it too, with the other whole-list actions.
           actions={
             !requestsView &&

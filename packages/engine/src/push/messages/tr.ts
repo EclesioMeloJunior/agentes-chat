@@ -65,6 +65,8 @@ export const strings: Partial<PushStrings> = {
   deviceJoinRequestBody: "Katılmasına izin vermek ya da reddetmek için dokunun.",
   waitingTitle: "Sizi bekleyen bir şey var",
   openBody: "Açmak için dokunun.",
+  cutBody: "Bitirmeden durdu. Devam etmek için yeniden sorun.",
+  movedBody: "Bu biraz sürecek, o yüzden arka planda devam ediyorum.",
   sentGif: "Bir GIF gönderdi",
   sentSticker: "Bir çıkartma gönderdi",
   sentVoice: "Bir sesli mesaj gönderdi",
@@ -83,6 +85,8 @@ export const strings: Partial<PushStrings> = {
   deviceAccessTitle: (a, p, d) =>
     p ? `${a} (${p} için) ${d} cihazınızı kullanmak istiyor` : `${a}, ${d} cihazınızı kullanmak istiyor`,
   deviceAccessBody: "Bir kez ya da her zaman izin vermek veya hayır demek için dokunun.",
+  talkRequestTitle: (p, a) => `${p}, ${a} ile konuşmak istiyor`,
+  talkRequestBody: "Bu seferlik, her zaman ya da şimdi değil diye yanıtlayın.",
   deviceToolTitle: (a, d) => `${a}, ${d} cihazınızda bir aracı açmanızı istiyor`,
   deviceToolBody: "Tek tıkla açmak için dokunun.",
   deviceCliTitle: (a, d) => `${a}, ${d} cihazınıza bir program kurmanızı istiyor`,

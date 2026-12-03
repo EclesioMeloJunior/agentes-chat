@@ -925,6 +925,17 @@ describe("the agent's no-AI card", () => {
     expect(within(cardRow()).queryByRole("button", { name: "Conectar" })).toBeNull();
   });
 
+  test("a member who holds the role that answers for Ada connects her AI, as her owner would", async () => {
+    const state = withCard();
+    if (state.me?.organizations[0]) state.me.organizations[0].role = "member";
+    const ada = state.agents.find((a) => a.id === ADA_ID);
+    if (ada) Object.assign(ada, { ownerUserId: null, ownerRoleId: "r-support", owns: true, canManage: false });
+    await open(state);
+    expect(cardRow().textContent).not.toContain("Só um admin pode conectar uma IA.");
+    await click(within(cardRow()).getByRole("button", { name: "Conectar" }), 10);
+    expect(dialog("Conectar uma IA para a Ada")).toBeTruthy();
+  });
+
   test("the right hand's plan line offers a key only to who can add one", async () => {
     const state = withCard({ reason: "plan_limit" });
     if (state.me?.organizations[0]) state.me.organizations[0].role = "member";

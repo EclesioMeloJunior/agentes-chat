@@ -17,16 +17,23 @@ export const SKELETON_AFTER_MS = 150;
  * between the two. Only past `SKELETON_AFTER_MS`: a conversation the app already holds opens straight on its messages.
  */
 export function ChatSkeleton({ look, top, bottom }: { look: RowLook; top: number; bottom: number }) {
-  const { t } = useTranslation();
-  const { colors } = useTheme();
-  const reduced = useReducedMotion();
-  const pulse = usePulse();
   const [late, setLate] = useState(false);
   useEffect(() => {
     const timer = setTimeout(() => setLate(true), SKELETON_AFTER_MS);
     return () => clearTimeout(timer);
   }, []);
-  if (!late) return null;
+  return late ? <Bones look={look} top={top} bottom={bottom} /> : null;
+}
+
+/**
+ * The skeleton's shapes and their pulse, mounted only once it shows: a conversation opens with it waiting, and its
+ * pulse started in the opening's first frame for a skeleton that a conversation already held never shows.
+ */
+function Bones({ look, top, bottom }: { look: RowLook; top: number; bottom: number }) {
+  const { t } = useTranslation();
+  const { colors } = useTheme();
+  const reduced = useReducedMotion();
+  const pulse = usePulse();
   const bone = { backgroundColor: colors.sunken };
   const rhythm = CHAT_RHYTHM[look.style];
   const inset = rowBodyInset(look);

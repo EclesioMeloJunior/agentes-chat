@@ -13,7 +13,7 @@ import { queueLiveActivityRun } from "./live-activity-queue";
 import { getMessage, insertMessage, messageView } from "./messages";
 import { enqueue, jobsOfRun } from "./outbox";
 import { closeRoutineRun } from "./routine-ledger";
-import { releaseInbox } from "./run-inbox";
+import { releaseInbox, returnInFlight } from "./run-inbox";
 import { runState } from "./run-state";
 import { revokeRunToolTokens } from "./run-tool-tokens";
 import {
@@ -230,6 +230,8 @@ async function claimStale(tx: Executor, runId: string, at: SweepTime) {
 async function resume(db: Database, run: AgentRun, at: SweepTime, ran: string[]) {
   return db.transaction(async (tx) => {
     if (!(await claimStale(tx, run.id, at))) return false;
+    // Handed to the dead turn at a tool boundary and never confirmed: read again by the run that goes on.
+    await returnInFlight(tx, run.id);
     if (thinksOnComputer(run)) {
       // The orphaned turn may still run on the computer: its tokens die now, so it can't keep calling our
       // tools while the turn is sent again (with a new token).
@@ -298,6 +300,8 @@ async function failInterrupted(deps: RecoveryDeps, run: AgentRun, at: SweepTime)
     if (!(await claimStale(tx, run.id, at))) return null;
     const failed = await transitionRun(tx, run.id, "running", "failed", { error: INTERRUPTED_BY_RESTART });
     if (!failed) return null;
+    // Handed to the dead turn at a tool boundary and never confirmed: handed on below with the rest.
+    await returnInFlight(tx, run.id);
     // A running run's open requests mostly come from the step that was cut, whose cards were never posted: nobody can
     // answer them. A secret's card may be up, though (a run with two asks, one already answered): it says so at once.
     const closedApprovals = await tx

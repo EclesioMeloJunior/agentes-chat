@@ -21,13 +21,17 @@ import { errorText } from "@agenteschat/client/lib/errors";
 import { clockHour } from "@agenteschat/client/lib/format";
 import { namesComputers } from "@agenteschat/client/lib/machines";
 import { NavigationContext } from "expo-router/react-navigation";
+import type { TFunction } from "i18next";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AppState, type AppStateStatus } from "react-native";
+import { rememberAgentLooks } from "@/agent/looks";
 import { useOrgId } from "@/providers/org";
 import { useRealtime } from "@/providers/realtime";
-import { haptics, rememberAgentLooks, useTheme, useToast } from "@/ui";
+import { haptics } from "@/ui/haptics";
 import { usePane } from "@/ui/pane";
+import { useToast } from "@/ui/Toast";
+import { useTheme } from "@/ui/theme";
 import { agentLook, daysAgo, type PacedClock, pacedClock, whenKind } from "./logic";
 import { roleIdsOf } from "./owner";
 
@@ -193,12 +197,14 @@ export function useColors() {
   return useTheme().colors;
 }
 
-/** The formats `useWhen` writes times in, for one language. */
+/** The formats `useWhen` writes times in, for one language, and the clock times it already wrote. */
 interface WhenFormats {
   time: Intl.DateTimeFormat;
   weekday: Intl.DateTimeFormat;
   date: Intl.DateTimeFormat;
   day: Intl.DateTimeFormat;
+  /** A message's time as written (`time`), by its timestamp: a row drawn again never formats it again. */
+  times: Map<string, string>;
 }
 
 /**
@@ -206,6 +212,8 @@ interface WhenFormats {
  * list asks for its time through `useWhen`.
  */
 const whenFormats = new Map<string, WhenFormats>();
+/** How many clock times a language keeps written (`WhenFormats.times`); past it, the oldest go first. */
+const TIMES_KEPT = 2000;
 
 function whenFormatsOf(locale: string): WhenFormats {
   let formats = whenFormats.get(locale);
@@ -215,39 +223,53 @@ function whenFormatsOf(locale: string): WhenFormats {
       weekday: new Intl.DateTimeFormat(locale, { weekday: "short" }),
       date: new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" }),
       day: new Intl.DateTimeFormat(locale, { weekday: "long", day: "numeric", month: "long" }),
+      times: new Map(),
     };
     whenFormats.set(locale, formats);
   }
   return formats;
 }
 
+/** Times as the lists say them, in `locale` with `t`'s words (`useWhen`). */
+export function whenOf(t: TFunction, locale: string) {
+  const formats = whenFormatsOf(locale);
+  const time = (iso: string) => {
+    const kept = formats.times.get(iso);
+    if (kept !== undefined) return kept;
+    const written = formats.time.format(new Date(iso));
+    if (formats.times.size >= TIMES_KEPT) {
+      const oldest = formats.times.keys().next();
+      if (!oldest.done) formats.times.delete(oldest.value);
+    }
+    formats.times.set(iso, written);
+    return written;
+  };
+  const short = (iso: string) => {
+    switch (whenKind(iso)) {
+      case "time":
+        return time(iso);
+      case "yesterday":
+        return t("mobile.time.yesterday");
+      case "weekday":
+        return formats.weekday.format(new Date(iso)).replace(".", "");
+      case "date":
+        return formats.date.format(new Date(iso)).replace(".", "");
+    }
+  };
+  const day = (iso: string) => {
+    const d = daysAgo(iso);
+    if (d <= 0) return t("mobile.time.today");
+    if (d === 1) return t("mobile.time.yesterday");
+    return formats.day.format(new Date(iso));
+  };
+  return { time, short, day, locale };
+}
+
 /** Times as the lists say them: "9:41" today, "Ontem", "seg", "12 out". */
 export function useWhen() {
   const { t, i18n } = useTranslation();
   const locale = i18n.language || "en";
-  return useMemo(() => {
-    const formats = whenFormatsOf(locale);
-    const time = (iso: string) => formats.time.format(new Date(iso));
-    const short = (iso: string) => {
-      switch (whenKind(iso)) {
-        case "time":
-          return time(iso);
-        case "yesterday":
-          return t("mobile.time.yesterday");
-        case "weekday":
-          return formats.weekday.format(new Date(iso)).replace(".", "");
-        case "date":
-          return formats.date.format(new Date(iso)).replace(".", "");
-      }
-    };
-    const day = (iso: string) => {
-      const d = daysAgo(iso);
-      if (d <= 0) return t("mobile.time.today");
-      if (d === 1) return t("mobile.time.yesterday");
-      return formats.day.format(new Date(iso));
-    };
-    return { time, short, day, locale };
-  }, [t, locale]);
+  return useMemo(() => whenOf(t, locale), [t, locale]);
 }
 
 /** Whether the app is in use: not in the background, nor behind the system's app switcher or control center. */

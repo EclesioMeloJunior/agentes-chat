@@ -224,18 +224,25 @@ export function MessageReceipts({ message, part }: { message: Message; part: "ch
       ? t(noAiLine.key, { ...agentGrammar(name(only)), model: noAiLine.model })
       : t("noAi.receipt");
   const mentionNeeded = status?.kind === "nobody" && status.mentionNeeded === true;
+  // My message named an agent that doesn't answer me: the same words as the line under it, not "no agent".
+  const locked =
+    status?.kind === "nobody" && message.author.type === "person" && message.author.id === me.user.id
+      ? message.mentionedAgentIds.find((id) => dir.agentById.get(id)?.canTalk === false)
+      : undefined;
   const statusText =
     status === null
       ? ""
-      : status.kind === "nobody"
-        ? t(mentionNeeded ? "receipts.mentionNeeded" : "receipts.nobody")
-        : status.kind === "no_ai"
-          ? held
-            ? t("noAi.kept.receipt")
-            : noAiText
-          : status.kind === "platform_cap"
-            ? t("receipts.platformCap")
-            : t(`receipts.${status.kind}`, { count: status.agents.length, names: names(status.agents) });
+      : locked
+        ? t("talkAsk.locked", { name: name(locked) })
+        : status.kind === "nobody"
+          ? t(mentionNeeded ? "receipts.mentionNeeded" : "receipts.nobody")
+          : status.kind === "no_ai"
+            ? held
+              ? t("noAi.kept.receipt")
+              : noAiText
+            : status.kind === "platform_cap"
+              ? t("receipts.platformCap")
+              : t(`receipts.${status.kind}`, { count: status.agents.length, names: names(status.agents) });
   const label = [
     view.picking && t("receipts.picking"),
     view.seen.length > 0 && t("receipts.seenBy", { names: names(view.seen) }),

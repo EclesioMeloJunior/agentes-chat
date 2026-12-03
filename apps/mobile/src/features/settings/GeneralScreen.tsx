@@ -232,7 +232,6 @@ export function GeneralScreen() {
       });
       refreshOrg();
       successHaptic();
-      toast({ title: t("orgLogo.saved") });
     } catch {
       errorHaptic();
       toast({ title: t("mobile.settings.logo.failed"), icon: "x" });
@@ -245,7 +244,6 @@ export function GeneralScreen() {
       await api.orgs.removeLogo(orgId);
       refreshOrg();
       successHaptic();
-      toast({ title: t("orgLogo.removed") });
     } catch {
       errorHaptic();
       toast({ title: t("mobile.app.failed"), icon: "x" });

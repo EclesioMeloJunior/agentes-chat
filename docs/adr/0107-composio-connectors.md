@@ -90,7 +90,7 @@ A Composio connection is a server connected by address: a `connector_connections
 6. **Several accounts.** "Adicionar outra conta" runs the same flow and ADR 0099 decides: a new row "Google Drive (ana@acme.com)" or "Google Drive 2", tools `google_drive_2_…`, starting with no agent. The same account again only swaps in the new Composio account (`same_account`), and the one it replaces is deleted there.
 7. **Reconectar** runs the same flow with `connectionId`: the row keeps its name, tools and grants and gets the new Composio account. Another account is refused (409 `connector.other_account`) when the entry can tell, and that sign-in is deleted at Composio. The replaced account is deleted at Composio without revoking (§8).
 
-`connected.ts` shows no host for a Composio account (`viaComposio`: `backend.composio.dev` means nothing to people), the phone's account screen says "Pela Composio" where it showed a server's address, and both catalogs say "Pela Composio" in how a service connects.
+`connected.ts` shows no host for a Composio account (`viaComposio`: `backend.composio.dev` means nothing to people), the phone's account screen shows the service's category where it showed a server's address, and both catalogs say a Composio service connects in one click. Composio's name shows only where its page is about to open (step 2 above): no label, subtitle or "how it connects" line names it, since it tells the person nothing they act on.
 
 ### 5. Tools
 

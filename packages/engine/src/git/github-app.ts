@@ -121,9 +121,9 @@ const list = (permissions: AppPermissions | AppPermissions[]) =>
 export type AppTokenMiss = "not_installed" | "refused" | "unreachable";
 
 /**
- * An installation token for one repository (1 hour, cached until 5 minutes before it expires), only when the
- * repository's installation belongs to this organization; else why not (not installed there, installed by someone
- * else, suspended): the caller falls back to the org's own GitHub connection, or says so.
+ * An installation token for one repository (1 hour, cached until 5 minutes before it expires) and its installation,
+ * only when the repository's installation belongs to this organization; else why not (not installed there, installed
+ * by someone else, suspended): the caller falls back to the org's own GitHub connection, or says so.
  */
 export async function appRepoToken(
   app: GitHubAppConfig,
@@ -132,12 +132,14 @@ export async function appRepoToken(
   owner: string,
   repo: string,
   permissions: AppPermissions | AppPermissions[],
-): Promise<{ token: string } | { miss: AppTokenMiss }> {
+): Promise<{ token: string; installationId: number } | { miss: AppTokenMiss }> {
   const key = `${tenant.orgId}:${owner}/${repo}:${JSON.stringify(permissions)}`;
   const cached = tokens.get(key);
   if (cached && cached.expiresAt - Date.now() > 5 * 60_000) {
     // The binding can go away before the token expires (unbound, suspended).
-    if (await boundToOrg(tenant.db, tenant.orgId, cached.installationId)) return { token: cached.token };
+    if (await boundToOrg(tenant.db, tenant.orgId, cached.installationId)) {
+      return { token: cached.token, installationId: cached.installationId };
+    }
     tokens.delete(key);
     return { miss: "not_installed" };
   }
@@ -153,7 +155,7 @@ export async function appRepoToken(
     const minted = await mint(app, http, id, list(permissions), [repo]);
     if (!minted) return { miss: "refused" };
     tokens.set(key, { ...minted, installationId: id });
-    return { token: minted.token };
+    return { token: minted.token, installationId: id };
   } catch {
     return { miss: "unreachable" };
   }

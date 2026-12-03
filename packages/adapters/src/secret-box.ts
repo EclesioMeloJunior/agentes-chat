@@ -15,6 +15,8 @@ export const SECRET_BOX_VERSION = 1;
 export const MAX_SECRET_BYTES = 16 * 1024;
 /** `GITHUB_TOKEN`, `NPM_TOKEN`… */
 export const SECRET_NAME = /^[A-Z][A-Z0-9_]{0,63}$/;
+/** A one-time code as the request card takes it: digits only, one per box (`CODE_DIGITS`, 4 to 12). */
+export const CODE_VALUE = /^\d{4,12}$/;
 /**
  * Names a secret can't have: what decides where an AI CLI's sign-in, key or requests go (its endpoint, its
  * proxy, the certificates it trusts, what loads into it). A person asked for one would hand the agent a
@@ -71,7 +73,15 @@ export function secretAad(input: { requestId: string; orgId: string; name: strin
  * names (`exact:https://host[:port]` or `site:<registrable domain>`, see `vault/site.ts`), or given to one command
  * as one variable.
  */
-export type VaultUse = { kind: "fill"; rule: string } | { kind: "env"; name: string };
+export type VaultUse =
+  | { kind: "fill"; rule: string }
+  | { kind: "env"; name: string }
+  /** A key in one local MCP server's environment (`localMcp`, ADR 0144 addendum 2026-12-02): never a command's. */
+  | { kind: "mcp"; server: string; name: string };
+
+/** A use as the AAD and an opening's cache name it. */
+export const vaultUsePurpose = (use: VaultUse) =>
+  use.kind === "fill" ? `fill:${use.rule}` : use.kind === "env" ? `env:${use.name}` : `mcp:${use.server}:${use.name}`;
 
 /**
  * What binds a Vault box to one in-memory key of one agent and to one use (ADR 0144). The runner rebuilds it from
@@ -79,8 +89,7 @@ export type VaultUse = { kind: "fill"; rule: string } | { kind: "env"; name: str
  * site rule or variable doesn't open.
  */
 export function vaultAad(input: { keyId: string; agentId: string; use: VaultUse }) {
-  const use = input.use.kind === "fill" ? `fill:${input.use.rule}` : `env:${input.use.name}`;
-  return `agentes-vault|v${SECRET_BOX_VERSION}|${input.keyId}|${input.agentId}|${use}`;
+  return `agentes-vault|v${SECRET_BOX_VERSION}|${input.keyId}|${input.agentId}|${vaultUsePurpose(input.use)}`;
 }
 
 /** What binds a password an agent's computer made to the one request that asked for it (ADR 0144 §8). */

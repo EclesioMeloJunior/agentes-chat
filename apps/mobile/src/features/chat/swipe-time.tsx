@@ -71,7 +71,10 @@ export function SwipeTimeFrame({
   );
 }
 
-/** My own message, at the screen's right edge: it slides over with the pull, so its time has room. */
+/**
+ * My own message, at the screen's right edge: it slides over with the pull, so its time has room. Off (a look whose
+ * rows hold their time), a plain view: no style on the UI thread for a pull that never comes.
+ */
 export function SwipeSlide({
   on,
   style,
@@ -81,8 +84,12 @@ export function SwipeSlide({
   style?: StyleProp<ViewStyle>;
   children: ReactNode;
 }) {
+  return on ? <Sliding style={style}>{children}</Sliding> : <View style={style}>{children}</View>;
+}
+
+function Sliding({ style, children }: { style?: StyleProp<ViewStyle>; children: ReactNode }) {
   const pull = useContext(SwipeTimeContext);
-  const slide = useAnimatedStyle(() => ({ transform: [{ translateX: on ? -pull.value : 0 }] }));
+  const slide = useAnimatedStyle(() => ({ transform: [{ translateX: -pull.value }] }));
   return <Animated.View style={[style, slide]}>{children}</Animated.View>;
 }
 
@@ -93,6 +100,98 @@ export function SwipeSlide({
 export function useSwipeSlide(on: boolean) {
   const pull = useContext(SwipeTimeContext);
   return useAnimatedStyle(() => ({ transform: [{ translateX: on ? -pull.value : 0 }] }));
+}
+
+/** What a row's body hands its bubble and the room around it, to measure them for giving way (`useGiveWay`). */
+export interface Lane {
+  onArea?: ((e: LayoutChangeEvent) => void) | undefined;
+  onBubble?: ((e: LayoutChangeEvent) => void) | undefined;
+}
+
+const STILL_LANE: Lane = {};
+
+/**
+ * Someone else's row: the face's slot and the body side by side, moved together by the pull to the times. `giveWay`
+ * (bubbles): they give way while `on` (the row is a bubble) and its bubble is too wide for the times; `slide`
+ * (compact): they slide over with the pull; null (the looks that hold their time): plain views, with no style on the UI
+ * thread and nothing measured for a pull that never comes.
+ */
+export function RowLanes({
+  move,
+  on,
+  spare,
+  slot,
+  bodyStyle,
+  children,
+}: {
+  move: "giveWay" | "slide" | null;
+  on: boolean;
+  /** The room a bubble leaves at its end before the times reach it (`giveWay`'s `spare`). */
+  spare: number;
+  /** The face's slot (null: a look without faces). */
+  slot: { style: StyleProp<ViewStyle>; face: ReactNode } | null;
+  bodyStyle: StyleProp<ViewStyle>;
+  children: (lane: Lane) => ReactNode;
+}) {
+  if (move === "giveWay")
+    return (
+      <GiveWayLanes on={on} spare={spare} slot={slot} bodyStyle={bodyStyle}>
+        {children}
+      </GiveWayLanes>
+    );
+  if (move === "slide")
+    return (
+      <SlideLanes slot={slot} bodyStyle={bodyStyle}>
+        {children}
+      </SlideLanes>
+    );
+  return (
+    <>
+      {slot ? <View style={slot.style}>{slot.face}</View> : null}
+      <View style={bodyStyle}>{children(STILL_LANE)}</View>
+    </>
+  );
+}
+
+function GiveWayLanes({
+  on,
+  spare,
+  slot,
+  bodyStyle,
+  children,
+}: {
+  on: boolean;
+  spare: number;
+  slot: { style: StyleProp<ViewStyle>; face: ReactNode } | null;
+  bodyStyle: StyleProp<ViewStyle>;
+  children: (lane: Lane) => ReactNode;
+}) {
+  const giveWay = useGiveWay(spare);
+  const moved = on ? giveWay.style : undefined;
+  return (
+    <>
+      {slot ? <Animated.View style={[slot.style, moved]}>{slot.face}</Animated.View> : null}
+      <Animated.View style={[bodyStyle, moved]}>{children(giveWay)}</Animated.View>
+    </>
+  );
+}
+
+function SlideLanes({
+  slot,
+  bodyStyle,
+  children,
+}: {
+  slot: { style: StyleProp<ViewStyle>; face: ReactNode } | null;
+  bodyStyle: StyleProp<ViewStyle>;
+  children: (lane: Lane) => ReactNode;
+}) {
+  const slide = useSwipeSlide(true);
+  return (
+    <>
+      {slot ? <Animated.View style={[slot.style, slide]}>{slot.face}</Animated.View> : null}
+      <Animated.View style={[bodyStyle, slide]}>{children(STILL_LANE)}</Animated.View>
+    </>
+  );
 }
 
 /**

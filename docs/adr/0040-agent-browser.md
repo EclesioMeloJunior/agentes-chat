@@ -273,7 +273,18 @@ A click on something that opens a new window (`window.open`: a "Continue with Go
 - The counter is attached once Chrome told of the targets it has and answered for each: a first command still waits for that.
 - The same click now takes 0.8 s.
 
-### 21. A page's dialogs are answered on the runner's connection (2026-11-26)
+### 21. AltGr characters, and copying out of the page (2026-12-02)
+
+On a Windows keyboard whose `@` (or `€ [ ] { } \ | ~`) is on AltGr, nothing was typed: Windows reports AltGr as Ctrl+Alt, so `keyboardEvents` sent the key as a Ctrl+Alt chord, and `press` gives a chord with Control no text. The same went for a character made with Option alone on the person's Mac (`@` on several European Mac layouts). And Ctrl+C in the page copied only into the agent computer's clipboard: nothing brought it back to the person, as the desktop's copy does (ADR 0058 §16).
+
+- **AltGr and Option:** a one-character key with the AltGraph modifier on, or with Option alone (no Ctrl or ⌘) when the person is on a Mac, goes as text (`Input.insertText`), not as keys. A Ctrl+Alt shortcut without AltGraph, and Alt+letter off a Mac, stay chords.
+- **Copy and cut:** C or X with Control or Meta and no Alt (`copiesSelection`, one in `@agenteschat/adapters`, its mirror in `@agenteschat/client`). Before the keys go, the runner reads the page's selection over the same path as other input (CDP `Runtime.evaluate`): the focused field's selected text, else the page's selection, through shadow roots and same-origin frames, never a password field's, at most 256 Ki UTF-16 units. A cut would clear it, so it is read first. The keys still go to the page as before, so the agent's own clipboard and the page's copy handlers keep working.
+- It comes back as `copied` in the `browser.input` answer (empty when nothing was selected; absent from an older runner, so the protocol stays the same), and the server sends the view `{"type":"browser.copied","agentId","text"}`.
+- **Web:** the person's clipboard write starts inside the keydown with a promised `ClipboardItem` (Safari allows no later write), as the desktop's copy does (`copyBack`, shared), resolved by the `browser.copied` that follows within 2 s. Written, a toast says it was copied. A browser that refuses the write gets a toast with the text and a Copiar button, whose click is a gesture of its own.
+- **Phone:** the keys row has Copiar beside Colar. It sends Ctrl+C (the runner reads the selection for Control and Meta alike), and the text goes to the phone's clipboard. Nothing selected is said.
+- The noVNC desktop takeover needed no change: Xvnc acts on keysyms (§16 of ADR 0058), noVNC folds Windows' fake Ctrl into AltGr itself, and the replayed key carries the character the person's own layout made.
+
+### 22. A page's dialogs are answered on the runner's connection (2026-11-26)
 
 An agent's browser stopped answering for good after a page asked "Leave site?": every command after it ended in "The browser didn't answer", and only closing that Chrome brought it back. A page's own dialog (`alert`, `confirm`, `prompt`, and the `beforeunload` one) stops the page until it is answered, and nobody answered. Measured with `agent-browser` 0.42.0 attached over `--cdp`: it leaves a `beforeunload` dialog and an `alert` open, so the navigation or click that opened one never returns; with a `confirm` open, a command that reads the page (`get url`) hangs, and a `dialog status` sent after it waited 24 s behind it in the daemon's queue, while the commands the daemon answers by itself still do (`stream status` 55 ms, `tab` 68 ms, `stream enable` 46 ms, `dialog accept` 30 ms).
 

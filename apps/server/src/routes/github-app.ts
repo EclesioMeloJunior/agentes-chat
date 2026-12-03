@@ -15,6 +15,7 @@ import {
   githubAppInstallationView,
   githubAppManifest,
   githubOrgAccess,
+  githubPolls,
   handleGitHubAppWebhook,
   isAgentesCloud,
   isAppReturn,
@@ -32,12 +33,13 @@ import {
   reconcileGitHubAppInstallations,
   removeGitHubAppInstallation,
   requirePermission,
+  settleConnectCards,
   startGitHubAppInstall,
   validGitHubAppSignature,
 } from "@agenteschat/engine";
 import { serverText } from "@agenteschat/i18n";
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
-import { sessionUser } from "../auth";
+import { mintBrowserSignIn, sessionOf, sessionUser } from "../auth";
 import { apiError, errorResponse, isExpectedError } from "../http/errors";
 import {
   type AppDeps,
@@ -124,6 +126,7 @@ export function githubAppInstallDeps(deps: AppDeps): GitHubAppInstallDeps {
     },
     oauthApps: connectorOAuthApps(deps.config),
     http: deps.extras?.http ? { fetch: deps.extras.http, apiUrl: "https://api.github.com" } : undefined,
+    onConnected: (connection) => void settleConnectCards({ db: deps.db, pubsub: deps.adapters.pubsub }, connection),
   };
 }
 
@@ -142,14 +145,21 @@ export function githubAppRoutes(deps: AppDeps) {
   const session = requireSession(deps.auth);
   // GitHub's returns are browser navigations: the sign-in page first where there's no session. The install return
   // started on the phone needs none: it only hands what GitHub sent back to the app.
-  const navigation = signInFirst(deps.auth, deps.config.PUBLIC_URL);
+  const navigation = signInFirst(deps.auth);
+  const base = deps.config.PUBLIC_URL.replace(/\/$/, "");
   app.use("/organizations/*", session);
-  app.use("/github-app/*", (c, next) => {
+  app.use("/github-app/*", async (c, next) => {
     if (c.req.path.endsWith("/github-app/callback")) return next();
+    // Opened by the desktop app or the phone in the system browser, with their one-time sign-in in the fragment:
+    // the web app's handover page trades it, whatever session this browser has, then comes back here. Browsers
+    // keep the fragment across a redirect that names none, so the token never reaches a server or a log.
+    if (c.req.path.endsWith("/github-app/manifest/start") && c.req.query("handover") === "1") {
+      const back = `${c.req.path}?${new URLSearchParams({ state: c.req.query("state") ?? "" })}`;
+      return c.redirect(`${base}/desktop/handover?${new URLSearchParams({ to: back })}`, 302);
+    }
     return /\/github-app\/manifest\/(start|callback)$/.test(c.req.path) ? navigation(c, next) : session(c, next);
   });
   const install = githubAppInstallDeps(deps);
-  const base = deps.config.PUBLIC_URL.replace(/\/$/, "");
   const settings = deps.extras?.githubApp;
 
   /** The holder for the server's owner, off agentes.chat; null for anyone else. */
@@ -178,6 +188,10 @@ export function githubAppRoutes(deps: AppDeps) {
             installations: z.array(Installation),
             setup: Setup.nullable(),
             ownerCreates: z.boolean(),
+            polled: z.boolean().openapi({
+              description:
+                "GitHub's webhook doesn't reach this server (or the app has no webhook secret), so agents read GitHub every minute instead, on the repositories they worked on.",
+            }),
           }),
         ),
         ...errors,
@@ -200,6 +214,7 @@ export function githubAppRoutes(deps: AppDeps) {
           installations: rows.map(githubAppInstallationView),
           setup: holder ? await setupOf(holder) : null,
           ownerCreates,
+          polled: await githubPolls(install.app, deps.config.PUBLIC_URL),
         },
         200,
       );
@@ -404,7 +419,7 @@ export function githubAppRoutes(deps: AppDeps) {
       if (!q.state && q.installation_id && q.setup_action === "install") return fail("installed_outside");
       if (!q.state || !q.code || !q.installation_id) return fail("failed");
       const user = c.get("user") ?? (await sessionUser(deps.auth, c.req.raw.headers));
-      if (!user) return c.redirect(signInPage(deps.config.PUBLIC_URL, c.req.url), 302);
+      if (!user) return c.redirect(signInPage(c.req.url), 302);
       try {
         const { returnTo } = await completeGitHubAppInstall(install, user, {
           state: q.state,
@@ -454,9 +469,14 @@ export function githubAppRoutes(deps: AppDeps) {
       tags,
       security,
       summary: "Start creating this server's GitHub App on GitHub (the server's owner); open `startUrl`",
-      description: `${ownerOnly} 409 \`github_app_env\` while \`GITHUB_APP_ID\` is set. \`startUrl\` is this server's page that sends the manifest to GitHub, valid for an hour and only for this person: GitHub creates the app under their account and comes back to \`/github-app/manifest/callback\`, which keeps it sealed and lands on \`returnTo\` with \`github_app=created\` or \`github_app_error=\`.`,
+      description: `${ownerOnly} 409 \`github_app_env\` while \`GITHUB_APP_ID\` is set. \`startUrl\` is this server's page that sends the manifest to GitHub, valid for an hour and only for this person: GitHub creates the app under their account and comes back to \`/github-app/manifest/callback\`, which keeps it sealed and lands on \`returnTo\` with \`github_app=created\` or \`github_app_error=\`. \`handover\`: the page opens in a browser without this session (the desktop app, the phone), so \`startUrl\` also carries a one-time sign-in of this session in its fragment (single use, a few minutes), which the web app's \`/desktop/handover\` trades first.`,
       request: {
-        body: body(z.object({ returnTo: z.string().max(500).optional().openapi({ description: "Path to land on." }) })),
+        body: body(
+          z.object({
+            returnTo: z.string().max(500).optional().openapi({ description: "Path to land on." }),
+            handover: z.boolean().optional().openapi({ description: "Sign the system browser in on the way." }),
+          }),
+        ),
       },
       responses: {
         200: json(z.object({ startUrl: z.string() })),
@@ -477,7 +497,12 @@ export function githubAppRoutes(deps: AppDeps) {
       const asked = oauthReturnTo(c.req.valid("json").returnTo);
       const returnTo = isDesktopReturn(asked) ? desktopReturnPath(asked) : asked.startsWith("/") ? asked : "/";
       const state = issueManifestState(deps.config.AGENTES_SECRET, { userId: user.id, returnTo });
-      return c.json({ startUrl: `${base}/api/app/github-app/manifest/start?state=${encodeURIComponent(state)}` }, 200);
+      const startUrl = `${base}/api/app/github-app/manifest/start?state=${encodeURIComponent(state)}`;
+      if (!c.req.valid("json").handover) return c.json({ startUrl }, 200);
+      const current = await sessionOf(deps.auth, c.req.raw.headers);
+      if (!current) return apiError(c, 401, "unauthorized", "Sign in to continue");
+      const { token } = await mintBrowserSignIn(deps.auth, current.session.token);
+      return c.json({ startUrl: `${startUrl}&handover=1#token=${token}` }, 200);
     },
   );
 

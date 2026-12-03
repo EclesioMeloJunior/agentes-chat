@@ -151,6 +151,35 @@ export function linePoints(values: readonly number[], width: number, height: num
   ]);
 }
 
+/**
+ * Several lines' points on one shared scale, so they compare against the same axis: `linePoints` over every value,
+ * then split back per series, each series spread across the width (`inset` from each side, 0 for edge to edge).
+ */
+export function seriesLinePoints(
+  series: readonly (readonly number[])[],
+  width: number,
+  height: number,
+  inset = 8,
+): [number, number][][] {
+  const flat = linePoints(series.flat(), width, height);
+  let at = 0;
+  return series.map((values) =>
+    values.map((_, i): [number, number] => [
+      inset + (i * (width - 2 * inset)) / Math.max(1, values.length - 1),
+      flat[at++]?.[1] ?? 0,
+    ]),
+  );
+}
+
+/**
+ * Series `k`'s tone among `n` (from `chartSlices`): every other slice while they fit, so neighbours read apart, then
+ * every slice, so no two series share one. Series 0 gets the first slice, the line's own ink.
+ */
+export function seriesTone(slices: readonly string[], k: number, n: number): string {
+  const step = n * 2 <= slices.length ? 2 : 1;
+  return slices[(k * step) % slices.length] ?? slices[0] ?? "";
+}
+
 /** The index of the point nearest `x` across (the one a pointer or a tap is on); -1 with no points. */
 export function nearestPoint(points: readonly (readonly [number, number])[], x: number): number {
   let best = -1;

@@ -2,7 +2,6 @@ import { elapsedClock, type LiveRun, type TypingWho, usesBrowser } from "@agente
 import {
   type ActivityEntry,
   activitySentence,
-  activityVerb,
   barAsking,
   barConsultTime,
   barElapsed,
@@ -10,10 +9,7 @@ import {
   barWords,
   bothAtIt,
   type ConsultWithDetails,
-  facesOf,
-  listNames,
   markFaced,
-  peopleGroups,
   someoneTypes,
 } from "@agenteschat/client/lib/activity";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
@@ -79,24 +75,21 @@ export function browsingRuns(runs: LiveRun[]): LiveRun[] {
 }
 
 /**
- * The working line, saying what the web's activity bar above the composer says (ChannelPage `ActivityBar`,
- * WorkingLine.tsx, `.ac-typing[data-active]`), one for everyone at work here and the one thing that says so while
- * their words wait for their replies (which show whole, once posted). On the phone it is the conversation's last line,
+ * The working line, saying what the web's working row says (ChannelPage `WorkingTail`, WorkingLine.tsx), one for the
+ * agents at work here and the one thing that says so while their words wait for their replies (which show whole, once
+ * posted). Only agents: people typing or recording are their own line above the composer (`TypingLine`). On the phone it is the conversation's last line,
  * under its last message and scrolling with it, as a reply on its way (above the composer only while there is no
  * conversation yet): a bare line on the conversation's ground, as wide as the composer whatever it says (no glass, no
  * shadow, no band behind it: the faces and the words say it);
- * a few small faces, each on a plate and popping in (an agent on its own asking another shows both, with an arrow;
- * three dots first while only people type); one line with names in ink, crossfading whenever it changes ("Theo e mais 2 estão
- * trabalhando · Marina está digitando…"), who records a voice message last, after three bars and their faces ("Rui
- * está gravando áudio…"); the clock of a question that is out. One agent on its own: its face, its step after its
- * name ("escrevendo…" while it writes) with its time right after it ("16 s"), whoever types or records beside it,
- * then "Parar".
+ * a few small faces, each on a plate and popping in (an agent on its own asking another shows both, with an arrow);
+ * one line with names in ink, crossfading whenever it changes ("Theo e mais 2 estão trabalhando…"); the clock of a
+ * question that is out. One agent on its own: its face, its step after its name ("escrevendo…" while it writes) with
+ * its time right after it ("16 s"), then "Parar".
  * Nothing moves with Reduce Motion or off screen.
  */
 export function WorkingLine({
   runs,
   consults,
-  typing,
   onOpenBrowser,
   onSeeConsult,
   stop,
@@ -107,8 +100,6 @@ export function WorkingLine({
   consults: ConsultWithDetails[];
   /** "Ver" on a question or hand-off out from here: the two agents' talk (ADR 0095 addendum). */
   onSeeConsult?: (consultationId: string) => void;
-  /** The people typing or recording here (never me). */
-  typing: TypingWho[];
   /** An agent in its browser: tapping the line opens its card in the conversation. */
   onOpenBrowser?: (agentId: string) => void;
   /**
@@ -125,8 +116,9 @@ export function WorkingLine({
   const dir = useRowDirectory();
   const { colors: c } = useTheme();
   const reduced = useReducedMotion();
+  const piece = useLinePiece();
   const agentName = (id: string) => dir.agentById.get(id)?.name ?? t("channel.unknownAgent");
-  const entries = workingEntries(runs, consults, agentName, typing, (id) => dir.memberById.get(id)?.name);
+  const entries = workingEntries(runs, consults, agentName);
   const asking = barAsking(entries);
   const agents = entries.filter((e) => e.type === "agent");
   const lead = agents[0];
@@ -149,47 +141,12 @@ export function WorkingLine({
   const soloRun = solo ? runs.find((r) => r.agentId === solo.id) : undefined;
   const calls = soloRun ? (soloRun.work ?? []).filter((w) => w.kind === "call").length : 0;
   const soloColor = solo ? agentLook(dir.agentById.get(solo.id)).color : null;
-  // Who types or records beside that agent, after its time ("· Marina digitando · Rui gravando áudio…"): the names give
-  // way first, never what they do.
-  const groups = step === null ? [] : peopleGroups(entries);
-  const also = groups.map((g, i) => ({
-    kind: g.kind,
-    names: listNames(t, g.names, markName),
-    doing: `${activityVerb(t, { kind: g.kind })}${i === groups.length - 1 ? "…" : ""}`,
-  }));
-  const awayWords = [`${markName(lead?.name ?? "")} ${step}`, took, ...also.map((a) => `${a.names} ${a.doing}`)];
+  const awayWords = [`${markName(lead?.name ?? "")} ${step}`, took];
   const sentence =
     step !== null ? awayWords.filter(Boolean).join(" · ") : activitySentence(t, entries, markName, markFaced);
   const label = markedParts(sentence)
     .map((p) => p.text)
     .join("");
-  // A piece of the line, on one line, names in ink.
-  const piece: LinePiece = (text, style, onTextLayout) => (
-    <Text
-      variant="caption"
-      tone="muted"
-      numberOfLines={1}
-      maxFontSizeMultiplier={CHROME_MAX_SCALE}
-      style={style}
-      onTextLayout={onTextLayout}
-    >
-      {markedParts(text).map((p, i) =>
-        p.agentId ? (
-          // biome-ignore lint/suspicious/noArrayIndexKey: the pieces of one sentence, in order
-          <RNText key={i} style={{ color: c.ink }}>
-            <AgentWho agentId={p.agentId} name={p.text} size={13} lead={i === 0} />
-          </RNText>
-        ) : p.bold ? (
-          // biome-ignore lint/suspicious/noArrayIndexKey: the pieces of one sentence, in order
-          <RNText key={i} style={[styles.ink, { color: c.ink }]}>
-            {p.text}
-          </RNText>
-        ) : (
-          p.text
-        ),
-      )}
-    </Text>
-  );
   // A question at work keeps its clock; work handed off and a wait carry the lists' time ("22 min").
   const clock =
     asking && asking.kind !== "note" && !asking.wait && !asking.yours ? elapsedClock(now - asking.since) : null;
@@ -197,25 +154,11 @@ export function WorkingLine({
   const seeConsult = asking?.id && onSeeConsult ? () => onSeeConsult(asking.id as string) : undefined;
   const pop = reduced ? undefined : FACE_POP;
   const plate = [styles.tok, { backgroundColor: c.bg }];
-  // The agents at work open the pill with their faces. Who records shows after the words with their mark, and so does
-  // who types beside them: their faces come and go with the phrase as it turns, so they don't pop in again at each turn.
-  // Whoever does the work leads, with its orbit while it works: the agent at work, or the one a question or hand-off
+  // The agents at work open the pill with their faces. Whoever does the work leads, with its orbit while it works: the agent at work, or the one a question or hand-off
   // went to (its own wait holds it still). The words name both and no face repeats: the stack's faces are the others.
   const worker = asking ? { id: asking.to, name: asking.toName } : lead;
   const atWork = asking ? !asking.yours && !asking.wait : Boolean(lead);
   const faces = barFaces(entries).filter((e) => e !== lead);
-  const groupFaces = (kind: "typing" | "recordingVoice") => {
-    const who = facesOf(entries, kind);
-    return who.length > 0 ? (
-      <View style={styles.stack} importantForAccessibility="no-hide-descendants">
-        {who.map((e, i) => (
-          <View key={`g:${e.id}`} style={[plate, i > 0 ? styles.overlap : undefined]}>
-            <Face who={{ type: "person", id: e.id }} size={18} />
-          </View>
-        ))}
-      </View>
-    ) : null;
-  };
   // An agent working in its browser: the line says so, and a tap opens its browser card in the conversation.
   const browsing = browsingRuns(runs)[0];
   const openBrowser = browsing && onOpenBrowser ? () => onOpenBrowser(browsing.agentId) : undefined;
@@ -229,7 +172,6 @@ export function WorkingLine({
         style={styles.pill}
         accessibilityLiveRegion="polite"
       >
-        {lead || !someoneTypes(entries) || bothAtIt(entries) ? null : <TypingDots color={c.muted} />}
         {/* The agent at work leads, a little larger, its rings orbiting it (`OrbitFace`); the stack's faces are the
             others. */}
         {worker && atWork ? (
@@ -300,12 +242,7 @@ export function WorkingLine({
           {step !== null && lead ? (
             <AwayStep name={lead.name} step={step} reduced={reduced} />
           ) : (
-            <TurningWords
-              entries={entries}
-              piece={piece}
-              reduced={reduced}
-              faces={{ typing: groupFaces("typing"), voice: groupFaces("recordingVoice") }}
-            />
+            <TurningWords entries={entries} piece={piece} reduced={reduced} />
           )}
           {took ? (
             <Text variant="caption" tone="faint" maxFontSizeMultiplier={CHROME_MAX_SCALE} style={styles.took}>
@@ -313,12 +250,6 @@ export function WorkingLine({
             </Text>
           ) : null}
           {soloColor && calls > 0 ? <StepPixels count={calls} color={soloColor} reduced={reduced} /> : null}
-          {also.map((a) => (
-            <View key={a.kind} style={styles.also}>
-              {piece(`· ${a.names}`, styles.shrink)}
-              {piece(` ${a.doing}`)}
-            </View>
-          ))}
           {browsing ? (
             <View style={[styles.browser, { backgroundColor: c.raised }]}>
               <Icon name="globe" size={12} color={c.ink2} />
@@ -524,19 +455,90 @@ export function LineStop({
 }
 
 type LinePiece = (text: string, style?: StyleProp<TextStyle>, onTextLayout?: (e: TextLayoutEvent) => void) => ReactNode;
-/** The faces a group of people draws after its mark: who types, who records. */
-type GroupFaces = { typing: ReactNode; voice: ReactNode };
+
+/** A piece of the line, on one line, names in ink. */
+function useLinePiece(): LinePiece {
+  const { colors: c } = useTheme();
+  return (text, style, onTextLayout) => (
+    <Text
+      variant="caption"
+      tone="muted"
+      numberOfLines={1}
+      maxFontSizeMultiplier={CHROME_MAX_SCALE}
+      style={style}
+      onTextLayout={onTextLayout}
+    >
+      {markedParts(text).map((p, i) =>
+        p.agentId ? (
+          // biome-ignore lint/suspicious/noArrayIndexKey: the pieces of one sentence, in order
+          <RNText key={i} style={{ color: c.ink }}>
+            <AgentWho agentId={p.agentId} name={p.text} size={13} lead={i === 0} />
+          </RNText>
+        ) : p.bold ? (
+          // biome-ignore lint/suspicious/noArrayIndexKey: the pieces of one sentence, in order
+          <RNText key={i} style={[styles.ink, { color: c.ink }]}>
+            {p.text}
+          </RNText>
+        ) : (
+          p.text
+        ),
+      )}
+    </Text>
+  );
+}
 
 /**
- * One agent at work, as the web's `BarStep`: its name in ink, never cut (it wraps onto a second line when the line is
- * that narrow), and its step ("Nina consultando o Email · …"), which gives way first when the line is short of room,
- * its time right after it; each new step fades in (a plain swap with Reduce Motion). The line's label says the whole
- * step.
+ * People typing or recording here (never me), the web's line above the composer (`ActivityBar`, `data-typing`): the
+ * dots (or each verb's own mark while both are at it) and the words, names in ink, no faces. Never inside the agents'
+ * working line: that is theirs.
+ */
+export function TypingLine({ typing, style }: { typing: TypingWho[]; style?: StyleProp<ViewStyle> }) {
+  const { t } = useTranslation();
+  const dir = useRowDirectory();
+  const { colors: c } = useTheme();
+  const reduced = useReducedMotion();
+  const piece = useLinePiece();
+  const entries = workingEntries(
+    [],
+    [],
+    () => "",
+    typing,
+    (id) => dir.memberById.get(id)?.name,
+  );
+  if (entries.length === 0) return null;
+  return (
+    <View style={[styles.dock, style]}>
+      <Animated.View
+        entering={reduced ? undefined : LINE_IN}
+        exiting={reduced ? undefined : LINE_OUT}
+        style={[styles.pill, styles.typingPill]}
+        accessible
+        accessibilityLiveRegion="polite"
+        accessibilityLabel={activitySentence(t, entries)}
+      >
+        {someoneTypes(entries) && !bothAtIt(entries) ? <TypingDots color={c.muted} /> : null}
+        <TurningWords entries={entries} piece={piece} reduced={reduced} />
+      </Animated.View>
+    </View>
+  );
+}
+
+/**
+ * One agent at work, as the web's `BarStep`: its name in ink on one line, its width whatever the step says (up to half
+ * the line, past which it ends in "…"), and its step ("Nina consultando o Email · …"), which gives way first when the
+ * line is short of room, its time right after it; each new step fades in (a plain swap with Reduce Motion). The line's
+ * label says the whole step.
  */
 function AwayStep({ name, step, reduced }: { name: string; step: string; reduced: boolean }) {
   return (
     <View style={styles.awayStep}>
-      <Text variant="caption" tone="ink" maxFontSizeMultiplier={CHROME_MAX_SCALE} style={[styles.ink, styles.awayName]}>
+      <Text
+        variant="caption"
+        tone="ink"
+        numberOfLines={1}
+        maxFontSizeMultiplier={CHROME_MAX_SCALE}
+        style={[styles.ink, styles.awayName]}
+      >
         {name}
       </Text>
       <Animated.View key={step} entering={reduced ? undefined : FadeIn.duration(160)} style={styles.barStep}>
@@ -558,18 +560,7 @@ const TURN = { duration: PHRASE_FADE_MS, easing: Easing.bezier(0.2, 0.7, 0.2, 1)
  * The first comes with the pill, and the words go with it at once; with Reduce Motion each phrase just takes the last
  * one's place.
  */
-function TurningWords({
-  entries,
-  piece,
-  reduced,
-  faces,
-}: {
-  entries: ActivityEntry[];
-  piece: LinePiece;
-  reduced: boolean;
-  /** Each group's faces, after its mark: who records, and who types beside them. */
-  faces: GroupFaces;
-}) {
+function TurningWords({ entries, piece, reduced }: { entries: ActivityEntry[]; piece: LinePiece; reduced: boolean }) {
   const { t } = useTranslation();
   const words = barWords(t, entries, markName, markFaced);
   const [shown, setShown] = useState<PhraseTurn>(() => ({ now: words, was: null, n: 0, since: Date.now() }));
@@ -584,8 +575,8 @@ function TurningWords({
   }, [next.wait]);
   return (
     <View style={styles.words}>
-      {leaving ? <BarWords key={shown.n - 1} words={leaving} piece={piece} faces={faces} leaving /> : null}
-      <BarWords key={shown.n} words={shown.now} piece={piece} faces={faces} enter={shown.n > 0 && !reduced} />
+      {leaving ? <BarWords key={shown.n - 1} words={leaving} piece={piece} leaving /> : null}
+      <BarWords key={shown.n} words={shown.now} piece={piece} enter={shown.n > 0 && !reduced} />
     </View>
   );
 }
@@ -599,13 +590,11 @@ function TurningWords({
 function BarWords({
   words: [agents, sep, typers, typing, voiceSep, recorders, recording],
   piece,
-  faces,
   enter = false,
   leaving = false,
 }: {
   words: LineWords;
   piece: LinePiece;
-  faces: GroupFaces;
   /** Comes up from below. */
   enter?: boolean;
   /** Rises and fades over the phrase taking its place. */
@@ -640,7 +629,6 @@ function BarWords({
       {typing && recording ? (
         <View style={[styles.group, styles.beforeMark, agents ? styles.afterWords : undefined]}>
           <TypingDots color={c.muted} />
-          {faces.typing}
           <View style={[styles.people, styles.giveWay]}>
             {piece(typers, [styles.shrink, { maxWidth: fit.typers }], measure("typers"))}
             {piece(typing)}
@@ -656,7 +644,6 @@ function BarWords({
       {recording ? (
         <View style={[styles.group, agents && !typing ? styles.afterWords : undefined]}>
           <RecordingBars color={c.muted} />
-          {faces.voice}
           <View style={[styles.people, styles.giveWay]}>
             {piece(recorders, [styles.shrink, { maxWidth: fit.recorders }], measure("recorders"))}
             {piece(recording)}
@@ -754,6 +741,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     // Nothing clips: the orbit's rings, turned upright, reach past the line's 28 points (the dock's padding takes them).
   },
+  // People typing: one line of words, as the web's 20px (the agents' line is 28 for its faces).
+  typingPill: { minHeight: 20 },
   stack: { flexDirection: "row", alignItems: "center", flexShrink: 0 },
   // The rings reach past the face into the gap on each side.
   orbit: { marginHorizontal: 6, flexShrink: 0 },
@@ -768,7 +757,7 @@ const styles = StyleSheet.create({
   dot: { width: 4, height: 4, borderRadius: 2 },
   bars: { flexDirection: "row", alignItems: "center", gap: 2, height: 12, flexShrink: 0 },
   bar: { width: 3, height: 12, borderRadius: 1.5, opacity: 0.7 },
-  // Who records, as a group: the mark, the faces, then the words, keeping their width as who types does (the agents'
+  // Who records, as a group: the mark, then the words, keeping their width as who types does (the agents'
   // words give way first), the names alone ending in "…". Who types beside them is a group too.
   group: { flexDirection: "row", alignItems: "center", gap: 6, maxWidth: "100%" },
   // Inside each piece's own width, which never grows past the line.
@@ -786,11 +775,10 @@ const styles = StyleSheet.create({
   shrink: { flexShrink: 1 },
   // One agent: its name, then its step, which gives way first (cut with "…", the line's label says it whole).
   awayStep: { flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 1, minWidth: 0 },
-  awayName: { flexShrink: 1 },
+  // Never a share of the step's shrinking: that wrapped it onto a second line and back as the step turned.
+  awayName: { flexShrink: 0, maxWidth: "50%" },
   // Its own width, so the time follows the words instead of floating after a fixed gap.
   barStep: { flexShrink: 1000, minWidth: 0 },
-  // Who types beside it, after its time: it gives way before the step does, its names first.
-  also: { flexDirection: "row", flexShrink: 4, minWidth: 0 },
   wordsTap: { flexDirection: "row", alignItems: "center", gap: 6, flex: 1, minWidth: 0 },
   browser: {
     alignItems: "center",

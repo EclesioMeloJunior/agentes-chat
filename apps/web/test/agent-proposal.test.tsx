@@ -116,14 +116,11 @@ describe("an agent's proposal of a new agent, in the chat", () => {
     expect(card.hasAttribute("data-ask-mine")).toBe(true);
     // Waiting for me needs no words on the card (its buttons say it).
     expect(card.textContent).not.toContain("esperando você");
-    for (const shown of [
-      "Você pediu alguém para o design.",
-      "Nina",
-      "@nina · Designer · Pensa pela API",
-      "para decidir",
-    ])
+    for (const shown of ["Você pediu alguém para o design.", "Nina", "@nina · Designer · Pensa pela API"])
       expect(card.textContent).toContain(shown);
-    expect(card.querySelector(".ac-expiry-fuse")).not.toBeNull();
+    // Nothing counts down on it (ADR 0273): no time left, no fuse.
+    expect(card.textContent).not.toContain("para decidir");
+    expect(card.querySelector(".rq__end")).toBeNull();
     expect(card.textContent).not.toContain("server text");
     // Its name on one line, the handle and role on the next: never run together.
     const who = card.querySelector(".rq__wt");

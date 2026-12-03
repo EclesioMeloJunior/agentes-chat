@@ -19,7 +19,7 @@ import { recordAudit } from "./audit";
 import { caches } from "./cache";
 import { type Channel, requireChannelAccess } from "./channels";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./errors";
-import { publishChannelEvent, publishMessageCreated, publishUserEvent } from "./events";
+import { publishChannelEvent, publishMessageCreated, publishPlaceVisited, publishUserEvent } from "./events";
 import { pendingReturns } from "./follow-through";
 import { followsThreadSql, threadReadAtSql } from "./follows";
 import { authorIdOf } from "./integrations/author";
@@ -880,6 +880,9 @@ async function setThreadState(
       details: { channelId: root.channelId },
     });
   });
+  // Closing or archiving it reads it for whoever did (`threadReadAtSql`): its inbox rows and their other devices too.
+  if (action === "close" || action === "archive")
+    await threadReadEffects(deps, orgId, actorId, { channelId: root.channelId, threadId: root.id }, now);
   const change: ThreadChange = (
     { close: "closed", reopen: "reopened", archive: "archived", unarchive: "unarchived" } as const
   )[action];
@@ -1497,7 +1500,7 @@ function unreadReplySql(orgId: string, userId: string, root: SQL, joinedAt: SQL)
   return sql`ur.org_id = ${orgId}::uuid and ur.thread_id = ${root} and ur.deleted_at is null
     and (ur.author_user_id is null or ur.author_user_id <> ${userId})
     and not ${quietNoticeSql(sql`ur.meta`)} and ur.meta->>'mediaAfter' is null
-    and ${landedAfterSql({ createdAt: sql`ur.created_at`, id: sql`ur.id` }, sql`greatest(${joinedAt}, ${threadReadAtSql(userId, root)})`)}
+    and ${landedAfterSql({ createdAt: sql`ur.created_at`, id: sql`ur.id` }, sql`greatest(${joinedAt}, ${threadReadAtSql(orgId, userId, root)})`)}
     and not exists (select 1 from ${threads} mt where mt.org_id = ${orgId}::uuid and mt.root_message_id = ${root}
       and ur.id = any(mt.context_moved_message_ids))`;
 }
@@ -1523,32 +1526,83 @@ export async function markThreadRead(
       set: { lastReadAt: at },
     });
   const place = { channelId: root.channelId, threadId: root.id };
+  await threadReadEffects(deps, orgId, actorId, place, at);
+  await publishPlaceVisited(deps.pubsub, orgId, actorId, { ...place, at });
+}
+
+/** A thread read up to `at` beyond `thread_reads`: its inbox rows read too, and the person's devices hear it. */
+async function threadReadEffects(
+  deps: ThreadDeps,
+  orgId: string,
+  actorId: string,
+  place: { channelId: string; threadId: string },
+  at: Date,
+) {
   await resolveNotifications(deps, orgId, { place, userIds: [actorId], kind: "agent_reply" });
   await readConversationNotifications(deps, orgId, actorId, place, at);
   await publishUserEvent(deps.pubsub, orgId, actorId, {
     type: "thread.read",
-    threadId: root.id,
-    channelId: root.channelId,
+    threadId: place.threadId,
+    channelId: place.channelId,
     lastReadAt: at.toISOString(),
   });
 }
+
+/** The threads I follow, in my channels and DMs, with a reply I haven't read: the Threads entry's mark counts them. */
+const unreadFollowedThreadsSql = (orgId: string, userId: string) => sql`select distinct ur.thread_id, ur.channel_id
+  from ${channelMembers} cm
+  join ${channels} c on c.id = cm.channel_id and c.org_id = ${orgId}::uuid and c.archived_at is null
+    and c.kind in ('channel', 'dm')
+  join ${messages} ur on ur.channel_id = c.id
+    and ${unreadReplySql(orgId, userId, sql`ur.thread_id`, sql`cm.created_at`)}
+  where cm.org_id = ${orgId}::uuid and cm.user_id = ${userId}
+    and ${followsThreadSql(orgId, userId, sql`ur.thread_id`)}`;
 
 /** How many threads I follow have a reply I haven't read (the Threads entry's mark), at most `MAX_THREAD_UNREAD`. */
 export async function countUnreadThreads(db: Database, userId: string, orgId: string): Promise<number> {
   await requirePermission(db, userId, orgId, "read");
   const [row] = rowsOf<{ n: number | string }>(
-    await db.execute(sql`select count(*)::int as n from (
-        select distinct ur.thread_id from ${channelMembers} cm
-        join ${channels} c on c.id = cm.channel_id and c.org_id = ${orgId}::uuid and c.archived_at is null
-          and c.kind in ('channel', 'dm')
-        join ${messages} ur on ur.channel_id = c.id
-          and ${unreadReplySql(orgId, userId, sql`ur.thread_id`, sql`cm.created_at`)}
-        where cm.org_id = ${orgId}::uuid and cm.user_id = ${userId}
-          and ${followsThreadSql(orgId, userId, sql`ur.thread_id`)}
-        limit ${MAX_THREAD_UNREAD}
-      ) x`),
+    await db.execute(
+      sql`select count(*)::int as n from (${unreadFollowedThreadsSql(orgId, userId)} limit ${MAX_THREAD_UNREAD}) x`,
+    ),
   );
   return Number(row?.n ?? 0);
+}
+
+/**
+ * "Marcar tudo como lido" on Threads: every thread the Threads mark counts, read up to `at` as `markThreadRead` reads
+ * one (its inbox rows too), without visiting each. Returns how many it read.
+ */
+export async function markAllThreadsRead(
+  deps: ThreadDeps,
+  actorId: string,
+  orgId: string,
+  at = new Date(),
+): Promise<number> {
+  await requirePermission(deps.db, actorId, orgId, "read");
+  const rows = rowsOf<{ thread_id: string; channel_id: string }>(
+    await deps.db.execute(unreadFollowedThreadsSql(orgId, actorId)),
+  );
+  if (rows.length === 0) return 0;
+  await deps.db
+    .insert(schema.threadReads)
+    .values(
+      rows.map((r) => ({
+        orgId,
+        channelId: r.channel_id,
+        rootMessageId: r.thread_id,
+        userId: actorId,
+        lastReadAt: at,
+      })),
+    )
+    .onConflictDoUpdate({
+      target: [schema.threadReads.rootMessageId, schema.threadReads.userId],
+      set: { lastReadAt: at },
+    });
+  // ponytail: two inbox updates and one event per thread; one statement each if a person ever has thousands.
+  for (const r of rows)
+    await threadReadEffects(deps, orgId, actorId, { channelId: r.channel_id, threadId: r.thread_id }, at);
+  return rows.length;
 }
 
 /** A task's conversation with something I haven't read (ADR 0145): replies, and of them the ones that mention me. */

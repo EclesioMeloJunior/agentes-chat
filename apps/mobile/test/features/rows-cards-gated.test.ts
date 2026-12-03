@@ -19,6 +19,17 @@ describe("an agent's row mounts only the cards its message carries", () => {
       "{isAgent && filesTextOnlyOf(meta) ? <FilesTextOnlyFix message={m} /> : null}",
       "{isAgent && settingsCard ? <SettingsProposals message={m} /> : null}",
       "{isAgent && feedbackOfferOf(meta) ? <FeedbackOfferRow message={m} /> : null}",
+      // Cards that return nothing for a message without them are not mounted at all on one: a scroll mounted them
+      // under every agent's row.
+      "{isAgent && handedTasksOf(meta).length > 0 ? <HandedTaskChips message={m} /> : null}",
+      "{isAgent && teamChecksOf(meta).length > 0 ? <TeamChecks message={m} /> : null}",
+      "{isAgent && reachOf(meta).length > 0 ? <ReachLines message={m} /> : null}",
+      "{isAgent && !m.local && m.handedWorks?.length ? <HandedWorkLines message={m} /> : null}",
+      "{isAgent && agentProposalOf(meta) ? <ProposalCard message={m} /> : null}",
+      "{isAgent && teamProposalOf(meta) ? <TeamCard message={m} /> : null}",
+      "{isAgent && actionCardOf(meta) ? <OfferCard message={m} /> : null}",
+      "{isAgent && messageProposalCards(meta).length > 0 ? <InstructionProposals message={m} /> : null}",
+      "{isAgent && teamWeekCardOf(meta) ? <TeamWeek message={m} /> : null}",
     ])
       expect({ gate, drawn: row.includes(gate) }).toEqual({ gate, drawn: true });
     expect(row).toContain(
@@ -43,15 +54,46 @@ describe("an agent's row mounts only the cards its message carries", () => {
     );
     expect(card("right-hand/SettingsCard.tsx")).toContain('if (card?.kind === "workspace_action")');
     expect(card("chat/FeedbackOffer.tsx")).toContain("feedbackOfferFor(m.meta, meId)");
+    expect(card("chat/issue-work.tsx")).toMatch(
+      /const tasks = handedTasksOf\(message\.meta\);\s*if \(tasks\.length === 0\)/,
+    );
+    expect(card("chat/TeamChecks.tsx")).toContain('if (m.author.type !== "agent" || list.length === 0) return null;');
+    expect(card("chat/TeamChecks.tsx")).toContain("const list = teamChecksOf(m.meta);");
+    expect(card("chat/ReachLines.tsx")).toContain("const list = reachOf(m.meta);");
+    expect(card("chat/WorkLine.tsx")).toMatch(
+      /const works = message\.handedWorks \?\? \[\];\s*if \(works\.length === 0\)/,
+    );
+    expect(card("agents/ProposalCard.tsx")).toMatch(/const card = agentProposalOf\(m\.meta\);\s*if \(!card \|\| /);
+    expect(card("right-hand/TeamCard.tsx")).toMatch(/const card = teamProposalOf\(m\.meta\);\s*if \(!card \|\| /);
+    expect(card("ai/OfferCard.tsx")).toMatch(
+      /const card = actionCardOf\(m\.meta\);\s*if \(m\.author\.type !== "agent" \|\| !card\)/,
+    );
+    expect(card("agents/InstructionProposalCard.tsx")).toContain("{messageProposalCards(m.meta).map((ids) => (");
+    expect(card("right-hand/TeamWeekCard.tsx")).toContain(
+      'const card = m.author.type === "agent" ? teamWeekCardOf(m.meta) : null;',
+    );
   });
 
-  test("its reactions are read once", () => {
-    expect(row.match(/useReactions\(orgId, m\.id, false\)/g)?.length).toBe(1);
-    expect(row.match(/useToggleReaction\(orgId, m\.id\)/g)?.length).toBe(1);
-    expect(row).toContain("hangsUnder(m, Boolean(thread || replying), cachedReactions.data, meId)");
+  test("its reactions are read once, with no query or mutation of its own", () => {
+    // The cache's reactions through one listener for every row (`useCachedReactions`), its own and the one above's.
+    expect(row.match(/useCachedReactions\(orgId, m\.id\)/g)?.length).toBe(1);
+    expect(row).toContain("const aboveReactions = useCachedReactions(orgId, above?.id);");
+    expect(row).not.toContain("useReactions(");
+    expect(row).not.toContain("useQuery(");
+    expect(row).toContain("hangsUnder(m, Boolean(thread || replying), cachedReactions, meId)");
+    // The toggle mounts with the row's first reaction.
+    expect(row).not.toContain("useToggleReaction(");
+    expect(row.match(/useRowReactionToggle\(m\.id\)/g)?.length).toBe(1);
+    const reactions = src("features/chat/row-reactions.tsx");
+    expect(reactions).toContain(
+      "node: armed ? <ReactionWrites messageId={messageId} into={writes} queued={queued} /> : null,",
+    );
+    expect(reactions).toContain("const toggle = useToggleReaction(orgId, messageId).mutate;");
+    // The cache's listener tells only the rows of that message, after the write, as a query's observers are told.
+    expect(reactions).toContain("for (const l of [...hit]) notifyManager.schedule(l);");
     // The pills take the row's reactions and its toggle.
     expect(row).toContain(
-      "<Reactions message={m} reactions={reactions} meId={meId} end={onRight} onToggle={toggle.mutate} />",
+      "<Reactions message={m} reactions={reactions} meId={meId} end={onRight} onToggle={reacting.toggle} />",
     );
   });
 });

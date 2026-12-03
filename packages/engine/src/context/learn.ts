@@ -23,7 +23,7 @@ import { callLine, type LearnSignal, type RunCall, runCalls } from "../continuat
 import { cutText, cutTextEnd } from "../format";
 import { ownTyped } from "../message-origin";
 import { enqueue } from "../outbox";
-import { runReadOutsideById } from "../outside";
+import { runItselfReadOutside, runReadOutsideById } from "../outside";
 import { lineLocale, personBehindCall, typedPersonBehindCall } from "../requester";
 import { isRightHand } from "../right-hand";
 import { lodiPrefsOf } from "../right-hand-prefs";
@@ -146,11 +146,15 @@ export const readsOutside = (c: RunCall) =>
  * a conversation relaying any of these: `runReadOutside`, ADR 0117). Everything else stays low: data, never shared,
  * never promoted.
  */
-export async function learnTrust(ctx: Pick<ToolContext, "orgId" | "runId" | "triggerMessageId"> & { db: Database }) {
+export async function learnTrust(
+  ctx: Pick<ToolContext, "orgId" | "runId" | "triggerMessageId"> & { db: Database },
+  conversation = true,
+) {
+  const readOutside = conversation ? runReadOutsideById : runItselfReadOutside;
   const [person, calls, relayed] = await Promise.all([
     typedPersonBehindCall(ctx),
     ctx.runId ? runCalls(ctx.db, { id: ctx.runId, orgId: ctx.orgId }) : Promise.resolve([] as RunCall[]),
-    ctx.runId ? runReadOutsideById(ctx.db, ctx.orgId, ctx.runId) : Promise.resolve(false),
+    ctx.runId ? readOutside(ctx.db, ctx.orgId, ctx.runId) : Promise.resolve(false),
   ]);
   const outside = relayed || calls.some(readsOutside);
   return { trust: person && !outside ? ("high" as const) : ("low" as const), person, outside };
@@ -196,12 +200,17 @@ async function readOthersInstructions(db: Database, orgId: string, person: strin
  * trust, the message that started it is theirs (not a colleague's or a notice's), nobody else wrote into it or answered
  * it while it worked, and it read nothing others wrote (`OTHERS_WORDS`). Null otherwise. Only says whose words: what
  * that person may decide is the caller's to check.
+ *
+ * `conversation: false` for a card the person still confirms themselves: what the conversation relayed before their
+ * message doesn't count, since every agent reply after one outside read carries the mark and would keep the card away
+ * for good. The run's own outside reads, its trigger and anyone else writing into it still do.
  */
 export async function ownWords(
   ctx: Pick<ToolContext, "orgId" | "runId" | "triggerMessageId"> & { db: Database },
+  conversation = true,
 ): Promise<string | null> {
   if (!ctx.runId) return null;
-  const { trust, person } = await learnTrust(ctx);
+  const { trust, person } = await learnTrust(ctx, conversation);
   if (trust !== "high" || !person) return null;
   const [trigger] = await ctx.db
     .select({

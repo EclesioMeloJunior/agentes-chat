@@ -317,3 +317,32 @@ describe("where a message's words would show", () => {
     expect(previewBody(en, "", null, "sticker")).toBe("Sticker");
   });
 });
+
+describe("a message with many files", () => {
+  test("shows six tiles and '+ N arquivos', which shows the rest in place", async () => {
+    const state = seedState();
+    const api = createFakeApi(state);
+    const ids = [];
+    for (let i = 1; i <= 9; i++)
+      ids.push((await api.artifacts.upload(ORG_ID, new File([new Uint8Array([1])], `notas-${i}.txt`))).id);
+    state.messages.push({
+      id: "m-files",
+      channelId: ENG_ID,
+      threadId: null,
+      author: { type: "person" as const, id: "u-joao" },
+      body: "",
+      mentionedAgentIds: [],
+      agentRunId: null,
+      meta: { artifacts: ids.map((id) => ({ id, version: 1 })) },
+      createdAt: minutesAgo(1),
+    });
+    await open(state);
+    await settle(4);
+    const tiles = () => row("m-files").querySelectorAll(".artifact-cards > *").length;
+    expect(tiles()).toBe(6);
+    await click(within(row("m-files")).getByRole("button", { name: "+ 3 arquivos" }));
+    await settle(4);
+    expect(tiles()).toBe(9);
+    expect(within(row("m-files")).queryByRole("button", { name: "+ 3 arquivos" })).toBeNull();
+  });
+});

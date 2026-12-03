@@ -20,7 +20,16 @@ import { memo, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert } from "react-native";
 import { useOrg } from "@/providers/org";
-import { GroupedFooter, GroupedHeader, GroupedList, GroupedRow, Locked, PersonAvatar, useToast } from "@/ui";
+import {
+  GroupedFooter,
+  GroupedHeader,
+  GroupedList,
+  GroupedRow,
+  Locked,
+  PersonAvatar,
+  useRevealCount,
+  useToast,
+} from "@/ui";
 import { router } from "@/ui/navigation";
 import { openAgentAi } from "../ai/AgentAiScreen";
 import { Page } from "../me/parts";
@@ -78,6 +87,8 @@ export function MembersPage() {
     !frozen && can(org, "manage_members") && isBelow(viewer, m, roles) && roles.some((r) => r.givable);
   // Sorted once per list: the page draws again on every change of anyone's presence.
   const sorted = useMemo(() => (list ? membersByName(list, i18n.language) : []), [list, i18n.language]);
+  // A screenful of people while the page slides in, everyone once it is in (each row has a face to draw).
+  const reveal = useRevealCount();
   // A row's menu, the same function for every row and render (the rows are memoized).
   const message = useLatest((m: Person) => void openDm({ userId: m.userId }));
   const openMenu = useLatest((m: Person, acts: MemberAct[]) => {
@@ -127,7 +138,7 @@ export function MembersPage() {
       {list ? (
         <Loaded>
           <GroupedList>
-            {sorted.map((m) => (
+            {sorted.slice(0, reveal).map((m) => (
               <MemberRow
                 key={m.userId}
                 person={m}

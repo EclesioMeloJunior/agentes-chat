@@ -86,7 +86,11 @@ function taskRunner(
               type: "result",
               id: frame.id,
               ok: false,
-              error: { code: "no_slot", message: "This computer already runs 3 background tasks (its limit)" },
+              error: {
+                code: "no_slot",
+                message:
+                  "This computer already runs 3 background tasks (its limit). Wait for one to finish or cancel one.",
+              },
             });
           }
           const held = frame.executor === "shell" && !frame.approved ? options.holds?.(frame.command ?? "") : null;
@@ -405,7 +409,7 @@ describe("background tasks (ADR 0029)", () => {
     await full.hello(paired.token);
     const refused = await call("start_task", { title: "More", prompt: "do more" });
     expect(refused).toMatchObject({ isError: true, data: { code: "task.no_slot" } });
-    expect(refused.content).toContain("already runs 3 background tasks");
+    expect(refused.content).toEndWith("Wait for one to finish or cancel one.");
     expect(await taskRow((await tasks()).find((t) => t.title === "More")?.id ?? "")).toMatchObject({
       status: "failed",
     });

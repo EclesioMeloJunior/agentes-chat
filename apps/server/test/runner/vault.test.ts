@@ -46,6 +46,7 @@ import {
   VaultRefusal,
   vaultFieldScript,
   vaultFieldVerdict,
+  vaultFrameScript,
 } from "../../runner/vault";
 import { errorCode, removeDirs, tempDir } from "./helpers";
 
@@ -340,6 +341,47 @@ test("the script the page runs answers the frame's origin, or throws the verdict
   ).toBe("wrong_site");
   expect(fieldRefusalOf("Evaluation failed: Error: agentes-vault:get_form")).toBe("get_form");
   expect(fieldRefusalOf("Element not found")).toBeNull();
+});
+
+/** `vaultFrameScript` in one frame: its focused element, whether the frame holds the focus, where it is. */
+function runInFrame(script: string, frame: { active: unknown; focus: boolean; origin: string; ancestors: string[] }) {
+  const win = {};
+  const document = {
+    activeElement: frame.active,
+    body: {},
+    documentElement: {},
+    hasFocus: () => frame.focus,
+    // A field whose page listens to typing: what a person types lands in its value.
+    execCommand: (_: string, __: boolean, text: string) => {
+      (frame.active as { value: string }).value = text;
+      return true;
+    },
+  };
+  const run = new Function("document", "location", "window", "top", "HTMLInputElement", "Event", `return ${script}`);
+  return run(document, { origin: frame.origin, ancestorOrigins: frame.ancestors }, win, {}, class {}, class {});
+}
+
+test("in a frame, the field with the focus is checked and typed there; the value never comes back", () => {
+  const field = { ...input("password"), value: "old", select() {} };
+  const login = { active: field, focus: true, origin: "https://login.example.com", ancestors: [SHOP] };
+  // A frame with nothing focused, or that only holds the next frame: not this one.
+  expect(runInFrame(vaultFrameScript(site), { ...login, active: { tagName: "IFRAME" } })).toBeNull();
+  expect(runInFrame(vaultFrameScript(site), { ...login, active: null })).toBeNull();
+  expect(runInFrame(vaultFrameScript(site), login)).toEqual({ focus: true, refusal: null });
+  // Another site's frame inside the right page, or a page on another site: the verdict, nothing typed.
+  expect(runInFrame(vaultFrameScript(site), { ...login, origin: "https://ads.test" })).toEqual({
+    focus: true,
+    refusal: "wrong_site",
+  });
+  expect(runInFrame(vaultFrameScript(site, "hunter2-framed"), { ...login, ancestors: ["https://evil.test"] })).toEqual({
+    focus: true,
+    refusal: "wrong_site",
+  });
+  expect(field.value).toBe("old");
+  const typed = runInFrame(vaultFrameScript(site, "hunter2-framed"), login);
+  expect(typed).toEqual({ typed: true });
+  expect(field.value).toBe("hunter2-framed");
+  expect(vaultFrameScript(site)).not.toContain("hunter2");
 });
 
 test("a form a submit button sends by GET is refused; one with no method (a script signs in) isn't", () => {

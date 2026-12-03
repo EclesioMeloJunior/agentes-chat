@@ -235,6 +235,20 @@ test.skipIf(!posix)(
   20_000,
 );
 
+test.skipIf(!posix)("a turn says whether an app-server already open ran it, for its timings", async () => {
+  const t = await setup();
+  const warm: boolean[] = [];
+  const turn = (n: number) =>
+    handleCodexBrainTurn(t.ctx, request(n, "Say pong"), {
+      signal: new AbortController().signal,
+      emit: () => {},
+      warm: (w) => warm.push(w),
+    });
+  await turn(1);
+  await turn(2);
+  expect(warm).toEqual([false, true]);
+});
+
 test.skipIf(!posix)(
   "an image Codex makes: its call starts when Codex starts it, and the picture lands in the agent's folder as a file",
   async () => {

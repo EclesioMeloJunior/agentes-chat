@@ -877,6 +877,8 @@ export function createBrowserLive(deps: BrowserLiveDeps) {
     refused: boolean;
     failed?: number;
     nowhere?: boolean;
+    /** The page's selection, read as the person's copy or cut keys reached it. */
+    copied?: string;
   }
   interface InputBatch {
     userId: string;
@@ -1165,6 +1167,7 @@ export function createBrowserLive(deps: BrowserLiveDeps) {
         refused: false,
         ...(reply.failed ? { failed: reply.failed } : {}),
         ...(reply.nowhere ? { nowhere: true } : {}),
+        ...(typeof reply.copied === "string" ? { copied: reply.copied } : {}),
       };
     },
 

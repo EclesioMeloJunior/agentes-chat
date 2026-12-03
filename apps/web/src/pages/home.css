@@ -200,3 +200,20 @@ html:not([data-pointer]) :is(a, button).home-row:focus-visible {
 html:not([data-pointer]) .home-continue:focus-visible {
   box-shadow: var(--field-ring);
 }
+
+/* "Continuar de onde parou": a place where someone wrote after I left shows the sidebar's unread pill at its edge. */
+.home-row[data-unread] {
+  position: relative;
+}
+.home-row[data-unread]::before {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 50%;
+  width: 4px;
+  height: 8px;
+  margin-top: -4px;
+  border-radius: 2px;
+  background: var(--ink);
+  pointer-events: none;
+}

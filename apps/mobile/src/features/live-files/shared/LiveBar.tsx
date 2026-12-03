@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import { Button, EmptyState, type HeaderAction, type HeaderMenuItem, SCREEN_X, useTheme } from "@/ui";
-import { router } from "@/ui/navigation";
+import { landOn } from "@/ui/navigation";
 import { useFileActions } from "../../files/actions";
 import { chooseAction } from "../../settings/parts";
 import { useDirectory } from "../../shared/hooks";
@@ -167,13 +167,7 @@ export function LiveUnavailable({ reason }: { reason: LiveClosed }) {
         size="page"
         icon="file"
         title={t(`mobile.live.closed.${reason}`)}
-        action={
-          <Button
-            variant="secondary"
-            label={t("mobile.live.closed.toDrive")}
-            onPress={() => router.replace("/drive")}
-          />
-        }
+        action={<Button variant="secondary" label={t("mobile.live.closed.toDrive")} onPress={() => landOn("/drive")} />}
       />
     </View>
   );

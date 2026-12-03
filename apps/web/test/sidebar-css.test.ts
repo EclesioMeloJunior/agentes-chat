@@ -269,3 +269,17 @@ test("a sector's header sits on the channels' column: its mark where a channel's
   // Its 16px mark, then 8 to its name, as a channel's 16px icon place and the row's gap put its name.
   expect(value(`${toggle} > .ac-rolemark`, "margin-right")).toBe("8px");
 });
+
+test("a role too long for its whole line, wrapped out of sight under the name, stays inside the line's width", () => {
+  const tag = ".sidebar__who > .sidebar__kind";
+  expect([
+    value(".sidebar__who", "flex-wrap"),
+    value(".sidebar__who", "height"),
+    value(".sidebar__who", "overflow"),
+  ]).toEqual(["wrap", "20px", "hidden"]);
+  expect([value(tag, "max-width"), value(tag, "overflow"), value(tag, "text-overflow")]).toEqual([
+    "100%",
+    "hidden",
+    "ellipsis",
+  ]);
+});

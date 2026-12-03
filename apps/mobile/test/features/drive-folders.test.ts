@@ -1,12 +1,34 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { featureKeysEn } from "../../src/features/i18n/keys.en";
+import { featureKeysPtBR } from "../../src/features/i18n/keys.pt-BR";
+import { TAB_ROOTS } from "../../src/features/links/landing";
+import { pushedByDefault } from "../main-stack";
 
 const read = (path: string) => readFileSync(join(import.meta.dir, "../..", path), "utf8");
+const APP = join(import.meta.dir, "../../app");
+
+/** Every route file's address, as expo-router reads it: groups and `index` left out, a dynamic segment as `[x]`. */
+function routePaths(): Map<string, string[]> {
+  const paths = new Map<string, string[]>();
+  for (const file of readdirSync(APP, { recursive: true, encoding: "utf8" })) {
+    const name = file.split("/").at(-1) ?? "";
+    if (!/\.tsx?$/.test(name) || name.startsWith("_layout") || name.startsWith("+")) continue;
+    const segments = file
+      .replace(/\.tsx?$/, "")
+      .split("/")
+      .filter((s) => !/^\(.*\)$/.test(s));
+    if (segments.at(-1) === "index") segments.pop();
+    const path = `/${segments.join("/")}`.replace(/\[[^\]]+\]/g, "[x]");
+    paths.set(path, [...(paths.get(path) ?? []), file]);
+  }
+  return paths;
+}
 
 describe("the phone's Drive folders", () => {
   test("a folder is its own screen: the route passes it, the screen lists its folders, its path and its files", () => {
-    expect(read("app/(app)/(main)/drive/index.tsx")).toContain("folderId={isSafeId(folder) ? folder : null}");
+    expect(read("app/(app)/(main)/folder/[id].tsx")).toContain("return <DriveScreen key={id} folderId={id} />;");
     const screen = read("src/features/drive/DriveScreen.tsx");
     expect(screen).toContain("{here ? <FolderPath trail={trail} /> : null}");
     expect(screen).toContain(
@@ -41,5 +63,63 @@ describe("the phone's Drive folders", () => {
     // A long name wraps, its tile on the first line at every depth.
     expect(read("src/features/shared/PickerSheet.tsx")).toContain("{ depth: o.depth, labelLines: 0 }");
     expect(grouped).toContain("<View style={[styles.lead, tileOnLine]}>");
+  });
+});
+
+describe("the Drive is a tab (ADR 0035, addendum of 2026-11-29)", () => {
+  test("the bar: Conversas, Drive, Agentes, Caixa and Buscar, the system's folder on iOS, the same in both modes", () => {
+    const tabs = read("app/(app)/(main)/(tabs)/_layout.tsx");
+    const list = tabs.slice(tabs.indexOf("}[] = ["), tabs.indexOf("];", tabs.indexOf("}[] = [")));
+    expect([...list.matchAll(/name: "([^"]+)"/g)].map((m) => m[1])).toEqual([
+      "(chats)",
+      "drive",
+      "agents",
+      "activity",
+      "search",
+    ]);
+    expect(tabs).toContain(
+      '{ name: "drive", glyph: "drive", label: "mobile.drive.title", sf: { default: "folder", selected: "folder.fill" } },',
+    );
+    expect(featureKeysEn.drive.title).toBe("Drive");
+    expect(featureKeysPtBR.drive.title).toBe("Drive");
+    // Its stack under the Drive's own large title; its root drawn once shown, with "Ver no Drive"'s file outlined.
+    expect(read("app/(app)/(main)/(tabs)/drive/_layout.tsx")).toContain('<TabStack title={t("mobile.drive.title")} />');
+    expect(read("app/(app)/(main)/(tabs)/drive/index.tsx")).toContain(
+      "const { artifact } = useLocalSearchParams<{ artifact?: string }>();",
+    );
+    expect(existsSync(join(APP, "(app)", "(main)", "(tabs)", "threads"))).toBe(false);
+    expect(TAB_ROOTS).toContain("/drive");
+  });
+
+  test("no badge for threads in the bar: their count is on their row in You › Work", () => {
+    const tabs = read("app/(app)/(main)/(tabs)/_layout.tsx");
+    expect(tabs).not.toContain("useUnreadThreads");
+    expect(tabs).toContain('const counts: Record<string, number> = { "(chats)": bar.chats, activity: bar.waiting };');
+    const me = read("src/features/me/MeScreen.tsx");
+    expect(me).toContain("const unreadThreads = useUnreadThreads();");
+    expect(me).toContain("{...(unreadThreads > 0 ? { value: String(unreadThreads) } : {})}");
+  });
+
+  test("the top level is the tab's root; a folder is pushed over the tabs, and /drive is only ever the tab", () => {
+    const screen = read("src/features/drive/DriveScreen.tsx");
+    expect(screen).toMatch(/if \(folderId\)\s*return \(\s*<PushedLargeTitle/);
+    expect(screen).toMatch(
+      /<LargeTitleScreen\s+title=\{t\("mobile\.drive\.title"\)\}\s+left=\{header\.left\}\s+actions=\{add \? \[add\] : header\.actions\}\s+pull=\{pull\}/,
+    );
+    const folders = read("src/features/drive/folders.tsx");
+    expect(folders).toContain('router.push({ pathname: "/folder/[id]", params: { id } })');
+    expect(folders).toContain(
+      'router.dismissTo(id ? { pathname: "/folder/[id]", params: { id } } : { pathname: "/drive" });',
+    );
+    expect(read("src/features/files/source.ts")).toContain(
+      'router.navigate({ pathname: "/drive", params: { artifact: a.id } });',
+    );
+    expect(existsSync(join(APP, "(app)", "(main)", "drive"))).toBe(false);
+    // Pushed as every screen is: its bar, the back button, the list scrolling under the bar.
+    expect(pushedByDefault("folder/[id]")).toBe(true);
+    const paths = routePaths();
+    expect(paths.get("/drive")).toEqual([join("(app)", "(main)", "(tabs)", "drive", "index.tsx")]);
+    expect(paths.get("/folder/[x]")).toEqual([join("(app)", "(main)", "folder", "[id].tsx")]);
+    expect([...paths].filter(([, files]) => files.length > 1)).toEqual([]);
   });
 });

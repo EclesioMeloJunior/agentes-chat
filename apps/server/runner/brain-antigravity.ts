@@ -197,11 +197,21 @@ export function parseAgyError(stderr: string): { message: string; limit: boolean
 }
 
 const AGY_LIMIT = /quota|rate.?limit|usage limit|resource.?exhausted|weekly limit|five.?hour limit|out of credits/i;
-/** The CLI can't sign in (signed out, a refused token, no license). */
+/** The CLI can't sign in (signed out, a refused token). */
 export const AGY_AUTH =
-  /auth(?:entication)? required|not (?:authenticated|logged in|signed in)|unauthenticated|unauthori[sz]ed|\b401\b|invalid (?:token|credentials|grant)|license/i;
+  /auth(?:entication)? required|not (?:authenticated|logged in|signed in)|unauthenticated|unauthori[sz]ed|\b401\b|invalid (?:token|credentials|grant)/i;
+/**
+ * Signed in, but the Google account's plan doesn't include the CLI (no license, not entitled or eligible). Never a
+ * sign-out: one would mark the account signed out on the computer, and signing in again with it ends the same way.
+ */
+export const AGY_NO_PLAN =
+  /licen[cs]e|entitle(?:d|ment)|(?:not |in)eligible|(?:doesn't|does not|don't|do not) have (?:an? )?(?:valid |active )?(?:subscription|plan)/i;
 
-/** How a turn that went wrong ends: `limit` then `plan_limit`, `not_logged_in`, or `antigravity_failed`. */
+/**
+ * How a turn that went wrong ends: `limit` then `plan_limit`; a plan without the CLI (`AGY_NO_PLAN`) as Google's refusal
+ * of the account (`antigravity_failed`, cause `account_disabled`, 403), not retried; `not_logged_in`; or
+ * `antigravity_failed`.
+ */
 export function antigravityProblem(
   problem: string,
   o: { worked?: boolean; limit?: boolean; auth?: boolean; now?: number } = {},
@@ -211,6 +221,18 @@ export function antigravityProblem(
     return [
       { type: "limit", ...(resetsAt ? { resetsAt } : {}) },
       { type: "error", code: "plan_limit", message: problem, retryable: true, worked: o.worked ?? false },
+    ];
+  }
+  if (AGY_NO_PLAN.test(problem)) {
+    return [
+      {
+        type: "error",
+        code: "antigravity_failed",
+        message: problem,
+        retryable: false,
+        cause: "account_disabled",
+        httpStatus: 403,
+      },
     ];
   }
   if (o.auth || AGY_AUTH.test(problem))

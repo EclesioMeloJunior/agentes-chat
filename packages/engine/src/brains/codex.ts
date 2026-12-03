@@ -431,7 +431,7 @@ export class CodexBrain implements Brain {
       yield {
         type: "error",
         code: "runner_outdated",
-        message: `The agentes.chat program on the computer is too old to keep ${name} to the right hand's tools. ${runnerUpdateWay(status)}`,
+        message: `The agentes.chat program on the computer is too old to keep ${name} to agentes.chat's tools alone. ${runnerUpdateWay(status)}`,
         retryable: true,
       };
       return;
@@ -500,7 +500,12 @@ export class CodexBrain implements Brain {
         if (event.type === "answer") text = "";
         if (event.type === "done") {
           ended = true;
-          yield { type: "done", text: event.text, session: { id: session.id } };
+          yield {
+            type: "done",
+            text: event.text,
+            session: { id: session.id },
+            ...(event.timings ? { timings: event.timings } : {}),
+          };
           continue;
         }
         if (event.type === "error") ended = true;

@@ -71,41 +71,43 @@ type WorkRow =
   | "issues"
   | "proposals"
   | "routines"
+  | "calendar"
   | "connectors"
   | "skills"
   | "code"
   | "wiki"
-  | "drive"
   | "dashboards"
   | "memory"
   | "threads"
   | "team"
   | "archived";
 /**
- * A team's workspace: Threads is a tab and Team a row of Agents. Connectors and Skills sit with the work too, as the
- * web's workspace menu and sidebar keep them a click away (Settings still lists them). Archived channels last, only
- * while there are some (no longer a link at the end of Conversas).
+ * A team's workspace: Threads first, with the count the tab bar's badge had (the Drive took its tab: ADR 0035,
+ * addendum of 2026-11-29); the Drive is a tab and Team a row of Agents. Connectors and Skills sit with the work too, as
+ * the web's workspace menu and sidebar keep them a click away (Settings still lists them). Archived channels last,
+ * only while there are some (no longer a link at the end of Conversas).
  */
 const TEAM_WORK: WorkRow[] = [
+  "threads",
   "issues",
   "proposals",
   "routines",
+  "calendar",
   "connectors",
   "skills",
   "code",
   "wiki",
-  "drive",
   "dashboards",
   "memory",
   "archived",
 ];
 /**
- * A personal workspace (ADR 0159): what its sidebar keeps in sight first, then the rest of its More; Threads (no tab
- * there) and Team (no row in Agents) live here, Team last.
+ * A personal workspace (ADR 0159): what its sidebar keeps in sight first (the Drive is a tab), then the rest of its
+ * More; Threads and Team (no row in Agents) live here, Team last.
  */
 const PERSONAL_WORK: WorkRow[] = [
   "routines",
-  "drive",
+  "calendar",
   "issues",
   "code",
   "threads",
@@ -174,15 +176,15 @@ let horizonArrived = false;
  * workspace's sky as a band with your photo hanging from it (a tap changes it), your name, your @ and workspace; then
  * grouped lists on the grouped gray, one value per row. Status first (ADR 0084). The workspace as one row: where you
  * are, how many more and the unread elsewhere, opening the list by server (ADR 0154), with the workspace's settings
- * under it. Your agents, alive (a working one says what it does), "Ver todos" to the Agentes tab. Your work (Issues,
- * Proposals, Routines, Connectors, Skills, Wiki, Drive, Dashboards, Memory): the rest of the workspace lives in
- * Settings. The
+ * under it. Your agents, alive (a working one says what it does), "Ver todos" to the Agentes tab. Your work (Threads,
+ * with the count of those with something new, Issues, Proposals, Routines, Connectors, Skills, Wiki, Dashboards,
+ * Memory; the Drive is a tab): the rest of the workspace lives in Settings. The
  * preferences; Sons and Aparência (a few fixed choices) change in their row through the app's short menu, Idioma (one of
  * many) on its own pushed list. Sair alone in red; the version and build at the foot. Opened many times a day,
  * so nothing here animates beyond the presses and the platform's push, but for your agents rising onto the horizon the
  * first time it opens in a session. A personal workspace
  * (ADR 0159) is yours: no workspace name after your @, your face as its mark, and its work led by what its sidebar
- * keeps in sight (Routines, Drive), with Threads (no tab there) and Team (no row in Agents) in it. Its sky and your
+ * keeps in sight (Routines; the Drive is a tab), with Team (no row in Agents) in it. Its sky and your
  * agents hold still while a screen it opened is over it. On a large screen (ADR 0212: the iPhone Duo's inner display)
  * the list stands on the left with the way back in its bar, and the page a row opens stands on the right, the row lit
  * (`PageSplitScreen`); Notificações there while none is chosen. Rows that open anything else push it, as before.
@@ -253,7 +255,8 @@ function MePage() {
   const withMe = openIssuesWithMe(issues.data, meId);
   // Mentions of me not read in a task's conversation: the red badge before the value, as on Conversas.
   const tasksUnread = useTasksUnreadMarks();
-  // Threads with something new, the badge their tab has in a team's workspace.
+  // Threads and missions with something new: on their row, the count the tab bar's Threads badge had until the Drive
+  // took that tab (ADR 0035, addendum of 2026-11-29).
   const unreadThreads = useUnreadThreads();
   // The app's version and its build ("0.1.0 (104)"): what someone reporting a problem reads out.
   const build =
@@ -300,6 +303,16 @@ function MePage() {
     routines: (
       <GroupedRow key="routines" icon="clock" label={t("routines.title")} chevron onPress={() => open("/routines")} />
     ),
+    // The agents' routines, reminders, the tasks due and the events, day by day (the web's Calendário).
+    calendar: (
+      <GroupedRow
+        key="calendar"
+        icon="calendar"
+        label={t("calendar.title")}
+        chevron
+        onPress={() => open("/calendar")}
+      />
+    ),
     // The same screens Settings opens, with Settings' icons.
     connectors: (
       <GroupedRow
@@ -325,7 +338,6 @@ function MePage() {
       <GroupedRow key="code" icon="code" label={t("shell.code")} chevron onPress={() => open("/coding")} />
     ) : null,
     wiki: <GroupedRow key="wiki" icon="file" label={t("wiki.title")} chevron onPress={() => open("/wiki")} />,
-    drive: <GroupedRow key="drive" icon="drive" label={t("mobile.me.drive")} chevron onPress={() => open("/drive")} />,
     dashboards: (
       <GroupedRow
         key="dashboards"
@@ -338,7 +350,7 @@ function MePage() {
     memory: (
       <GroupedRow key="memory" icon="brain" label={t("mobile.memory.title")} chevron onPress={() => open("/memory")} />
     ),
-    // The tab's list, pushed: a tab left out of the bar can't be opened.
+    // Threads and missions, pushed (no tab: the bar has the Drive), in either workspace.
     threads: (
       <GroupedRow
         key="threads"

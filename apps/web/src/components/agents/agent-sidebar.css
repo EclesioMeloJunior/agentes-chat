@@ -20,7 +20,7 @@
 /* Under this a panel is the whole screen, as a thread's is. */
 @media (min-width: 861px) {
   .thread-panel.dm-side--float {
-    width: min(360px, calc(100vw - 20px));
+    width: min(360px, calc(100vw - 16px));
   }
 }
 .dm-side__scroll {

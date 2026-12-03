@@ -417,6 +417,12 @@ describe("browser_ask_person", () => {
     const out = await tool?.execute({ instructions: "Sign in to Stripe" }, ctx);
     expect(out?.isError).toBeUndefined();
     const [h] = await handoffs();
+    // The agent is told who reads its card (a computer brain's CLI sees this before it ends its turn).
+    const [asked] = await f.db
+      .select({ name: schema.users.name })
+      .from(schema.users)
+      .where(eq(schema.users.id, h?.requestedForUserId ?? ""));
+    expect(out?.content).toStartWith(`Asked ${asked?.name} for help`);
     const notices = await f.db
       .select()
       .from(schema.notifications)
@@ -1753,6 +1759,20 @@ describe("live view", () => {
       accepted: 1,
       refused: false,
       nowhere: true,
+    });
+    live.close();
+  });
+
+  test("the page's selection read for copy keys comes back with the answer", async () => {
+    await start();
+    const { hub } = fakeHub((r) => (r.op === "browser.input" ? { accepted: 1, copied: "Order 1234" } : undefined));
+    const live = createBrowserLive({ db: f.db, pubsub: f.pubsub, hub });
+    await startTakeover({ db: f.db }, f.owner.id, f.org.id, f.agent.id);
+    const keys = [{ kind: "key" as const, type: "keyDown" as const, key: "c", modifiers: 2 }];
+    expect(await live.sendInput(f.owner.id, f.org.id, f.agent.id, keys)).toEqual({
+      accepted: 1,
+      refused: false,
+      copied: "Order 1234",
     });
     live.close();
   });

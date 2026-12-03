@@ -134,7 +134,11 @@ describe("search filters (ADR 0123)", () => {
     await settle(6);
     await typeIn("zebra");
     expect(screen().queryByText("zebra na resposta")).toBeNull();
-    await act(async () => fireEvent.click(screen().getByRole("link", { name: /zebra no privado/ })));
+    // The result, not the sidebar's row of the DM (which shows its last message under Ada's name).
+    const result = screen()
+      .getAllByRole("link", { name: /zebra no privado/ })
+      .find((a) => !a.closest("#app-nav"));
+    await act(async () => fireEvent.click(result as HTMLElement));
     await settle(6);
     expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/dm/agent/${ADA_ID}`);
     expect(router.state.location.search).toEqual({ m: "m-dm" });
@@ -146,8 +150,8 @@ describe("search filters (ADR 0123)", () => {
     await typeIn("zebra");
     await act(async () => fireEvent.click(screen().getByRole("link", { name: /zebra na resposta/ })));
     await settle(4);
-    expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/threads/m-1`);
-    expect(router.state.location.search).toEqual({ m: "m-reply" });
+    expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/c/${ENG_ID}`);
+    expect(router.state.location.search).toEqual({ m: "m-1", thread: "m-1", tm: "m-reply" });
   });
 
   test("a removed scope chip stays removed when the channel list refetches", async () => {

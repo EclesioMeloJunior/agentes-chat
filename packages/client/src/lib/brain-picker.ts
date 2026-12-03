@@ -10,6 +10,7 @@ import type {
   Model,
   PlanUsage,
 } from "../api/types";
+import { ownsAgentMe } from "./agent-owner";
 import { accountChoices, accountTitle, ownSignInReady } from "./ai-accounts";
 import { thinksWith } from "./brain";
 import { isClaudeAlias } from "./brain-advanced";
@@ -769,9 +770,9 @@ export function modelPickerUndo(
 
 /** Whether the viewer changes this agent's AI and model in place: an admin or its owner, never for the team's right hand. */
 export function mayPickModel(
-  agent: Pick<Agent, "builtin" | "ownerUserId"> | undefined,
+  agent: (Pick<Agent, "builtin" | "ownerUserId"> & { owns?: boolean }) | undefined,
   meId: string | null | undefined,
   admin: boolean,
 ): boolean {
-  return Boolean(agent && !isRightHand(agent) && (admin || (meId && agent.ownerUserId === meId)));
+  return Boolean(agent && !isRightHand(agent) && (admin || ownsAgentMe(agent, meId)));
 }

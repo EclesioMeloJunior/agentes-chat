@@ -923,7 +923,7 @@ html:not([data-pointer]) .issue-list__row:focus-visible {
 .issue-table__sort {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
   min-width: 0;
   padding: 0;
   border: 0;
@@ -1020,8 +1020,25 @@ html:not([data-pointer]) .issue-table__grip:focus-visible::after {
   -webkit-user-drag: none;
   -webkit-touch-callout: none;
 }
+/* While a card moves: the grabbing hand and no text selected, anywhere. Set on the body and inherited, with only what
+   sets a cursor or a selection of its own named again: a rule on every element (`body.issues-dragging *`) restyles
+   the whole page when the class comes and when it goes, a stall at the lift and at the drop on a long board. */
 body.issues-dragging,
-body.issues-dragging * {
+body.issues-dragging
+  :is(
+    a,
+    button,
+    input,
+    textarea,
+    select,
+    label,
+    summary,
+    [role],
+    [tabindex],
+    [contenteditable],
+    .issue-card,
+    .issue-list__row
+  ) {
   cursor: grabbing;
   -webkit-user-select: none;
   user-select: none;

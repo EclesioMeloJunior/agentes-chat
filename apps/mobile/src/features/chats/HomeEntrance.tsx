@@ -5,9 +5,9 @@ import { useRevealed } from "../launch/launched";
 let played = false;
 
 /**
- * Whether the first Conversas after launch greets you: from the moment it is in view (the splash's ring opening on
- * it, `useRevealed`), once per launch, never again while the app runs (coming back to the tab, a pull, a new day all
- * show it still). The home itself is already in place under the splash: nothing arrives over the ring.
+ * Whether the first Conversas after launch greets you: from the moment it is in view (the launch splash fading over it,
+ * `useRevealed`), once per launch, never again while the app runs (coming back to the tab, a pull, a new day all
+ * show it still). The home itself is already in place under the splash: nothing arrives over the splash.
  */
 export function useHomeEntrance(): { armed: boolean; play: boolean } {
   const inView = useRevealed();

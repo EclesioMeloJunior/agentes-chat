@@ -1,25 +1,24 @@
-import { type Href, useGlobalSearchParams, useIsFocused, useSegments } from "expo-router";
+import { useGlobalSearchParams, useIsFocused, useSegments } from "expo-router";
 import { type ReactNode, useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
+import { afterLaunch } from "@/lib/after-launch";
 import { landOn, router } from "@/ui/navigation";
-import { ChatScreen } from "../chat/ChatScreen";
 import { handPlace, placeKey, readingPlace } from "../chat/reading-place";
 import { stillHref } from "../links/landing";
 import { chatHref } from "../links/logic";
 import { useRememberPlace } from "../me/useStart";
 import { useOrgId } from "../shared/hooks";
 import { FocusLive } from "../shared/parts";
-import { SplitPanes, useSelectedTab, useSplitHandoff } from "../shared/SplitPanes";
+import { SplitPanes, useSplitHandoff } from "../shared/SplitPanes";
 import type { SplitStore } from "../shared/split-store";
-import {
-  type ChatOpener,
-  ChatOpenerContext,
-  type ChatTarget,
-  chatOwner,
-  chatSplit,
-  pushedChatOf,
-  useChatOpener,
-} from "./split";
+import { type ChatOpener, ChatOpenerContext, type ChatTarget, chatSplit, pushedChatOf, useChatOpener } from "./split";
+
+/**
+ * The conversation's own screen, required where a pane first shows one: it is a large part of the app (the chat, its
+ * cards, its composer), which a phone's list never draws, so this module doesn't import it and a launch on a phone
+ * doesn't load it. A split warms it once the app is in view (`afterLaunch`), so its first pane opens as fast as before.
+ */
+const chatScreen = () => require("../chat/ChatScreen") as typeof import("../chat/ChatScreen");
 
 /**
  * Conversas on a large screen (ADR 0212: the iPhone Duo's inner display): the list (the home, `list`) in the left pane
@@ -35,8 +34,8 @@ export function ChatsSplit({ list }: { list: ReactNode }) {
 }
 
 /**
- * A list of conversations beside the open one (Conversas, Threads): `store` keeps which is open, `empty` is said where
- * it would be while there is none to open.
+ * A list of conversations beside the open one (Conversas'; Threads is a pushed list, one pane): `store` keeps which is
+ * open, `empty` is said where it would be while there is none to open.
  */
 export function ChatSplit({
   store,
@@ -56,6 +55,7 @@ export function ChatSplit({
     () => ({ orgId, store, open: (target) => store.choose(orgId, target) }),
     [orgId, store],
   );
+  useEffect(() => afterLaunch(() => void chatScreen()), []);
   return (
     <ChatOpenerContext.Provider value={opener}>
       <SplitPanes
@@ -77,6 +77,7 @@ export function ChatSplit({
  */
 function ConversationPane({ chat }: { chat: ChatTarget }) {
   useRememberPlace(chatHref(chat.channelId, chat.threadId));
+  const { ChatScreen } = chatScreen();
   return (
     <FocusLive>
       <ChatScreen channelId={chat.channelId} threadId={chat.threadId} />
@@ -85,8 +86,8 @@ function ConversationPane({ chat }: { chat: ChatTarget }) {
 }
 
 /**
- * With nothing open yet beside the list, its first conversation (the most recent) opens, in the split the list is in
- * (Conversas' or Threads'). Draws nothing; only in a split.
+ * With nothing open yet beside the list, its first conversation (the most recent) opens, in the split the list is in.
+ * Draws nothing; only in a split.
  */
 export function OpenFirstChat({ channelId, threadId }: { channelId: string | null; threadId: string | null }) {
   const opener = useChatOpener();
@@ -98,48 +99,26 @@ export function OpenFirstChat({ channelId, threadId }: { channelId: string | nul
 }
 
 /**
- * Opening and closing the device mid-task keeps the person in the conversation (ADR 0212) in Conversas' split, as
- * `ChatHandoff` says. Under Conversas, which stays mounted beneath the other tabs and the screens pushed over them.
+ * Conversas' split across the device opening and closing (ADR 0212): the window changing size class moves the open
+ * conversation between the split's pane and a pushed screen (`splitHandoff`), with the message being read
+ * (`reading-place.ts`); what was being typed is the composer's own, kept by conversation while the app runs. Closing
+ * pushes it in place, without the slide (it was already on screen). Opening with a conversation pushed over the tabs,
+ * from whichever tab or list (Threads' pushed list too: it has no split of its own), opens it afresh in Conversas'
+ * pane at the place handed over, then lands back on Conversas. Draws nothing; under Conversas, which stays mounted
+ * beneath the other tabs and the screens pushed over them.
  */
 export function SplitHandoff({ wide }: { wide: boolean }) {
-  return <ChatHandoff wide={wide} store={chatSplit} owner="chats" home="/" />;
-}
-
-/**
- * A split of conversations across the device opening and closing (ADR 0212): the window changing size class moves the
- * open conversation between the split's pane and a pushed screen (`splitHandoff`), with the message being read
- * (`reading-place.ts`); what was being typed is the composer's own, kept by conversation while the app runs. Closing
- * pushes it in place, without the slide (it was already on screen). Opening with a conversation pushed over the tabs
- * opens it afresh in the pane of the split it came from (`chatOwner`: Threads' from the Threads tab, Conversas' from
- * any other), at the place handed over, then lands back on that tab (`home`). Draws nothing; under its tab's root.
- */
-export function ChatHandoff({
-  wide,
-  store,
-  owner,
-  home,
-}: {
-  wide: boolean;
-  store: SplitStore<ChatTarget>;
-  owner: "chats" | "threads";
-  home: Href;
-}) {
   const orgId = useOrgId();
   const focused = useIsFocused();
   const segments = useSegments();
   const params = useGlobalSearchParams();
-  const selectedTab = useSelectedTab();
   const handOver = (chat: ChatTarget) => {
     const place = placeKey(chat.channelId, chat.threadId);
     handPlace(place, readingPlace(place));
   };
   useSplitHandoff(
     wide,
-    () => ({
-      splitShown: focused,
-      chosen: store.chosen(orgId),
-      pushed: chatOwner(selectedTab()) === owner ? pushedChatOf(segments, params) : null,
-    }),
+    () => ({ splitShown: focused, chosen: chatSplit.chosen(orgId), pushed: pushedChatOf(segments, params) }),
     {
       push: (chat) => {
         handOver(chat);
@@ -147,8 +126,8 @@ export function ChatHandoff({
       },
       take: (chat) => {
         handOver(chat);
-        store.choose(orgId, chat, true);
-        landOn(home);
+        chatSplit.choose(orgId, chat, true);
+        landOn("/");
       },
     },
   );

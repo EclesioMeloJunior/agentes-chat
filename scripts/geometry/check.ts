@@ -3,11 +3,12 @@
  * `rules.js` on them. No dev server. Fails on an offender that isn't in `baseline.json`.
  *
  *   GEOMETRY_OUT=<states dir> bun test --preload ./scripts/geometry/capture.ts apps/web packages/ui
- *   bun run check:geometry <states dir> [--report <file>] [--update] [--text-size xs,xl]
+ *   bun run check:geometry <states dir> [--report <file>] [--update] [--text-size xs,xl] [--shard 2/4]
  *
  * `--update` rewrites the baseline: after fixing offenders, or to accept one the rules got wrong. `--text-size` lays a
  * screen with messages out again at those steps of Tamanho do texto (`html[data-text-size]`), the only screens it
- * changes. Chromium comes from CHROME_BIN, or a Chrome found on the machine, over plain DevTools Protocol: the check
+ * changes. `--shard` lays out one slice of the screens coverage picks, so CI splits the check over runners at once:
+ * each runner reads every screen, picks the same ones, and measures its slice. Chromium comes from CHROME_BIN, or a Chrome found on the machine, over plain DevTools Protocol: the check
  * needs no browser library.
  */
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -18,6 +19,7 @@ const HERE = import.meta.dir;
 const ROOT = join(HERE, "../..");
 const WEB = join(ROOT, "apps/web");
 const BASELINE = join(HERE, "baseline.json");
+const USAGE = "<states dir> [--report <file>] [--update] [--text-size xs,xl] [--shard 2/4]";
 /** A desktop, the narrowest phone, and the common one: a row can fit at 320 and still squeeze its words at 390. */
 const WIDTHS = [1280, 320, 390];
 /**
@@ -94,6 +96,24 @@ export function coverage(names: string[], read: (name: string) => string) {
     for (const edge of edgesOf(read(name))) known.add(edge);
     return known.size > before;
   });
+}
+
+/** `--shard 2/4`: the second of four slices. None without the flag. */
+export function parseShard(spec?: string): { index: number; count: number } | null {
+  if (spec === undefined) return null;
+  const m = spec.match(/^(\d+)\/(\d+)$/);
+  const index = Number(m?.[1]);
+  const count = Number(m?.[2]);
+  if (!m || count < 1 || index < 1 || index > count) throw new Error(`--shard ${spec}: write it as <n>/<count>`);
+  return { index, count };
+}
+
+/**
+ * The screens one slice measures: every `count`-th from its own, so each slice gets as many as the others and its share
+ * of the heavy ones (the names are hashes, in no order of size). Together the slices are the whole list, once.
+ */
+export function sliceOf<T>(items: T[], shard: { index: number; count: number } | null) {
+  return shard ? items.filter((_, i) => i % shard.count === shard.index - 1) : items;
 }
 
 /** A Chromium Playwright installed, newest first: a Mac without Chrome may still have one. */
@@ -455,8 +475,11 @@ async function main() {
   const flag = (name: string) => args.includes(name);
   const value = (name: string) => (flag(name) ? args[args.indexOf(name) + 1] : undefined);
   const dir = args[0];
-  if (!dir) throw new Error("Usage: check.ts <states dir> [--report <file>] [--update] [--text-size xs,xl]");
+  if (!dir) throw new Error(`Usage: check.ts ${USAGE}`);
   const textSizes = value("--text-size")?.split(",").filter(Boolean) ?? [];
+  const shard = parseShard(value("--shard"));
+  // The baseline is every screen's: one slice would drop what the others find.
+  if (shard && flag("--update")) throw new Error("--update needs every screen: run it without --shard");
 
   const out = mkdtempSync(join(tmpdir(), "geometry-"));
   const browsers = await Promise.all(
@@ -473,7 +496,7 @@ async function main() {
     const captured = readdirSync(dir).filter((f) => f.endsWith(".html"));
     if (captured.length < MIN_STATES) throw new Error(`Only ${captured.length} screens captured: the capture broke`);
     const read = (name: string) => readFileSync(join(dir, name), "utf8");
-    const queue = coverage(captured, read);
+    const queue = sliceOf(coverage(captured, read), shard);
     const measured = queue.length;
     const hits: Hit[] = [];
     await Promise.all(
@@ -513,10 +536,13 @@ async function main() {
     const { fresh, gone } = compare(found, baseline);
     const report = value("--report");
     if (report) writeReport(report, hits, measured, fresh);
+    // A slice sees part of the screens: an entry it didn't hit may be another slice's, so only a whole run says gone.
     console.log(
-      `${captured.length} screens captured, ${measured} laid out, ${found.size} offenders, ${fresh.length} new, ${gone.length} gone from the baseline`,
+      shard
+        ? `${captured.length} screens captured, ${measured} laid out (slice ${shard.index} of ${shard.count}), ${found.size} offenders, ${fresh.length} new`
+        : `${captured.length} screens captured, ${measured} laid out, ${found.size} offenders, ${fresh.length} new, ${gone.length} gone from the baseline`,
     );
-    for (const key of gone) console.log(`  fixed, drop with --update: ${key}`);
+    if (!shard) for (const key of gone) console.log(`  fixed, drop with --update: ${key}`);
     for (const key of fresh) {
       const h = hits.find((x) => keyOf(x.finding, x.width) === key) as Hit;
       console.error(`NEW ${key}\n    on "${h.screen}": ${JSON.stringify(h.finding)}`);

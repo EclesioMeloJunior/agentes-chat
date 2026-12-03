@@ -32,6 +32,9 @@ import { router } from "@/ui/navigation";
 import { usePersonalView } from "../settings/hooks";
 import { useColors } from "../shared/hooks";
 
+/** Our own website's pages in the in-app browser (its own module, for the links opened at launch). */
+export { openOwnPage } from "../links/own-page";
+
 /**
  * The pieces the web's AI panels are made of (`SettingNote`, the numbered `Step`, `OpenPage`), on the phone.
  */
@@ -301,14 +304,6 @@ export function alertKeyRefused(t: TFunction, refusal: NonNullable<ReturnType<ty
     { text: t("common.close"), style: "cancel" },
     ...(refusal.href ? [{ text: refusal.site, onPress: () => openPage(refusal.href) }] : []),
   ]);
-}
-
-/**
- * One of our own website's pages the app was opened with but can't show: the in-app browser only. Handing it to the
- * system (`openPage`'s fallback) would give a link the app is verified for back to the app, in a loop.
- */
-export function openOwnPage(href: string) {
-  setTimeout(() => void openBrowserAsync(href).catch(() => undefined), 0);
 }
 
 /** The web's `OpenPage`: a small button with the external mark. */

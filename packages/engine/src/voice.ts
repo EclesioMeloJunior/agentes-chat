@@ -23,6 +23,7 @@ import { markChannelRead } from "./dms";
 import { ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { publishTyping, publishUserEvent } from "./events";
 import type { Judge } from "./judge";
+import { type LiveAskSelection, liveRefFor } from "./live/conversation";
 import { surfaceWordsMeta } from "./message-origin";
 import type { MessageVoice } from "./message-preview";
 import { attachmentRefsFor, MAX_MESSAGE_LENGTH, postPersonMessage } from "./messages";
@@ -172,9 +173,13 @@ export async function acceptVoiceClip(
     attachments?: string[] | null;
     /** Where it came from when not an app (an outside chat surface): posted as the message's `meta.via`. */
     via?: Record<string, unknown> | null;
+    /** In a live file's conversation (ADR 0199): what was selected in the file, checked as a typed message's. */
+    liveRef?: { artifactId: string; selection?: LiveAskSelection } | null;
+    /** Sent from the thread panel ("Responder"), as a typed message's `openThread`. */
+    openThread?: boolean;
   },
 ): Promise<{ clipId: string }> {
-  const { membership } = await requireChannelAccess(deps.db, userId, orgId, channelId);
+  const { membership, channel } = await requireChannelAccess(deps.db, userId, orgId, channelId);
   if (!can(membership, "post")) throw new ForbiddenError();
   const clientId = input.clientId.trim().slice(0, 64);
   if (!clientId) throw new ValidationError("clientId is required", "voice.client_id_required");
@@ -204,6 +209,14 @@ export async function acceptVoiceClip(
   const attachments = input.attachments?.length
     ? (await attachmentRefsFor(deps.db, userId, orgId, channelId, input.attachments)).map((f) => f.id)
     : null;
+  let liveRef: { artifactId: string; selection?: LiveAskSelection } | null = null;
+  if (input.liveRef) {
+    if (channel.kind !== "file") {
+      throw new ValidationError("Only a message in a live file's conversation points at the file", "message.live_ref");
+    }
+    const ref = await liveRefFor(deps.db, orgId, channelId, input.liveRef);
+    liveRef = { artifactId: ref.artifactId, ...(ref.selection ? { selection: ref.selection } : {}) };
+  }
   const declared = input.contentType.split(";")[0]?.trim().toLowerCase() || "audio/mp4";
   const contentType = VOICE_ARRIVES_AS[declared] ?? declared;
   if (!VOICE_TYPES.includes(contentType)) throw new ValidationError("Not a voice recording", "voice.bad_type");
@@ -232,6 +245,8 @@ export async function acceptVoiceClip(
         text,
         attachments,
         via: input.via ?? null,
+        liveRef,
+        openThread: Boolean(input.openThread && input.threadId),
       })
       .onConflictDoNothing()
       .returning({ id: voiceClips.id });
@@ -406,6 +421,8 @@ export async function transcribeVoiceClip(deps: VoiceDeps, clipId: string, optio
         attachments: clip.attachments ?? undefined,
         clientId: clip.clientId,
         replyTo: clip.replyTo,
+        liveRef: (clip.liveRef as { artifactId: string; selection?: LiveAskSelection } | null) ?? null,
+        ...(clip.openThread ? { openThread: true } : {}),
         // Only a surface hands a clip its `via` (ADR 0187): one recorded in our apps has none.
         origin: clip.via ? "surface" : "app",
         meta: {

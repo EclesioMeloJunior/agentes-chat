@@ -13,7 +13,16 @@ import {
 } from "@agenteschat/providers/plans";
 import { antigravityModels, brainOptions, defaultBrainModel, isBrainKind } from "../src/brain-settings";
 import { AntigravityBrain, type BrainTurnRequest, type ComputerBrainLink } from "../src/brains/codex";
-import { computerBrainUnavailable, NO_AI_CODES, UNAVAILABLE_CODES } from "../src/brains/select";
+import {
+  bindingReset,
+  clearPlanLimits,
+  computerBrainUnavailable,
+  NO_AI_CODES,
+  notePlanLimit,
+  planLimitOf,
+  UNAVAILABLE_CODES,
+  UNKNOWN_LIMIT_MS,
+} from "../src/brains/select";
 import { BRAIN_NAMES, BRAIN_PLAN_NAMES, type BrainEvent, type BrainTurn, isComputerBrain } from "../src/brains/types";
 import { defaultAccountLabel, sharesSignIns } from "../src/machine-accounts";
 import type { MachineStatus } from "../src/machine-hub";
@@ -94,6 +103,23 @@ test("a Gemini turn goes to the runner as kind antigravity with its account; its
   expect(l.sent[0]).toMatchObject({ kind: "antigravity", account: ACCOUNT.id, model: "gemini-4-argon-high" });
   expect(events.at(-1)).toEqual({ type: "done", text: "All good.", session: { id: SESSION } });
   expect(events.find((e) => e.type === "usage")).toMatchObject({ source: "plan", cacheRead: 400 });
+});
+
+test("a Gemini limit is known only from the refused turn: until the reset its words name, else for a while, never for good", () => {
+  // No reading is stored for a Gemini plan: nothing waits on a reset it can't read.
+  const now = Date.parse("2030-01-01T12:00:00.000Z");
+  expect(bindingReset(null, now)).toBeNull();
+  expect(planLimitOf("m1", "antigravity", ACCOUNT.id, null, now)).toBeNull();
+  // The CLI said when its quota resets: at the limit until then, free after.
+  const reset = new Date(now + 2 * 3600_000).toISOString();
+  notePlanLimit("m1", "antigravity", reset, now, ACCOUNT.id);
+  expect(planLimitOf("m1", "antigravity", ACCOUNT.id, null, now)).toEqual({ until: Date.parse(reset) });
+  expect(planLimitOf("m1", "antigravity", ACCOUNT.id, null, Date.parse(reset) + 1)).toBeNull();
+  // It said nothing: the limit holds a while, then a turn asks the plan again.
+  notePlanLimit("m1", "antigravity", undefined, now, ACCOUNT.id);
+  expect(planLimitOf("m1", "antigravity", ACCOUNT.id, null, now + 60_000)).toEqual({ until: null });
+  expect(planLimitOf("m1", "antigravity", ACCOUNT.id, null, now + UNKNOWN_LIMIT_MS)).toBeNull();
+  clearPlanLimits();
 });
 
 test("Gemini refuses before the runner: an older runner, its CLI missing, its switch off (following Codex's when unset)", async () => {

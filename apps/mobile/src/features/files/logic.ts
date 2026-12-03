@@ -1,5 +1,12 @@
 import type { ArtifactDetail, ArtifactKind } from "@agenteschat/client";
-import { extensionOf, fileIcon, isMarkdownFile, previewKind, previewType } from "@agenteschat/client/lib/files";
+import {
+  extensionOf,
+  fileIcon,
+  hasThumbnail,
+  isMarkdownFile,
+  previewKind,
+  previewType,
+} from "@agenteschat/client/lib/files";
 import { filePath } from "@agenteschat/client/lib/message-links";
 import { type LiveScreen, liveRoute, opensLive, type PhoneLiveKind } from "../live-files/routes";
 
@@ -224,6 +231,34 @@ export function singleImageBox(width: number, ratio: number | undefined): { widt
 export const videoBox = (width: number, ratio: number | undefined) =>
   ratio ? singleImageBox(width, ratio) : { width, height: videoHeight(width) };
 
+/** The widths the server makes a picture small to for a tile (`thumbUrl`; its 96 is for faces). */
+export type TileWidth = 480 | 960;
+
+/**
+ * The small copy a tile loads, for a tile `points` across at its longest side on a screen of `scale` pixels per point:
+ * 480 while that covers the tile's pixels, else 960. The server fits the picture inside a square of that side, so the
+ * longest side is the one that has to be covered.
+ */
+export const tileWidthFor = (points: number, scale: number): TileWidth => (points * scale <= 480 ? 480 : 960);
+
+/** A tile's small copy in the image cache: its file, version and width (the whole file's entry is `id@version`). */
+export const tileKey = (id: string, version: number, width: TileWidth) => `${id}@${version}@${width}`;
+
+/** Names of the pictures the server makes small, for a file whose type isn't known yet (or says nothing). */
+const SMALL_EXT = new Set(["jpg", "jpeg", "png", "webp"]);
+
+/**
+ * Whether the server makes this picture small for a tile (`hasThumbnail`): a JPEG, PNG or WebP by its type, or by its
+ * name while its details haven't come (or its type says nothing, an upload stored as plain bytes). A GIF keeps its
+ * frames and the rest (a HEIC) shows as its own file.
+ */
+export function makesSmall(detail: Pick<ArtifactDetail, "title" | "content"> | undefined, title: string): boolean {
+  const content = detail?.content.kind === "file" ? detail.content : null;
+  const mime = content ? previewType(content.contentType) : "";
+  if (mime && mime !== "application/octet-stream") return hasThumbnail(mime);
+  return SMALL_EXT.has(extensionOf(content?.name || detail?.title || title));
+}
+
 /**
  * A safe file name for a copy in the cache (and the name the share sheet shows): no folders, no
  * characters iOS or other apps refuse, not empty, not too long (the extension is kept).
@@ -338,8 +373,47 @@ export function pageStep(index: number, by: -1 | 1, count: number): number | nul
 }
 
 /** `id@version` pairs for the picture viewer's route (`?files=a@2,b@1`), and back. */
-export function encodeFileList(files: { id: string; version?: number | undefined }[]): string {
-  return files.map((f) => (f.version ? `${f.id}@${f.version}` : f.id)).join(",");
+/** A picture or a video, when the place a viewer opened from knew which (`mediaViewOf`). */
+export type MediaView = "image" | "video";
+
+/**
+ * The files a viewer pages through, in its link: `id@version`, and `~v` or `~i` when the place knew a video or a
+ * picture, so its page draws it at once instead of waiting for the file's details.
+ */
+export function encodeFileList(
+  files: { id: string; version?: number | undefined; view?: MediaView | undefined }[],
+): string {
+  return files
+    .map((f) => `${f.version ? `${f.id}@${f.version}` : f.id}${f.view ? `~${f.view === "video" ? "v" : "i"}` : ""}`)
+    .join(",");
+}
+
+/**
+ * The version a viewer's page shows: the one the place names (a message's own, which its tile drew), else the one its
+ * details show. The tile and the page read the same cache entry and hand-off (`pictureKey`) with it.
+ */
+export const viewerVersion = (ref: FileRef): number | undefined => ref.version ?? ref.detail?.shownVersion;
+
+/** A file's picture or video, by its details or else its name; undefined when neither says. */
+export function mediaViewOf(ref: FileRef): MediaView | undefined {
+  if (ref.detail) {
+    const view = fileInfo(ref.detail).view;
+    return view === "image" || view === "video" ? view : undefined;
+  }
+  const ext = extensionOf(ref.title ?? "");
+  return IMAGE_EXT.has(ext) ? "image" : VIDEO_EXT.has(ext) ? "video" : undefined;
+}
+
+/** A video's cover, a fifth of the way in, never further than this (seconds). */
+const STILL_MAX_S = 2;
+const STILL_SHARE = 0.2;
+
+/**
+ * Where a video's cover is taken (seconds): a moment into it, not its first frame, which is often black (a fade in,
+ * a recording's first instant); 0 when its length isn't known.
+ */
+export function stillAt(duration: number): number {
+  return duration > 0 ? Math.min(STILL_MAX_S, duration * STILL_SHARE) : 0;
 }
 
 /** A file as it's opened from where it shows: what's known of it before (or once) its details load. */
@@ -385,7 +459,7 @@ export function liveKindOfRef(ref: FileRef): PhoneLiveKind | null {
  * them) at the one tapped; a live file on its own screen, as it is now (ADR 0196 §9); anything else in the file screen,
  * at an older version when that's the one shown. `from`: the deck it opened from, told where the person stops.
  */
-export function fileRoute(ref: FileRef, siblings?: readonly FileRef[], from?: string): FileRoute {
+export function fileRoute(ref: FileRef, siblings?: readonly FileRef[]): FileRoute {
   const live = liveKindOfRef(ref);
   if (live) return liveRoute(live, ref.id);
   if (!isMediaFile(ref)) {
@@ -400,20 +474,23 @@ export function fileRoute(ref: FileRef, siblings?: readonly FileRef[], from?: st
   return {
     pathname: "/images",
     params: {
-      files: encodeFileList(pages.map((f) => ({ id: f.id, version: f.detail?.shownVersion ?? f.version }))),
+      files: encodeFileList(pages.map((f) => ({ id: f.id, version: viewerVersion(f), view: mediaViewOf(f) }))),
       at: String(Math.max(at, 0)),
-      ...(from ? { from } : {}),
     },
   };
 }
 
-export function decodeFileList(raw: string | string[] | undefined): { id: string; version?: number }[] {
+export function decodeFileList(
+  raw: string | string[] | undefined,
+): { id: string; version?: number; view?: MediaView }[] {
   const s = Array.isArray(raw) ? raw.join(",") : (raw ?? "");
   return s.split(",").flatMap((part) => {
-    const [id = "", v] = part.trim().split("@");
+    const [head = "", mark] = part.trim().split("~");
+    const [id = "", v] = head.split("@");
     if (!/^[\w-]{1,64}$/.test(id)) return [];
     const n = v ? Number(v) : Number.NaN;
-    return [Number.isInteger(n) && n > 0 ? { id, version: n } : { id }];
+    const view: MediaView | undefined = mark === "v" ? "video" : mark === "i" ? "image" : undefined;
+    return [{ id, ...(Number.isInteger(n) && n > 0 ? { version: n } : {}), ...(view ? { view } : {}) }];
   });
 }
 

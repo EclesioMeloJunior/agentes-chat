@@ -122,7 +122,7 @@ const sortIds = (ids: string[]) => [...ids].sort();
 const MAIN_TABS: AgentTab[] = ["overview", "instructions", "skills", "memory", "activity"];
 const MORE_TABS = AGENT_TABS.filter((id) => !MAIN_TABS.includes(id) && id !== "advanced");
 const PERSONAL_TABS: readonly AgentTab[] = PERSONAL_AGENT_TABS;
-const RIGHT_HAND_TABS: readonly AgentTab[] = ["settings", "access", "skills", "memory"];
+const RIGHT_HAND_TABS: readonly AgentTab[] = ["settings", "instructions", "access", "skills", "memory"];
 const MORE_ICON: Partial<Record<AgentTab, IconName>> = {
   access: "plug",
   files: "file",
@@ -218,9 +218,8 @@ function AgentProfile({
         : "member";
   // A personal workspace's page (ADR 0159 §3): a shorter bar, the hard parts in Advanced; every address still works.
   const personal = isPersonal(org);
-  // The right hand's page (ADR 0137): its settings, what it may use and what it keeps for the viewer. Its
-  // instructions are the product's, and it is in no channel and on no computer, so the other tabs have nothing of
-  // its own.
+  // The right hand's page (ADR 0137): its settings, its instructions as any agent's, what it may use and what it
+  // keeps for the viewer. It is in no channel and on no computer, so the other tabs have nothing of its own.
   const rightHand = isRightHand(agent);
   const view = rightHand ? (RIGHT_HAND_TABS.includes(tab) ? tab : "settings") : shownAgentTab(tab, section, personal);
   const models = useModels();
@@ -832,7 +831,9 @@ function AgentProfile({
               {null}
             </Tabs>
           </div>
-          {view === "access" ? (
+          {view === "instructions" ? (
+            <InstructionsTab />
+          ) : view === "access" ? (
             <AccessTab />
           ) : view === "skills" ? (
             <SkillsTab />

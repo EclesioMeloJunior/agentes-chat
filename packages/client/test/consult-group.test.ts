@@ -269,6 +269,12 @@ describe("consultNoticeFolds", () => {
     });
   });
 
+  test("a hand-off whose line is on the reply that handed it: its end is said there alone, however far", () => {
+    const reply = { ...asked(), handedWorks: [{ handedBy: { consultationId: "q1" } }] };
+    const folds = consultNoticeFolds([reply, said("a"), said("b"), said("c"), said("d"), answerOf("n1")], list);
+    expect(folds.get("n1")).toEqual({ fold: "hide" });
+  });
+
   test("farther up: one line that leads to it", () => {
     const folds = consultNoticeFolds([asked(), said("a"), said("b"), said("c"), answerOf("n1")], list);
     expect(folds.get("n1")).toEqual({ fold: "line", consultation: list[0] as RunConsultation, messageId: "ask" });

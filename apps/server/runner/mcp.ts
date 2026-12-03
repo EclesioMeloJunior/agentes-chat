@@ -37,6 +37,7 @@ import {
 } from "@agenteschat/adapters/machine-protocol";
 import { commandApproval, lonePush, pushesOwnBranches, pushThroughProxy } from "./command-gate";
 import { RUNNER_VERSION } from "./errors";
+import { type LocalSpawn, serveLocal } from "./local-mcp";
 
 /**
  * The local `agentes` MCP server of a mission task (protocol 5, ADR 0029).
@@ -100,6 +101,8 @@ export interface McpTaskInfo {
    * `session`, the only way to them; every other executor's list and calls stay as they are.
    */
   delegated?: DelegatedSurface;
+  /** A brain process's local MCP servers with Vault keys (`relay-local`), by name: the runner starts them. */
+  local?: Map<string, LocalSpawn>;
 }
 
 /** One block of a tool's result (MCP `content`). */
@@ -201,9 +204,10 @@ export interface IpcRequest {
   args: Record<string, unknown>;
   /**
    * `list`: the tools this task (or run) may use (`tool` and `args` unused). `session`: a delegated CLI's relay (the
-   * rest of the connection is MCP itself, `runMcpRelay`). Default: a call.
+   * rest of the connection is MCP itself, `runMcpRelay`). `local`: a brain process's local MCP server named `tool`,
+   * which the runner starts with its Vault keys (the rest of the connection is that server's MCP). Default: a call.
    */
-  kind?: "call" | "list" | "session";
+  kind?: "call" | "list" | "session" | "local";
 }
 
 /**
@@ -658,12 +662,33 @@ export class McpBridge {
         this.session(socket, req, rest);
         return;
       }
+      if (req.kind === "local") {
+        socket.off("data", onData);
+        this.local(socket, req, rest);
+        return;
+      }
       void this.handle(req).then((reply) => {
         if (reply.ok === false && !reply.idle) this.opts.log?.(`mcp ${String(req.tool)} refused: ${reply.error}`);
         socket.end(`${JSON.stringify(reply)}\n`);
       });
     };
     socket.on("data", onData);
+  }
+
+  /**
+   * A brain process's local server with Vault keys (ADR 0144 addendum 2026-12-02): started here, in the agent's
+   * folder, with the keys in its environment only; what it answers goes back with their values hidden.
+   */
+  private local(socket: Socket, req: IpcRequest, rest: string) {
+    const info = typeof req.taskId === "string" ? this.opts.task(req.taskId) : null;
+    const def = typeof req.tool === "string" ? info?.local?.get(req.tool) : undefined;
+    if (!info || !def || typeof req.token !== "string" || !sameToken(info.token, req.token)) {
+      socket.end(`${JSON.stringify({ ok: false, error: "Not allowed: no such MCP server for this process." })}\n`);
+      return;
+    }
+    this.sessions.add(socket);
+    socket.once("close", () => this.sessions.delete(socket));
+    serveLocal(socket, def, info.cwd ?? os.homedir(), rest);
   }
 
   /** A delegated CLI's relay: from here on the connection is MCP, served in this process, as the agent. */
@@ -780,11 +805,13 @@ export const ALWAYS_LOADED: ReadonlySet<string> = new Set([
   "update_memory",
   "forget",
   "save_how_to",
+  "notebook_write",
   "search_context",
   "load_skill",
   "update_skill",
   "read_wiki_page",
   "search_wiki",
+  "product_help",
   "ask_agent",
   "tell_agent",
   "follow_up",
@@ -1262,6 +1289,8 @@ export function runMcpRelay(options: {
   taskId: string;
   socketPath: string;
   token: string;
+  /** `relay-local`: the brain process's local server of this name, started by the runner with its Vault keys. */
+  local?: string;
   input?: NodeJS.ReadableStream;
   output?: NodeJS.WritableStream;
 }): Promise<number> {
@@ -1270,7 +1299,9 @@ export function runMcpRelay(options: {
     socket.once("error", () => resolve(1));
     socket.once("close", () => resolve(0));
     socket.once("connect", () => {
-      const hello: IpcRequest = { kind: "session", taskId: options.taskId, token: options.token, tool: "", args: {} };
+      const hello: IpcRequest = options.local
+        ? { kind: "local", taskId: options.taskId, token: options.token, tool: options.local, args: {} }
+        : { kind: "session", taskId: options.taskId, token: options.token, tool: "", args: {} };
       socket.write(`${JSON.stringify(hello)}\n`);
       (options.input ?? process.stdin).pipe(socket);
       socket.pipe(options.output ?? process.stdout);

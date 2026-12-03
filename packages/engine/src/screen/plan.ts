@@ -480,6 +480,9 @@ export async function runPlan(deps: PlanDeps, steps: ScreenStep[]): Promise<Plan
       return;
     }
     const deadline = now() + ms;
+    // What changed since the judge last looked goes to it: on a long page it may be far from the condition's words.
+    // Since the wait began would keep growing on a busy page and crowd out the lines that answer the condition.
+    let since = screen;
     let checked: string | null = null;
     let failures = 0;
     // No model weighed the condition: it was looked for as words, and the wait says so when it ends.
@@ -494,14 +497,18 @@ export async function runPlan(deps: PlanDeps, steps: ScreenStep[]): Promise<Plan
         }
         // The judge only looks again when the screen changed.
         const digest = screenDigest(current);
+        since ??= current;
         if (until && digest !== checked) {
+          const changes = diffObservations(since, current);
           const r = await onImage(
-            await checkCondition({ ...ids, condition: until, observation: current }),
+            await checkCondition({ ...ids, condition: until, observation: current, changes }),
             until,
             current,
+            changes,
           );
           checked = digest;
           unjudged = r.unjudged === true;
+          since = current;
           if (r.met === true) {
             report.note = unjudged ? `"${until}" showed` : `"${until}" is true`;
             return;

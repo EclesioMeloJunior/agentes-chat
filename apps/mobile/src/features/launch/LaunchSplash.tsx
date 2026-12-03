@@ -1,98 +1,55 @@
-import { bodyTones, drawAgent, type Pose, spriteGrid } from "@agenteschat/ui/agent/engine";
-import {
-  Canvas,
-  createPicture,
-  Fill,
-  Group,
-  Path,
-  Picture,
-  Shader,
-  Skia,
-  type SkPath,
-  type SkPicture,
-  useClock,
-  usePathValue,
-} from "@shopify/react-native-skia";
+import { drawAgent, type Pose } from "@agenteschat/ui/agent/engine";
+import { Canvas, createPicture, Path, Picture, type SkPicture, usePathValue } from "@shopify/react-native-skia";
+import { BlurView } from "expo-blur";
 import { useNetworkState } from "expo-network";
-import { memo, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Text as RNText, StyleSheet, useWindowDimensions, View } from "react-native";
+import { Platform, StyleSheet, useWindowDimensions, View } from "react-native";
 import Animated, {
   Easing,
-  makeMutable,
   type SharedValue,
   useAnimatedStyle,
   useDerivedValue,
   useSharedValue,
-  withDelay,
-  withSequence,
+  withRepeat,
   withTiming,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { scheduleOnRN } from "react-native-worklets";
-import { frameClock } from "@/agent/clock";
-import { useFrameTime } from "@/agent/live";
-import { asCtx, compile, RecordingContext, rectsToSvg } from "@/agent/recorder";
+import { asCtx, compile, RecordingContext } from "@/agent/recorder";
 import { replay } from "@/agent/skia-ctx";
-import { effectOf } from "@/sky/Dither";
-import { paletteUniform } from "@/sky/math";
-import { Text } from "@/ui";
-import { fonts, useReducedMotion, useTheme } from "@/ui/theme";
+import { markFirstFrame } from "@/lib/perf";
+import { withAlpha } from "@/ui/palette";
+import { Text } from "@/ui/Text";
+import { useReducedMotion, useTheme } from "@/ui/theme";
 import { markRevealed } from "./launched";
 import {
-  burstCells,
-  burstDrift,
-  EXIT,
-  EXIT_TOTAL,
-  GATHER_FRAMES,
-  gatherFrame,
-  gatherPose,
+  agentAt,
+  FACES,
+  FOUND_TOTAL,
+  faceAt,
+  glassAt,
+  jumpAt,
   LAUNCH,
   LOGO,
   LOGO_LOOK,
-  launchesAtOnce,
-  launchPose,
-  launchSkyTones,
-  nameUnderRing,
-  OPENING_END,
-  OPENING_FPS,
-  OPENING_FRAMES,
-  openingFrame,
-  panelOut,
-  ringRadius,
-  ringTones,
-  SPRITE_BODY,
-  SPRITES,
-  spriteBlinks,
-  spriteY,
+  SHARDS,
+  shardAt,
   waitLine,
 } from "./logic";
-import { ringEffect } from "./ring";
 
-/** The agent's canvas: room around the body for the turn and the breath. */
+/** The agent's canvas: room around the body, as the native image has. */
 const BOX = Math.ceil(LOGO * 1.5);
-const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
 const PAD = (BOX - LOGO) / 2;
-/** Points per sky cell (the sprites, the ring and the agent's pixels stand on the same grid). */
-const PX = 4;
-const SPRITE_CELLS = 9;
-/** The agent's pixels as it comes apart, and their tones (the same every launch). */
-const BURST = burstCells();
-const BURST_TONES = bodyTones(LOGO_LOOK.color);
-
-/**
- * The app under the splash settles from a little larger as the ring opens it (`EXIT.appFrom`): the root's scale,
- * read by `useLaunchSettle` around the navigator.
- */
-const settle = makeMutable(1);
-
-/** The style the app's root takes for that (`settle`): a scale of 1 except while the splash leaves. */
-export function useLaunchSettle() {
-  return useAnimatedStyle(() => ({ transform: [{ scale: settle.value }] }));
-}
+const EASE_IN_OUT = Easing.bezier(0.77, 0, 0.175, 1);
+/** The burst glass's two tones: a light pane and the sky's. */
+const SHARD_TONES = ["#cfe6ff", "#78b4ff"] as const;
+/** How much of the screen's own color the fogged glass carries over the app (with the blur on iOS; alone elsewhere). */
+const FOG_BLURRED = 0.55;
+const FOG_PLAIN = 0.86;
 
 /** The logo agent in `pose`, drawn once by the shared engine. */
-function agentPicture(pose: Pose): SkPicture {
+function logoPicture(pose: Pose): SkPicture {
   const rec = new RecordingContext();
   drawAgent(asCtx(rec), PAD, PAD, LOGO, { color: LOGO_LOOK.color, eyes: LOGO_LOOK.eyes, pose });
   const ops = compile(rec.commands);
@@ -100,46 +57,29 @@ function agentPicture(pose: Pose): SkPicture {
 }
 
 export interface LaunchSplashProps {
-  /** The session and the organization are known: it may leave (after its minimum). */
+  /** The session and the organization are known: it may find you (once it has counted, `LAUNCH.counting`). */
   ready: boolean;
-  /** The brand fonts are in (the name waits for them). */
-  fontsReady: boolean;
-  /** Its first frame is up: the native launch image can go (they look the same). */
+  /** Its first frame is up: the native launch image can go (they start the same). */
   onShown: () => void;
   /** It is gone. */
   onDone: () => void;
   /**
-   * What it waits on when the person can act on it (a server that doesn't answer: the reason and its buttons).
-   * The agent goes up, the sky with it, and this comes in at the bottom; the splash still leaves once ready.
+   * What it waits on when the person can act on it (a server that doesn't answer: the reason and its buttons). The
+   * agent goes up and this comes in at the bottom; the splash still leaves once ready.
    */
   waiting?: ReactNode;
-  /** The agent's eyes closed (nothing is happening; open while it checks again). */
-  eyesClosed?: boolean;
-  /** The sky at dusk: the app waits on a team's own server, not the Cloud (its sky says which fell silent). */
-  dusk?: boolean;
 }
 
 /**
- * Opening the app. It starts exactly on the native launch image (the logo agent centered, 120 pt image), then the
- * pixel sky rises from the bottom with little agents going up in it, the agent lifts and looks at them, and the
- * name comes in. The agent's opening is drawn ahead and shown by the UI thread (`OPENING_FPS`), so it moves
- * smoothly while the app loads under it. Once the app is ready (at once when it was within the splash's first frames,
- * else after at least `LAUNCH.min`) it leaves (`EXIT`): the agent faces front, smiles and squashes, then comes apart
- * into its own pixels while a ring of pixel sky goes out from it past every corner, the splash outside it and the app
- * inside, settling from a little larger. Slow: one line says it's connecting; no network: one line says so. Waiting
- * on the person (`waiting`: a server that doesn't answer) the agent goes up and closes its eyes, the sprites keep
- * above the panel that comes in at the bottom, and the splash stays until the app is ready. Reduced motion: the logo
- * still, a short fade.
+ * Opening the app: hide and seek (./logic.ts). It starts exactly on the native launch image (the app's agent in the
+ * middle of the screen's own color); the glass fogs in and the app shows faintly behind it (the home is drawn under the
+ * splash, a real blur on iOS), while the agent counts with its eyes closed, breathing. Once the app is ready and it
+ * has counted a moment, it finds you: wide eyes and a jump, the glass bursts into pixels and the app is there, the
+ * agent smiling as it goes. Everything after the first frame runs on the UI thread. Slow: one line says it's
+ * connecting; no network: one line says so. Waiting on the person (`waiting`) the agent goes up and the panel comes in.
+ * Reduced motion: no breath, jump or burst; the glass and the agent fade.
  */
-export function LaunchSplash({
-  ready,
-  fontsReady,
-  onShown,
-  onDone,
-  waiting,
-  eyesClosed,
-  dusk = false,
-}: LaunchSplashProps) {
+export function LaunchSplash({ ready, onShown, onDone, waiting }: LaunchSplashProps) {
   const { t } = useTranslation();
   const { colors: c, scheme } = useTheme();
   const reduced = useReducedMotion();
@@ -147,236 +87,150 @@ export function LaunchSplash({
   const insets = useSafeAreaInsets();
   const network = useNetworkState();
   const offline = network.isConnected === false || network.isInternetReachable === false;
-  const ring = reduced ? null : ringEffect();
 
-  // Its own timers (the agents' clock can start paused): the minimum, the end of the drawn opening, and when to say
-  // why it waits.
-  const [played, setPlayed] = useState(reduced);
-  const [idling, setIdling] = useState(false);
+  // Its own timers: the shortest count, from the moment it is in view (`onLayout`: until then the native image covers
+  // it, and a launch whose JavaScript starts slowly played the whole game under that image), and when to say why it
+  // waits.
+  const [counted, setCounted] = useState(reduced);
   const [late, setLate] = useState(false);
-  const [startedAt] = useState(() => Date.now());
+  const count = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
-    const min = setTimeout(() => setPlayed(true), LAUNCH.min * 1000);
-    const idle = setTimeout(() => setIdling(true), OPENING_END * 1000);
     const why = setTimeout(() => setLate(true), LAUNCH.lineAfter * 1000);
     return () => {
-      clearTimeout(min);
-      clearTimeout(idle);
       clearTimeout(why);
+      if (count.current) clearTimeout(count.current);
     };
   }, []);
-  // Once it starts leaving it goes, whatever happens next. Ready within its first frames (the session and the workspace
-  // kept from last time), it leaves at once; later, its rise is under way and plays its minimum.
-  const [leaving, setLeaving] = useState(false);
-  // Where the agent's choreography stops as it leaves (the pose it gathers itself from).
-  const [heldAt, setHeldAt] = useState(0);
-  useEffect(() => {
-    if (leaving || !ready) return;
-    if (!played && !launchesAtOnce(Date.now() - startedAt)) return;
-    setHeldAt(frameClock.time());
-    setLeaving(true);
-  }, [ready, played, leaving, startedAt]);
-  const asking = Boolean(waiting) && !leaving;
-  const line = leaving || asking ? null : waitLine(late, offline);
+  // Once it finds you it goes, whatever happens next.
+  const [found, setFound] = useState(false);
+  if (ready && counted && !found) setFound(true);
+  const asking = Boolean(waiting) && !found;
+  const line = found || asking ? null : waitLine(late, offline);
 
-  const level = useSharedValue(0);
-  const lift = useSharedValue(0);
-  const name = useSharedValue(0);
-  const lineIn = useSharedValue(0);
-  const shown = useSharedValue(1);
-  // The exit's clock (seconds since it left) and whether it plays (0/1): one clock drives the agent, its pixels, the
-  // ring and the fades on the UI thread.
+  // Its faces, drawn once and handed to the UI thread, which picks one as the game goes.
+  const faces = useMemo(() => FACES.map(logoPicture), []);
+  const pictures = useSharedValue<SkPicture[]>(faces);
+
   const exit = useSharedValue(0);
   const exiting = useSharedValue(0);
-  // Waiting on the person: the agent up (0 → 1), the panel in, and where the sprites start (above the panel).
+  // The screen's plain color over the glass at first (the native image's background), going as the glass fogs in.
+  const plain = useSharedValue(reduced ? 0 : 1);
+  const breath = useSharedValue(0);
+  const shown = useSharedValue(1);
+  // Waiting on the person: the agent up (0 → 1) and the panel in.
   const up = useSharedValue(0);
-  const floor = useSharedValue(0.95);
-  const [panelTop, setPanelTop] = useState<number | null>(null);
+  const lineIn = useSharedValue(0);
 
   useEffect(() => {
     if (reduced) return;
-    const rise = { duration: LAUNCH.rise * 1000, easing: Easing.out(Easing.cubic) };
-    level.value = withTiming(LAUNCH.sky, rise);
-    lift.value = withTiming(1, rise);
-    name.value = withDelay(LAUNCH.nameAt * 1000, withTiming(1, { duration: LAUNCH.nameIn * 1000 }));
-  }, [reduced, level, lift, name]);
-
+    plain.set(withTiming(0, { duration: LAUNCH.fogIn * 1000 }));
+    breath.set(withRepeat(withTiming(1, { duration: 700, easing: Easing.inOut(Easing.sin) }), -1, true));
+  }, [reduced, plain, breath]);
   useEffect(() => {
-    lineIn.value = withTiming(line ? 1 : 0, { duration: 300 });
+    lineIn.set(withTiming(line ? 1 : 0, { duration: 300 }));
   }, [line, lineIn]);
-
-  // Only once it has waited on the person: an ordinary launch keeps its own rise.
-  const asked = useRef(false);
   useEffect(() => {
-    if (leaving || (!asking && !asked.current)) return;
-    asked.current = asking;
-    const move = { duration: reduced ? 0 : 450, easing: Easing.inOut(Easing.cubic) };
-    up.value = withTiming(asking ? 1 : 0, move);
-    if (!reduced) level.value = withTiming(asking ? LAUNCH.waitingSky : LAUNCH.sky, move);
-    // The sprites rise from just above the panel (a sprite's height and a little more), so none crosses its text.
-    const above = panelTop === null ? 0.95 : (panelTop - SPRITE_CELLS * PX - 12) / height;
-    floor.value = withTiming(asking ? Math.min(0.95, above) : 0.95, move);
-  }, [asking, leaving, reduced, panelTop, height, up, level, floor]);
-
-  // The agent's opening, drawn ahead a few frames at a time (the first now: the native image's twin), and shown by
-  // the UI thread on its own clock.
-  const [first] = useState(() => agentPicture(reduced ? {} : launchPose(0)));
-  const frames = useSharedValue<SkPicture[]>([first]);
-  useEffect(() => {
-    if (reduced) return;
-    const list = [first];
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const step = () => {
-      for (let n = 0; n < 3 && list.length < OPENING_FRAMES; n++)
-        list.push(agentPicture(launchPose(list.length / OPENING_FPS)));
-      frames.value = [...list];
-      timer = list.length < OPENING_FRAMES ? setTimeout(step, 0) : null;
-    };
-    timer = setTimeout(step, 0);
-    return () => {
-      if (timer) clearTimeout(timer);
-    };
-  }, [reduced, first, frames]);
-
-  // Past the opening, while it still waits (a slow network, a server that doesn't answer), the agent idles, drawn as
-  // it goes: the app has nothing to load on the JS thread then.
-  const now = useFrameTime(!reduced && idling && !leaving, heldAt);
-  const [t0] = useState(() => frameClock.time());
-  const idlePicture = useMemo(
-    () =>
-      idling && !reduced
-        ? agentPicture(launchPose(Math.max(OPENING_END, now - t0), { offline: offline || Boolean(eyesClosed) }))
-        : null,
-    [idling, reduced, now, t0, offline, eyesClosed],
-  );
-  const idle = useSharedValue<SkPicture | null>(null);
-  useEffect(() => {
-    idle.value = idlePicture;
-  }, [idlePicture, idle]);
-  const gather = useSharedValue<SkPicture[]>([]);
+    up.set(withTiming(asking ? 1 : 0, { duration: reduced ? 0 : 450, easing: EASE_IN_OUT }));
+  }, [asking, reduced, up]);
 
   const done = useRef(onDone);
   done.current = onDone;
   const finish = useCallback(() => done.current(), []);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: it leaves once, from the pose it had then
   useEffect(() => {
-    if (!leaving) return;
+    if (!found) return;
     const end = (finished?: boolean) => {
       "worklet";
       if (finished) scheduleOnRN(finish);
     };
-    if (reduced || !ring) {
-      shown.value = withTiming(0, { duration: LAUNCH.reducedExit * 1000 }, end);
+    // The app is in view from this moment.
+    markRevealed();
+    if (reduced) {
+      shown.set(withTiming(0, { duration: LAUNCH.reducedExit * 1000 }, end));
       return;
     }
-    // The handover into the app, one gesture on the UI thread (`EXIT`): the agent gathers itself from the pose it
-    // was in, then comes apart as the ring opens the app. The app is in view from here.
-    const held = launchPose(Math.max(0, heldAt - t0), { offline: offline || Boolean(eyesClosed) });
-    gather.value = Array.from({ length: GATHER_FRAMES }, (_, j) => agentPicture(gatherPose(held, j)));
-    markRevealed();
-    settle.value = withSequence(
-      withTiming(EXIT.appFrom, { duration: 0 }),
-      withDelay(EXIT.gather * 1000, withTiming(1, { duration: EXIT.wave * 1000, easing: EASE_OUT })),
-    );
-    exiting.value = 1;
-    exit.value = withTiming(EXIT_TOTAL, { duration: EXIT_TOTAL * 1000, easing: Easing.linear }, end);
-    // Settled at the end whatever happens to the splash after.
-    return () => {
-      settle.value = 1;
-    };
-  }, [leaving]);
+    exiting.set(1);
+    exit.set(withTiming(FOUND_TOTAL, { duration: FOUND_TOTAL * 1000, easing: Easing.linear }, end));
+  }, [found, reduced, shown, exiting, exit, finish]);
 
-  // The native image goes once this first frame is laid out (it looks the same).
+  // The native image goes once this first frame is laid out (they start the same).
   const shownOnce = useRef(false);
   const onLayout = () => {
     if (shownOnce.current) return;
     shownOnce.current = true;
-    requestAnimationFrame(onShown);
+    requestAnimationFrame(() => {
+      markFirstFrame();
+      onShown();
+      count.current = setTimeout(() => setCounted(true), LAUNCH.counting * 1000);
+    });
   };
 
   const raise = height * (0.5 - LAUNCH.waitingAgent);
-  // Where the agent stands (its center), and the ring's edge from there.
-  const agentY = useDerivedValue(() => height / 2 - LAUNCH.lift * lift.value - raise * up.value);
-  const ringEdge = useDerivedValue(() => (exiting.value ? ringRadius(exit.value, agentY.value, width, height) : 0));
-  const clock = useClock();
-  const agentNow = useDerivedValue(() => {
-    if (exiting.value) {
-      const g = gather.value;
-      if (g.length > 0) return g[gatherFrame(exit.value)] as SkPicture;
-    }
-    const list = frames.value;
-    const i = openingFrame(clock.value / 1000, list.length);
-    if (i >= 0) return list[i] as SkPicture;
-    return idle.value ?? (list[list.length - 1] as SkPicture);
+  const agentY = useDerivedValue(() => height / 2 - raise * up.value);
+  const face = useDerivedValue(() => {
+    const list = pictures.value;
+    return list[faceAt(exit.value, exiting.value === 1)] ?? (list[0] as SkPicture);
   });
-
   const overlay = useAnimatedStyle(() => ({ opacity: shown.value }));
-  // The splash's own ground until the ring starts: the sky's canvas paints the whole screen (its top is this ground's
-  // tone) and is cut by the ring from there.
-  const ground = useAnimatedStyle(() => ({ opacity: exiting.value && exit.value >= EXIT.gather ? 0 : 1 }));
-  const mark = useAnimatedStyle(() => ({
-    transform: [{ translateY: -LAUNCH.lift * lift.value - raise * up.value }],
-  }));
-  // The agent here gives way to its pixels (drawn over the ring) once it has gathered itself.
-  const agentStyle = useAnimatedStyle(() => ({ opacity: exiting.value && exit.value >= EXIT.gather ? 0 : 1 }));
-  const panelStyle = useAnimatedStyle(() => ({ opacity: up.value * (exiting.value ? panelOut(exit.value) : 1) }));
-  const under = (v: number) => {
-    "worklet";
-    return v * (exiting.value ? nameUnderRing(ringEdge.value) : 1);
-  };
-  const nameStyle = useAnimatedStyle(() => ({ opacity: under(name.value) }));
-  const lineStyle = useAnimatedStyle(() => ({ opacity: under(lineIn.value) }));
-  const tones = useMemo(() => launchSkyTones(c.bg, scheme === "dark", dusk), [c.bg, scheme, dusk]);
-  const ringPal = useMemo(
-    () => paletteUniform(ringTones(c.bg, scheme === "dark", dusk)).pal.slice(0, 16),
-    [c.bg, scheme, dusk],
-  );
+  const glass = useAnimatedStyle(() => ({ opacity: exiting.value ? glassAt(exit.value) : 1 }));
+  const plainStyle = useAnimatedStyle(() => ({ opacity: plain.value * (exiting.value ? glassAt(exit.value) : 1) }));
+  const agentStyle = useAnimatedStyle(() => {
+    const going = exiting.value === 1;
+    const b = going ? 0 : breath.value;
+    return {
+      opacity: going ? agentAt(exit.value) : 1,
+      transform: [
+        { translateY: -raise * up.value - (going ? jumpAt(exit.value) : 0) },
+        // Breathing as it counts, from its feet.
+        { translateY: BOX / 2 },
+        { scaleX: 1 + 0.025 * b },
+        { scaleY: 1 - 0.035 * b },
+        { translateY: -BOX / 2 },
+      ],
+    };
+  });
+  const lineStyle = useAnimatedStyle(() => ({ opacity: lineIn.value }));
+  const panelStyle = useAnimatedStyle(() => ({ opacity: up.value }));
   const lineText = line ? t(`mobile.splash.${line}`) : "";
-  const cutting = leaving && ring !== null;
+  const blurred = Platform.OS === "ios";
 
   return (
     <Animated.View
       style={[StyleSheet.absoluteFill, overlay]}
-      pointerEvents={leaving ? "none" : "auto"}
+      pointerEvents={found ? "none" : "auto"}
       onLayout={onLayout}
       // One element for screen readers, except while it waits on the person: then its buttons are reachable.
       accessible={!asking}
       accessibilityLabel={lineText ? `agentes.chat. ${lineText}` : "agentes.chat"}
       accessibilityLiveRegion="polite"
     >
-      <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: c.bg }, ground]} />
-      {reduced ? null : (
-        <LaunchSky
-          width={width}
-          height={height}
-          level={level}
-          floor={floor}
-          tones={tones}
-          ring={cutting ? ring : null}
-          ringPal={ringPal}
-          ringEdge={ringEdge}
-          agentY={agentY}
+      {/* The fogged glass over the app. */}
+      <Animated.View style={[StyleSheet.absoluteFill, glass]} pointerEvents="none">
+        {blurred ? (
+          <BlurView
+            intensity={40}
+            tint={scheme === "dark" ? "systemThinMaterialDark" : "systemThinMaterialLight"}
+            style={StyleSheet.absoluteFill}
+          />
+        ) : null}
+        <View
+          style={[StyleSheet.absoluteFill, { backgroundColor: withAlpha(c.bg, blurred ? FOG_BLURRED : FOG_PLAIN) }]}
         />
+      </Animated.View>
+      <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: c.bg }, plainStyle]} pointerEvents="none" />
+      {reduced ? null : (
+        <Canvas style={StyleSheet.absoluteFill} pointerEvents="none">
+          {SHARD_TONES.map((color, tone) => (
+            <Burst key={color} tone={tone} color={color} cx={width / 2} cy={agentY} exit={exit} exiting={exiting} />
+          ))}
+        </Canvas>
       )}
       <Animated.View
-        style={[styles.mark, { left: width / 2 - BOX / 2, top: height / 2 - BOX / 2 }, mark]}
+        style={[styles.mark, { left: width / 2 - BOX / 2, top: height / 2 - BOX / 2 }, agentStyle]}
         pointerEvents="none"
       >
-        <Animated.View style={[styles.agent, agentStyle]}>
-          <Canvas style={styles.agent}>
-            <Picture picture={agentNow} />
-          </Canvas>
-        </Animated.View>
-        {fontsReady ? (
-          <Animated.View style={[styles.name, reduced ? styles.still : nameStyle]}>
-            <RNText allowFontScaling={false} style={[styles.word, { color: c.ink }]}>
-              agentes
-              <RNText allowFontScaling={false} style={styles.dot}>
-                .chat
-              </RNText>
-            </RNText>
-          </Animated.View>
-        ) : null}
+        <Canvas style={styles.agent}>
+          <Picture picture={face} />
+        </Canvas>
         <Animated.View style={[styles.line, lineStyle]}>
           <Text variant="callout" tone="muted" style={styles.center}>
             {lineText}
@@ -388,248 +242,47 @@ export function LaunchSplash({
           style={[styles.panel, { paddingBottom: insets.bottom + 24 }, panelStyle]}
           pointerEvents={asking ? "auto" : "none"}
         >
-          <View onLayout={(e) => setPanelTop(height - insets.bottom - 24 - e.nativeEvent.layout.height)}>
-            {waiting}
-          </View>
+          <View>{waiting}</View>
         </Animated.View>
-      ) : null}
-      {cutting && ring ? (
-        <RingFront
-          width={width}
-          height={height}
-          ring={ring}
-          ringPal={ringPal}
-          ringEdge={ringEdge}
-          agentY={agentY}
-          exit={exit}
-          exiting={exiting}
-        />
       ) : null}
     </Animated.View>
   );
 }
 
-/** The ring shader's uniforms: the agent's center, the ring's edge, what it draws (0: what it clears, 1: its band). */
-function useRingUniforms(
-  width: number,
-  ringPal: number[],
-  ringEdge: SharedValue<number>,
-  agentY: SharedValue<number>,
-  mode: 0 | 1,
-) {
-  return useDerivedValue(() => ({
-    center: [width / 2, agentY.value],
-    r: ringEdge.value,
-    band: EXIT.band,
-    px: PX,
-    mode,
-    pal: ringPal,
-  }));
-}
-
-/**
- * The sky rising to `level`, and the little agents going up in it (all on the UI thread; memo: the agent's frames
- * don't touch it). Leaving (`ring`), the ring cuts it: inside the ring the app under the splash shows.
- */
-const LaunchSky = memo(function LaunchSky({
-  width,
-  height,
-  level,
-  floor,
-  tones,
-  ring,
-  ringPal,
-  ringEdge,
-  agentY,
-}: {
-  width: number;
-  height: number;
-  level: SharedValue<number>;
-  /** Where the sprites start rising (`spriteY`'s bottom). */
-  floor: SharedValue<number>;
-  tones: string[];
-  ring: ReturnType<typeof ringEffect>;
-  ringPal: number[];
-  ringEdge: SharedValue<number>;
-  agentY: SharedValue<number>;
-}) {
-  const effect = effectOf("horizon");
-  const clock = useClock();
-  const { pal, last } = useMemo(() => paletteUniform(tones), [tones]);
-  const uniforms = useDerivedValue(() => ({
-    size: [width, height],
-    px: PX,
-    t: clock.value / 1000,
-    last,
-    fade: 2,
-    // Every uniform of the shared sky shader must be given (Skia throws on a missing one): no fade in from the top.
-    fadeTop: 0,
-    clear: 0,
-    pal,
-    level: level.value,
-  }));
-  const cut = useRingUniforms(width, ringPal, ringEdge, agentY, 0);
-  const paths = useMemo(() => {
-    const grid = spriteGrid(SPRITE_CELLS);
-    const cells = (ch: string) =>
-      grid.flatMap((row, y) => [...row].flatMap((cell, x) => (cell === ch ? [x * PX, y * PX, PX, PX] : [])));
-    return {
-      body: Skia.Path.MakeFromSVGString(rectsToSvg(cells("X"))),
-      eyes: Skia.Path.MakeFromSVGString(rectsToSvg(cells("o"))),
-    };
-  }, []);
-  return (
-    <Canvas style={StyleSheet.absoluteFill} pointerEvents="none">
-      {/* Its own layer, so the ring takes out the splash alone. */}
-      <Group layer={ring !== null}>
-        {effect ? (
-          <Fill>
-            <Shader source={effect} uniforms={uniforms} />
-          </Fill>
-        ) : (
-          <Fill color={tones[0]} />
-        )}
-        {effect && paths.body && paths.eyes
-          ? SPRITES.map((sprite) => (
-              <Sprite
-                key={sprite.x}
-                sprite={sprite}
-                clock={clock}
-                level={level}
-                floor={floor}
-                width={width}
-                height={height}
-                body={paths.body as SkPath}
-                eyes={paths.eyes as SkPath}
-              />
-            ))
-          : null}
-        {ring ? (
-          <Fill blendMode="dstOut">
-            <Shader source={ring} uniforms={cut} />
-          </Fill>
-        ) : null}
-      </Group>
-    </Canvas>
-  );
-});
-
-/**
- * Over the splash as it leaves: the ring's band of pixel sky, and the agent's pixels drifting apart (one path a tone,
- * on the sky's grid). Over the name too, which goes under the band.
- */
-function RingFront({
-  width,
-  height,
-  ring,
-  ringPal,
-  ringEdge,
-  agentY,
-  exit,
-  exiting,
-}: {
-  width: number;
-  height: number;
-  ring: NonNullable<ReturnType<typeof ringEffect>>;
-  ringPal: number[];
-  ringEdge: SharedValue<number>;
-  agentY: SharedValue<number>;
-  exit: SharedValue<number>;
-  exiting: SharedValue<number>;
-}) {
-  const band = useRingUniforms(width, ringPal, ringEdge, agentY, 1);
-  return (
-    <Canvas style={[StyleSheet.absoluteFill, { width, height }]} pointerEvents="none">
-      <Fill>
-        <Shader source={ring} uniforms={band} />
-      </Fill>
-      {BURST_TONES.map((color, tone) => (
-        <BurstTone key={color} tone={tone} color={color} width={width} agentY={agentY} exit={exit} exiting={exiting} />
-      ))}
-    </Canvas>
-  );
-}
-
-/** The agent's pixels of one tone, where they have drifted to `exit` seconds after it left. */
-function BurstTone({
+/** The glass's pixels of one tone flying off from the agent as it bursts (one path a tone, on the UI thread). */
+function Burst({
   tone,
   color,
-  width,
-  agentY,
+  cx,
+  cy,
   exit,
   exiting,
 }: {
   tone: number;
   color: string;
-  width: number;
-  agentY: SharedValue<number>;
+  cx: number;
+  cy: SharedValue<number>;
   exit: SharedValue<number>;
   exiting: SharedValue<number>;
 }) {
   const path = usePathValue((p) => {
     "worklet";
-    const k = exit.value - EXIT.gather;
-    if (!exiting.value || k < 0 || k > EXIT.burst) return;
-    const cx = width / 2;
-    const cy = agentY.value;
-    for (const cell of BURST) {
-      if (cell.tone !== tone) continue;
-      const drift = burstDrift(cell, k);
-      if (drift === null) continue;
-      const x = Math.round((cx + cell.dx * drift) / PX) * PX;
-      const y = Math.round((cy + cell.dy * drift) / PX) * PX;
-      p.addRect({ x: x - PX / 2, y: y - PX / 2, width: PX, height: PX });
+    if (!exiting.value) return;
+    for (const shard of SHARDS) {
+      if (shard.tone !== tone) continue;
+      const at = shardAt(shard, exit.value);
+      if (at === null) continue;
+      p.addRect({ x: cx + at.dx - at.side / 2, y: cy.value + at.dy - at.side / 2, width: at.side, height: at.side });
     }
   });
   return <Path path={path} color={color} />;
-}
-
-function Sprite({
-  sprite,
-  clock,
-  level,
-  floor,
-  width,
-  height,
-  body,
-  eyes,
-}: {
-  sprite: (typeof SPRITES)[number];
-  clock: SharedValue<number>;
-  level: SharedValue<number>;
-  floor: SharedValue<number>;
-  width: number;
-  height: number;
-  body: SkPath;
-  eyes: SkPath;
-}) {
-  // On the sky's grid, like the prototype's sprites.
-  const x = Math.round((sprite.x * (width - SPRITE_CELLS * PX)) / PX) * PX;
-  const transform = useDerivedValue(() => {
-    const y = spriteY(sprite, clock.value / 1000, level.value, floor.value);
-    return [{ translateX: x }, { translateY: y === null ? -100 : Math.round((y * height) / PX) * PX }];
-  });
-  const opacity = useDerivedValue(() =>
-    spriteY(sprite, clock.value / 1000, level.value, floor.value) === null ? 0 : 1,
-  );
-  const eyeColor = useDerivedValue(() => (spriteBlinks(sprite, clock.value / 1000) ? SPRITE_BODY : "#ffffff"));
-  return (
-    <Group transform={transform} opacity={opacity}>
-      <Path path={body} color={SPRITE_BODY} />
-      <Path path={eyes} color={eyeColor} />
-    </Group>
-  );
 }
 
 const styles = StyleSheet.create({
   mark: { position: "absolute", width: BOX, height: BOX },
   agent: { width: BOX, height: BOX },
   // Under the body (the canvas has room around it), centered on the agent.
-  name: { position: "absolute", top: PAD + LOGO + 18, left: BOX / 2 - 160, width: 320, alignItems: "center" },
-  word: { fontFamily: fonts.display, fontSize: 30, lineHeight: 38 },
-  dot: { fontFamily: fonts.dot, fontSize: 27 },
-  line: { position: "absolute", top: PAD + LOGO + 64, left: BOX / 2 - 160, width: 320, alignItems: "center" },
+  line: { position: "absolute", top: PAD + LOGO + 18, left: BOX / 2 - 160, width: 320, alignItems: "center" },
   center: { textAlign: "center" },
   panel: { position: "absolute", left: 0, right: 0, bottom: 0, paddingHorizontal: 24 },
-  still: { opacity: 1 },
 });

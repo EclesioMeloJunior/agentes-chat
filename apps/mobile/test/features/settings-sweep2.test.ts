@@ -9,7 +9,7 @@ const src = (path: string) => readFileSync(join(import.meta.dir, "..", "..", "sr
 describe("the settings and Você page frames", () => {
   test("a form page lets a drag take the keyboard away, and its docked action rides over the keyboard", () => {
     const page = src("features/settings/parts.tsx");
-    expect(page).toContain('keyboardDismissMode="interactive"');
+    expect(page).toContain("keyboardDismissMode={DRAG_DISMISS}");
     // The docked action sits over the keyboard (over the system's ‹ › bar too) and a focused field stays clear of it.
     expect(page).toContain("<KeyboardStickyView");
     expect(page).toContain("offset={{ opened: insets.bottom - toolbarRoom }}");
@@ -17,7 +17,8 @@ describe("the settings and Você page frames", () => {
     expect(page).toContain("bottomOffset={bar + FIELD_CLEARANCE}");
     // The home indicator's room is the docked bar's, never added twice under the content.
     expect(page).toContain("paddingBottom: bottom ? 24 : 24 + insets.bottom");
-    expect(src("features/me/parts.tsx")).toContain('keyboardDismissMode="interactive"');
+    // A drag takes the keyboard away on both platforms ("interactive" on iOS, "on-drag" on Android).
+    expect(src("features/me/parts.tsx")).toContain("keyboardDismissMode={DRAG_DISMISS}");
   });
 
   test("a list read from the server is read again on a pull, on both frames", () => {
@@ -130,7 +131,10 @@ describe("lists read again on a pull, and searches make room for the keyboard", 
       "features/computer/ComputerScreen.tsx",
       "features/browser/ProfileLoginScreen.tsx",
     ])
-      expect({ file, drag: src(file).includes('keyboardDismissMode="interactive"') }).toEqual({ file, drag: true });
+      expect({ file, drag: /keyboardDismissMode=("interactive"|\{DRAG_DISMISS\})/.test(src(file)) }).toEqual({
+        file,
+        drag: true,
+      });
   });
 
   test("Ferramentas is the settings page, its Save docked over the keyboard", () => {
@@ -153,8 +157,23 @@ describe("forms", () => {
     const skills = src("features/settings/SkillsScreen.tsx");
     expect(skills).toContain('toolbar={tab === "write"}');
     expect(skills).toMatch(/minHeight=\{50\}\s+\{\.\.\.NEXT_FIELD\}\s+accessibilityLabel=\{t\("skills\.name"\)\}/);
-    const edit = skills.slice(skills.indexOf("export function EditSkillScreen"));
-    expect(edit).toMatch(/locked=\{action\.isPending\}[^>]*\btoolbar\b/);
+    const page = skills.slice(skills.indexOf("export function SkillScreen"));
+    expect(page).toMatch(/locked=\{saveText\.isPending\}\s+toolbar=\{mode === "edit"\}/);
+    // Unsaved text keeps Pedir ao Lodi away: its "Editar antes" would replace what was typed.
+    expect(page).toMatch(/manages && mode === "read" && !dirty \? \(\s+<AskLodi/);
+  });
+
+  test("a save refused as changed meanwhile moves the typed text or Lodi's change onto the new version", () => {
+    const skills = src("features/settings/SkillsScreen.tsx");
+    const page = skills.slice(skills.indexOf("export function SkillScreen"));
+    expect(page).toContain("if (fresh && skillChangedMeanwhile(e)) moved?.(skillTextOn(fresh));");
+    expect(page).toContain("setDraft((d) => d && { ...d, version: fresh.version });");
+    expect(page).toContain("<TextDiff before={meanwhile.before} after={meanwhile.after} />");
+    // Refused twice: Mudanças stays against the text editing began on, not the one read after the first refusal.
+    expect(page).not.toContain("setBase(fresh)");
+    // Lodi's proposal stays until saved, then moves onto the new version; "Editar antes" leaves its words behind.
+    expect(page).toContain("(version) => setProposal((p) => p && { ...p, version })");
+    expect(page).toContain("setDraft(from ? skillTextOn(from) : (draft ?? skillTextOn(s)));");
   });
 
   test("a skill's page lists every agent with a switch for who manages agents, all locked while one saves", () => {

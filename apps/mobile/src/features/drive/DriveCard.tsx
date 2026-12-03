@@ -1,14 +1,20 @@
-import { type Artifact, type ArtifactLiveContent, type LivePresent, useArtifact } from "@agenteschat/client";
+import {
+  type Artifact,
+  type ArtifactDetail,
+  type ArtifactLiveContent,
+  type LivePresent,
+  useArtifact,
+} from "@agenteschat/client";
 import { Image } from "expo-image";
 import { memo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ActivityIndicator, Text as RNText, StyleSheet, View } from "react-native";
+import { ActivityIndicator, Platform, Text as RNText, StyleSheet, useWindowDimensions, View } from "react-native";
 import { CHROME_MAX_SCALE, Icon, type IconName, PressScale, systemText, Text, useTheme, weights } from "@/ui";
 import { useRowDirectory } from "../chat/row-data";
-import { type FileRef, pdfPreviewable } from "../files/logic";
+import { type FileRef, makesSmall, pdfPreviewable } from "../files/logic";
 import { useOpenFile } from "../files/open";
 import { PdfCover } from "../files/pdf-preview";
-import { usePicture } from "../files/source";
+import { useTilePicture } from "../files/source";
 import { PresentFaces } from "../live-files/shared/HereFaces";
 import { LiveCover } from "../live-files/shared/LiveCover";
 import { Face } from "../shared/Face";
@@ -111,7 +117,7 @@ function Preview({ artifact: a }: { artifact: Artifact }) {
   const content = detail.data?.content;
   if (!content) return <Placeholder />;
   const p = cardPreview(a.title, content);
-  if (p.kind === "image") return <ImagePreview artifact={a} />;
+  if (p.kind === "image") return <ImagePreview artifact={a} detail={detail.data} />;
   if (p.kind === "live") return <LivePreview content={p.content} />;
   // A PDF shows its first page over its type's tile, downloaded only once its card is in sight: the grid draws every
   // card at once.
@@ -141,14 +147,24 @@ function LivePreview({ content }: { content: ArtifactLiveContent }) {
   );
 }
 
-function ImagePreview({ artifact: a }: { artifact: Artifact }) {
+/**
+ * A picture's card: the server's small copy (`useTilePicture`), wide enough for a card of the grid's two columns (half
+ * the window, at most), which the viewer opens on while the whole picture loads. Its type says whether the server makes
+ * one when its details are here (a name that doesn't say), else its name.
+ */
+function ImagePreview({ artifact: a, detail }: { artifact: Artifact; detail?: ArtifactDetail | undefined }) {
   const { colors: c } = useTheme();
-  const picture = usePicture(useOrgId(), a.id, a.version);
+  const { width } = useWindowDimensions();
+  const picture = useTilePicture(useOrgId(), a.id, a.version, {
+    points: width / 2,
+    small: makesSmall(detail, a.title),
+  });
   if (!picture.source) return <View style={[StyleSheet.absoluteFill, { backgroundColor: c.sunken }]} />;
   return (
     <Image
       source={picture.source}
       recyclingKey={picture.key}
+      onLoad={picture.drawn}
       onError={picture.onError}
       // Kept decoded in memory too: a card scrolled back or a grid drawn again shows it without decoding it anew.
       cachePolicy="memory-disk"
@@ -291,7 +307,14 @@ const styles = StyleSheet.create({
   preview: { aspectRatio: 4 / 3, borderRadius: 14, overflow: "hidden" },
   pad: { padding: 12, gap: 4 },
   line: { height: 5, borderRadius: 2, marginBottom: 2 },
-  docHead: { fontSize: 15, lineHeight: 17, fontWeight: "300", marginBottom: 4 },
+  // The built-in display font is its Light face already; Android finds a built-in font by its file name, and a weight
+  // would make it look for (or fake) another face.
+  docHead: {
+    fontSize: 15,
+    lineHeight: 17,
+    marginBottom: 4,
+    ...(Platform.OS === "android" ? {} : { fontWeight: "300" }),
+  },
   docLine: { fontSize: 10, lineHeight: 13 },
   table: { flexDirection: "row", flexWrap: "wrap" },
   cell: {

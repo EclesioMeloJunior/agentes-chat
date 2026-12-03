@@ -8,43 +8,34 @@ import {
 } from "@agenteschat/client";
 import { approvalLine } from "@agenteschat/client/lib/approval-card";
 import { aheadPhase } from "@agenteschat/client/lib/approval-kind";
-import { approvalEffects } from "@agenteschat/client/lib/approval-review";
-import {
-  aheadEndLine,
-  alwaysRoutineName,
-  approvalDetail,
-  approvalDoing,
-  approvalWaitsFor,
-  requesterDecidesLine,
-} from "@agenteschat/client/lib/approval-words";
+import { aheadEndLine, alwaysRoutineName, approvalWaitsFor } from "@agenteschat/client/lib/approval-words";
 import { nextLabel } from "@agenteschat/client/lib/format";
-import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
+import { LinearGradient } from "expo-linear-gradient";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Platform, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useOrg } from "@/providers/org";
 import {
   Button,
   EmptyState,
-  FactStrip,
-  GroupedFooter,
   GroupedHeader,
   GroupedList,
   GroupedRow,
   HoldButton,
+  LineIcon,
   Locked,
   SCREEN_X,
   SkeletonList,
   Text,
   useToast,
 } from "@/ui";
-import { OpenItemHead } from "../activity/OpenItem";
-import { ExpiryLine } from "../chat/asks";
-import { ApprovalTrail } from "../chat/ToolCalls";
+import { router } from "@/ui/navigation";
+import { MessageText } from "../chat/MessageText";
+import { withOpacity } from "../chat/turn";
+import { AgentFace } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
 import { useColors, useDirectory, useNow, useOrgId, useOwnerRoles } from "../shared/hooks";
-import { agentLook, genderOf } from "../shared/logic";
+import { genderOf } from "../shared/logic";
 import { approvalOwnerOf, ownerNameIn } from "../shared/owner";
 import { PushedLargeTitle } from "../shared/PushedLargeTitle";
 import { successHaptic } from "../shared/parts";
@@ -53,51 +44,37 @@ import {
   approvalAction,
   approvalRisk,
   approvalSaid,
-  approvalTable,
-  approvalTraits,
+  approvalWrites,
   approveAlwaysHint,
   approveAlwaysLabel,
   approveAlwaysOffered,
   approveAlwaysToast,
-  requestFacts,
 } from "./logic";
 import {
   ApprovalAheadLine,
   ApprovalEmailLetter,
   ApprovalMark,
-  ApprovalUndoChip,
-  approvalTitleText,
+  ApprovalWarningLine,
+  approvalHeadline,
   HeldLine,
   promptRefusal,
-  traitKey,
-  useApprovalSource,
+  useApprovalWhere,
   useCancelAhead,
-  useConnectorNamer,
-  useOriginShort,
 } from "./parts";
 import { useWhenAsks } from "./when-asks";
 
-/** A value longer than this goes under its label, whole, instead of squeezed at the row's end. */
-const SHORT_VALUE = 22;
-/** The web review's facts strip (ADR 0218, addendum 2026-11-24): where it acts, what it does to the outside, who answers for it. */
-function RequestFacts({ approval: a, role }: { approval: Approval; role?: string }) {
-  const { t } = useTranslation();
-  const { org } = useOrg();
-  const source = useApprovalSource(a);
-  const mark = <ApprovalMark approval={a} size={14} bare />;
-  return <FactStrip facts={requestFacts(t, a, { source: source.name, mark, role, personal: isPersonal(org) })} />;
-}
-
 /**
- * A request, from anywhere (deep link `approval/<id>`), on a pushed screen with the system's back (ADR 0218): the
- * asking agent on its sky (`OpenItemHead`), where it was asked and the fuse to its deadline, the action in words as
- * the screen's title with whether it can be undone after it; then the request in groups (why, the service it goes
- * through, the values it runs with, what it affects) and, where its kind allows it, "Aprovar sempre" as a switch for
- * next time. The decision is pinned at the screen's foot: Recusar and Aprovar (held, for high risk). Recusar asks as
- * the cards do: the system's alert with the optional reason on iOS; where alerts take no text (Android) the reason
- * field shows on the screen in answer to the tap (its keyboard up then), with Cancelar and Recusar. The deep link's
- * `refuse` (Android's cards) opens there, the keyboard down until the person taps the field; its Cancelar goes back,
- * as the alert's leaves everything as it was.
+ * A request, from anywhere (deep link `approval/<id>`), on a pushed screen with the system's back (ADR 0218, ADR
+ * 0273): who asks and where (the agent's face, its name, the channel), the action as the screen's title, the service's
+ * mark and where it acts, its one warning and the agent's why, whole; then what will change (the text it writes, as the
+ * app draws messages, cut at about twelve lines with "See the whole text" pushing it whole; an email as it goes),
+ * "Always approve" as a switch for next time where its kind allows it, and "Request details" pushing the values it
+ * runs with, where it came from, who may decide, until when it holds and the run's steps. Nothing counts down here.
+ * The decision is pinned at the screen's foot: Refuse and Approve (held, for high risk). Refuse asks as the cards do:
+ * the system's alert with the optional reason on iOS; where alerts take no text (Android) the reason field shows on the
+ * screen in answer to the tap (its keyboard up then), with Cancel and Refuse. The deep link's `refuse` (Android's
+ * cards) opens there, the keyboard down until the person taps the field; its Cancel goes back, as the alert's leaves
+ * everything as it was.
  */
 export function ApprovalSheet({
   id,
@@ -110,7 +87,6 @@ export function ApprovalSheet({
 }) {
   const { t, i18n } = useTranslation();
   const orgId = useOrgId();
-  const { org } = useOrg();
   const dir = useDirectory();
   const roles = useOwnerRoles();
   const now = useNow();
@@ -125,19 +101,17 @@ export function ApprovalSheet({
   const [refusing, setRefusing] = useState(startRefusing);
   const [reason, setReason] = useState("");
   const [always, setAlways] = useState(false);
-  // The decision's height, so the request scrolls clear of it: its line of what approving does may wrap.
+  // The decision's height, so the request scrolls clear of it.
   const [dockHeight, setDockHeight] = useState(140);
   const a = approval.data;
   const when = useWhenAsks(a);
-  const nameOf = useConnectorNamer({ connector: a?.connector ?? null });
   const agent = a ? dir.agentById.get(a.agentId) : undefined;
   const name = agent?.name ?? "";
   const g = genderOf(name);
   const channel = a ? channels.data?.find((x) => x.id === a.channelId) : undefined;
-  const origin = useOriginShort({ origin: a?.origin ?? null });
   const runAt = a?.runAt ? nextLabel(i18n.language, a.runAt) : null;
 
-  /** `withAlways`: "Aprovar sempre", this one and the agent's next ones of its kind; `why`: a refusal's reason. */
+  /** `withAlways`: "Always approve", this one and the agent's next ones of its kind; `why`: a refusal's reason. */
   const done = (decision: "approve" | "refuse", withAlways = false, why = reason) => {
     if (!a) return;
     decide.mutate(
@@ -171,7 +145,7 @@ export function ApprovalSheet({
     );
   };
 
-  // Recusar: the system's alert where it takes the reason (iOS), else the field in the sheet.
+  // Refuse: the system's alert where it takes the reason (iOS), else the field on the screen.
   const askRefusal = () => {
     if (Platform.OS === "ios") promptRefusal(t, name, (why) => done("refuse", false, why));
     else setRefusing(true);
@@ -186,7 +160,7 @@ export function ApprovalSheet({
       ) : approval.isError ? (
         <LoadFailed onRetry={() => void approval.refetch()} />
       ) : (
-        // Loading: the request's own shape (who asks, what), never a spinner; at the sheet's edges, as a list's rows.
+        // Loading: the request's own shape (who asks, what), never a spinner; at the screen's edges, as a list's rows.
         <View style={styles.bleed}>
           <SkeletonList rows={2} />
         </View>
@@ -201,83 +175,40 @@ export function ApprovalSheet({
     const ownerName = ownerNameIn(ownerOf, dir.memberById, roles);
     const owner = approvalWaitsFor(a, ownerName);
     const holders = !a.approvers?.label && ownerOf.ownerRoleId ? ownerName : undefined;
-    const requester = requesterDecidesLine(t, a);
-    const said = approvalSaid(a);
-    const where = [name, channel ? `#${channel.name}` : null, origin].filter(Boolean).join(" · ");
-    // The request's facts: through which service, then the values it runs with, whole.
-    const facts = approvalTable(a, Number.POSITIVE_INFINITY, nameOf, true);
-    // A built-in tool's action in words; a connector's is in its facts, an email is the letter.
-    const detail = !a.connector && !a.email ? approvalDetail(a, i18n.language) : null;
-    // Whether it can be undone is the chip after the title, what it does to the outside a fact: the foot keeps the rest.
-    const { undo, effect } = approvalEffects(a);
-    const traits = approvalTraits(a)
-      .filter((tr) => tr !== undo && tr !== effect)
-      .map((tr) => t(traitKey(tr, isPersonal(org))));
-    const foot = [traits.join(" · "), requester].filter(Boolean).join("\n");
-    const who = (
-      <View style={styles.who}>
-        {/* Who and where, then the action as the screen's title; the agent stands on its sky above (`OpenItemHead`). */}
-        <View style={styles.whereRow}>
-          <Text variant="footnote" tone="muted" style={styles.shrink}>
-            {where || t("mobile.approval.asksYou")}
-          </Text>
-          {pending ? <ExpiryLine createdAt={a.createdAt} expiresAt={a.expiresAt} /> : null}
-        </View>
-        {/* The chip on the title's last line while it fits, under the title otherwise. */}
-        <View style={styles.titleLine}>
-          <Text variant="title2" style={styles.shrink}>
-            {approvalTitleText(t, a)}
-          </Text>
-          <ApprovalUndoChip approval={a} />
-        </View>
-        <RequestFacts approval={a} role={a.canDecide ? holders : undefined} />
-      </View>
-    );
-    // The decision stays at the screen's foot while the request scrolls under it.
+    const top = <RequestTop approval={a} name={name} channel={channel?.name} brief={refusing} />;
+    // The decision stays at the screen's foot while the request scrolls under it: the two buttons alone (what they let
+    // the agent do is the screen above them).
     if (!refusing)
       decision = pending ? (
         a.canDecide ? (
-          <>
-            {/* What approving lets the agent do, as the web's Aprovar says; "Aprovar sempre" on says it in its row. */}
-            {always ? null : (
-              <Text variant="footnote" tone="muted" style={styles.note}>
-                {a.runAt
-                  ? t("approvals.clickNoteAhead", { when: runAt ?? "" })
-                  : t("approvals.review.grants", {
-                      name: name || t("channel.unknownAgent"),
-                      doing: approvalDoing(t, a, i18n.language),
-                    })}
-              </Text>
-            )}
-            <View style={styles.pair}>
-              <View style={styles.half}>
-                <Button
-                  variant="secondary"
-                  wide
-                  label={t("mobile.approval.refuse")}
-                  disabled={decide.isPending}
-                  onPress={askRefusal}
-                />
-              </View>
-              <View style={styles.half}>
-                {high ? (
-                  <HoldButton
-                    label={t("mobile.approval.hold")}
-                    disabled={decide.isPending}
-                    onConfirm={() => done("approve", always)}
-                  />
-                ) : (
-                  <Button
-                    variant="primary"
-                    wide
-                    label={approvalAction(a) === "draft" ? t("approval.approve.draft") : t("mobile.approval.approve")}
-                    loading={decide.isPending}
-                    onPress={() => done("approve", always)}
-                  />
-                )}
-              </View>
+          <View style={styles.pair}>
+            <View style={styles.half}>
+              <Button
+                variant="secondary"
+                wide
+                label={t("mobile.approval.refuse")}
+                disabled={decide.isPending}
+                onPress={askRefusal}
+              />
             </View>
-          </>
+            <View style={styles.half}>
+              {high ? (
+                <HoldButton
+                  label={t("mobile.approval.hold")}
+                  disabled={decide.isPending}
+                  onConfirm={() => done("approve", always)}
+                />
+              ) : (
+                <Button
+                  variant="primary"
+                  wide
+                  label={approvalAction(a) === "draft" ? t("approval.approve.draft") : t("mobile.approval.approve")}
+                  loading={decide.isPending}
+                  onPress={() => done("approve", always)}
+                />
+              )}
+            </View>
+          </View>
         ) : (
           <Text variant="small" tone="muted" style={styles.note}>
             {holders
@@ -316,8 +247,8 @@ export function ApprovalSheet({
         </Text>
       );
     body = refusing ? (
-      <>
-        {who}
+      <View style={styles.form}>
+        {top}
         <Text variant="small" tone="muted">
           {t("mobile.approval.refuseTitle")}
         </Text>
@@ -327,7 +258,7 @@ export function ApprovalSheet({
             onChangeText={setReason}
             placeholder={t(`mobile.approval.whyPlaceholder${g}`, { name })}
             accessibilityLabel={t(`mobile.approval.whyPlaceholder${g}`, { name })}
-            // Shown by Recusar in this sheet: the person is already writing. Opened on it: they tap it first.
+            // Shown by Refuse on this screen: the person is already writing. Opened on it: they tap it first.
             autoFocus={!startRefusing}
           />
         </Locked>
@@ -351,45 +282,23 @@ export function ApprovalSheet({
             />
           </View>
         </View>
-      </>
+      </View>
     ) : (
       <>
-        {who}
-        {/* The agent's why in plain words, as the web's request: not a row among the facts. */}
-        {said ? (
-          <Text variant="body" accessibilityLabel={`${t("mobile.approval.sheet.why")}: ${said}`}>
-            {said}
-          </Text>
-        ) : null}
-        <ApprovalAheadLine approval={a} />
-        {a.email ? <ApprovalEmailLetter email={a.email} full /> : null}
-        {detail || facts.length > 0 ? (
-          <View>
-            <GroupedHeader>{t("mobile.approval.sheet.request")}</GroupedHeader>
-            <GroupedList>
-              {detail ? <GroupedRow key="detail" label={detail} labelLines={4} /> : null}
-              {facts.map((f) => {
-                const label = f.label ?? t("mobile.approval.sheet.service");
-                return f.value.length > SHORT_VALUE ? (
-                  <GroupedRow key={label} label={label} sub={f.value} subLines={8} />
-                ) : (
-                  <GroupedRow key={label} label={label} value={f.value} />
-                );
-              })}
-            </GroupedList>
-            {foot ? <GroupedFooter>{foot}</GroupedFooter> : null}
+        {top}
+        {/* What will change: an email as it goes, else the text it writes (none for an action that writes none). */}
+        {a.email ? (
+          <View style={styles.apart}>
+            <ApprovalEmailLetter email={a.email} full />
           </View>
-        ) : foot ? (
-          <Text variant="footnote" tone="muted">
-            {foot}
-          </Text>
-        ) : null}
-        <ApprovalTrail approval={a} color={agentLook(agent).color} />
+        ) : (
+          <RequestText approval={a} />
+        )}
         {pending && a.canDecide && (approveAlwaysOffered(a) || when.shown) ? (
           <View>
             <GroupedHeader>{t("mobile.approval.sheet.nextTime")}</GroupedHeader>
             <GroupedList>
-              {/* What it covers behind its ⓘ: the sheet ends on its buttons, not on a paragraph. */}
+              {/* What it covers behind its ⓘ: the screen ends on its buttons, not on a paragraph. */}
               {approveAlwaysOffered(a) ? (
                 <GroupedRow
                   label={approveAlwaysLabel(t, a)}
@@ -415,6 +324,16 @@ export function ApprovalSheet({
             </GroupedList>
           </View>
         ) : null}
+        {/* The values it runs with, where it came from and who may decide: one tap away, on a screen of their own. */}
+        <View style={styles.apart}>
+          <GroupedList>
+            <GroupedRow
+              label={t("approval.requestDetails")}
+              chevron
+              onPress={() => router.push(`/approval-details/${a.id}`)}
+            />
+          </GroupedList>
+        </View>
       </>
     );
   }
@@ -429,16 +348,121 @@ export function ApprovalSheet({
   ) : null;
   return (
     <PushedLargeTitle title="" collapsed grouped keyboard bottomInset={dock ? dockHeight : 24} dock={dock}>
-      <OpenItemHead agentId={a?.agentId ?? null} grouped />
       <View style={styles.in}>{body}</View>
     </PushedLargeTitle>
   );
 }
 
+/**
+ * The request's top: the asking agent's face with its name and the channel (where it came from is in its details),
+ * the action as the screen's title, the service's mark with where it acts, its one warning, then the agent's why,
+ * whole, in the body's size. `brief`: over the refusal's field, the why left out.
+ */
+function RequestTop({
+  approval: a,
+  name,
+  channel,
+  brief,
+}: {
+  approval: Approval;
+  name: string;
+  channel: string | undefined;
+  brief: boolean;
+}) {
+  const { t, i18n } = useTranslation();
+  const where = useApprovalWhere(a);
+  const said = approvalSaid(a);
+  const who = [name, channel ? `#${channel}` : null].filter(Boolean).join(" · ");
+  return (
+    <View style={styles.top}>
+      <View style={styles.meta}>
+        <AgentFace agentId={a.agentId} size={20} live={false} />
+        <Text variant="subhead" tone="muted" numberOfLines={1} style={styles.shrink}>
+          {who || t("mobile.approval.asksYou")}
+        </Text>
+      </View>
+      <Text variant="title2" accessibilityRole="header" style={styles.title}>
+        {approvalHeadline(t, a, i18n.language)}
+      </Text>
+      {/* The service's mark on the words' first line, also when they wrap. */}
+      <View style={styles.target}>
+        <LineIcon variant="subhead" size={16}>
+          <ApprovalMark approval={a} size={16} bare />
+        </LineIcon>
+        <Text variant="subhead" tone="muted" style={styles.shrink}>
+          {where.target}
+        </Text>
+      </View>
+      <ApprovalWarningLine approval={a} large />
+      {/* The agent's why in plain words, whole: not a row among the facts. */}
+      {!brief && said ? (
+        <Text
+          variant="body"
+          tone="ink2"
+          style={styles.why}
+          accessibilityLabel={`${t("mobile.approval.sheet.why")}: ${said}`}
+        >
+          {said}
+        </Text>
+      ) : null}
+      {brief ? null : <ApprovalAheadLine approval={a} />}
+    </View>
+  );
+}
+
+/** About twelve lines of the page's text (24 points each): past it, the text is cut and opens whole on its screen. */
+const TEXT_CAP = 12 * 24;
+
+/**
+ * What a request will write, in a group under its label ("New description"): the text as the app draws messages, at
+ * the page's size; a long one cut at `TEXT_CAP` with a fade, and "See the whole text ›" pushing it whole.
+ */
+function RequestText({ approval: a }: { approval: Approval }) {
+  const { t } = useTranslation();
+  const c = useColors();
+  const [long, setLong] = useState(false);
+  const writes = approvalWrites(a);
+  if (!writes) return null;
+  return (
+    <View>
+      <GroupedHeader>{t(`approval.change.${writes.kind}`)}</GroupedHeader>
+      <GroupedList>
+        <View key="text" style={styles.text}>
+          <View style={styles.textCut}>
+            {/* Its own height, uncut: whether it runs past the cap. */}
+            <View onLayout={(e) => setLong(e.nativeEvent.layout.height > TEXT_CAP + 1)}>
+              <MessageText body={writes.text} />
+            </View>
+          </View>
+          {long ? (
+            <LinearGradient
+              pointerEvents="none"
+              colors={[withOpacity(c.raised, 0), c.raised]}
+              style={styles.textFade}
+            />
+          ) : null}
+        </View>
+        {long ? (
+          <GroupedRow
+            key="whole"
+            label={t("approval.seeWholeText")}
+            chevron
+            onPress={() => router.push(`/approval-text/${a.id}`)}
+          />
+        ) : null}
+      </GroupedList>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
-  // The rows' shape runs to the sheet's edges, as a list's rows do, not inside its padding.
+  // The rows' shape runs to the screen's edges, as a list's rows do, not inside its padding.
   bleed: { marginHorizontal: -SCREEN_X },
-  in: { paddingHorizontal: SCREEN_X, paddingTop: 12, gap: 24 },
+  in: { paddingHorizontal: SCREEN_X, paddingTop: 8 },
+  // Writing a refusal's reason: the top, the field and its buttons, apart.
+  form: { gap: 16 },
+  // A group with no header of its own stands as far from the one above as a header would.
+  apart: { marginTop: 24 },
   // The decision, pinned at the screen's foot over what scrolls.
   dock: {
     position: "absolute",
@@ -450,10 +474,15 @@ const styles = StyleSheet.create({
     paddingTop: 12,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
-  // The face beside the title alone (never a column beside where and when): those go under, at the sheet's width.
-  who: { gap: 8 },
-  titleLine: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 8, rowGap: 4 },
-  whereRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 8, rowGap: 4 },
+  top: { gap: 8 },
+  meta: { flexDirection: "row", alignItems: "center", gap: 8 },
+  title: { fontWeight: "700", marginTop: 4 },
+  target: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
+  why: { marginTop: 8 },
+  // The text inside its group, at the rows' sides; cut at the cap, faded at the cut.
+  text: { paddingHorizontal: 16, paddingVertical: 14 },
+  textCut: { maxHeight: TEXT_CAP, overflow: "hidden" },
+  textFade: { position: "absolute", left: 0, right: 0, bottom: 14, height: 48 },
   shrink: { flexShrink: 1 },
   pair: { flexDirection: "row", gap: 8 },
   half: { flex: 1 },

@@ -864,7 +864,10 @@ export function activityLine(message: MessageView): ActivityLine | null {
   return Buffer.byteLength(JSON.stringify(line)) <= ACTIVITY_LINE_LIMIT ? line : null;
 }
 
-export async function publishMessageCreated(pubsub: PubSub, message: MessageView) {
+export async function publishMessageCreated(pubsub: PubSub, posted: MessageView) {
+  // The parts of a long agent text written ahead of this one go out first, each as the message it is.
+  const { before, ...message } = posted;
+  for (const part of before ?? []) await publishMessageCreated(pubsub, part);
   const inline = Buffer.byteLength(JSON.stringify(message)) <= INLINE_LIMIT;
   const authorUserId = message.author.type === "person" ? message.author.id : null;
   await publishChannelEvent(pubsub, {
@@ -1018,3 +1021,20 @@ export async function publishUserEvent(pubsub: PubSub | undefined, orgId: string
     await pubsub.publish(userTopic(orgId, userId), event);
   } catch {}
 }
+
+/**
+ * I read or wrote somewhere (`GET …/recents` moved): my other devices read their recents again. Ids only, on my own
+ * topic: what each place shows stays behind the endpoint's own access check.
+ */
+export const publishPlaceVisited = (
+  pubsub: PubSub | undefined,
+  orgId: string,
+  userId: string,
+  place: { channelId: string; threadId: string | null; at: Date },
+) =>
+  publishUserEvent(pubsub, orgId, userId, {
+    type: "place.visited",
+    channelId: place.channelId,
+    threadId: place.threadId,
+    at: place.at.toISOString(),
+  });

@@ -190,7 +190,10 @@ export function createFakeSkills(
     };
     const all = [...clone(eventsOf.get(s.id) ?? []).reverse(), ...agents, origin];
     // As the server: Desfazer takes back the newest change while the skill still is at the version it made.
-    const newest = all.find((e) => e.kind === "agent" || e.kind === "rewritten" || e.kind === "link");
+    const newest = all.find(
+      (e) =>
+        e.kind === "agent" || e.kind === "rewritten" || e.kind === "link" || (e.kind === "edited" && e.after !== null),
+    );
     if (newest && s.lastUpdate && !newest.undone) newest.undoable = true;
     return all;
   };
@@ -525,21 +528,35 @@ export function createFakeSkills(
       for (const agentId of agentIds) assigned.set(agentId, new Set(assigned.get(agentId)).add(made.id));
       return detail(orgId, made.id);
     },
-    rewrite: async (orgId, id, words) => {
-      log("skills.rewrite", orgId, id, words);
+    // Lodi's proposal adds the asked words as a last step; nothing changes until it is saved.
+    propose: async (orgId, id, words) => {
+      log("skills.propose", orgId, id, words);
       const change = words.trim();
       if (!change) throw new ApiError(400, "skill.change_empty", "Say what to change.");
       const s = await find(orgId, id);
+      return { description: s.description, body: `${s.body}\n\n${change}`, version: s.version };
+    },
+    saveText: async (orgId, id, input) => {
+      log("skills.saveText", orgId, id, input);
+      const s = await find(orgId, id);
+      if (s.version !== input.version)
+        throw new ApiError(409, "skill.changed_meanwhile", "The skill changed meanwhile.", { version: s.version });
       const me = (await ctx.lookup.me())?.user.id ?? null;
       const before = s.body;
       asked.set(id, before);
       Object.assign(s, {
-        body: `${before}\n\n${change}`,
+        body: input.body,
+        description: input.description,
         version: s.version + 1,
         lastUpdate: { fromVersion: s.version, at: ctx.now().toISOString(), agentId: null, byUserId: me },
         updatedAt: ctx.now().toISOString(),
       });
-      await remember(id, { kind: "rewritten", words: change, before, after: s.body });
+      await remember(id, {
+        kind: input.words ? "rewritten" : "edited",
+        words: input.words ?? null,
+        before,
+        after: s.body,
+      });
       return detail(orgId, id);
     },
     suggestions: async (orgId, agentId) =>

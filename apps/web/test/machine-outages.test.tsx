@@ -5,7 +5,17 @@ setupDom();
 
 import type { MachineOutages } from "@agenteschat/client";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
-import { ADA_ID, ATLAS_ID, createFakeApi, ENG_ID, fakeMachinesOf, ORG_ID, seedDm, seedState } from "./fake-api";
+import {
+  ADA_ID,
+  ATLAS_ID,
+  createFakeApi,
+  ENG_ID,
+  fakeMachinesOf,
+  ORG_ID,
+  seedDm,
+  seedState,
+  withChatPrefs,
+} from "./fake-api";
 import { renderApp, screen, settle } from "./render";
 
 const MAC = "00000000-0000-4000-8000-0000000009aa";
@@ -287,15 +297,28 @@ describe("in the chat and the sidebar", () => {
     expect(within(shown).getByRole("button", { name: "Trocar computador" })).toBeTruthy();
   });
 
-  test("a waiting agent's sidebar row says 'esperando', not working", async () => {
+  test("a waiting agent's sidebar row says what it waits for, not working", async () => {
     const { api, state } = setup();
     seedDm(state, { type: "agent", id: ADA_ID });
     seedDm(state, { type: "agent", id: ATLAS_ID });
     await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
     await settle(8);
-    const rows = [...document.querySelectorAll(".sidebar__waiting")];
-    expect(rows).toHaveLength(2);
-    expect(rows[0]?.textContent).toBe("esperando");
-    expect(rows[0]?.getAttribute("title")).toBe("Esperando o MacBook Air");
+    // The detailed list (the default): the wait in place of the last message, and no orbit.
+    const lines = [ADA_ID, ATLAS_ID].map((id) => document.querySelector(`[data-agent-row="${id}"] .sidebar__preview`));
+    expect(lines[0]?.textContent).toBe("Esperando o MacBook Air");
+    expect(lines[1]?.textContent).toStartWith("Esperando o ");
+    expect(document.querySelector(`[data-agent-row="${ADA_ID}"] .ac-orbit`)).toBeNull();
+  });
+
+  test("in the compact list the row's title says what it waits for, and nothing marks the row's end", async () => {
+    const { api, state } = setup();
+    withChatPrefs(state, { listStyle: "compact" });
+    seedDm(state, { type: "agent", id: ADA_ID });
+    seedDm(state, { type: "agent", id: ATLAS_ID });
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+    await settle(8);
+    const row = document.querySelector(`[data-agent-row="${ADA_ID}"] .sidebar__item`);
+    expect(row?.getAttribute("title")).toEndWith("\nEsperando o MacBook Air");
+    expect(row?.querySelector(".ac-icon")).toBeNull();
   });
 });

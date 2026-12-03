@@ -62,6 +62,29 @@ describe("/desktop/handover", () => {
     }
   });
 
+  test("the system browser the desktop app sent to create the GitHub app: on to that page, or the sign-in that goes there", async () => {
+    const to = "/api/app/github-app/manifest/start?state=s";
+    const url = `/desktop/handover?${new URLSearchParams({ to })}#token=${TOKEN}`;
+    const assign = recordAssign();
+    try {
+      window.history.replaceState(null, "", url);
+      await renderApp(url, { api: createFakeApi(seedState({ me: null })), auth: createFakeAuth().auth });
+      await settle(6);
+      expect(assign.urls).toEqual([to]);
+      cleanup();
+      assign.urls.length = 0;
+      const { auth } = createFakeAuth({ oneTime: { ok: false, status: 401, message: "used" } });
+      window.history.replaceState(null, "", url);
+      await renderApp(url, { api: createFakeApi(seedState({ me: null })), auth });
+      await settle(6);
+      expect(screen().getByRole("heading").textContent).toBe("O código expirou ou já foi usado.");
+      await act(async () => fireEvent.click(screen().getByRole("button", { name: "Continuar" })));
+      expect(assign.urls).toEqual([`/login?${new URLSearchParams({ redirect: to })}`]);
+    } finally {
+      assign.restore();
+    }
+  });
+
   test("after the app signed the window in again from a page, it goes back there once, and notes the sign-in", async () => {
     const assign = recordAssign();
     const { auth } = createFakeAuth();

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { chartShares, chartTable, formatChartValue, parseChart } from "../src/lib/chart";
+import { barPointText, barSegments, chartShares, chartTable, formatChartValue, parseChart } from "../src/lib/chart";
 
 const BAR = {
   type: "bar",
@@ -77,5 +77,96 @@ describe("formatting and the table", () => {
         ["b", "1", "25%"],
       ],
     });
+  });
+
+  const orders = (extra: Record<string, unknown>) =>
+    parseChart(
+      JSON.stringify({
+        type: "bar",
+        title: "Orders",
+        labels: ["Mon", "Tue"],
+        series: [
+          { name: "Online", values: [6, 3] },
+          { name: "In store", values: [2, 1] },
+        ],
+        ...extra,
+      }),
+    );
+
+  test("a bar chart of several series keeps all of them: stacked, vertical, or side by side", () => {
+    const stacked = orders({ stacked: true, vertical: true });
+    expect(stacked).toMatchObject({ stacked: true, vertical: true });
+    if (!stacked) throw new Error("expected a chart");
+    // Stacked, the tallest stack (6 + 2) fills the scale and each part starts where the last ended.
+    expect(barSegments(stacked)).toEqual([
+      [
+        { series: 0, value: 6, from: 0, to: 0.75, end: false },
+        { series: 1, value: 2, from: 0.75, to: 1, end: true },
+      ],
+      [
+        { series: 0, value: 3, from: 0, to: 0.375, end: false },
+        { series: 1, value: 1, from: 0.375, to: 0.5, end: true },
+      ],
+    ]);
+    // Side by side, each bar starts at zero and the tallest bar fills the scale.
+    const grouped = orders({});
+    if (!grouped) throw new Error("expected a chart");
+    expect(grouped.stacked).toBeUndefined();
+    expect(barSegments(grouped)[0]).toEqual([
+      { series: 0, value: 6, from: 0, to: 1, end: true },
+      { series: 1, value: 2, from: 0, to: 2 / 6, end: true },
+    ]);
+    expect(barPointText(grouped, 1, "pt-BR")).toBe("Tue · Online 3 · In store 1");
+    // A stack whose last part is zero ends on the part under it: that one carries the rounded top.
+    const gap = orders({
+      stacked: true,
+      series: [
+        { name: "Online", values: [6, 3] },
+        { name: "In store", values: [2, 0] },
+      ],
+    });
+    if (!gap) throw new Error("expected a chart");
+    expect(barSegments(gap)[1]?.map((b) => b.end)).toEqual([true, false]);
+    // The words people use for it read the same.
+    expect(orders({ layout: "stacked", orientation: "vertical" })).toMatchObject({ stacked: true, vertical: true });
+  });
+
+  test("a stack takes no negative part, and one series doesn't stack", () => {
+    const negative = parseChart(
+      JSON.stringify({
+        type: "bar",
+        title: "Saldo",
+        labels: ["a", "b"],
+        series: [
+          { name: "Entradas", values: [5, 4] },
+          { name: "Saídas", values: [-2, -3] },
+        ],
+        stacked: true,
+      }),
+    );
+    expect(negative?.stacked).toBeUndefined();
+    const one = parseChart(
+      JSON.stringify({
+        type: "bar",
+        title: "X",
+        labels: ["a", "b"],
+        series: [{ name: "X", values: [1, 2] }],
+        stacked: true,
+      }),
+    );
+    if (!one) throw new Error("expected a chart");
+    expect(one.stacked).toBeUndefined();
+    expect(barPointText(one, 0, "pt-BR")).toBe("a · 1");
+    // Only a bar chart reads these.
+    const line = parseChart(
+      JSON.stringify({
+        type: "line",
+        title: "X",
+        labels: ["a", "b"],
+        series: [{ name: "X", values: [1, 2] }],
+        vertical: true,
+      }),
+    );
+    expect(line?.vertical).toBeUndefined();
   });
 });

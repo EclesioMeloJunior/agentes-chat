@@ -15,6 +15,7 @@ import {
   agentsArrived,
   agentsSince,
   applyInChunks,
+  asksOf,
   blockedItems,
   bundleOrigin,
   copyAgentFiles,
@@ -435,6 +436,36 @@ describe("todoLine", () => {
     expect(line(pt, { kind: "secret", label: "GH_TOKEN", agents: ["ada"] })).toBe(
       "Ada usa GH_TOKEN. Não vem no arquivo: o agente pede no chat.",
     );
+  });
+
+  test("on the agent's computer: a path from the root is the folder it worked in, anything else an MCP server", () => {
+    expect(line(en, { kind: "computer", label: "/work/room", agents: ["ada"] })).toBe(
+      "Ada worked in the folder /work/room. To work there again, give the agent access to it on its computer.",
+    );
+    expect(line(en, { kind: "computer", label: "C:\\work\\room", agents: ["ada"] })).toStartWith(
+      "Ada worked in the folder C:\\work\\room.",
+    );
+    expect(line(pt, { kind: "computer", label: "notes (NOTES_TOKEN)", agents: ["ada", "theo"] })).toBe(
+      "Ada e Theo usam o servidor MCP notes (NOTES_TOKEN) nos computadores. Adicione nos computadores dos agentes aqui e deixe os agentes usarem.",
+    );
+  });
+});
+
+describe("asksOf", () => {
+  const item = (more: Partial<ImportItemResult> = {}): ImportItemResult => ({
+    kind: "agent",
+    key: "ada",
+    label: "Ada",
+    action: "create",
+    ...more,
+  });
+  test("a new agent says the level it gets; a never-ask the importer may not set says it follows the workspace", () => {
+    expect(asksOf(item({ approvals: "always" }), "always")).toBe("always");
+    expect(asksOf(item({ approvals: "never" }), "never")).toBe("never");
+    expect(asksOf(item(), "never")).toBe("dropped");
+    expect(asksOf(item(), undefined)).toBeNull();
+    // An agent already here keeps what people set since: nothing to say.
+    expect(asksOf(item({ action: "update" }), "never")).toBeNull();
   });
 });
 

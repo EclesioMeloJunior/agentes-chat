@@ -1,4 +1,5 @@
-import { fromBase64 } from "@agenteschat/live";
+// The codec alone: the package's root brings every live kind with Yjs, which a phone's launch has no use for.
+import { fromBase64 } from "@agenteschat/live/base64";
 import type { LiveMode } from "@agenteschat/live/protocol";
 import { enc, type Requester } from "../api/http";
 import type { Artifact } from "../api/types";

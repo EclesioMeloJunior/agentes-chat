@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { inflateSync } from "node:zlib";
-import type { DeckView, ElementView, SlideView } from "@agenteschat/live";
+import { type DeckView, type ElementView, type SlideView, themeOf } from "@agenteschat/live";
 import { slidesPdf } from "../src/office";
+import { chartMarks } from "../src/office/chart-draw";
 import { gifImage, jpegImage, pdfImage, pngImage } from "../src/office/pdf-images";
 import { gif, jpeg, png } from "./office-fixtures";
 
@@ -288,5 +289,37 @@ describe("a presentation as a PDF", () => {
     const pdf = latin1(await slidesPdf(single, read));
     expect(pdf.match(/\/Subtype \/Image/g)?.length).toBe(1);
     expect(pdf).toContain("/XObject << /Im1 ");
+  });
+});
+
+describe("slide chart marks", () => {
+  const bars = (stacked: boolean) =>
+    chartMarks(
+      {
+        type: "bar",
+        title: "",
+        labels: ["a", "b"],
+        series: [
+          { name: "Online", values: [6, 3] },
+          { name: "In store", values: [2, 1] },
+        ],
+        ...(stacked ? { stacked: true } : {}),
+      },
+      { x: 0, y: 0, w: 800, h: 500 },
+      themeOf("default"),
+    )
+      .filter((m) => m.kind === "rect")
+      // The bars come last, after the legend's swatches.
+      .slice(-4);
+
+  test("stacked bars sit one on another in one column; side by side they don't", () => {
+    const [a0, b0, a1, b1] = bars(true);
+    if (!a0 || !b0 || !a1 || !b1) throw new Error("expected four bars");
+    // Series 0 at "a", then "b"; series 1 at "a", then "b": each stacked part starts where the one under it ends.
+    expect(a1.x).toBe(a0.x);
+    expect(Math.round(a1.y + a1.h)).toBe(Math.round(a0.y));
+    expect(b1.x).toBe(b0.x);
+    const [c0, , c1] = bars(false);
+    expect(c1?.x).toBeGreaterThan(c0?.x ?? 0);
   });
 });

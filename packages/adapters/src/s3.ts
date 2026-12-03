@@ -17,6 +17,12 @@ export interface S3Settings {
   pathStyle: boolean;
 }
 
+/**
+ * Waits before each try again of a request the storage failed for a moment (unreachable, timed out, 5xx, 429). Every
+ * request here is idempotent (a PUT writes the same bytes to the same key), so trying again is safe.
+ */
+const RETRY_MS = [300, 1500];
+
 /** How long a streamed object may take: the whole read, at the pace of whoever receives it. */
 const STREAM_TIMEOUT_MS = 10 * 60_000;
 
@@ -121,9 +127,16 @@ export function s3Error(status: number, body: string): StorageError {
  */
 export function createS3BlobStore(
   settings: S3Settings,
-  options: { fetch?: S3Fetch; now?: () => Date; timeoutMs?: number; presign?: boolean } = {},
+  options: {
+    fetch?: S3Fetch;
+    now?: () => Date;
+    timeoutMs?: number;
+    presign?: boolean;
+    retryMs?: readonly number[];
+  } = {},
 ): BlobStore {
   const http: S3Fetch = options.fetch ?? ((url, init) => fetch(url, init));
+  const retryMs = options.retryMs ?? RETRY_MS;
   const now = options.now ?? (() => new Date());
   let endpoint: URL;
   try {
@@ -134,17 +147,30 @@ export function createS3BlobStore(
   if (endpoint.protocol !== "https:" && endpoint.protocol !== "http:")
     throw new StorageError("invalid_endpoint", "The endpoint must be an https URL");
 
-  async function send(
-    method: "GET" | "PUT" | "DELETE" | "HEAD",
-    key: string,
-    init: {
-      query?: Record<string, string>;
-      body?: Uint8Array;
-      contentType?: string;
-      range?: ByteRange;
-      timeoutMs?: number;
-    } = {},
-  ): Promise<Response> {
+  type SendInit = {
+    query?: Record<string, string>;
+    body?: Uint8Array;
+    contentType?: string;
+    range?: ByteRange;
+    timeoutMs?: number;
+  };
+
+  /** `sendOnce`, tried again after a moment while the storage fails for a moment; its last answer or error. */
+  async function send(method: "GET" | "PUT" | "DELETE" | "HEAD", key: string, init: SendInit = {}) {
+    for (let attempt = 0; ; attempt++) {
+      const wait = retryMs[attempt];
+      try {
+        const res = await sendOnce(method, key, init);
+        if (wait === undefined || (res.status < 500 && res.status !== 429)) return res;
+        await res.body?.cancel().catch(() => {});
+      } catch (error) {
+        if (wait === undefined || !(error instanceof StorageError && error.code === "network")) throw error;
+      }
+      await new Promise((go) => setTimeout(go, wait));
+    }
+  }
+
+  async function sendOnce(method: "GET" | "PUT" | "DELETE" | "HEAD", key: string, init: SendInit): Promise<Response> {
     const { origin, host, path } = locate(settings, key);
     const query = init.query ?? {};
     const { amzDate, date } = amzDates(now());

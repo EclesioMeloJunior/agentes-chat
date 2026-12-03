@@ -148,6 +148,8 @@ export function workLine(t: TFunction, w: WorkView, c: WorkLineContext): WorkLin
 export interface HandedLineView extends Pick<WorkLineView, "tone" | "stop" | "result" | "question"> {
   state: string;
   facts: string[];
+  /** Failed: why, mid-sentence ("sem IA disponível"); empty when unknown. */
+  why?: string;
 }
 
 export function handedLine(t: TFunction, w: WorkView, c: WorkLineContext): HandedLineView {
@@ -160,7 +162,7 @@ export function handedLine(t: TFunction, w: WorkView, c: WorkLineContext): Hande
   );
   const out = { tone: base.tone, stop: base.stop, result: base.result, question: base.question };
   if (w.status === "done") return { ...out, state: say("work.handed.ready"), facts: [took] };
-  if (w.status === "failed") return { ...out, state: say("work.handed.failed"), facts: [] };
+  if (w.status === "failed") return { ...out, state: say("work.handed.failed"), facts: [], why: handedWhy(t, w) };
   if (w.status === "canceled") return { ...out, state: say("work.handed.stopped"), facts: [took] };
   if (base.tone === "queued") return { ...out, state: say("work.handed.queued"), facts: [] };
   const mine = Boolean(c.meId && w.requestedByUserId === c.meId);
@@ -176,6 +178,54 @@ export function handedLine(t: TFunction, w: WorkView, c: WorkLineContext): Hande
   if (wait) return { ...out, state: say(wait), facts: [took] };
   const step = w.planStep ? [keepWhole(say("work.handed.step", w.planStep))] : [];
   return { ...out, state: say("work.handed.working"), facts: [...step, took] };
+}
+
+/** Why a handed work failed, mid-sentence: the short words for an agent with no AI, else its run error's. */
+const handedWhy = (t: TFunction, w: Pick<WorkView, "errorCode">) =>
+  w.errorCode === "run.no_ai" ? loose(t)("work.handed.noAi") : errorWords(t, w.errorCode);
+
+/** A reply's hand-off lines: one per work, but two or more that failed for one reason are one line, where the first was. */
+export type HandedRow = { kind: "one"; work: WorkView } | { kind: "failed"; works: WorkView[]; text: string };
+
+export function handedRows(t: TFunction, works: readonly WorkView[]): HandedRow[] {
+  const failed = new Map<string, WorkView[]>();
+  for (const w of works) {
+    if (w.status !== "failed") continue;
+    const same = failed.get(w.errorCode ?? "");
+    if (same) same.push(w);
+    else failed.set(w.errorCode ?? "", [w]);
+  }
+  const out: HandedRow[] = [];
+  for (const w of works) {
+    const same = w.status === "failed" ? failed.get(w.errorCode ?? "") : undefined;
+    if (!same || same.length < 2) out.push({ kind: "one", work: w });
+    else if (same[0] === w) {
+      const why = handedWhy(t, w);
+      const count = same.length;
+      const text = loose(t)(why ? "work.handed.failedGroupWhy" : "work.handed.failedGroup", { count, why });
+      out.push({ kind: "failed", works: same, text });
+    }
+  }
+  return out;
+}
+
+/**
+ * The ends posted home for failed hand-offs (`work_end_failed`) whose line under the reply that handed them is among
+ * `rows`: that line says it, so the helper's post isn't drawn as a second report. Not one with Continuar
+ * (`workContinuable`), whose button is only there.
+ */
+export function handedReportsShown(
+  rows: readonly { id: string; meta?: Record<string, unknown>; handedWorks?: readonly WorkView[] | null }[],
+): Set<string> {
+  const reports = new Set(
+    rows.flatMap((r) =>
+      (r.handedWorks ?? []).flatMap((w) =>
+        w.status === "failed" && w.handedBy?.consultationId && w.resultMessageId ? [w.resultMessageId] : [],
+      ),
+    ),
+  );
+  if (reports.size === 0) return reports;
+  return new Set(rows.flatMap((r) => (reports.has(r.id) && !workContinuable(r.meta) ? [r.id] : [])));
 }
 
 /** Held on a person's answer or approval, whose card is in its thread: its line opens the thread, whatever else does. */

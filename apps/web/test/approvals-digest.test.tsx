@@ -149,8 +149,9 @@ test("one by one shows each routine request on its own card, and nothing is sent
   await go(withDigest(state, ["ap-a", "ap-b", "ap-merge"]));
   await click(within(card()).getByRole("button", { name: "Um por um" }));
   expect(within(card()).queryByRole("group", { name: /pedidos de rotina/ })).toBeNull();
-  expect(card().textContent).toContain("Metas do trimestre");
-  expect(card().textContent).toContain("Riscos");
+  // Each with its own decision.
+  expect(card().querySelector('[data-approve="ap-a"]')).not.toBeNull();
+  expect(card().querySelector('[data-approve="ap-b"]')).not.toBeNull();
   expect(state.calls.some((c) => c.method === "approvals.decideMany")).toBe(false);
 });
 
@@ -182,7 +183,7 @@ test("no group for one routine request, for none, or for someone who may not dec
   await go(withDigest(state, ["ap-a", "ap-b", "ap-c", "ap-merge"]));
   expect(within(card()).queryByRole("group", { name: /de rotina/ })).toBeNull();
   expect(within(card()).queryByRole("button", { name: /Aprovar os/ })).toBeNull();
-  expect(card().textContent).toContain("Metas do trimestre");
+  expect(card().querySelector('[data-approve="ap-a"]')).not.toBeNull();
 });
 
 test("out of view, the conversation's bar says who asks: the right hand, with what the group is", async () => {

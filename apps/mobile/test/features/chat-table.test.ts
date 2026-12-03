@@ -84,8 +84,10 @@ describe("a message's text has room by what each block follows", () => {
     expect(spans).toContain('bold: { fontWeight: "600" },');
     expect(spans).toContain("{ backgroundColor: c.plate, color: c.ink2 }");
     const row = src("features/chat/MessageRow.tsx");
-    expect(row).toContain(
-      'const wide = useMemo(() => bubbled && Boolean(body) && hasWideBlock(body ?? ""), [bubbled, body]);',
+    expect(row).toContain("const wide = bubbled && rowWideOf(m, t, language, names);");
+    // Worked out once for the message's words (a parse of the whole text), not on every mount.
+    expect(src("features/chat/row-text.ts")).toContain(
+      "entry.wide ??= Boolean(entry.words.body) && hasWideBlock(entry.words.body);",
     );
     expect(row).toContain('wideBubble: { alignSelf: "stretch", marginRight: -(BUBBLES_END - BUBBLES_EDGE) },');
   });

@@ -40,3 +40,5 @@ A marca é **agentes**; o domínio é agentes.chat. O logo principal é o símbo
 ## Componentes
 
 Os estilos estão em `bundle.css`, com prefixo `ac-`, e leem apenas os tokens. Controles são sempre nossos: select, menu, checkbox e diálogos não usam o visual nativo do sistema. Por enquanto são classes CSS sobre HTML semântico; a implementação em React com primitivos headless vem no pacote `packages/ui` do app.
+
+**Diálogos.** O cabeçalho fica fixo: o título e o × na mesma linha, com o × terminando na borda do conteúdo, nunca solto no canto. O corpo é um `ScrollArea` (`packages/ui`): rola sozinho, esmaece embaixo do cabeçalho depois que rolou e em cima do rodapé enquanto tem mais conteúdo, sem corte seco. Vale para `Dialog` (`DialogBody`, `DialogSearchList`), `DetailsDialog` e, no app desktop, as folhas e as configurações deste computador.

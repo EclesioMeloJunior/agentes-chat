@@ -2,7 +2,7 @@ import { and, type Database, eq, inArray, isNull, like, ne, not, schema } from "
 import { getAgent } from "./agents";
 import { namesLabel, namesOf } from "./approvals";
 import { canTalkTo, speakerFor } from "./audience";
-import { accountablePerson, type RunAuthority, runChain, steeredByOthers } from "./authority";
+import { accountablePerson, fedByWebhook, type RunAuthority, runChain, steeredByOthers } from "./authority";
 import { auditLabel } from "./connectors/personal";
 import { getMembership } from "./organizations";
 import { routineCreatorOf } from "./requester";
@@ -43,9 +43,12 @@ export async function ownerApprovers(
   };
 }
 
-/** The person a run answers for: who asked, else a routine's creator (as the gateway asks them). */
+/**
+ * The person a run answers for: who asked, else a routine's creator (as the gateway asks them), except where a webhook's
+ * calls feed it (`fedByWebhook`).
+ */
 const personOfRun = (authority: RunAuthority | null) =>
-  authority ? (accountablePerson(authority) ?? routineCreatorOf(authority)) : null;
+  authority && !fedByWebhook(authority) ? (accountablePerson(authority) ?? routineCreatorOf(authority)) : null;
 
 type RunRef = Pick<ToolContext, "db" | "orgId" | "agentId" | "runId">;
 

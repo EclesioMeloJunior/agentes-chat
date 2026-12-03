@@ -6,6 +6,7 @@ import { createContext, type ReactNode, useCallback, useContext, useEffect, useM
 import { useTranslation } from "react-i18next";
 import { AppState } from "react-native";
 import { registerDeviceActions, runDeviceAction } from "@/features/devices/push";
+import { useAfterLaunch } from "@/features/launch/after-launch";
 import { hrefForPush, notificationWebPath, pushAsNotification } from "@/features/links/logic";
 import { openWebPath } from "@/features/links/open-web";
 import { openWorkspace } from "@/features/server";
@@ -52,12 +53,16 @@ let afterSwitch: Notifications.NotificationResponse | null = null;
 /**
  * Push for a signed-in person with an organization: registers silently when already allowed, says when our
  * sheet should come before the system's prompt (`@agenteschat/client/lib/push-offer`; never at launch, never inside a
- * conversation: Conversas opens it), and opens what a tapped notification is about.
+ * conversation: Conversas opens it), and opens what a tapped notification is about. The notification the app was
+ * opened with opens at once; registering (the permission, the token, the server's call, the lock screen's buttons)
+ * waits until the app is in view (`useAfterLaunch`), out of the first screen's way.
  */
 export function PushProvider({ children }: { children: ReactNode }) {
   const { t, i18n } = useTranslation();
   const org = useOrgMaybe();
   const ready = Boolean(org);
+  const later = useAfterLaunch();
+  const registering = ready && later;
   const setOrgId = org?.setOrgId;
   const setOrgRef = useRef(setOrgId);
   setOrgRef.current = setOrgId;
@@ -89,7 +94,7 @@ export function PushProvider({ children }: { children: ReactNode }) {
   // Register when already allowed; read what the phone allows again when the app comes back to the front
   // (Ajustes may have changed it), registering if it became allowed there.
   useEffect(() => {
-    if (!ready) return;
+    if (!registering) return;
     let alive = true;
     let was: PushPermission | null = null;
     void ensureAndroidChannel(t("mobile.push.channel"), t("mobile.push.channelDescription"));
@@ -110,18 +115,18 @@ export function PushProvider({ children }: { children: ReactNode }) {
       alive = false;
       sub.remove();
     };
-  }, [ready, locale, t]);
+  }, [registering, locale, t]);
 
   // A device notification's buttons on the lock screen, in the person's language.
   useEffect(() => {
-    if (ready) void registerDeviceActions(t);
-  }, [ready, t]);
+    if (registering) void registerDeviceActions(t);
+  }, [registering, t]);
 
   // The system may hand the app a new token while it runs; it's registered again (ADR 0152, ADR 0178).
   useEffect(() => {
-    if (!ready) return;
+    if (!registering) return;
     return watchPushToken(() => localeRef.current);
-  }, [ready]);
+  }, [registering]);
 
   // A tapped notification opens its screen (after switching to its organization).
   useEffect(() => {

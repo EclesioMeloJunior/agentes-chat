@@ -429,6 +429,8 @@ export interface ConsultRow {
   id: string;
   agentRunId?: string | null;
   meta?: Record<string, unknown>;
+  /** Work its run handed over: each one's line under it says how its hand-off ended. */
+  handedWorks?: readonly { handedBy?: { consultationId: string } | null }[] | null;
 }
 
 /**
@@ -508,7 +510,15 @@ export function consultNoticeFolds(
 ): Map<string, ConsultNoticeFold> {
   const out = new Map<string, ConsultNoticeFold>();
   const { places, notices } = consultLayout(rows, list, live, anchor);
+  // A hand-off's end is said once, on its line under the reply that handed it.
+  const handed = new Set(rows.flatMap((r) => (r.handedWorks ?? []).flatMap((w) => w.handedBy?.consultationId ?? [])));
+  for (const r of handed.size === 0 ? [] : rows) {
+    const notice = noticeOf(r.meta);
+    if (notice?.kind === "consult_reply" && handed.has(notice.refs.consultationId ?? ""))
+      out.set(r.id, { fold: "hide" });
+  }
   for (const n of notices) {
+    if (out.has(n.id)) continue;
     const c = n.consultation;
     if (!c) {
       out.set(n.id, { fold: "card" });

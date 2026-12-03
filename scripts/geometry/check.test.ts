@@ -12,12 +12,25 @@ import {
   keyOf,
   lasting,
   PHONE_ONLY,
+  parseShard,
   playwrightChromes,
   SELF_TESTED,
+  sliceOf,
 } from "./check";
 import { LIMIT, SCROLL_TWINS, scoreOf, scrollFaults, TWINS } from "./shifts";
 
 describe("geometry check", () => {
+  test("CI's slices of the screens: each as large as the others, together every screen once", () => {
+    const screens = Array.from({ length: 10 }, (_, i) => `s${i}.html`);
+    const slices = [1, 2, 3, 4].map((index) => sliceOf(screens, { index, count: 4 }));
+    expect(slices.map((s) => s.length)).toEqual([3, 3, 2, 2]);
+    expect(slices.flat().sort()).toEqual([...screens].sort());
+    expect(sliceOf(screens, null)).toEqual(screens);
+    expect(parseShard("2/4")).toEqual({ index: 2, count: 4 });
+    expect(parseShard(undefined)).toBeNull();
+    for (const bad of ["0/4", "5/4", "2", "a/b", "1/0"]) expect(() => parseShard(bad)).toThrow();
+  });
+
   test("a new offender is new at its width, and words or size never make one", () => {
     const f = { rule: "edge", el: "a.ac-btn", box: "li.home-row", px: 1, text: "Abrir" };
     expect(keyOf(f, 320)).toBe("edge@320 a.ac-btn in li.home-row");
@@ -130,6 +143,8 @@ describe("geometry check", () => {
     expect(fixture).toContain("good-midword--hyphens");
     // The face on a menu's top that changes the photo (`MenuFace`) is no row: neither its height nor its room.
     for (const twin of ["good-menuitem--face", "good-rim--face"]) expect(fixture).toContain(twin);
+    // A glyph-led action among faces wraps its line under its name: a described row's height, not an option's.
+    expect(fixture).toContain("good-menuitem--glyph");
     // A chip field grown to a second line of tokens is still the stack's height on its first.
     expect(fixture).toContain("good-fieldwidth--grown");
     for (const rule of SELF_TESTED) {

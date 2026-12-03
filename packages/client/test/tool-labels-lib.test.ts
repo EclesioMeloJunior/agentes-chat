@@ -156,7 +156,7 @@ describe("tool names where people see them", () => {
     expect(approvalTitle(pt, merge)).toBe("Fazer um merge");
     expect(approvalDetail(merge, "pt-BR")).toBe("agentes-chat/app · PR 42");
     expect(approvalTitle(pt, approval({ params: { owner: "agentes-chat", repo: "app", pullNumber: 42 } }))).toBe(
-      "Fazer merge do PR #42 em agentes-chat/app",
+      "Fazer merge do PR #42",
     );
     // A call kept after its connection went: its values in words, never `key=value`.
     const raw = approval({

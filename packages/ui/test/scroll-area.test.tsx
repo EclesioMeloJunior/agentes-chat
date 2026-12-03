@@ -1,0 +1,107 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { setupDom } from "../testing/dom";
+
+setupDom();
+
+import { act, cleanup, fireEvent, render } from "@testing-library/react";
+import { createRef } from "react";
+import { DialogBody, ScrollArea } from "../src";
+
+afterEach(cleanup);
+
+/** How tall its content is and how much of it shows: happy-dom lays nothing out. */
+function size(el: HTMLElement, scrollHeight: number, clientHeight = 400) {
+  Object.defineProperty(el, "scrollHeight", { value: scrollHeight, configurable: true });
+  Object.defineProperty(el, "clientHeight", { value: clientHeight, configurable: true });
+}
+
+function scrollTo(el: HTMLElement, top: number) {
+  el.scrollTop = top;
+  fireEvent.scroll(el);
+}
+
+describe("a column that scrolls under a fixed head and over a fixed foot", () => {
+  test("it fades at the bottom while more is under it, at the top once it has scrolled, and at neither when it fits", () => {
+    const view = render(
+      <ScrollArea data-testid="area">
+        <p>First row</p>
+      </ScrollArea>,
+    );
+    const area = view.getByTestId("area");
+    expect(area.hasAttribute("data-scrollfade")).toBe(true);
+    expect(area.dataset.fadeTop).toBe("false");
+    expect(area.dataset.fadeBottom).toBe("false");
+
+    size(area, 1000);
+    scrollTo(area, 0);
+    expect(area.dataset.fadeTop).toBe("false");
+    expect(area.dataset.fadeBottom).toBe("true");
+
+    scrollTo(area, 300);
+    expect(area.dataset.fadeTop).toBe("true");
+    expect(area.dataset.fadeBottom).toBe("true");
+
+    scrollTo(area, 600);
+    expect(area.dataset.fadeTop).toBe("true");
+    expect(area.dataset.fadeBottom).toBe("false");
+  });
+
+  test("a row that comes without resizing anything is enough to look again", async () => {
+    const view = render(
+      <ScrollArea data-testid="area">
+        <p>First row</p>
+      </ScrollArea>,
+    );
+    const area = view.getByTestId("area");
+    expect(area.dataset.fadeBottom).toBe("false");
+    size(area, 900);
+    await act(async () => {
+      view.rerender(
+        <ScrollArea data-testid="area">
+          <p>First row</p>
+          <p>Second row</p>
+        </ScrollArea>,
+      );
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(area.dataset.fadeBottom).toBe("true");
+  });
+
+  test("it is the element asked for, keeps its class alone (the fade is an attribute) and hands its node to a ref", () => {
+    const ref = createRef<HTMLElement>();
+    const view = render(<ScrollArea as="main" ref={ref} className="page__body" data-testid="area" />);
+    const area = view.getByTestId("area");
+    expect(area.tagName).toBe("MAIN");
+    expect(area.className).toBe("page__body");
+    expect(area.hasAttribute("data-scrollfade")).toBe(true);
+    expect(ref.current).toBe(area);
+  });
+
+  test("a dialog's body is one: it fades under the head and over the footer", () => {
+    const view = render(<DialogBody data-testid="body">Rows</DialogBody>);
+    const body = view.getByTestId("body");
+    expect(body.classList.contains("ac-dialog__body")).toBe(true);
+    expect(body.className).toBe("ac-dialog__body");
+    expect(body.hasAttribute("data-scrollfade")).toBe(true);
+  });
+});
+
+describe("the fade's CSS", () => {
+  test("masked only while an end has more past it, sparing the scrollbar's strip; the fade's length is the column's", async () => {
+    const css = (await Bun.file(new URL("../src/styles/components.css", import.meta.url)).text()).replace(
+      /\/\*[\s\S]*?\*\//g,
+      "",
+    );
+    const rule = (selector: string) => {
+      const at = css.indexOf(`\n${selector} {`);
+      expect(at).toBeGreaterThanOrEqual(0);
+      return css.slice(at, css.indexOf("}", css.indexOf("{", at)));
+    };
+    expect(rule("[data-scrollfade]")).not.toContain("mask-image");
+    const masked = rule('[data-scrollfade]:is([data-fade-top="true"], [data-fade-bottom="true"])');
+    expect(masked).toContain("mask-image");
+    expect(masked).toContain("var(--scroll-strip)");
+    expect(rule('[data-scrollfade][data-fade-top="true"]')).toContain("--ac-fade-top: var(--ac-fade, 24px)");
+    expect(rule('[data-scrollfade][data-fade-bottom="true"]')).toContain("--ac-fade-bottom: var(--ac-fade, 24px)");
+  });
+});

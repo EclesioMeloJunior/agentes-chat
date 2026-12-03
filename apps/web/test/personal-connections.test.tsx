@@ -120,7 +120,7 @@ describe("Conectores: Equipe | Pessoal", () => {
     await click(byAddress());
     const forWhom = within(flow()).getByRole("radiogroup", { name: "Para quem" });
     expect(within(forWhom).getByRole("radio", { name: "Equipe" }).getAttribute("aria-checked")).toBe("true");
-    expect(flow().textContent).toContain("Ao conectar, todos os agentes podem usar.");
+    expect(flow().textContent).toContain("Todos os agentes vão poder usar.");
     await type(within(flow()).getByLabelText("Endereço do servidor MCP"), "https://mcp.example.com/mcp");
     await click(within(flow()).getByText("Conectar com uma chave de API"));
     await type(within(flow()).getByLabelText("Chave de API"), "fake-key-1234");

@@ -54,6 +54,11 @@ html[data-desktop="linux"] {
 html[data-desktop="mac"]:not([data-fullscreen], :fullscreen) {
   --window-top: var(--titlebar-h);
 }
+/* The workspace's shell starts under the app's bar on every system, full screen included: a floating panel's top line
+   (threads.css `.thread-panel`) is measured from the window's top. */
+html[data-desktop] {
+  --shell-top: var(--titlebar-h);
+}
 :fullscreen {
   --window-top: 0px;
 }
@@ -79,13 +84,37 @@ html[data-desktop="mac"]:not([data-fullscreen], :fullscreen) {
   html[data-desktop] .titlebar {
     border-bottom: 0;
   }
-  html[data-desktop] .shell__work {
-    padding-top: 0;
+  html[data-desktop] {
+    --sheet-top: 0px;
   }
   /* The bar is the sidebar's room on top too: its workspace header starts on the sheet's top line, beside the page's
      head, not 16px under it. */
   html[data-desktop] .shell .sidebar {
     padding-top: 0;
+  }
+  /* A team's sidebar has no padding of its own: its tool column and its list carry it (ADR 0260). */
+  html[data-desktop] .shell .sidebar :is(.sidebar__col, .sidebar__main) {
+    padding-top: 0;
+  }
+  /* Nothing starts or stops under the window's buttons: the sidebar's sky goes on from the bar's over the sidebar's
+     whole width, the tool column included, and fades out past the workspace's name. The tool column has no hairline
+     (its tiles' plates and the room around them set it apart) and stays over the sky. A collapsed team sidebar is the
+     column alone, with no sky under the bar: the bar's own fades out instead. */
+  html[data-desktop] .shell .workspace-sky--side {
+    top: 0;
+    height: 64px;
+  }
+  html[data-desktop] .shell .workspace-sky--side > .ac-sky,
+  :root:has(.sidebar[data-layout="column"][data-rail="true"]) .workspace-sky--bar > .ac-sky {
+    -webkit-mask-image: linear-gradient(to bottom, #000, transparent);
+    mask-image: linear-gradient(to bottom, #000, transparent);
+  }
+  html[data-desktop] .shell .sidebar[data-layout="column"] .workspace-sky--side {
+    left: calc(-12px - 64px);
+  }
+  html[data-desktop] .shell .sidebar[data-layout="column"] > .sidebar__col {
+    z-index: 2;
+    border-right: 0;
   }
 }
 /* The workspace's sky over the sidebar's width, its hairline included: one sky with the header below. */
@@ -98,6 +127,13 @@ html[data-desktop="mac"]:not([data-fullscreen], :fullscreen) {
 /* Over the icon rail (68px, its hairline left free). */
 .workspace-sky--bar.workspace-sky--rail {
   width: 67px;
+}
+/* A team's sidebar is its tool column and its list (ADR 0260): 320px, the column's 64 alone when collapsed. */
+:root:has(.sidebar[data-layout="column"]) .workspace-sky--bar {
+  width: 320px;
+}
+:root:has(.sidebar[data-layout="column"]) .workspace-sky--bar.workspace-sky--rail {
+  width: 63px;
 }
 .titlebar__nav {
   display: flex;
@@ -130,17 +166,15 @@ html[data-desktop] :is(.sidebar__collapse, .sidebar__head-collapse) {
 html[data-desktop] .auth__logo {
   top: calc(var(--titlebar-h) + 16px);
 }
-/* Onboarding and a new agent: the rail's logo starts under the Mac's buttons (Windows and Linux keep the
-   system's title bar above the page). */
+/* A new agent: the rail's logo starts under the Mac's buttons (Windows and Linux keep the system's title bar above
+   the page). */
 html[data-desktop="mac"]:not([data-fullscreen]) .onb__rail {
   padding-top: calc(var(--titlebar-h) + 8px);
 }
-/* The onboarding's step stays on the wordmark's line, 16px under the rail's padding (onboarding.css). A window
-   narrow enough for the step bar keeps the phone's: the bar on top clears the buttons. */
-@media (min-width: 761px) {
-  html[data-desktop="mac"]:not([data-fullscreen]) .onb__body {
-    padding-top: calc(var(--titlebar-h) + 8px + 16px);
-  }
+/* The onboarding: its top bar (the logo and the account) sits under the Mac's buttons. */
+html[data-desktop="mac"]:not([data-fullscreen]) .onbw__top {
+  height: calc(56px + var(--titlebar-h));
+  padding-top: var(--titlebar-h);
 }
 
 /* The sidebar's drawer (a window zoomed in with ⌘+ narrows to it) hangs from the window's top-left corner, over the

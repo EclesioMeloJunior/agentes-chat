@@ -433,9 +433,22 @@ function termsOf(words: string): { text: string; anywhere: boolean }[] {
 }
 
 /**
+ * How much of `words` each of `texts` has (`termsOf`), each word counting less the more texts have it ("the" in every
+ * one, "declined" in one): 0 for a text with none of them.
+ */
+export function termScores(texts: string[], words: string): number[] {
+  const terms = termsOf(words);
+  const said = texts.map((t) => ` ${plainWords(t)} `);
+  const has = terms.map((t) => said.map((l) => l.includes(t.anywhere ? t.text : ` ${t.text}`)));
+  const weight = has.map((at) => 1 / Math.max(1, at.filter(Boolean).length));
+  return said.map((_, i) => has.reduce((n, at, k) => n + (at[i] ? (weight[k] as number) : 0), 0));
+}
+
+/**
  * The page's text for a judge. A page longer than `max` characters goes in part, in page order with `…` where lines
- * are left out: its top, then the lines that changed (a change on the same page, not a new one) and the lines with
- * the most of `words` (the condition, the target), each with a few around it, then headings, dialogs and alerts.
+ * are left out: its top, then the lines that changed (a change on the same page, not a new one; with `words`, half
+ * the room left first and what the other lines leave after) and the lines with the most of `words` (the condition, the target), each with a
+ * few around it, then headings, dialogs and alerts.
  * A long line goes in pieces, so the piece with the words can go without the rest of the line.
  */
 export function screenText(
@@ -477,25 +490,21 @@ export function screenText(
     take(i);
     size += (pieces[i] as { text: string }).text.length + 1;
   }
-  if (focus.changes && !focus.changes.newPage) {
-    for (const i of addedIndices(o, focus.changes)) around(firstPiece[i] as number);
-  }
-  const terms = termsOf(focus.words ?? "");
-  if (terms.length > 0) {
-    // A word counts less the more pieces have it ("the" on every line, "declined" on one).
-    const said = pieces.map((p) => ` ${plainWords(p.text)} `);
-    const has = terms.map((t) => said.map((l) => l.includes(t.anywhere ? t.text : ` ${t.text}`)));
-    const weight = has.map((at) => 1 / Math.max(1, at.filter(Boolean).length));
-    const scored: { i: number; score: number }[] = [];
-    said.forEach((_, i) => {
-      const score = has.reduce((n, at, k) => n + (at[i] ? (weight[k] as number) : 0), 0);
-      if (score > 0) scored.push({ i, score });
-    });
-    for (const { i } of scored.sort((a, b) => b.score - a.score || a.i - b.i)) around(i);
-  }
+  const scored = termScores(
+    pieces.map((p) => p.text),
+    focus.words ?? "",
+  ).flatMap((score, i) => (score > 0 ? [{ i, score }] : []));
+  const added = focus.changes && !focus.changes.newPage ? addedIndices(o, focus.changes) : [];
+  // Many lines added (a log, a list filling in) leave half the room to the lines with the words, then get what they left.
+  const half = scored.length > 0 ? Math.floor(room / 2) : 0;
+  room -= half;
+  for (const i of added) around(firstPiece[i] as number);
+  room += half;
+  for (const { i } of scored.sort((a, b) => b.score - a.score || a.i - b.i)) around(i);
   pieces.forEach((p, i) => {
     if (p.first && SIGNALS.has(headOf(p.text.trim()).role)) take(i);
   });
+  if (half > 0) for (const i of added) around(firstPiece[i] as number);
   const kept = [...keep].sort((a, b) => a - b);
   const lineOf = (i: number) => (pieces[i] as { line: number }).line;
   let text = "";

@@ -15,12 +15,15 @@ import { useSheet } from "../shared/SheetHost";
 /** The top level, as a pick (a key can't be null). */
 const TOP = "top";
 
-/** A folder's own screen: pushed, so the system's back goes up the path. */
-export const openFolder = (id: string) => router.push({ pathname: "/drive", params: { folder: id } });
+/** A folder's own screen (`folder/[id]`): pushed over the tabs, so the system's back goes up the path. */
+export const openFolder = (id: string) => router.push({ pathname: "/folder/[id]", params: { id } });
 
-/** A step of the path: back to that screen when it is in the stack, else to it. */
+/**
+ * A step of the path: back to that folder's screen when it is in the stack, else to it; the top level is the Drive tab
+ * (`/drive`), under every folder pushed over it.
+ */
 const goTo = (id: string | null) =>
-  router.dismissTo(id ? { pathname: "/drive", params: { folder: id } } : { pathname: "/drive" });
+  router.dismissTo(id ? { pathname: "/folder/[id]", params: { id } } : { pathname: "/drive" });
 
 /**
  * The phone's Drive arranging, as the web's: make and rename folders, move files and folders (a picker of the
@@ -270,12 +273,9 @@ export function FolderPath({ trail }: { trail: readonly DriveFolder[] }) {
             {last ? (
               <Text variant="footnote">{s.name}</Text>
             ) : (
-              // An 18-point line: 13 above and under reach the 44 a finger needs.
-              <Pressable
-                accessibilityRole="link"
-                hitSlop={{ top: 13, bottom: 13, left: 6, right: 6 }}
-                onPress={() => goTo(s.id)}
-              >
+              // An 18-point line: 13 above and under reach the 44 a finger needs, as the crumb's own room (a hitSlop
+              // past a parent as tall as the line is cut at the parent's edge on Android).
+              <Pressable accessibilityRole="link" style={styles.crumbTouch} onPress={() => goTo(s.id)}>
                 <Text variant="footnote" tone="muted">
                   {s.name}
                 </Text>
@@ -289,6 +289,7 @@ export function FolderPath({ trail }: { trail: readonly DriveFolder[] }) {
 }
 
 const styles = StyleSheet.create({
+  crumbTouch: { paddingVertical: 13, marginVertical: -13, paddingHorizontal: 6, marginHorizontal: -6 },
   // 16 under the chips (their own 4 and these 12); under the folders, the next header's own 24.
   rows: { paddingHorizontal: SCREEN_X, paddingTop: 12 },
   path: { flexDirection: "row", flexWrap: "wrap", paddingHorizontal: SCREEN_X, paddingBottom: 10 },

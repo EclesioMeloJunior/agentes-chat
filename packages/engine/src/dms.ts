@@ -6,7 +6,7 @@ import { caches } from "./cache";
 import { wordsOf } from "./confidential";
 import { sha256 } from "./crypto";
 import { NotFoundError, ValidationError } from "./errors";
-import { publishChannelEvent, publishUserEvent } from "./events";
+import { publishChannelEvent, publishPlaceVisited, publishUserEvent } from "./events";
 import { followsThreadSql, threadReadAtSql } from "./follows";
 import { landedAfterSql } from "./message-place";
 import { type PreviewMeta, previewMediaKind, previewMeta, readableBody } from "./message-preview";
@@ -300,6 +300,8 @@ export interface DmSummary {
     mediaKind: "gif" | "sticker" | "voice" | null;
     createdAt: Date;
     authorType: string;
+    /** Written by the reader: the lists say "You:" before it. */
+    mine: boolean;
   } | null;
   unread: number;
   /** Where the unread starts: when I last read it; null when I never did. */
@@ -341,6 +343,7 @@ export async function listDms(db: Database, actorId: string, orgId: string, only
       meta: messages.meta,
       createdAt: messages.createdAt,
       authorType: messages.authorType,
+      authorUserId: messages.authorUserId,
     })
     .from(messages)
     .where(
@@ -390,6 +393,7 @@ export async function listDms(db: Database, actorId: string, orgId: string, only
         meta: newest.meta,
         createdAt: newest.createdAt,
         authorType: newest.authorType,
+        authorUserId: newest.authorUserId,
       })
       .from(sql`unnest(${`{${ids.join(",")}}`}::uuid[]) as dm(id)`)
       .crossJoinLateral(newest),
@@ -411,7 +415,7 @@ export async function listDms(db: Database, actorId: string, orgId: string, only
           // (reading the thread clears it here too).
           sql`(${messages.threadId} is null or ((${actorId} = any(${messages.mentionedUserIds})
               or ${followsThreadSql(orgId, actorId, sql`${messages.threadId}`)})
-            and ${landedAfterSql(messages, threadReadAtSql(actorId, sql`${messages.threadId}`))}))`,
+            and ${landedAfterSql(messages, threadReadAtSql(orgId, actorId, sql`${messages.threadId}`))}))`,
           // Nor one more unread (ADR 0091): it is silent.
           sql`${messages.meta}->>'mediaAfter' is null`,
         ),
@@ -444,6 +448,7 @@ export async function listDms(db: Database, actorId: string, orgId: string, only
                 mediaKind: previewMediaKind(m.body, m.meta as Record<string, unknown> | null),
                 createdAt: m.createdAt,
                 authorType: m.authorType,
+                mine: m.authorUserId === actorId,
               }
             : null,
           unread: unread.get(c.id) ?? 0,
@@ -492,6 +497,7 @@ export async function markChannelRead(
   if (member.kind === "dm") await publishChannelEvent(pubsub, read);
   // My other devices: the conversation stops looking unread there too.
   await publishUserEvent(pubsub, orgId, actorId, read);
+  await publishPlaceVisited(pubsub, orgId, actorId, { channelId, threadId: null, at });
 }
 
 /**

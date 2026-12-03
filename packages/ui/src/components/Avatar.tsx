@@ -1,4 +1,4 @@
-import { type HTMLAttributes, useLayoutEffect, useRef } from "react";
+import { type HTMLAttributes, type ReactNode, useLayoutEffect, useRef } from "react";
 import type { Expression } from "../agent/engine.js";
 import { addLiveAgent, drawLive, type LiveAgent, wakeLiveAgents } from "../agent/live";
 import { cx } from "../cx";
@@ -40,6 +40,11 @@ export interface AvatarProps extends HTMLAttributes<HTMLSpanElement> {
   presence?: BadgePresence | null;
   /** The presence in words, on hover over the badge ("Ocupado"). */
   presenceLabel?: string;
+  /**
+   * A count on the corner in the presence badge's place, which it hides while shown (the sidebar's unread). Inside the
+   * face, which screen readers skip: the words beside the face say it.
+   */
+  badge?: ReactNode;
   /** Set when no visible name is next to the avatar: exposes `name` to screen readers. */
   labelled?: boolean;
   /** A held expression (agents only), e.g. "happy" for a moment of joy. */
@@ -138,6 +143,7 @@ export function Avatar({
   appearance,
   presence,
   presenceLabel,
+  badge,
   labelled,
   expression,
   reactionKey,
@@ -189,11 +195,15 @@ export function Avatar({
       ) : (
         <span className="ac-avatar__initials">{initials ?? initialsOf(name)}</span>
       )}
-      {presence && (
-        // Pixels of 1 px on the small faces, 1.5 px from the profile cards' 56 px up.
-        <span className="ac-avatar__badge" title={presenceLabel}>
-          <PresenceBadge presence={presence} size={size === "lg" || size === "xl" ? "lg" : "sm"} />
-        </span>
+      {badge ? (
+        <span className="ac-avatar__badge ac-avatar__badge--count">{badge}</span>
+      ) : (
+        presence && (
+          // Pixels of 1 px on the small faces, 1.5 px from the profile cards' 56 px up.
+          <span className="ac-avatar__badge" title={presenceLabel}>
+            <PresenceBadge presence={presence} size={size === "lg" || size === "xl" ? "lg" : "sm"} />
+          </span>
+        )
       )}
     </span>
   );

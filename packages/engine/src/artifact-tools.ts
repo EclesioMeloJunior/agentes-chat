@@ -183,7 +183,7 @@ async function landed(deps: ArtifactDeps, ctx: ToolContext, artifactId: string, 
 }
 
 /**
- * Drive tools through the Tool Gateway: `create_artifact`, `update_artifact`
+ * Drive tools through the Tool Gateway: `create_artifact`, `update_artifact`, `move_files`
  * (`drive:write`), `read_artifact`, `list_artifacts` (`drive:read`). Who reads
  * what is `canRead` in artifacts.ts. What they create lands in the run's
  * channel and thread (`placeFile`), or with `shared_drive` in the workspace's
@@ -227,7 +227,7 @@ export function createArtifactToolSource(deps: ArtifactDeps): ToolSource {
     {
       name: "update_artifact",
       description:
-        "Save a new version of an artifact (old versions are kept). Send the whole new content and a short note on what changed. Documents are live files: change them with edit_document instead, and uploaded files (kind file) get new versions with upload_file and artifact_id. With shared_drive or folder and no content, it only moves the file.",
+        "Save a new version of an artifact (old versions are kept). Send the whole new content and a short note on what changed. Documents are live files: change them with edit_document instead, and uploaded files (kind file) get new versions with upload_file and artifact_id. With shared_drive or folder and no content, it only moves the file: moving never posts it in the conversation. To move several files, use move_files.",
       scope: "drive:write",
       inputSchema: {
         type: "object",
@@ -256,10 +256,8 @@ export function createArtifactToolSource(deps: ArtifactDeps): ToolSource {
               const folderId = await folderByPath(deps, actor, ctx.orgId, str(input.folder));
               await moveArtifacts(deps, actor, ctx.orgId, [current.id], folderId);
             }
-            return {
-              content: `"${current.title}": ${await fileLanded(deps, ctx, current.id, false, input.folder)}`,
-              data: { artifact: { id: current.id, version: current.version, title: current.title } },
-            };
+            // No `data.artifact`: a move is filing, and filing never adds the file to the reply.
+            return { content: `"${current.title}": ${await fileLanded(deps, ctx, current.id, false, input.folder)}` };
           }
           const a = await updateArtifact(deps, actor, ctx.orgId, current.id, {
             content: contentFrom(current.kind, input),
@@ -269,6 +267,40 @@ export function createArtifactToolSource(deps: ArtifactDeps): ToolSource {
           return {
             content: `Saved version ${a.version} of "${a.title}". ${await fileLanded(deps, ctx, a.id, input.shared_drive, input.folder)}`,
             data: { artifact: { id: a.id, version: a.version, title: a.title } },
+          };
+        } catch (error) {
+          return failed(error);
+        }
+      },
+    },
+    {
+      name: "move_files",
+      description:
+        "Move Drive files into one folder, all in one call (organizing, archiving). Filing or moving never posts the files in the conversation nor attaches them to your reply: say in words where they went.",
+      scope: "drive:write",
+      inputSchema: {
+        type: "object",
+        properties: {
+          artifact_ids: {
+            type: "array",
+            items: { type: "string", minLength: 36, maxLength: 36 },
+            minItems: 1,
+            maxItems: 500,
+          },
+          folder: FOLDER_INPUT,
+        },
+        required: ["artifact_ids", "folder"],
+        additionalProperties: false,
+      },
+      async execute(input, ctx) {
+        try {
+          const actor = actorOf(ctx);
+          const ids = [...new Set((Array.isArray(input.artifact_ids) ? input.artifact_ids : []).map(str))];
+          const folderId = await folderByPath(deps, actor, ctx.orgId, str(input.folder));
+          const moved = await moveArtifacts(deps, actor, ctx.orgId, ids, folderId);
+          const where = await folderPath(deps.db, ctx.orgId, folderId);
+          return {
+            content: `Moved ${moved} of ${ids.length} files to the Drive folder "${where}"${moved < ids.length ? " (the rest were already there)" : ""}. Nothing was posted.`,
           };
         } catch (error) {
           return failed(error);

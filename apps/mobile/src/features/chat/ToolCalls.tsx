@@ -1,4 +1,13 @@
-import { type Approval, isScreenTool, type ScreenKind, useCatalog, useRun, useTaskSteps } from "@agenteschat/client";
+import {
+  type Approval,
+  type ConnectorCatalog,
+  isScreenTool,
+  keys,
+  type ScreenKind,
+  useApi,
+  useRun,
+  useTaskSteps,
+} from "@agenteschat/client";
 import type { Activity, ActivityKind } from "@agenteschat/client/lib/activity";
 import { approvalPhase, PHASE_STATUS } from "@agenteschat/client/lib/approval-card";
 import { stepsAround } from "@agenteschat/client/lib/approval-review";
@@ -32,9 +41,9 @@ import {
 } from "@agenteschat/client/lib/work";
 import { useShowsWork } from "@agenteschat/client/lib/work-context";
 import type { AgentColorName } from "@agenteschat/ui/agent/engine";
+import { type QueryClient, QueryObserver, useQueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { useTranslation } from "react-i18next";
+import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import Animated, {
   css,
@@ -70,6 +79,7 @@ import { CodeCard } from "./CodeCard";
 import { keepOpen, keptOpen } from "./kept-sizes";
 import { useMessageCardFrame } from "./look";
 import { MessageText } from "./MessageText";
+import { useRowEnv } from "./row-env";
 import { outputTail } from "./turn";
 
 /**
@@ -160,14 +170,66 @@ const LOGOS_MAX = 4;
 /** Draws a call's logo (`useCallLogo`). */
 export type CallLogo = (a: Activity, size?: number) => ReactNode;
 
+type CatalogConnectors = ConnectorCatalog["connectors"];
+const NO_CONNECTORS: CatalogConnectors = [];
+/** As long as the catalog's own query keeps it fresh (`useCatalog`). */
+const CATALOG_STALE_MS = 10 * 60_000;
+
+/** The connectors' catalog as the calls' logos read it: its cached list, and who to tell when it changes. */
+interface CatalogStore {
+  get: () => CatalogConnectors | undefined;
+  subscribe: (listener: () => void) => () => void;
+}
+
+/** One store per query client (a server's cache), made on its first read. */
+const catalogStores = new WeakMap<QueryClient, CatalogStore>();
+
+/**
+ * The connectors' catalog for calls' logos (the query `useCatalog` reads, fetched as it fetches it), through one
+ * observer for every block on screen: each reply with tools observed the catalog's query on its own, and the list
+ * mounts a row each time it scrolls into view. The observer starts with the first block that reads it and stops with
+ * the last.
+ */
+function catalogStoreOf(qc: QueryClient, api: ReturnType<typeof useApi>): CatalogStore {
+  const kept = catalogStores.get(qc);
+  if (kept) return kept;
+  const listeners = new Set<() => void>();
+  let stop: (() => void) | null = null;
+  const store: CatalogStore = {
+    get: () => qc.getQueryData<ConnectorCatalog>(keys.catalog)?.connectors,
+    subscribe: (listener) => {
+      listeners.add(listener);
+      if (!stop) {
+        const observer = new QueryObserver<ConnectorCatalog>(qc, {
+          queryKey: keys.catalog,
+          queryFn: () => api.connectors.catalog(),
+          staleTime: CATALOG_STALE_MS,
+        });
+        stop = observer.subscribe(() => {
+          for (const told of [...listeners]) told();
+        });
+      }
+      return () => {
+        listeners.delete(listener);
+        if (listeners.size > 0 || !stop) return;
+        stop();
+        stop = null;
+      };
+    },
+  };
+  catalogStores.set(qc, store);
+  return store;
+}
+
 /**
  * A call's logo: its service's mark as the connectors screens draw it (`callLogo`), or the icon of one of our tools.
  * The task manager draws what a task uses now with it too (ADR 0128).
  */
 export function useCallLogo(): CallLogo {
-  const catalog = useCatalog();
+  const store = catalogStoreOf(useQueryClient(), useApi());
+  const connectors = useSyncExternalStore(store.subscribe, store.get, store.get);
   return (a: Activity, size = 20): ReactNode => {
-    const logo = callLogo(a, catalog.data?.connectors ?? []);
+    const logo = callLogo(a, connectors ?? NO_CONNECTORS);
     if (logo.kind === "service")
       return <ConnectorIcon def={logo.def} label={logo.label} image={logo.image} size={size} />;
     return <IconTile name={logo.kind === "mail" ? "mail" : (KIND_ICON[a.kind] ?? "server")} size={size} />;
@@ -258,7 +320,7 @@ function useFlash(at: number | null, ms: number) {
 }
 
 /**
- * The card: a hairline and the app's cut corner (bottom left small), one line that opens on a tap. `live`:
+ * The card: a hairline and the app's cut corner (top left small), one line that opens on a tap. `live`:
  * new logos pop in and the line's words come up when they change; a saved block draws still. A single call (`one`)
  * is its own line, with nothing to open around it: what was said goes in that line's open view.
  */
@@ -670,11 +732,11 @@ export function TurnTools({
   /** On a reply: the key its block's open state is kept by (`ToolBlock`'s `keep`). */
   keep?: string | undefined;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t, language } = useRowEnv();
   const { org } = useOrg();
   const logo = useCallLogo();
   const shows = useShowsWork(org);
-  const blockItems = blockItemsOf(items, t, i18n.language, logo);
+  const blockItems = blockItemsOf(items, t, language, logo);
   // A lone quick read that only fed the answer: no card, as if it called nothing. Done, its tools are the summary
   // the person chose not to see (`showActivity`) unless they turned it on, or in a code session (ADR 0215).
   const now = quietWork(items) || (done && !shows) ? null : toolNow(items);
@@ -698,7 +760,7 @@ export function TurnTools({
   const head: BlockHead = done
     ? { text: t("chat.work.used", { count: calls }), time: total > 0 ? formatDuration(t, total) : undefined }
     : {
-        text: lineLabel(t, i18n.language, now),
+        text: lineLabel(t, language, now),
         textKey: `${now.key}-${now.state}`,
         state: now.state,
         count: t("chat.work.steps", { count: calls }),
@@ -727,6 +789,10 @@ export function TurnTools({
  * steps load from `GET …/runs/{id}` only when opened (one request per opened message). Nothing when the
  * server says it used no tools. A single call is its own line from `meta.work` ("Criou uma rotina"), opening on what
  * it was given and answered.
+ *
+ * Closed it reads no query: the run's steps are read by `RunFeed`, mounted only while it is open, and the logos'
+ * catalog through the one store every block shares (`useCallLogo`). Each reply with tools observed both on every
+ * mount, and the list mounts a row each time it scrolls into view.
  */
 export function SavedTools({
   runId,
@@ -748,30 +814,35 @@ export function SavedTools({
   /** The key its block's open state is kept by (`ToolBlock`'s `keep`): left open, it loads its steps coming back. */
   keep?: string | undefined;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t, language } = useRowEnv();
   const orgId = useOrgId();
+  const qc = useQueryClient();
   const { org } = useOrg();
   const [open, setOpen] = useState(() => keptOpen(keep));
-  const run = useRun(orgId, open ? runId : null);
+  // What the run's read said last (`RunFeed`): drawn again with it. Its steps are read from the cache, which has them
+  // from the first frame of an opening when they were loaded before, as the query's own first answer did.
+  const [fed, setFed] = useState<RunFed | null>(null);
+  const runData = open ? qc.getQueryData<RunDetail>(keys.run(orgId, runId)) : undefined;
+  const runError = open && fed?.runId === runId && fed.isError;
   const logo = useCallLogo();
   const shows = useShowsWork(org);
   const compact = workMeta(meta);
   const onCard = (name: unknown) => skipScreens.some((screen) => isScreenTool(String(name ?? ""), screen));
-  const mine = run.data ? replySteps(run.data.steps, messageId) : null;
+  const mine = runData ? replySteps(runData.steps, messageId) : null;
   const work =
-    run.data && mine
+    runData && mine
       ? workFromSteps(
           mine.steps.filter((s) => !(s.kind === "tool_call" && onCard(s.data.name))),
-          mine.whole ? run.data.run : undefined,
+          mine.whole ? runData.run : undefined,
           { quietChecks: mine.cli },
         )
       : null;
   const items = work ? toolItemsSaved(work) : [];
-  const switched = run.data?.run?.accountSwitch;
+  const switched = runData?.run?.accountSwitch;
   // It went on with another account: said here, never in the chat.
   const blockItems: BlockItem[] = [
     ...(switched ? [{ kind: "note" as const, key: "account", node: <AccountSwitchLine move={switched} /> }] : []),
-    ...blockItemsOf(items, t, i18n.language, logo),
+    ...blockItemsOf(items, t, language, logo),
   ];
   // Nothing more to show than the message does: no tools (lookups and reactions aren't counted), or only the ones
   // its own cards show (where it browsed).
@@ -786,7 +857,7 @@ export function SavedTools({
   const apps = work ? toolApps(items) : workApps(compact.calls.filter((c) => !onCard(c.name)));
   const note = (key: string, node: ReactNode): BlockItem => ({ kind: "note", key, node });
   // The steps loading, or not come: said in the block, or in a lone call's open line.
-  const pending = run.isError ? (
+  const pending = runError ? (
     <Text variant="footnote" tone="muted">
       {t("chat.work.failed")}
     </Text>
@@ -798,41 +869,70 @@ export function SavedTools({
       </Text>
     </View>
   ) : null;
+  const feed = open ? <RunFeed orgId={orgId} runId={runId} onRun={setFed} /> : null;
   if (lone && (!work || oneCall(items) || !items.some((i) => i.kind === "call"))) {
-    const line = blockLine(t, i18n.language, lone, logo(lone));
+    const line = blockLine(t, language, lone, logo(lone));
     return (
-      <ToolBlock
-        one
-        logos={[]}
-        head={{ text: line.label }}
-        items={
-          work && oneCall(items) ? blockItems : [{ kind: "line", line: { ...line, detail: pending ?? undefined } }]
-        }
-        color={color}
-        label={t("chat.work.block", agentGrammar(agentName))}
-        // Its steps stay once loaded: closing the line doesn't change what it says.
-        onToggle={(o) => o && setOpen(true)}
-        keep={keep}
-      />
+      <>
+        {feed}
+        <ToolBlock
+          one
+          logos={[]}
+          head={{ text: line.label }}
+          items={
+            work && oneCall(items) ? blockItems : [{ kind: "line", line: { ...line, detail: pending ?? undefined } }]
+          }
+          color={color}
+          label={t("chat.work.block", agentGrammar(agentName))}
+          // Its steps stay once loaded: closing the line doesn't change what it says.
+          onToggle={(o) => o && setOpen(true)}
+          keep={keep}
+        />
+      </>
     );
   }
   // Never a block that opens on nothing.
   if (work && calls === 0) return null;
-  const status: BlockItem[] = pending ? [note(run.isError ? "error" : "loading", pending)] : [];
+  const status: BlockItem[] = pending ? [note(runError ? "error" : "loading", pending)] : [];
   return (
-    <ToolBlock
-      logos={apps.map((a) => ({ key: appKey(a), node: logo(a, 18) }))}
-      head={{
-        text: t("chat.work.used", { count: calls }),
-        time: durationMs !== null ? formatDuration(t, durationMs) : undefined,
-      }}
-      items={[...status, ...blockItems]}
-      color={color}
-      label={t("chat.work.block", agentGrammar(agentName))}
-      onToggle={setOpen}
-      keep={keep}
-    />
+    <>
+      {feed}
+      <ToolBlock
+        logos={apps.map((a) => ({ key: appKey(a), node: logo(a, 18) }))}
+        head={{
+          text: t("chat.work.used", { count: calls }),
+          time: durationMs !== null ? formatDuration(t, durationMs) : undefined,
+        }}
+        items={[...status, ...blockItems]}
+        color={color}
+        label={t("chat.work.block", agentGrammar(agentName))}
+        onToggle={setOpen}
+        keep={keep}
+      />
+    </>
   );
+}
+
+/** A run's steps as its query has them (`useRun`). */
+type RunDetail = NonNullable<ReturnType<typeof useRun>["data"]>;
+/** What `RunFeed` tells its block: the run it read, whether it has its steps, and whether the read failed. */
+interface RunFed {
+  runId: string;
+  loaded: boolean;
+  isError: boolean;
+}
+
+/**
+ * An opened block's read of its run's steps (`useRun`), which draws nothing: it tells the block (`SavedTools`) each
+ * time what it read changes, and the block reads the steps from the cache.
+ */
+function RunFeed({ orgId, runId, onRun }: { orgId: string; runId: string; onRun: (fed: RunFed) => void }) {
+  const run = useRun(orgId, runId);
+  const loaded = run.data !== undefined;
+  const { data, isError } = run;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: told again each time the steps are new (`data`).
+  useEffect(() => onRun({ runId, loaded, isError }), [onRun, runId, loaded, isError, data]);
+  return null;
 }
 
 /**
@@ -851,7 +951,7 @@ export function RunSteps({
   calls: number;
   live: boolean;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t, language } = useRowEnv();
   const c = useColors();
   const orgId = useOrgId();
   const logo = useCallLogo();
@@ -872,7 +972,7 @@ export function RunSteps({
       ? { ...item, line: { ...item.line, state: "run" as const } }
       : item,
   );
-  const blockItems = blockItemsOf(items, t, i18n.language, logo);
+  const blockItems = blockItemsOf(items, t, language, logo);
   if (!work)
     return run.isError ? (
       <Text variant="footnote" tone="muted">
@@ -912,7 +1012,7 @@ export function RunSteps({
  * decision and what ran after it, in one block that opens on a tap. Nothing until the run's steps are in.
  */
 export function ApprovalTrail({ approval: a, color }: { approval: Approval; color: AgentColorName }) {
-  const { t, i18n } = useTranslation();
+  const { t, language } = useRowEnv();
   const orgId = useOrgId();
   const logo = useCallLogo();
   const run = useRun(orgId, a.runId);
@@ -929,10 +1029,10 @@ export function ApprovalTrail({ approval: a, color }: { approval: Approval; colo
   const tile = (name: IconName) => <IconTile name={name} size={20} />;
   const milestone = (key: string, label: string, iso: string, state: ToolState, icon: IconName): BlockItem => ({
     kind: "line",
-    line: { key, state, logo: tile(icon), label, hint: null, time: formatTime(i18n.language, iso) },
+    line: { key, state, logo: tile(icon), label, hint: null, time: formatTime(language, iso) },
   });
   const items: BlockItem[] = [
-    ...blockItemsOf(shownBefore, t, i18n.language, logo),
+    ...blockItemsOf(shownBefore, t, language, logo),
     milestone("asked", t("approvals.review.asked"), a.createdAt, phase === "waiting" ? "run" : "done", "clock"),
     ...(a.decidedAt && phase !== "waiting"
       ? [
@@ -945,7 +1045,7 @@ export function ApprovalTrail({ approval: a, color }: { approval: Approval; colo
           ),
         ]
       : []),
-    ...blockItemsOf(calls(after), t, i18n.language, logo).map((item) =>
+    ...blockItemsOf(calls(after), t, language, logo).map((item) =>
       item.kind === "line" ? { ...item, line: { ...item.line, key: `after-${item.line.key}` } } : item,
     ),
   ];
@@ -977,10 +1077,10 @@ const styles = StyleSheet.create({
   // Flat: a hairline and the cut corner (the app's "tato com canto"), no shadow.
   block: {
     borderWidth: StyleSheet.hairlineWidth,
-    borderTopLeftRadius: 14,
+    borderTopLeftRadius: 6,
     borderTopRightRadius: 14,
     borderBottomRightRadius: 14,
-    borderBottomLeftRadius: 6,
+    borderBottomLeftRadius: 14,
     overflow: "hidden",
   },
   // The block opens from here, 44 tall (a finger's target); its logos and words in the rows' columns (the lines'

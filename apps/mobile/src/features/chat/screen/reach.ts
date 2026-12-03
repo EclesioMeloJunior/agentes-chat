@@ -1,8 +1,11 @@
 /**
  * How far past what shows the list draws rows while it opens (pt): the rows it draws first are the ones the person
- * sees. Once placed and once the push has ended it grows to a screen's height, a step at a time (`reachOf`).
+ * sees. Opening at its end the list keeps one and a half times this above the screen (its reach leans toward where a
+ * scroll will go), and every row there was mounted before the conversation could show: a short reach, so the push ends
+ * with the messages in view. Once placed and once the push has ended it grows to a screen's height, a step at a time
+ * (`reachOf`), and a drag takes it there at once.
  */
-export const OPEN_DRAW_DISTANCE = 250;
+export const OPEN_DRAW_DISTANCE = 100;
 /** The list's last reach step (`reachOf`): a screen's height. */
 export const REACH_LAST = 2;
 /** A step started from `whenIdle` waits at least this long (a few frames), then for an idle moment (ms). */

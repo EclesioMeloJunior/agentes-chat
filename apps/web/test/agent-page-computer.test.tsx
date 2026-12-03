@@ -3,7 +3,7 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
-import type { ComputerSetup, DesktopStatus, Machine } from "@agenteschat/client";
+import type { AgentOwnMcp, ComputerSetup, DesktopStatus, Machine } from "@agenteschat/client";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { ADA_ID, createFakeApi, fakeBrowserOf, fakeMachinesOf, meAsAdmin, ORG_ID, seedState } from "./fake-api";
 import { renderApp, screen, settle } from "./render";
@@ -223,5 +223,132 @@ describe("what the agent keeps running (keep_running), under its computer", () =
     const { row } = await pageWith({ canStop: false });
     expect(row).toBeTruthy();
     expect(within(row as HTMLElement).queryByRole("button")).toBeNull();
+  });
+});
+
+describe("Use your MCP servers, in its settings' computer section", () => {
+  const TITLE = "Usar seus servidores MCP";
+
+  async function settingsWith(machine: Partial<Machine>, tweak?: (api: ReturnType<typeof createFakeApi>) => void) {
+    const api = createFakeApi(seedState());
+    const m = fakeMachinesOf.get(api)?.pair({ name: "Mac mini", os: "darwin", ...machine }) as Machine;
+    await api.sandbox.setTarget(ORG_ID, ADA_ID, m.id);
+    tweak?.(api);
+    await renderApp(`/org/${ORG_ID}/agents/${ADA_ID}?tab=settings&sec=computer`, { api });
+    await settle(8);
+    return { api, toggle: screen().queryByRole("switch", { name: TITLE }) };
+  }
+
+  test("whoever connected the computer turns it on; the ⓘ says what it lets through", async () => {
+    const { api, toggle } = await settingsWith({});
+    expect(toggle?.getAttribute("aria-checked")).toBe("false");
+    await act(async () => fireEvent.click(toggle as HTMLElement));
+    await settle(4);
+    expect(screen().getByRole("switch", { name: TITLE }).getAttribute("aria-checked")).toBe("true");
+    expect((await api.sandbox.computer(ORG_ID, ADA_ID)).ownMcp).toEqual({ on: true, blocked: null });
+    const about = screen().getByRole("button", { name: `Sobre ${TITLE}` });
+    await act(async () => fireEvent.click(about));
+    await settle(2);
+    expect(document.body.textContent).toContain("o que elas permitem roda sem pedir no chat");
+  });
+
+  test("another person's computer: no switch", async () => {
+    const { toggle } = await settingsWith({ pairedBy: { id: "u-bia", name: "Bia" } });
+    expect(toggle).toBeNull();
+  });
+
+  test("a saved sign-in: off, can't be turned on, and the line says why and the way out", async () => {
+    const { toggle } = await settingsWith({}, (api) => {
+      const computer = api.sandbox.computer;
+      api.sandbox.computer = async (orgId, agentId) => ({
+        ...(await computer(orgId, agentId)),
+        ownMcp: { on: false, blocked: "sign_in" },
+      });
+    });
+    expect(toggle?.getAttribute("aria-checked")).toBe("false");
+    expect(toggle?.hasAttribute("disabled")).toBe(true);
+    expect(document.body.textContent).toContain(
+      "Com uma conta salva, atualize antes o programa do agentes.chat em Mac mini.",
+    );
+  });
+
+  test("a computer that reports its servers: one switch each, keys for a program, whose plan it thinks with", async () => {
+    let saved: unknown = null;
+    await settingsWith({}, (api) => {
+      const ownMcp: AgentOwnMcp = {
+        on: true,
+        blocked: null,
+        canAdd: true,
+        vaultKeys: ["NOTES_TOKEN", "OTHER_TOKEN"],
+        plan: { label: "Max", owner: "Bia" },
+        servers: [
+          { name: "notes", type: "stdio", needs: ["NOTES_TOKEN"], on: true, keys: ["NOTES_TOKEN"] },
+          { name: "tracker", type: "http", on: false, keys: [] },
+        ],
+      };
+      api.sandbox.computer = async () => ({
+        target: { kind: "machine", machineId: "m1", name: "Mac mini", online: true },
+        ownMcp,
+      });
+      api.sandbox.setOwnMcp = async (_orgId, _agentId, change) => {
+        saved = change;
+        return ownMcp;
+      };
+    });
+    expect(screen().queryByRole("switch", { name: TITLE })).toBeNull();
+    expect(screen().getByRole("switch", { name: "notes" }).getAttribute("aria-checked")).toBe("true");
+    const tracker = screen().getByRole("switch", { name: "tracker" });
+    expect(tracker.getAttribute("aria-checked")).toBe("false");
+    expect(document.body.textContent).toContain("Programa no computador · Espera NOTES_TOKEN");
+    expect(document.body.textContent).toContain("Pensa com Max, o plano de Bia");
+    await act(async () => fireEvent.click(tracker));
+    await settle(2);
+    expect(saved).toEqual({ servers: [{ name: "notes", keys: ["NOTES_TOKEN"] }, { name: "tracker" }] });
+    await act(async () => fireEvent.click(screen().getByRole("button", { name: "Remover NOTES_TOKEN" })));
+    await settle(2);
+    expect(saved).toEqual({ servers: [{ name: "notes" }] });
+  });
+
+  test("whoever connected it, with no Vault key shared with the agent: says so under a program", async () => {
+    await settingsWith({}, (api) => {
+      api.sandbox.computer = async () => ({
+        target: { kind: "machine", machineId: "m1", name: "Mac mini", online: true },
+        ownMcp: {
+          on: true,
+          blocked: null,
+          canAdd: true,
+          vaultKeys: [],
+          plan: null,
+          servers: [{ name: "notes", type: "stdio", on: true, keys: [] }],
+        },
+      });
+    });
+    expect(screen().queryByRole("combobox", { name: "Adicionar chave" })).toBeNull();
+    expect(document.body.textContent).toContain("Nenhuma chave do Cofre compartilhada com");
+  });
+
+  test("someone who manages the agent but didn't connect the computer: can only turn servers off", async () => {
+    await settingsWith({}, (api) => {
+      api.sandbox.computer = async () => ({
+        target: { kind: "machine", machineId: "m1", name: "Mac mini", online: true },
+        ownMcp: {
+          on: true,
+          blocked: null,
+          canAdd: false,
+          vaultKeys: ["NOTES_TOKEN"],
+          plan: null,
+          servers: [
+            { name: "notes", type: "stdio", on: true, keys: [] },
+            { name: "tracker", type: "http", on: false, keys: [] },
+          ],
+        },
+      });
+    });
+    expect(screen().getByRole("switch", { name: "notes" }).hasAttribute("disabled")).toBe(false);
+    expect(screen().getByRole("switch", { name: "tracker" }).hasAttribute("disabled")).toBe(true);
+    expect(screen().queryByRole("combobox", { name: "Adicionar chave" })).toBeNull();
+    expect(document.body.textContent).toContain(
+      "Só quem é dono de Mac mini liga um servidor ou uma chave. Você pode desligar.",
+    );
   });
 });

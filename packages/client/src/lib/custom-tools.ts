@@ -58,6 +58,12 @@ export const exposedTools = (server: CustomServer) =>
 
 export const isHttpsUrl = (v: string) => /^https:\/\/[^\s/]+/.test(v.trim());
 
+/**
+ * An address a custom MCP server may have: https://, or http:// for a self-hosted server whose operator listed that
+ * private host (the server decides and says why it refuses one).
+ */
+export const isServerUrl = (v: string) => /^https?:\/\/[^\s/]+/i.test(v.trim());
+
 /** Same MCP address, ignoring a trailing slash and case. */
 export const sameServer = (a: string | null | undefined, b: string | null | undefined) =>
   Boolean(a && b) && (a ?? "").replace(/\/+$/, "").toLowerCase() === (b ?? "").replace(/\/+$/, "").toLowerCase();

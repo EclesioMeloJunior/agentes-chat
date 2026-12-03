@@ -48,12 +48,18 @@ describe("loadConfig", () => {
     expect(unset.OUTBOUND_ALLOW_CIDRS).toEqual([]);
     const set = loadConfig({
       ...valid,
-      OUTBOUND_ALLOW_HOSTS: " *.Tail1234.ts.net , nas.example.com,",
-      OUTBOUND_ALLOW_CIDRS: "100.64.0.0/10, fd7a:115c:a1e0::/48,192.168.1.20",
+      OUTBOUND_ALLOW_HOSTS: " *.Tail1234.ts.net , nas.example.com,LocalHost",
+      OUTBOUND_ALLOW_CIDRS: "100.64.0.0/10, fd7a:115c:a1e0::/48,192.168.1.20,127.0.0.1,::1",
     });
-    expect(set.OUTBOUND_ALLOW_HOSTS).toEqual(["*.tail1234.ts.net", "nas.example.com"]);
-    expect(set.OUTBOUND_ALLOW_CIDRS).toEqual(["100.64.0.0/10", "fd7a:115c:a1e0::/48", "192.168.1.20"]);
-    for (const hosts of ["*", "*.net*", "10.0.0.5", "https://nas.example.com", "*.com"])
+    expect(set.OUTBOUND_ALLOW_HOSTS).toEqual(["*.tail1234.ts.net", "nas.example.com", "localhost"]);
+    expect(set.OUTBOUND_ALLOW_CIDRS).toEqual([
+      "100.64.0.0/10",
+      "fd7a:115c:a1e0::/48",
+      "192.168.1.20",
+      "127.0.0.1",
+      "::1",
+    ]);
+    for (const hosts of ["*", "*.net*", "10.0.0.5", "https://nas.example.com", "*.com", "intranet", "*.localhost"])
       expect(() => loadConfig({ ...valid, OUTBOUND_ALLOW_HOSTS: hosts })).toThrow(/OUTBOUND_ALLOW_HOSTS/);
     for (const cidrs of ["100.64.0.0/33", "fd7a::/129", "tailnet", "100.64.0.0/", "10.0.0.0/8x"])
       expect(() => loadConfig({ ...valid, OUTBOUND_ALLOW_CIDRS: cidrs })).toThrow(/OUTBOUND_ALLOW_CIDRS/);

@@ -210,6 +210,7 @@ describe("uploaded files in the Drive", () => {
         return Promise.reject(Object.assign(new Error("no"), { name: "NotSupportedError" }));
       }
       pause() {}
+      addEventListener() {}
       removeAttribute() {}
     } as unknown as typeof Audio;
     try {
@@ -983,7 +984,9 @@ describe("the computer page: pause, folders and tools (ADR 0036)", () => {
     // without it; no grant button.
     expect(screen().queryByRole("button", { name: /^(Liberar|Ligar)/ })).toBeNull();
     const grant = screen().getByRole("region", { name: "Para liberar mais" });
-    expect(grant.textContent).toContain("abra o app do agentes.chat nele (Preferências → Pastas).");
+    expect(grant.textContent).toContain(
+      "abra o app do agentes.chat nele (Configurações\u00a0›\u00a0Este Mac\u00a0›\u00a0Pastas e ferramentas).",
+    );
     const fold = grant.querySelector("details");
     expect(fold?.open).toBe(false);
     expect(fold?.querySelector("summary")?.textContent).toBe("Sem o app lá? Use o Terminal");
@@ -1098,7 +1101,7 @@ describe("the computer page: pause, folders and tools (ADR 0036)", () => {
       return screen().getByRole("region", { name: "Para liberar mais" }).textContent;
     };
     expect(await grantText({ os: "windows", name: "PC da Ana" })).toContain(
-      "abra o app do agentes.chat nele (Preferências → Pastas).Sem o app lá? Use o Terminal",
+      "abra o app do agentes.chat nele (Configurações\u00a0›\u00a0Este PC\u00a0›\u00a0Pastas e ferramentas).Sem o app lá? Use o Terminal",
     );
     const linux = await grantText({ os: "linux", name: "Servidor", mode: "system" });
     expect(linux).toContain("Liberar é no próprio computador, no Terminal dele, como administrador:");

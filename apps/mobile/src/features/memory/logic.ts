@@ -1,4 +1,5 @@
 import type { Agent, Memory } from "@agenteschat/client";
+import { latestFirst } from "../chats/logic";
 
 /** How many rows each list under the sky shows. */
 export const LIST_COUNT = 5;
@@ -19,7 +20,7 @@ export const inAgent = (memories: Memory[], agent: string) =>
 
 /** "Aprenderam agora há pouco": the newest. */
 export const justLearned = (memories: Memory[], count = LIST_COUNT) =>
-  [...memories].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, count);
+  [...memories].sort((a, b) => latestFirst(a.updatedAt, b.updatedAt)).slice(0, count);
 
 /** "Mais usadas": what was used, most first. */
 export const mostUsed = (memories: Memory[]) =>

@@ -17,6 +17,7 @@ import { removeAgentSecrets } from "./secrets";
 
 const {
   agentBudgetPeriods,
+  agentNotebookVersions,
   agentRepositories,
   agentScopes,
   agentSkills,
@@ -144,6 +145,7 @@ export async function eraseAgent(deps: AgentDeletionDeps, actorId: string, orgId
       );
     for (const table of [
       contextItems,
+      agentNotebookVersions,
       outcomes,
       agentSkills,
       agentScopes,

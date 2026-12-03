@@ -330,3 +330,36 @@ html:not([data-pointer]) .ag-fb__more:focus-visible {
   align-self: flex-start;
   font-size: 12.5px;
 }
+
+/* "A Ada trabalha só para João." and the way to João, where the composer goes: an archived thread's note (threads.css). */
+.agent-owner-note {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  padding: 10px 10px 10px 14px;
+  border-radius: 16px;
+  background: var(--sunken);
+  font-size: 13.5px;
+  color: var(--muted);
+}
+/* Words that need more than a row's width beside the button keep the row, and the button goes under them. */
+.agent-owner-note > span {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+/* A phone: the card's one button across it. */
+@media (max-width: 760px) {
+  .agent-owner-note > .ac-btn {
+    flex-basis: 100%;
+  }
+}
+/* A row's way to say no ("Agora não"): beside its other actions, in the sentence's quiet colour. */
+.ag-rc__btn--quiet:enabled {
+  color: var(--muted);
+}
+/* Several actions in a row (Responder esta vez, Deixar sempre, Agora não): on a phone the one that doesn't fit beside
+   the others goes under them, never past the card's edge. */
+.ag-rc > .ac-actline > .ac-acts {
+  flex-wrap: wrap;
+}

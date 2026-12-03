@@ -27,6 +27,12 @@ export const hasAgentOwner = (a: AgentOwnerLike) => !!a.ownerUserId || !!a.owner
 export const ownsAgentAs = (a: AgentOwnerLike, userId: string, roleIds: readonly string[]) =>
   (!!a.ownerUserId && a.ownerUserId === userId) || (!!a.ownerRoleId && roleIds.includes(a.ownerRoleId));
 
+/** Whether I answer for the agent, as the server says it (`owns`), else as its owner by name (an older server). */
+export const ownsAgentMe = (
+  a: (AgentOwnerLike & { owns?: boolean }) | null | undefined,
+  meId: string | null | undefined,
+) => a?.owns === true || (!!meId && !!a?.ownerUserId && a.ownerUserId === meId);
+
 /** A picker's value for a role (a person's is their id): `role:<id>`. */
 export const ROLE_OWNER_PREFIX = "role:";
 

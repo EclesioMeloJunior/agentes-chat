@@ -79,9 +79,12 @@ const commaList = (ok: (entry: string) => boolean, message: string, normalize = 
     .refine((entries) => entries.every(ok), message);
 
 const HOST_LABELS = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/;
-/** A host name, or `*.` and a suffix of two labels or more (never a whole top-level domain). */
+/**
+ * A host name, or `*.` and a suffix of two labels or more (never a whole top-level domain). `localhost` is the one
+ * single label: it lets a custom MCP server on this machine through.
+ */
 const allowedHost = (entry: string) =>
-  !isIP(entry) && HOST_LABELS.test(entry.startsWith("*.") ? entry.slice(2) : entry);
+  entry === "localhost" || (!isIP(entry) && HOST_LABELS.test(entry.startsWith("*.") ? entry.slice(2) : entry));
 /** An IPv4 or IPv6 address, alone or with a prefix length in range. */
 const allowedRange = (entry: string) => {
   const [address = "", bits, ...rest] = entry.split("/");
@@ -452,9 +455,9 @@ export const envVars = {
     section: "Agents",
   },
   SCREEN_JUDGMENTS: {
-    schema: z.enum(["full", "small", "shadow"]).default("full"),
+    schema: z.enum(["full", "small", "shadow"]).default("small"),
     description:
-      "What an agent's screen checks and finds send the judge. `full` (default): the whole page, up to 60k characters. `small`: what matters of a long page (its top, what changed, the lines with the check's words), and no judgment when the quoted words a check names are on the screen. `shadow`: both at once; `full` decides, `small` is only compared, and each judgment writes a `screen judgment shadow` log line (a warning when they disagree) with both decisions and sizes, never the page's text. `shadow` asks the judge twice. Applies to `SCREEN_JUDGMENTS_ORGS`.",
+      "What an agent's screen checks and finds send the judge. `small` (default): what matters of a long page (its top, what changed, the lines with the check's words), and no judgment when the quoted words a check names are on the screen. `full`: the whole page, up to 60k characters. `shadow`: both at once; `full` decides, `small` is only compared, and each judgment writes a `screen judgment shadow` log line (a warning when they disagree) with both decisions and sizes, never the page's text. `shadow` asks the judge twice. Applies to `SCREEN_JUDGMENTS_ORGS`.",
     section: "Agents",
   },
   SCREEN_JUDGMENTS_ORGS: {
@@ -572,14 +575,14 @@ export const envVars = {
       (host) => host.toLowerCase(),
     ),
     description:
-      "Comma-separated host names, or `*.` suffixes, that addresses a workspace types (custom MCP servers and their sign-in, its own bucket, a database, a mail server, a password manager, the pages its agents read) may reach on a private network, such as a Tailscale tailnet or a LAN, whatever they resolve to, checked again at every connection. Loopback and cloud metadata addresses stay refused, and agentes.chat Cloud ignores it. Name a narrow suffix: everyone who can make a name under it can point it at your network. Unset: none.",
+      "Comma-separated host names, or `*.` suffixes, that addresses a workspace types (custom MCP servers and their sign-in, its own bucket, a database, a mail server, a password manager, the pages its agents read) may reach on a private network, such as a Tailscale tailnet or a LAN, whatever they resolve to, checked again at every connection. A custom MCP server (and its sign-in) on a listed host may also use http://, and `localhost` here lets one on this machine through; every other loopback and cloud metadata address stays refused, and agentes.chat Cloud ignores it. Listing loopback opens every port on this machine (this server included) to everyone who can add a custom MCP server, so do it only with sign-up closed; a LAN address listed alone is narrower. Name a narrow suffix: everyone who can make a name under it can point it at your network. Unset: none.",
     section: "Security",
     example: "*.tail1234.ts.net,nas.example.com",
   },
   OUTBOUND_ALLOW_CIDRS: {
     schema: commaList(allowedRange, "must be IP addresses or CIDR ranges such as 100.64.0.0/10, comma-separated"),
     description:
-      "Comma-separated IP ranges (CIDR) or addresses that addresses a workspace types may reach, as with `OUTBOUND_ALLOW_HOSTS`: Tailscale's are `100.64.0.0/10` and `fd7a:115c:a1e0::/48`. Loopback, link-local and cloud metadata addresses stay refused even inside a range, and agentes.chat Cloud ignores it. Unset: none.",
+      "Comma-separated IP ranges (CIDR) or addresses that addresses a workspace types may reach, as with `OUTBOUND_ALLOW_HOSTS`: Tailscale's are `100.64.0.0/10` and `fd7a:115c:a1e0::/48`. A custom MCP server (and its sign-in) in a listed range may also use http://, and `127.0.0.1` or `::1` written here alone (not inside a range) lets one on this machine through. Other loopback, link-local and cloud metadata addresses stay refused even inside a range, and agentes.chat Cloud ignores it. Listing loopback opens every port on this machine (this server included) to everyone who can add a custom MCP server, so do it only with sign-up closed; a LAN address listed alone is narrower. Unset: none.",
     section: "Security",
     example: "100.64.0.0/10,fd7a:115c:a1e0::/48",
   },
@@ -1060,7 +1063,7 @@ export const envVars = {
   WHATSAPP_URL: {
     schema: z.url().optional(),
     description:
-      "The WhatsApp service (ADR 0262): the compose file's `whatsapp` profile, at `http://whatsapp:8080`. With it, each workspace links a phone by its QR in Settings › Connectors, and agents granted Send WhatsApp messages send from that number, each message approved by a person unless the agent never asks. Without it: no WhatsApp.",
+      "The WhatsApp service (ADR 0274): the compose file's `whatsapp` profile, at `http://whatsapp:8080`. With it, each workspace links a phone by its QR in Settings › Connectors, and agents granted Send WhatsApp messages send from that number, each message approved by a person unless the agent never asks. Without it: no WhatsApp.",
     section: "WhatsApp",
     example: "http://whatsapp:8080",
   },
@@ -1447,7 +1450,7 @@ export const envVars = {
   REFERRALS_URL: {
     schema: z.url({ protocol: /^https$/ }).optional(),
     description:
-      "Your referral service's address (ADR 0192). Signed-in people get Refer and earn in their menu, and `/refer`, which open it signed in as them. Needs `REFERRALS_LINK_SECRET`, or `BILLING_LINK_SECRET` when this server also has a billing service, to seal the link. Unset (default): no referrals anywhere.",
+      "Your referral service's address (ADR 0192). Signed-in people get Affiliates in their menu, and `/refer`, which open it signed in as them. Needs `REFERRALS_LINK_SECRET`, or `BILLING_LINK_SECRET` when this server also has a billing service, to seal the link. Unset (default): no referrals anywhere.",
     section: "Operator",
     example: "https://refer.example.com",
   },
@@ -1478,6 +1481,12 @@ export const envVars = {
     schema: z.enum(["off", "external"]).default("off"),
     description:
       "Where workspaces get their computer. `off` (default): people connect their own computers. `external`: from a provisioner you run (ADR 0056 §10): every workspace without a ready computer is a request it reads on the operator API, its people see the computer being prepared, and it hands the computer a single-use code to connect with. People may still connect computers of their own under Settings › Devices: agents use them when they name them, but always live on the workspace's computer. Needs `OPERATOR_API_TOKEN`; can't be set with `HOST_COMPUTER_TOKEN`.",
+    section: "Operator",
+  },
+  WAKE_AT_RUN_START: {
+    schema: z.stringbool().default(false),
+    description:
+      "Asks a workspace's computer in standby to wake as soon as a person's message, an integration's post or the router's pick starts a run of an agent that thinks on it (a command-line brain), instead of once the run's job is picked up and its context built, so the wake overlaps them. Not for an agent that thinks with the API, one on hold, or a workspace that can't work. Off (default): the run asks when it lines up for the computer. Only matters with `MACHINE_PROVISIONING=external`.",
     section: "Operator",
   },
   TELEMETRY: {

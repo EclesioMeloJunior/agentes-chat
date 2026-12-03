@@ -43,6 +43,7 @@ import {
   TASK_LIMIT_BOUNDS,
   type TaskRoomReport,
 } from "@agenteschat/adapters/machine-protocol";
+import { type ProxyAddress, parseProxyUrl } from "@agenteschat/adapters/proxy-dial";
 import { redactCommon } from "@agenteschat/adapters/redact";
 import {
   type ActivityEntry,
@@ -143,6 +144,7 @@ import {
   setEgressProxy,
   startEgressProxy,
   startEgressRelay,
+  writeEgressPolicy,
 } from "./egress-relay";
 import { EgressShare } from "./egress-share";
 import { NetworkChangingError, RUNNER_VERSION, RunnerError } from "./errors";
@@ -173,7 +175,7 @@ import {
   writeNetworkState,
 } from "./network-state";
 import { type CachedLogo, logoDataUrl, readCachedLogo, removeCachedLogo, syncOrgLogo } from "./org-logo";
-import { PermissionNeeds } from "./os-permissions";
+import { fullDiskAccess, PERMISSION_NEEDS_FILE, PermissionNeeds, screenAllowed, screenShimDir } from "./os-permissions";
 import { type DeviceGrant, devicePair, type FetchFn, LINK_CODE, PairingError, uniqueWorkspace } from "./pairing";
 import { ackPark, takePark } from "./park";
 import { agentId8, agentWorkspace } from "./paths";
@@ -477,6 +479,9 @@ export interface DaemonOptions {
   selfCheckRetryMs?: number;
   /** Tests: what `hello.toolchains` says instead of a look at the computer's tools. */
   toolchains?: () => RunnerToolchains | undefined;
+  /** Tests: whether macOS's Screen Recording is on for the app (`screenAllowed`), and how often a wait is read again. */
+  screenAllowed?: () => Promise<boolean | null>;
+  permissionReadEveryMs?: number;
   /** Tests: the system whose refusals a failed command's output is read for (`permissionOfOutput`). */
   platform?: string;
   /** Tests: the phones' tools and folders, or `false` for none (a single-user runner looks for phones). */
@@ -533,6 +538,12 @@ export class RunnerDaemon implements RequestObserver {
   private egressProxy: Promise<{ port: number; close(): void }> | null = null;
   private egressPort: number | null = null;
   private egressLent = false;
+  /** The server says this computer borrows a person's internet (ADR 0237). */
+  private borrowsLent = false;
+  /** The proxy the workspace chose for its agents (ADR 0262): user and password in memory only. */
+  private customProxy: ProxyAddress | null = null;
+  /** ADR 0237 (amendment 2026-11-27 c): the workspace uses only the lending computer's internet. */
+  private egressOnly = false;
   private refusedNetworkKey: string | null = null;
   private networkWriteFailed = false;
   private egressGeneration = 0;
@@ -621,10 +632,7 @@ export class RunnerDaemon implements RequestObserver {
   /** The Mac's side of an iPhone's setup (the desktop app asks), made on its first request. */
   private iphone: IphoneSetup | null = null;
   /** The OS permissions agents' work waits on here: the app asks the person, the server shows the wait. */
-  private readonly permissionNeeds = new PermissionNeeds((permissions) => {
-    this.send({ type: "permissions.changed", permissions });
-    this.queueStatus();
-  });
+  private readonly permissionNeeds: PermissionNeeds;
   /** System mode under systemd: the agents' holds (ADR 0176), which outlive sessions and this process. */
   private holds: Holds | null = null;
   /** An operator's standby is in force (ADR 0176): no link to the server, everything else runs. */
@@ -657,6 +665,19 @@ export class RunnerDaemon implements RequestObserver {
     this.activity = new ActivityLog(opts.home);
     this.now = opts.now ?? Date.now;
     this.requests = new AccessRequests(opts.home, this.now);
+    this.permissionNeeds = new PermissionNeeds(
+      (permissions, allowed) => {
+        const sent = this.send({ type: "permissions.changed", permissions, ...(allowed.length ? { allowed } : {}) });
+        this.queueStatus();
+        return sent;
+      },
+      {
+        now: this.now,
+        file: path.join(opts.home, PERMISSION_NEEDS_FILE),
+        isOn: (p) => (p === "screen" ? this.screenOn() : p === "disk" ? fullDiskAccess() : null),
+        ...(opts.permissionReadEveryMs ? { readEveryMs: opts.permissionReadEveryMs } : {}),
+      },
+    );
     const proc = currentProcess();
     this.self = opts.self ?? { command: selfCommand(proc), compiled: isCompiled(proc) };
     this.refreshPath = opts.refreshPath ?? (process.platform === "win32" ? () => adoptLoginPath() : undefined);
@@ -1143,6 +1164,7 @@ export class RunnerDaemon implements RequestObserver {
     this.stopped = true;
     this.stopWatch?.();
     this.stopStandbyWatch?.();
+    this.permissionNeeds.stop();
     for (const t of this.timers) clearInterval(t);
     if (this.sharedLoginRetry) clearTimeout(this.sharedLoginRetry);
     this.desktops.close();
@@ -1839,6 +1861,14 @@ export class RunnerDaemon implements RequestObserver {
       workspaceReal,
       ...(this.opts.platform ? { platform: this.opts.platform } : {}),
       appAsks: config.managedBy === "desktop",
+      ...(config.managedBy === "desktop"
+        ? {
+            screen: async () => {
+              const on = await this.screenOn();
+              return on === false ? { on, shim: screenShimDir(home) } : { on };
+            },
+          }
+        : {}),
       get exec() {
         return daemon.access().tools.commands;
       },
@@ -1907,6 +1937,8 @@ export class RunnerDaemon implements RequestObserver {
       reportParts: () => this.reportParts(),
       egressShare: this.egressShare,
       egressProxy: (on) => this.borrowEgress(on),
+      chooseProxy: (url) => this.chooseProxy(url),
+      egressOnly: (on) => this.useOnlyLent(on),
       streamStarting: (streamId) => void this.send({ type: "stream.starting", streamId }),
     };
     // `hello` lists the accounts it already knows; a fresh look (each runs its CLI) never delays connecting:
@@ -1972,14 +2004,18 @@ export class RunnerDaemon implements RequestObserver {
         if (welcome.name && this.stored && this.stored.name !== welcome.name)
           this.write({ ...this.stored, name: welcome.name });
         this.observeEgress = welcome.observeEgress;
+        this.egressOnly = welcome.egressOnly === true;
         this.egressRelay?.close();
         this.egressRelay = welcome.egressRelay
           ? startEgressRelay({
               path: path.join(home, EGRESS_RELAY_SOCKET),
               dial: (streamId, target) => streams.dial(streamId, "egress", undefined, target),
+              upstream: () => this.customProxy,
             })
           : null;
-        void this.borrowEgress(welcome.egressProxy);
+        if (this.egressRelay) this.writeEgressPolicy();
+        this.borrowsLent = welcome.egressProxy;
+        void this.chooseProxy(welcome.proxy);
         this.sentNetworkTransition = "";
         this.observeNetwork();
         this.egressGeneration++;
@@ -1987,6 +2023,8 @@ export class RunnerDaemon implements RequestObserver {
         this.updateStartPages();
         void this.sampleEgress();
         this.flushDecisions();
+        this.permissionNeeds.flush();
+        this.permissionNeeds.start();
         this.syncLogo(config);
         this.executorsChanged();
         const accounts = this.accounts.snapshot();
@@ -2287,15 +2325,19 @@ export class RunnerDaemon implements RequestObserver {
    * the runner itself goes out through its operator's proxy: theirs wins.
    */
   private async borrowEgress(on: boolean): Promise<boolean> {
+    this.borrowsLent = on;
     const server = this.config?.server;
-    if (on && server && !hasOwnProxy(process.env, this.session?.network ?? this.config)) {
+    // A proxy the workspace chose (ADR 0262) runs the loopback proxy on any computer, borrowing or not.
+    if ((on || this.customProxy) && server && !hasOwnProxy(process.env, this.session?.network ?? this.config)) {
       this.egressProxy ??= startEgressProxy({
         home: this.opts.home,
         dial: (streamId, target) =>
           this.session
             ? this.session.streams.dial(streamId, "egress", undefined, target)
             : Promise.reject(new Error("offline")),
-        lent: () => this.egressLent,
+        lent: () => this.borrowsLent,
+        only: () => this.egressOnly,
+        upstream: () => this.customProxy,
       });
       const proxy = await this.egressProxy.catch((error: unknown) => {
         this.opts.log(`The web proxy for agents didn't start: ${String(error)}`);
@@ -2304,13 +2346,44 @@ export class RunnerDaemon implements RequestObserver {
       });
       this.egressPort = proxy?.port ?? null;
       this.egressLent = proxy !== null;
-      setEgressProxy(proxy ? { port: proxy.port, direct: [new URL(server).hostname] } : null);
+      setEgressProxy(
+        proxy
+          ? {
+              port: proxy.port,
+              direct: [new URL(server).hostname],
+              ...(this.egressOnly && this.borrowsLent ? { only: true } : {}),
+            }
+          : null,
+      );
     } else {
       this.egressLent = false;
       setEgressProxy(null);
     }
     this.session?.supervisor?.stateChanged();
     return this.egressLent;
+  }
+
+  /** ADR 0262: the proxy its agents use now (`welcome.proxy`, `proxy.set`); null: none. */
+  private async chooseProxy(url: string | null): Promise<boolean> {
+    this.customProxy = url ? parseProxyUrl(url) : null;
+    return this.borrowEgress(this.borrowsLent);
+  }
+
+  /** The guard's file next to the relay socket (`EGRESS_RELAY_POLICY`): a failed write keeps the last one. */
+  private writeEgressPolicy() {
+    try {
+      writeEgressPolicy(this.opts.home, this.egressOnly);
+    } catch (error) {
+      this.opts.log(`Could not write the network guard's lent-internet policy: ${String(error)}`);
+    }
+  }
+
+  /** `egress.only`: the workspace now uses only the lending computer's internet, or no longer. */
+  private async useOnlyLent(on: boolean): Promise<boolean> {
+    this.egressOnly = on;
+    if (this.egressRelay) this.writeEgressPolicy();
+    if (this.egressLent) await this.borrowEgress(this.borrowsLent);
+    return on;
   }
 
   private async closeSession(s: Session) {
@@ -2489,6 +2562,10 @@ export class RunnerDaemon implements RequestObserver {
     const executors = this.executors();
     const seen = JSON.stringify(executors);
     if (seen !== this.lastExecutors && this.send({ type: "executors.changed", executors })) this.lastExecutors = seen;
+  }
+
+  private screenOn() {
+    return this.opts.screenAllowed ? this.opts.screenAllowed() : screenAllowed(this.opts.platform);
   }
 
   private send(frame: RunnerFrame) {

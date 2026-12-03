@@ -1,5 +1,5 @@
 import type { PlanUsage } from "@agenteschat/adapters";
-import { and, type Executor, eq, isNull, ne, schema, sql } from "@agenteschat/db";
+import { and, type Executor, eq, isNull, ne, notInArray, schema, sql } from "@agenteschat/db";
 import { isAutoModel } from "@agenteschat/providers";
 import { autoPlanModel, claudeCodeModel, NEXT_ACCOUNT_KINDS, planOf } from "@agenteschat/providers/plans";
 import type { Agent } from "./agents";
@@ -350,6 +350,8 @@ export async function spillTarget(
   session: { id: string },
   /** Only a computer its owner chose for their agents' work (`chosenBy`). */
   chosen = false,
+  /** Computers this run couldn't think on already (`Transcript.spillRefused`). */
+  refused: readonly string[] = [],
 ): Promise<{ machineId: string; name: string; homeName: string | null; plan: BrainPlan } | null> {
   const home = plan.session?.machineId;
   const owner = agent.ownerUserId;
@@ -361,6 +363,7 @@ export async function spillTarget(
       and(
         spillable(agent.orgId, home),
         chosen && owner ? chosenBy(owner) : undefined,
+        refused.length > 0 ? notInArray(machines.id, [...refused]) : undefined,
         owner
           ? sql`(${machines.belongsToWorkspace} or ${machines.pairedByUserId} = ${owner})`
           : eq(machines.belongsToWorkspace, true),

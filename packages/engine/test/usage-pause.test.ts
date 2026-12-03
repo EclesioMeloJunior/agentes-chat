@@ -9,6 +9,7 @@ import {
   type BrainEvent,
   type BrainTurn,
   BUSY_RETRIES,
+  bindingReset,
   CANCELED_NOTE_QUIET_MS,
   cancelRun,
   cancelUsageQueue,
@@ -32,6 +33,7 @@ import {
   noticeCategoryOf,
   operatorRuns,
   overruledHere,
+  planLimitOf,
   planOfWaitKey,
   postPersonMessage,
   REPARK_STEADY_MS,
@@ -45,6 +47,7 @@ import {
   setAgentBrain,
   stopRun,
   storedPlanLimit,
+  UNKNOWN_LIMIT_MS,
   updateAgent,
   usageQueue,
   usageWaitKey,
@@ -739,6 +742,31 @@ test("a refusal known only from its words holds until the first window resets, n
   expect(storedPlanLimit(bare, at + 3600_000)).toBeNull();
 });
 
+test("a refusal known only from its words, after a window's stored reset passed: the reset is unknown, never the week's", () => {
+  const at = Date.parse("2026-11-02T18:00:00Z");
+  // The 5 hours were read before their 14:00 reset; the plan refused at 18:00 with no rate_limit_event.
+  const usage: PlanUsage = {
+    windows: [
+      { kind: "five_hour", usedPercent: 60, resetsAt: "2026-11-02T14:00:00Z", at: "2026-11-02T10:00:00Z" },
+      { kind: "seven_day", usedPercent: 40, resetsAt: "2026-11-07T10:00:00Z", at: "2026-11-02T10:00:00Z" },
+    ],
+    limited: true,
+    source: "turn",
+    at: new Date(at).toISOString(),
+  };
+  expect(bindingReset(usage, at)).toBeNull();
+  // It holds a while, then a turn asks the plan again, days before the week resets.
+  expect(storedPlanLimit(usage, at + 60_000)).toEqual({ until: null });
+  expect(storedPlanLimit(usage, at + UNKNOWN_LIMIT_MS)).toBeNull();
+  expect(planLimitOf("m1", "claude_code", undefined, usage, at + UNKNOWN_LIMIT_MS)).toBeNull();
+  // A full window still says its own reset.
+  const full: PlanUsage = {
+    ...usage,
+    windows: [{ kind: "five_hour", usedPercent: 100, resetsAt: "2026-11-02T20:00:00Z" }, ...usage.windows.slice(1)],
+  };
+  expect(bindingReset(full, at)).toBe(Date.parse("2026-11-02T20:00:00Z"));
+});
+
 /** A scheduled slot of a routine of the agent's, started now. */
 async function routineSlot(fx: Fixture) {
   const deps = { db: fx.db, pubsub: fx.pubsub, context: fx.context };
@@ -844,6 +872,36 @@ test("back from a wait on the plan, the agent's status moves at once: the apps d
   await drainOutbox(f.db, handlers, { now: later(RESUME_AFTER_MS + RESUME_GAP_MS) });
   // Told before its first turn back, not only when it ends.
   expect(atResume).toBeGreaterThan(parked);
+});
+
+test("a Gemini turn refused at its limit waits for the reset alone: its usage is never read, so nothing promises to notice it freed sooner", async () => {
+  f = await setup({ reply: () => ({ chunks: ["pela API"] }) });
+  await computerAgent(f, { brain: "antigravity" });
+  const brain: Brain = {
+    kind: "antigravity",
+    async *run() {
+      yield { type: "limit", resetsAt: later(3600_000).toISOString() };
+      yield { type: "error", code: "plan_limit", message: "Individual quota reached", worked: false };
+    },
+  };
+  const handlers = createJobHandlers({
+    ...f.jobDeps,
+    brains: { antigravity: () => brain },
+    machines: {
+      status: async (id) => ({
+        ...statusOf(id),
+        protocol: MACHINE_PROTOCOL_VERSION,
+        executors: { antigravity: { version: "agy 1.4.12" }, detectedAt: new Date().toISOString() },
+      }),
+    },
+    planLimitGraceMs: 50,
+  });
+  await post(f, "@dev oi");
+  await drainOutbox(f.db, handlers);
+  expect(await notes(f, "plan_limit_wait")).toHaveLength(0);
+  const [note] = await notes(f, "plan_limit_wait_reset");
+  expect(note?.body).toBe("The Gemini plan hit its limit. I'll answer when it resets.");
+  expect(note?.meta.usageWait).toMatchObject({ code: "plan_limit" });
 });
 
 test("Don't run it: who asked cancels a reply waiting on the plan; its note says so and nothing runs at the reset", async () => {

@@ -300,3 +300,24 @@ This supersedes "the task's own git worktree and branch" in section 4, the item 
 - Approvals only bind actions that pass through us; on a machine with the owner's credentials that is a policy until runner isolation lands.
 - Only explicit participants can make work run on someone's computer.
 - The machine's disk keeps the executor's session; mission files and `notes.md` make that loss survivable.
+
+## Addendum (2026-12-02): setting a thread aside reads it, each row says its unread, one way to read them all
+
+The Threads tile counts the threads a person follows with a reply they haven't read. A thread closed or archived from
+the Threads list, without opening it, kept its replies unread for good (the archived tab is hidden by default), and the
+list showed no unread per row, so the number could not be traced to any thread.
+
+1. **Closing or archiving reads it.** A thread counts as read up to the latest of the person's `thread_reads` row, the
+   time they closed it (`closed_by`) and the time they archived it (`archived_by`), in `threadReadAtSql`. Every count
+   built on it follows: the Threads tile, a thread's `unread`, the channel and DM badges, tasks and files. It applies
+   to threads already closed or archived, with no migration. A reply after the close counts again; reopening or
+   unarchiving lifts the cut-off. Closing or archiving also reads its inbox rows for that person, as opening it does,
+   and their devices hear `thread.read`.
+2. **Each row says its unread.** The web's Threads rows carry the sidebar's unread pill and its quiet count (99+ past
+   99); the phone's rows already showed it. This replaces "Not yet: per-thread unread counts" above.
+3. **Marcar tudo como lido.** `POST /organizations/{orgId}/unread-threads/read` (`markAllThreadsRead`) reads every
+   thread the tile counts, as `markThreadRead` reads one (its inbox rows and `thread.read`), without counting as a
+   visit. The web's Threads page and the phone's Threads screen show it while something is unread.
+4. **An ask follows its people.** A question or approval card in a thread makes the people it waits on follow that
+   thread (`followThread`, from `notifyQuestion` and `notifyApproval`), as ADR 0261 does for the asker, so its replies
+   count for them and it shows on their Threads. A choice they already made, following or muted, stays.
