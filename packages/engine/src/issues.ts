@@ -147,8 +147,9 @@ export interface IssueAudience {
 /**
  * What an assigned agent is doing on an issue, derived from its runs (never
  * a status the agent sets): `running` / `waiting_approval` / `waiting_input`
- * while a linked run is alive; `stalled` when the issue is in progress with
- * an agent and no run is alive (it ended, failed or was stopped). With several
+ * while a linked run is alive, or a live run of the agent works on it through
+ * its task tools while linked to another issue; `stalled` when the issue is in
+ * progress with an agent and no run is alive (it ended, failed or was stopped). With several
  * agents on it, the one whose run is alive, else the one whose run is the latest.
  */
 export interface IssueWork {
@@ -478,9 +479,64 @@ const LIVE_RUN = new Set(["queued", "running", "waiting_approval", "waiting_inpu
 const OPEN_FOR_WORK = new Set<IssueStatus>(["todo", "in_progress", "in_review"]);
 const STEPS_SHOWN = 8;
 
+/** The task tools whose `issue` names the task a call works on (`issue-tools.ts`). */
+const TASK_TOOLS = ["list_issues", "update_issue", "comment_issue"];
+
 /**
- * The assigned agents' work on these issues: the linked run among them that is alive, else their latest, and its last
- * tool calls. One agent's finished run never hides another's that is still going.
+ * A run links to one issue, the one it was started for, yet an agent may work through several tasks in it (a task's
+ * sub-tasks, or a list it was handed). For these issues, the live run of an assigned agent whose task tools name the
+ * issue (its id, `131` or `#131`), its latest such call winning, so the task shows that work and not "stalled".
+ */
+async function liveRunsNaming(db: Database, rows: IssueRow[], assignees: Map<string, WorkActor[]>) {
+  const out = new Map<string, LinkedRun>();
+  const agents = [...new Set(rows.flatMap((r) => agentsOf(assignees.get(r.id) ?? [])))];
+  if (agents.length === 0) return out;
+  const calls = await db
+    .select({
+      id: agentRuns.id,
+      issueId: agentRuns.issueId,
+      agentId: agentRuns.agentId,
+      status: agentRuns.status,
+      error: agentRuns.error,
+      createdAt: agentRuns.createdAt,
+      startedAt: agentRuns.startedAt,
+      finishedAt: agentRuns.finishedAt,
+      updatedAt: agentRuns.updatedAt,
+      ref: sql<string>`${agentRunSteps.data}->'input'->>'issue'`,
+    })
+    .from(agentRunSteps)
+    .innerJoin(agentRuns, eq(agentRuns.id, agentRunSteps.runId))
+    .where(
+      and(
+        inArray(agentRuns.orgId, [...new Set(rows.map((r) => r.orgId))]),
+        inArray(agentRuns.status, [...LIVE_RUN] as (typeof agentRuns.status.enumValues)[number][]),
+        inArray(agentRuns.agentId, agents),
+        eq(agentRunSteps.kind, "tool_call"),
+        inArray(sql`${agentRunSteps.data}->>'name'`, TASK_TOOLS),
+        sql`${agentRunSteps.data}->'input'->>'issue' is not null`,
+      ),
+    )
+    .orderBy(asc(agentRunSteps.createdAt));
+  for (const r of rows) {
+    const mine = agentsOf(assignees.get(r.id) ?? []);
+    for (const { ref, ...run } of calls) {
+      const key = ref.trim();
+      const n = /^#?(\d+)$/.exec(key);
+      if (mine.includes(run.agentId) && (n ? Number(n[1]) === r.number : key === r.id)) out.set(r.id, run);
+    }
+  }
+  return out;
+}
+
+type LinkedRun = Pick<
+  typeof agentRuns.$inferSelect,
+  "id" | "issueId" | "agentId" | "status" | "error" | "createdAt" | "startedAt" | "finishedAt" | "updatedAt"
+>;
+
+/**
+ * The assigned agents' work on these issues: the linked run among them that is alive, else the live run whose task
+ * tools work on it (`liveRunsNaming`), else their latest, and its last tool calls. One agent's finished run never hides
+ * another's that is still going.
  */
 async function workOf(
   db: Database,
@@ -525,7 +581,13 @@ async function workOf(
       desc(agentRuns.createdAt),
     );
   const runOf = new Map(latest.map((r) => [r.issueId ?? "", r]));
-  const runIds = latest.map((r) => r.id);
+  for (const [issueId, run] of await liveRunsNaming(
+    db,
+    withAgent.filter((r) => !LIVE_RUN.has(runOf.get(r.id)?.status ?? "")),
+    assignees,
+  ))
+    runOf.set(issueId, run);
+  const runIds = [...runOf.values()].map((r) => r.id);
   const steps = runIds.length
     ? await db
         .select({

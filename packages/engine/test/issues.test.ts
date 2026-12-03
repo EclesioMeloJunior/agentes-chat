@@ -340,6 +340,48 @@ describe("issues", () => {
     expect(last).toMatchObject({ event: "status_changed", auto: true, textParams: { status: "in_review" } });
   });
 
+  test("a live run linked to another task works on this one through its task tools: running, not stalled", async () => {
+    f = await setup();
+    const deps = { db: f.db, pubsub: f.pubsub };
+    const umbrella = await createIssue(deps, person(f.owner.id), f.org.id, { title: "Frete e cupons" });
+    const sub = await createIssue(deps, person(f.owner.id), f.org.id, {
+      title: "Frete lento",
+      assignees: [{ type: "agent", id: f.agent.id }],
+    });
+    await updateIssue(deps, person(f.owner.id), f.org.id, sub.id, { status: "in_progress" });
+    // The run is queued, so it is live, and linked to the umbrella task alone.
+    const asked = await askAgentToImplement(deps, f.owner.id, f.org.id, umbrella.id, f.agent.id);
+    const run = (
+      await f.db
+        .select()
+        .from(schema.agentRuns)
+        .where(eq(schema.agentRuns.id, asked.work?.runId ?? ""))
+    )[0];
+    if (!run) throw new Error("no run");
+    const workOn = async (id: string) => (await getIssue(f.db, person(f.owner.id), f.org.id, { id })).work;
+    expect(await workOn(sub.id)).toMatchObject({ state: "stalled", runId: null });
+
+    // Another task named, or a tool that names no task: still nothing on this one.
+    await addRunStep(f.db, run, "tool_call", { toolUseId: "a", name: "list_issues", input: { issue: "#99" } });
+    await addRunStep(f.db, run, "tool_call", { toolUseId: "b", name: "list_issues", input: {} });
+    expect((await workOn(sub.id))?.state).toBe("stalled");
+
+    await addRunStep(f.db, run, "tool_call", {
+      toolUseId: "c",
+      name: "list_issues",
+      input: { issue: `#${sub.number}` },
+    });
+    expect(await workOn(sub.id)).toMatchObject({ agentId: f.agent.id, state: "running", runId: run.id });
+    // By its id too; and the umbrella keeps its own run.
+    await addRunStep(f.db, run, "tool_call", { toolUseId: "d", name: "comment_issue", input: { issue: sub.id } });
+    expect((await workOn(sub.id))?.steps.map((s) => s.tool).at(-1)).toBe("comment_issue");
+    expect(await workOn(umbrella.id)).toMatchObject({ state: "running", runId: run.id });
+
+    // Taken off the task, the agent's run is no longer its work.
+    await updateIssue(deps, person(f.owner.id), f.org.id, sub.id, { assignees: [] });
+    expect(await workOn(sub.id)).toBeNull();
+  });
+
   test("the agent's steps: a permission check says its command and whether it was refused or waits", async () => {
     f = await setup({ issueTools: true });
     await grantScopes(f.db, f.org.id, f.agent.id, ISSUES);
