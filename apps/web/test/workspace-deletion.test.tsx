@@ -27,6 +27,17 @@ const soon = (days: number) => new Date(Date.now() + days * DAY).toISOString();
 const click = (el: Element) => act(async () => fireEvent.click(el));
 const type = (el: Element, value: string) => act(async () => fireEvent.change(el, { target: { value } }));
 /** The onboarding's account menu, on its rail (Radix: keyboard), or the one named `name`, and the menu it opens. */
+/** Geral's "Recomeçar ou apagar" fold, opened. */
+async function workspaceFold() {
+  const fold = Array.from(document.querySelectorAll<HTMLDetailsElement>(".settings-danger details.ac-disclosure")).find(
+    (d) => d.querySelector("summary")?.textContent === "Recomeçar ou apagar",
+  ) as HTMLDetailsElement;
+  await act(async () => {
+    fold.setAttribute("open", "");
+  });
+  return fold;
+}
+
 async function accountMenu(name: string | RegExp = "Sua conta") {
   const me = screen().getByRole("button", { name });
   me.focus();
@@ -96,7 +107,7 @@ describe("deleting a workspace (Configurações › Geral)", () => {
     expect(card.textContent).toContain(
       "Acme fica só para leitura para todos agora. Ele é apagado de vez depois de 7 dias.",
     );
-    expect(within(card).getByRole("button", { name: "Apagar workspace…" })).toBeTruthy();
+    expect(within(card).getByRole("button", { name: "Apagar workspace" })).toBeTruthy();
     for (const admin of [true, false]) {
       cleanup();
       const state = seedState();
@@ -112,7 +123,7 @@ describe("deleting a workspace (Configurações › Geral)", () => {
     // A co-owner put a zero-width space in the name: typing it plainly still confirms.
     const { state, router } = await open(`/org/${ORG_ID}/settings`, { name: "Ac\u200bme" });
     const email = state.me?.user.email ?? "";
-    await click(screen().getByRole("button", { name: "Apagar workspace…" }));
+    await click(screen().getByRole("button", { name: "Apagar workspace" }));
     await settle(4);
     const dialog = screen().getByRole("dialog", { name: "Apagar Ac\u200bme?" });
     expect(dialog.textContent).toContain("Qualquer dono pode restaurar até");
@@ -252,7 +263,8 @@ describe("a workspace being deleted opens as ever, read-only, under a line on to
 
   test("what would change it is greyed out or gone, and the line stays on top in Criar agente; the person's own stays", async () => {
     const frozen = () => document.querySelector("fieldset.settings__frozen");
-    const pill = () => screen().queryByRole("group", { name: "Meu Início" });
+    // Início's header: Organizar and + Widget, as a board's page has them.
+    const pill = () => screen().queryByRole("button", { name: "Organizar" });
     // As ever first: Novo agente under the agents, Organizar and Widget on Início, Geral's fields.
     await open(`/org/${ORG_ID}`);
     expect(document.querySelector(".sidebar__new-agent")).toBeTruthy();
@@ -349,7 +361,7 @@ describe("a plan its payer would lose with the workspace", () => {
 
   test("deleting it offers to move the plan to their workspace without one, which goes in one click", async () => {
     const { state } = await paid(`/org/${ORG_ID}/settings`);
-    await click(screen().getByRole("button", { name: "Apagar workspace…" }));
+    await click(screen().getByRole("button", { name: "Apagar workspace" }));
     await settle(4);
     const dialog = screen().getByRole("dialog", { name: "Apagar Acme?" });
     expect(dialog.textContent).toContain("Seu plano fica com este workspace e para de renovar.");
@@ -375,7 +387,7 @@ describe("a plan its payer would lose with the workspace", () => {
 
   test("someone who doesn't pay for it, or with no workspace to take it, reads the plan stops renewing", async () => {
     await open(`/org/${ORG_ID}/settings`, { beta: unpaid, state: withBilling() });
-    await click(screen().getByRole("button", { name: "Apagar workspace…" }));
+    await click(screen().getByRole("button", { name: "Apagar workspace" }));
     await settle(4);
     const dialog = screen().getByRole("dialog", { name: "Apagar Acme?" });
     expect(dialog.textContent).toContain("O plano dele para de renovar.");
@@ -579,12 +591,12 @@ describe("deleting your account (Configurações › Sua conta)", () => {
       },
     });
     const { router } = await open(`/org/${ORG_ID}/settings/account`, { state });
-    const card = screen().getByRole("region", { name: "Recomeçar ou apagar" });
+    const card = screen().getByRole("region", { name: "Apagar conta" });
     // The kit's Tabs wrap the strip and the panel in a box that lays nothing out (`display: contents`).
     const cards = document.querySelectorAll(".settings__body .ac-tabpanel > .ac-card");
     expect(cards[cards.length - 1]).toBe(card);
     expect(card.classList.contains("settings-danger")).toBe(true);
-    const row = Array.from(card.querySelectorAll("details.danger-row")).at(-1) as HTMLElement;
+    const row = card.querySelector("details.danger-row") as HTMLElement;
     await act(async () => {
       row.setAttribute("open", "");
     });
@@ -673,7 +685,7 @@ describe("deleting your account (Configurações › Sua conta)", () => {
     expect(screen().getByRole("heading", { name: "Acme está indisponível" })).toBeTruthy();
     expect(within(heading()).queryByRole("button", { name: "Sair" })).toBeNull();
     expect(screen().getByRole("button", { name: "Sair" })).toBeTruthy();
-    await click(within(heading()).getByRole("button", { name: "Apagar conta…" }));
+    await click(within(heading()).getByRole("button", { name: "Apagar conta" }));
     await settle(6);
     expect(screen().getByRole("dialog", { name: "Apagar a sua conta inteira?" })).toBeTruthy();
     // Kept in the address: a sign-in again comes back to it.
@@ -738,26 +750,23 @@ describe("deleting your account (Configurações › Sua conta)", () => {
     expect(screen().getByRole("region", { name: "Sua conta inteira" })).toBeTruthy();
   });
 
-  test("Sua conta's last card: one row each to reset, delete the workspace and delete the account", async () => {
-    const { router } = await open(`/org/${ORG_ID}/settings/account`);
-    const card = screen().getByRole("region", { name: "Recomeçar ou apagar" });
-    const rows = Array.from(card.querySelectorAll<HTMLDetailsElement>("details.danger-row"));
-    expect(rows.map((r) => r.querySelector("summary")?.textContent)).toEqual([
-      "Recomeçar o workspaceApaga o que foi feito nele e começa de novo, com as mesmas pessoas.",
-      "Apagar workspaceAcme fica só para leitura para todos agora. Ele é apagado de vez depois de 7 dias.",
+  test("Sua conta keeps deleting the account alone; resetting and deleting the workspace are one fold on Geral", async () => {
+    await open(`/org/${ORG_ID}/settings/account`);
+    const card = screen().getByRole("region", { name: "Apagar conta" });
+    expect(Array.from(card.querySelectorAll("details.danger-row summary")).map((r) => r.textContent)).toEqual([
       "Apagar contaApaga a sua conta em 7 dias, em todos os workspaces.",
     ]);
-    // Closed until opened, and no "…" on a button, no link out of the card.
-    expect(rows.map((r) => r.open)).toEqual([false, false, false]);
-    expect(within(card).queryAllByRole("link")).toEqual([]);
-    expect(Array.from(card.querySelectorAll(".ac-btn")).some((b) => b.textContent?.includes("…"))).toBe(false);
-    await act(async () => {
-      rows[1]?.setAttribute("open", "");
-    });
-    await click(within(rows[1] as HTMLElement).getByRole("button", { name: "Apagar workspace" }));
+    expect(screen().queryByRole("button", { name: "Apagar workspace" })).toBeNull();
+    cleanup();
+    const { router } = await open(`/org/${ORG_ID}/settings/general`);
+    const fold = await workspaceFold();
+    // No "…" on a button, no link out of the card.
+    expect(within(fold).queryAllByRole("link")).toEqual([]);
+    expect(Array.from(fold.querySelectorAll(".ac-btn")).some((b) => b.textContent?.includes("…"))).toBe(false);
+    await click(within(fold).getByRole("button", { name: "Apagar workspace" }));
     await settle(4);
     expect(screen().getByRole("dialog", { name: /^Apagar Ac/ })).toBeTruthy();
-    expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/settings/account`);
+    expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/settings/general`);
   });
 
   test("someone who can't delete the workspace gets the account's row alone, under its own name", async () => {
@@ -768,20 +777,15 @@ describe("deleting your account (Configurações › Sua conta)", () => {
     expect(within(card).queryAllByRole("link")).toEqual([]);
   });
 
-  test("resetting: what goes and stays on the row, then the name and its own code; the row says it started", async () => {
-    const { state, services, router } = await open(`/org/${ORG_ID}/settings/account`);
-    const card = screen().getByRole("region", { name: "Recomeçar ou apagar" });
-    const row = card.querySelector<HTMLDetailsElement>("details.danger-row") as HTMLDetailsElement;
-    await act(async () => {
-      row.setAttribute("open", "");
-    });
+  test("resetting: what goes and stays in the fold, then the name and its own code; its button says it started", async () => {
+    const { state, services, router } = await open(`/org/${ORG_ID}/settings/general`);
+    const row = await workspaceFold();
     expect(row.textContent).toContain(
       "Os agentes, as conversas, as DMs, os arquivos, as tarefas, as rotinas e a memória",
     );
     expect(row.textContent).toContain(
       "As pessoas, os cargos, os convites, as contas de IA, os computadores e os conectores",
     );
-    expect(row.textContent).toContain("Acontece na hora e não tem volta.");
     await click(within(row).getByRole("button", { name: "Recomeçar workspace" }));
     await settle(4);
     const dialog = screen().getByRole("dialog", { name: "Recomeçar Acme?" });
@@ -798,8 +802,8 @@ describe("deleting your account (Configurações › Sua conta)", () => {
     await settle(6);
     expect(state.calls.find((c) => c.method === "orgs.reset")?.args).toEqual([ORG_ID, { code: "482913" }]);
     expect(screen().queryByRole("dialog")).toBeNull();
-    expect(row.querySelector("summary")?.textContent).toContain("Recomeçando Acme…");
-    expect(within(row).getByRole("button", { name: "Recomeçar workspace" }).hasAttribute("disabled")).toBe(true);
+    const started = within(row).getByRole("button", { name: "Recomeçando Acme…" });
+    expect(started.hasAttribute("disabled")).toBe(true);
     // Done (`org.reset` reads `GET /me` again): its owner is on to the onboarding, without a click.
     const acme = state.me?.organizations.find((o) => o.id === ORG_ID);
     if (acme) acme.onboarding = { step: "context", generalChannelId: "c-general" };
@@ -810,16 +814,12 @@ describe("deleting your account (Configurações › Sua conta)", () => {
     expect(router.state.location.pathname).toBe("/onboarding");
   });
 
-  test("the longest workspace name the server takes: every row and the reset dialog keep it whole", async () => {
+  test("the longest workspace name the server takes: the fold and the reset dialog keep it whole", async () => {
     const name = "Northwind Industries Holdings: Planejamento Estratégico e Operações Regionais (LATAM 2027)";
-    await open(`/org/${ORG_ID}/settings/account`, { name });
-    const card = screen().getByRole("region", { name: "Recomeçar ou apagar" });
-    const rows = Array.from(card.querySelectorAll<HTMLDetailsElement>("details.danger-row"));
-    await act(async () => {
-      for (const row of rows) row.setAttribute("open", "");
-    });
-    expect(rows[1]?.querySelector("summary")?.textContent).toContain(name);
-    await click(within(rows[0] as HTMLElement).getByRole("button", { name: "Recomeçar workspace" }));
+    await open(`/org/${ORG_ID}/settings/general`, { name });
+    const fold = await workspaceFold();
+    expect(fold.textContent).toContain(name);
+    await click(within(fold).getByRole("button", { name: "Recomeçar workspace" }));
     await settle(4);
     const dialog = screen().getByRole("dialog", { name: `Recomeçar ${name}?` });
     expect(within(dialog).getByLabelText(`Digite ${name} para confirmar`)).toBeTruthy();
@@ -1258,7 +1258,7 @@ describe("the desktop app's owner on its own server: a sign-in again on this Mac
     expect(dialog.textContent).toContain("Adicione uma senha para confirmar que é você.");
   });
 
-  test("deleting the account the same way, from Sua conta's second button too", async () => {
+  test("deleting the account the same way, and the workspace from Geral's fold", async () => {
     inTheApp();
     signedInMinutesAgo(1);
     const state = ownerHere();
@@ -1270,11 +1270,11 @@ describe("the desktop app's owner on its own server: a sign-in again on this Mac
     await settle(8);
     expect(state.calls.find((c) => c.method === "account.delete")?.args).toEqual([{}]);
 
-    // Sua conta's own button for the workspace is kept in the address, so a sign-in again comes back to it.
+    // Geral's button for the workspace is kept in the address, so a sign-in again comes back to it.
     cleanup();
     inTheApp();
-    const { router } = await open(`/org/${ORG_ID}/settings/account`, { state: ownerHere() });
-    await click(screen().getByRole("button", { name: "Apagar workspace" }));
+    const { router } = await open(`/org/${ORG_ID}/settings/general`, { state: ownerHere() });
+    await click(within(await workspaceFold()).getByRole("button", { name: "Apagar workspace" }));
     await settle(4);
     expect(screen().getByRole("dialog", { name: "Apagar Acme?" })).toBeTruthy();
     expect(router.state.location.search).toMatchObject({ delete: 1 });

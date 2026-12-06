@@ -208,6 +208,7 @@ export function createMachineSandboxProvider(hub: MachineCaller, agent: AgentSco
           ...(request.mergeRepos?.length ? { mergeRepos: request.mergeRepos } : {}),
           // Vault keys for this one command (ADR 0144), sealed to a one-use key of this computer.
           ...(request.vault ? { vault: request.vault } : {}),
+          ...(request.label ? { label: request.label } : {}),
         },
         { signal: request.signal, onOutput },
       );
@@ -225,7 +226,7 @@ export function createMachineSandboxProvider(hub: MachineCaller, agent: AgentSco
     id: MACHINE_PROVIDER_ID,
     exec: (id, request) => execOn(id, request),
     execStream: (id, request, onOutput) => execOn(id, request, onOutput),
-    async writeFile(id, path, data) {
+    async writeFile(id, path, data, options) {
       if (data.byteLength > MAX_INLINE_FILE_BYTES) {
         throw new Error(
           `${path} is too large to write in one piece (max ${MB(MAX_INLINE_FILE_BYTES)}). A Drive file reaches the computer whole with import_file, up to ${MB(ARTIFACT_LIMITS.fileBytes)}.`,
@@ -233,7 +234,14 @@ export function createMachineSandboxProvider(hub: MachineCaller, agent: AgentSco
       }
       await guard(
         id,
-        () => hub.call(id, { agent, op: "write", path, base64: Buffer.from(data).toString("base64") }),
+        () =>
+          hub.call(id, {
+            agent,
+            op: "write",
+            path,
+            base64: Buffer.from(data).toString("base64"),
+            ...(options?.internal ? { internal: true } : {}),
+          }),
         path,
       );
     },

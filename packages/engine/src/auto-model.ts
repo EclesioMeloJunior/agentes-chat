@@ -79,17 +79,24 @@ const ACTING =
 const GOING_ON =
   'a go-ahead or \'continue\' ("ok", "next", "pode seguir"), the next step of work already under way, setting up, configuring or testing something, or handing work to others and following it';
 
+/** The large tier: what a person publishes or hands a client reads as everyday writing to the judge and is not. */
+const CONTENT =
+  "writing or revising content for publication or for a client (a post, a caption, a script, a video or design brief, copy)";
+
+/** The large tier too: a short "I didn't like it" reads as everyday work, yet the tier just used fell short. */
+const REWORK =
+  "redoing work the person rejected, corrected or asked to change, or a brief that says an earlier result was rejected";
+
 const TIER_CRITERIA: Record<ModelTier, string> = {
   small: `A quick, simple turn that only answers: a greeting or thanks, a short factual answer, a status, a yes/no to a plain question. Little reasoning. Never ${GOING_ON}. Never ${ACTING}.`,
-  medium: `Everyday work: an answer that needs some care, ${ACTING}, ${GOING_ON}, a few tool calls, a summary, an ordinary fix, document or routine check.`,
-  large:
-    "Hard or high-stakes work: deep reasoning, a long multi-step task, planning, a subtle bug, writing or reviewing substantial code, or a mistake would be costly.",
+  medium: `Everyday work: an answer that needs some care, ${ACTING}, ${GOING_ON}, a few tool calls, a summary, an ordinary fix, document or routine check. Never ${CONTENT}. Never ${REWORK}.`,
+  large: `Hard or high-stakes work: deep reasoning, a long multi-step task, planning, a subtle bug, writing or reviewing substantial code, ${CONTENT}, ${REWORK}, or a mistake would be costly.`,
 };
 
 const EFFORT_CRITERIA: Record<AutoEffort, string> = {
   low: "Answer right away: the task is clear and short.",
   medium: "Think enough for an ordinary task.",
-  high: "Think carefully and check the work: the task is hard, ambiguous or long.",
+  high: "Think carefully and check the work: the task is hard, ambiguous or long, or the person rejected an earlier result.",
 };
 
 const TIER_REASON: Record<ModelTier, string> = {
@@ -153,7 +160,7 @@ async function askAutoChoice(
   input: Omit<Parameters<typeof chooseAutoModel>[1], "cacheKey">,
 ): Promise<AutoChoice> {
   const about =
-    "An AI agent of a team (`agent`) is about to work on `message` (`recent` is what was said before it; `run` says whether a routine started it in the background, whether it is part of a mission, whether it works on a computer with files and a shell, and whether it has tools). Missions and code work usually need more; greetings and quick questions the least.";
+    "An AI agent of a team (`agent`) is about to work on `message` (`recent` is what was said before it; `run` says whether a routine started it in the background, whether it is part of a mission, whether it works on a computer with files and a shell, and whether it has tools). Missions, code work, content for publication and redoing rejected work usually need more; greetings and quick questions the least.";
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<"timeout">((resolve) => {
     timer = setTimeout(() => resolve("timeout"), input.timeoutMs ?? AUTO_MODEL_TIMEOUT_MS);

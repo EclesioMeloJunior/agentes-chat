@@ -3,7 +3,7 @@ import { clockAt } from "@agenteschat/client/lib/format";
 import { can } from "@agenteschat/client/lib/permissions";
 import { pinPreview, pinsIn } from "@agenteschat/client/lib/pins";
 import { appAuthor } from "@agenteschat/client/lib/via";
-import { AppMark, Button, CountChip, Icon, Popover } from "@agenteschat/ui";
+import { AppMark, CloseButton, CountChip, Icon, Popover } from "@agenteschat/ui";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActorAvatar } from "@/components/AgentAvatar";
@@ -124,12 +124,8 @@ function PinsPopover({
                 <small className="ac-mediarow__body thread-pop__sub">{pinPreview(t, p)}</small>
               </button>
               {mayUnpin && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  iconOnly
-                  icon="close"
-                  aria-label={t("channel.pins.unpin", { name })}
+                <CloseButton
+                  label={t("channel.pins.unpin", { name })}
                   title={t("contextMenu.unpin")}
                   onClick={() => pin.mutate({ channelId, messageId: p.messageId, pinned: false })}
                 />

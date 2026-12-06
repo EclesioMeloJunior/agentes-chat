@@ -5,7 +5,20 @@
  */
 
 /** What a widget draws. */
-export const WIDGET_KINDS = ["kpi", "goal", "bars", "line", "list", "text"] as const;
+export const WIDGET_KINDS = [
+  "kpi",
+  "goal",
+  "bars",
+  "line",
+  "list",
+  "text",
+  "stats",
+  "rank",
+  "days",
+  "status",
+  "funnel",
+  "share",
+] as const;
 export type WidgetKind = (typeof WIDGET_KINDS)[number];
 
 /** What a person asks for: a kind, or `auto` (the agent picks the kind that shows the ask best). */
@@ -33,6 +46,12 @@ export interface WidgetLayout {
   position: number;
   w: 1 | 2;
   h: 1 | 2;
+}
+
+/** How a number moved: "+12%". `up` true = the good direction (drawn in the up tone), whatever the sign. */
+export interface WidgetDelta {
+  text: string;
+  up: boolean;
 }
 
 /** One big number: "$18,420", "4 open", with how it moved and a small trend line. */
@@ -104,13 +123,85 @@ export interface TextWidgetSpec {
   items: string[];
 }
 
+/** Two to four numbers side by side ("visitors, page views, sessions"), each with its name, move and trend. */
+export interface StatsWidgetSpec {
+  kind: "stats";
+  items: {
+    label: string;
+    value: number;
+    prefix?: string;
+    suffix?: string;
+    delta?: WidgetDelta;
+    /** A small trend, oldest first. */
+    spark?: number[];
+  }[];
+  note?: string;
+}
+
+/** A ranking: a name per row, its number at the end and a bar lying down; long names fit, small values still show. */
+export interface RankWidgetSpec {
+  kind: "rank";
+  rows: { label: string; value: number; delta?: WidgetDelta }[];
+  /** What every value counts, once ("sessions"): the head of the numbers' column. */
+  unit?: string;
+  note?: string;
+}
+
+/** Days as pixels: one value per day, oldest first, up to `end`; a column per week, darker the more it had. */
+export interface DaysWidgetSpec {
+  kind: "days";
+  /** The last day, "YYYY-MM-DD". */
+  end: string;
+  values: number[];
+  unit?: string;
+  note?: string;
+}
+
+/** How a service stands: fine, slow or failing. */
+export type StatusState = "ok" | "warn" | "down";
+
+/** Services and their checks: a row each, its last checks as ticks (1 fine, 0 down, between slow), its state in words. */
+export interface StatusWidgetSpec {
+  kind: "status";
+  rows: {
+    label: string;
+    state: StatusState;
+    /** "99.98%", "slow for 40 min". */
+    value: string;
+    /** The last checks, oldest first, each 0 to 1. */
+    checks: number[];
+  }[];
+  note?: string;
+}
+
+/** Steps that lose people on the way (visited, signed up, paid): how many reached each one. */
+export interface FunnelWidgetSpec {
+  kind: "funnel";
+  steps: { label: string; value: number }[];
+  note?: string;
+}
+
+/** Parts of a whole: one bar cut into its parts, the legend with each one's share. */
+export interface ShareWidgetSpec {
+  kind: "share";
+  parts: { label: string; value: number }[];
+  unit?: string;
+  note?: string;
+}
+
 export type WidgetSpec =
   | KpiWidgetSpec
   | GoalWidgetSpec
   | BarsWidgetSpec
   | LineWidgetSpec
   | ListWidgetSpec
-  | TextWidgetSpec;
+  | TextWidgetSpec
+  | StatsWidgetSpec
+  | RankWidgetSpec
+  | DaysWidgetSpec
+  | StatusWidgetSpec
+  | FunnelWidgetSpec
+  | ShareWidgetSpec;
 
 /** How much a spec may hold: past this the data belongs in a Drive table. */
 export const WIDGET_LIMITS = {
@@ -124,14 +215,36 @@ export const WIDGET_LIMITS = {
   rowText: 120,
   rowMeta: 40,
   item: 280,
-  /** One short sentence: an agent's longer note is refused, never cut (`validateWidgetSpec`). */
-  note: 140,
+  /**
+   * One short sentence, on one line of the card's foot: an agent's longer note is refused, never cut
+   * (`validateWidgetSpec`). On a 1-column card it gets `noteSmall` (`noteLimitFor`).
+   */
+  note: 72,
+  noteSmall: 28,
   line: 120,
   delta: 40,
   affix: 12,
   /** A bars or line widget's unit: a short tag above the chart ("runs per day"), not a suffix on every value. */
   unit: 32,
+  /** A stats widget's numbers. */
+  statsMin: 2,
+  statsMax: 4,
+  /** A days widget's values: half a year. */
+  days: 182,
+  /** A status widget's rows, its checks per row and its state's words. */
+  statusRows: 6,
+  checks: 40,
+  statusValue: 28,
+  /** A funnel's steps. */
+  stepsMin: 2,
+  stepsMax: 6,
+  /** A share widget's parts. */
+  partsMin: 2,
+  partsMax: 5,
 } as const;
+
+/** How long a note may be on a card `w` columns wide: one line of its foot. */
+export const noteLimitFor = (w: number): number => (w >= 2 ? WIDGET_LIMITS.note : WIDGET_LIMITS.noteSmall);
 
 /** Scheduled widgets a workspace may keep at once (`manual` ones don't count). */
 export const WIDGET_SCHEDULED_MAX = 60;
@@ -191,7 +304,7 @@ export function nextSize(size: WidgetSize): WidgetSize {
   return size === "s" ? "m" : size === "m" ? "l" : "s";
 }
 
-/** The size a new widget of a kind starts at: one number fits S; charts, lists and summaries need M. */
+/** The size a new widget of a kind starts at: one number or a goal fits S; charts, lists and the rest need M. */
 export function defaultSize(kind: WidgetKind | null): WidgetSize {
   return kind === "kpi" || kind === "goal" ? "s" : "m";
 }
@@ -226,17 +339,51 @@ function str(v: unknown, max: number): string | null {
   return t ? clipText(t, max) : null;
 }
 
-const NOTE_TOO_LONG: SpecCheck = {
+const noteTooLong = (max: number): SpecCheck => ({
   ok: false,
-  error: `A \`note\` is one short sentence of at most ${WIDGET_LIMITS.note} characters: write a shorter one.`,
-};
+  error: `A \`note\` is one short sentence on one line, at most ${max} characters on this widget: write a shorter one.`,
+});
 
-/** A spec's `note`: null when absent, false when longer than `WIDGET_LIMITS.note` (unless `clip`, for stored data). */
-function noteOf(v: unknown, clip: boolean): string | null | false {
+/** A spec's `note`: null when absent, false when longer than `max` (unless `clip`, for stored data). */
+function noteOf(v: unknown, clip: boolean, max: number): string | null | false {
   const t = str(v, Number.POSITIVE_INFINITY);
-  if (t === null || t.length <= WIDGET_LIMITS.note) return t;
+  if (t === null || t.length <= max) return t;
   return clip ? clipText(t, WIDGET_LIMITS.note) : false;
 }
+
+/** A `delta` (`{ text, up }`), null when absent, false when it isn't one. */
+function deltaOf(v: unknown): WidgetDelta | null | false {
+  if (v === undefined || v === null) return null;
+  if (!isObject(v)) return false;
+  const text = str(v.text, WIDGET_LIMITS.delta);
+  if (text === null || typeof v.up !== "boolean") return false;
+  return { text, up: v.up };
+}
+
+/** Rows of `{ label, value }` (the label a short name, the value a number), `min` to `max` of them, or null. */
+function namedValues(
+  v: unknown,
+  min: number,
+  max: number,
+): { label: string; value: number; raw: Record<string, unknown> }[] | null {
+  if (!Array.isArray(v) || v.length < min || v.length > max) return null;
+  const out: { label: string; value: number; raw: Record<string, unknown> }[] = [];
+  for (const r of v) {
+    if (!isObject(r)) return null;
+    const label = str(r.label, WIDGET_LIMITS.label);
+    const value = num(r.value);
+    if (label === null || value === null) return null;
+    out.push({ label, value, raw: r });
+  }
+  return out;
+}
+
+/** A calendar day, "YYYY-MM-DD", that exists. */
+const isDay = (v: unknown): v is string => {
+  if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+  const d = new Date(`${v}T12:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+};
 
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 
@@ -269,11 +416,14 @@ function put<T extends object, K extends keyof T>(out: T, key: K, value: T[K] | 
 
 /**
  * A spec as the server keeps it, or why not: the kind's fields only, text trimmed and clipped to its limit at a word's
- * end, numbers finite, one value per label. Anything unknown is dropped. A `note` longer than `WIDGET_LIMITS.note` is
- * refused so its agent writes a shorter one (`options.clipNotes`: clipped instead, for data read back). Never throws.
+ * end, numbers finite, one value per label. Anything unknown is dropped. A `note` longer than `options.noteMax`
+ * (default `WIDGET_LIMITS.note`; `noteLimitFor` the card's width) is refused so its agent writes a shorter one
+ * (`options.clipNotes`: clipped instead, for data read back). Never throws.
  */
-export function validateWidgetSpec(raw: unknown, options: { clipNotes?: boolean } = {}): SpecCheck {
+export function validateWidgetSpec(raw: unknown, options: { clipNotes?: boolean; noteMax?: number } = {}): SpecCheck {
   const clip = options.clipNotes === true;
+  const noteMax = Math.min(options.noteMax ?? WIDGET_LIMITS.note, WIDGET_LIMITS.note);
+  const NOTE_TOO_LONG = noteTooLong(noteMax);
   if (!isObject(raw)) return { ok: false, error: "The widget's data must be an object with a `kind`." };
   const kind = raw.kind;
   if (!isWidgetKind(kind)) return { ok: false, error: `Unknown kind: use one of ${WIDGET_KINDS.join(", ")}.` };
@@ -292,7 +442,7 @@ export function validateWidgetSpec(raw: unknown, options: { clipNotes?: boolean 
         }
         spec.delta = { text, up: raw.delta.up };
       }
-      const note = noteOf(raw.note, clip);
+      const note = noteOf(raw.note, clip, noteMax);
       if (note === false) return NOTE_TOO_LONG;
       put(spec, "note", note);
       if (raw.spark !== undefined && raw.spark !== null) {
@@ -317,7 +467,7 @@ export function validateWidgetSpec(raw: unknown, options: { clipNotes?: boolean 
       const line = str(raw.line, WIDGET_LIMITS.line);
       if (pct === null || line === null) return { ok: false, error: "A goal needs `pct` (0–100) and `line`." };
       const spec: GoalWidgetSpec = { kind, pct: Math.max(0, Math.min(100, pct)), line };
-      const note = noteOf(raw.note, clip);
+      const note = noteOf(raw.note, clip, noteMax);
       if (note === false) return NOTE_TOO_LONG;
       put(spec, "note", note);
       return { ok: true, spec };
@@ -332,7 +482,7 @@ export function validateWidgetSpec(raw: unknown, options: { clipNotes?: boolean 
           error: `A ${kind} widget needs \`labels\` and \`values\` of one length (at most ${WIDGET_LIMITS.points}).`,
         };
       }
-      const note = noteOf(raw.note, clip);
+      const note = noteOf(raw.note, clip, noteMax);
       if (note === false) return NOTE_TOO_LONG;
       if (kind === "bars") {
         const spec: BarsWidgetSpec = { kind, labels: ls, values };
@@ -375,6 +525,133 @@ export function validateWidgetSpec(raw: unknown, options: { clipNotes?: boolean 
         items.push(s);
       }
       return { ok: true, spec: { kind, items } };
+    }
+    case "stats": {
+      const { statsMin, statsMax } = WIDGET_LIMITS;
+      const rows = namedValues(raw.items, statsMin, statsMax);
+      if (rows === null) {
+        return {
+          ok: false,
+          error: `A stats widget needs ${statsMin} to ${statsMax} \`items\` of \`{ label, value }\`.`,
+        };
+      }
+      const items: StatsWidgetSpec["items"] = [];
+      for (const { label, value, raw: r } of rows) {
+        const item: StatsWidgetSpec["items"][number] = { label, value };
+        put(item, "prefix", str(r.prefix, WIDGET_LIMITS.affix));
+        put(item, "suffix", str(r.suffix, WIDGET_LIMITS.affix));
+        const delta = deltaOf(r.delta);
+        if (delta === false) return { ok: false, error: "An item's `delta` is `{ text, up }`." };
+        put(item, "delta", delta);
+        if (r.spark !== undefined && r.spark !== null) {
+          const spark = numbers(r.spark, WIDGET_LIMITS.spark);
+          if (spark === null)
+            return { ok: false, error: `An item's \`spark\` is at most ${WIDGET_LIMITS.spark} numbers.` };
+          if (spark.length >= 2) item.spark = spark;
+        }
+        items.push(item);
+      }
+      const note = noteOf(raw.note, clip, noteMax);
+      if (note === false) return NOTE_TOO_LONG;
+      const spec: StatsWidgetSpec = { kind, items };
+      put(spec, "note", note);
+      return { ok: true, spec };
+    }
+    case "rank": {
+      const named = namedValues(raw.rows, 1, WIDGET_LIMITS.rows);
+      if (named === null) {
+        return { ok: false, error: `A rank widget needs 1 to ${WIDGET_LIMITS.rows} \`rows\` of \`{ label, value }\`.` };
+      }
+      const rows: RankWidgetSpec["rows"] = [];
+      for (const { label, value, raw: r } of named) {
+        const row: RankWidgetSpec["rows"][number] = { label, value };
+        const delta = deltaOf(r.delta);
+        if (delta === false) return { ok: false, error: "A row's `delta` is `{ text, up }`." };
+        put(row, "delta", delta);
+        rows.push(row);
+      }
+      const note = noteOf(raw.note, clip, noteMax);
+      if (note === false) return NOTE_TOO_LONG;
+      const spec: RankWidgetSpec = { kind, rows };
+      put(spec, "unit", str(raw.unit, WIDGET_LIMITS.unit));
+      put(spec, "note", note);
+      return { ok: true, spec };
+    }
+    case "days": {
+      const values = numbers(raw.values, WIDGET_LIMITS.days);
+      if (!isDay(raw.end) || values === null || values.length === 0) {
+        return {
+          ok: false,
+          error: `A days widget needs \`end\` (its last day, "YYYY-MM-DD") and \`values\` (one number per day, oldest first, at most ${WIDGET_LIMITS.days}).`,
+        };
+      }
+      const note = noteOf(raw.note, clip, noteMax);
+      if (note === false) return NOTE_TOO_LONG;
+      const spec: DaysWidgetSpec = { kind, end: raw.end, values };
+      put(spec, "unit", str(raw.unit, WIDGET_LIMITS.unit));
+      put(spec, "note", note);
+      return { ok: true, spec };
+    }
+    case "status": {
+      const { statusRows, checks: checksMax, statusValue } = WIDGET_LIMITS;
+      if (!Array.isArray(raw.rows) || raw.rows.length === 0 || raw.rows.length > statusRows) {
+        return { ok: false, error: `A status widget needs 1 to ${statusRows} \`rows\`.` };
+      }
+      const rows: StatusWidgetSpec["rows"] = [];
+      for (const r of raw.rows) {
+        const label = isObject(r) ? str(r.label, WIDGET_LIMITS.label) : null;
+        const value = isObject(r) ? (str(r.value, statusValue) ?? "") : null;
+        const state = isObject(r) ? r.state : null;
+        const checks = isObject(r) ? numbers(r.checks ?? [], checksMax) : null;
+        if (
+          label === null ||
+          value === null ||
+          checks === null ||
+          (state !== "ok" && state !== "warn" && state !== "down")
+        ) {
+          return {
+            ok: false,
+            error: `Every row is \`{ label, state: "ok" | "warn" | "down", value, checks: [at most ${checksMax} numbers, 0 to 1, oldest first] }\`.`,
+          };
+        }
+        rows.push({ label, state, value, checks: checks.map((c) => Math.max(0, Math.min(1, c))) });
+      }
+      const note = noteOf(raw.note, clip, noteMax);
+      if (note === false) return NOTE_TOO_LONG;
+      const spec: StatusWidgetSpec = { kind, rows };
+      put(spec, "note", note);
+      return { ok: true, spec };
+    }
+    case "funnel": {
+      const { stepsMin, stepsMax } = WIDGET_LIMITS;
+      const named = namedValues(raw.steps, stepsMin, stepsMax);
+      if (named === null || named.some((s) => s.value < 0)) {
+        return {
+          ok: false,
+          error: `A funnel needs ${stepsMin} to ${stepsMax} \`steps\` of \`{ label, value }\` (how many reached each one, first step first).`,
+        };
+      }
+      const note = noteOf(raw.note, clip, noteMax);
+      if (note === false) return NOTE_TOO_LONG;
+      const spec: FunnelWidgetSpec = { kind, steps: named.map(({ label, value }) => ({ label, value })) };
+      put(spec, "note", note);
+      return { ok: true, spec };
+    }
+    case "share": {
+      const { partsMin, partsMax } = WIDGET_LIMITS;
+      const named = namedValues(raw.parts, partsMin, partsMax);
+      if (named === null || named.some((p) => p.value < 0) || named.every((p) => p.value === 0)) {
+        return {
+          ok: false,
+          error: `A share widget needs ${partsMin} to ${partsMax} \`parts\` of \`{ label, value }\` (each part's size, not all zero).`,
+        };
+      }
+      const note = noteOf(raw.note, clip, noteMax);
+      if (note === false) return NOTE_TOO_LONG;
+      const spec: ShareWidgetSpec = { kind, parts: named.map(({ label, value }) => ({ label, value })) };
+      put(spec, "unit", str(raw.unit, WIDGET_LIMITS.unit));
+      put(spec, "note", note);
+      return { ok: true, spec };
     }
   }
 }
@@ -491,7 +768,19 @@ export interface ExampleWords {
   rows: [string, string, string];
   rowMeta: [string, string, string];
   items: [string, string];
+  /** The newer kinds' words; without them their examples use neutral letters (A, B, C…). */
+  stats?: [string, string, string];
+  rank?: [string, string, string, string, string];
+  status?: [string, string, string];
+  /** A status row's slow state ("slow for 40 min"). */
+  statusSlow?: string;
+  funnel?: [string, string, string, string];
+  share?: [string, string, string, string];
 }
+
+const LETTERS = ["A", "B", "C", "D", "E"];
+const wordsOr = <T extends string[]>(words: T | undefined, n: number): string[] =>
+  words && words.length >= n ? words : LETTERS.slice(0, n);
 
 /** Example data of a kind, for the new widget's preview before the agent has built it ("example data"). */
 export function exampleWidgetSpec(kind: WidgetKind, words: ExampleWords): WidgetSpec {
@@ -518,6 +807,61 @@ export function exampleWidgetSpec(kind: WidgetKind, words: ExampleWords): Widget
       };
     case "text":
       return { kind, items: [...words.items] };
+    case "stats": {
+      const [a = "", b = "", c = ""] = wordsOr(words.stats, 3);
+      return {
+        kind,
+        items: [
+          { label: a, value: 1284, delta: { text: "+8%", up: true }, spark: [9, 10, 9, 11, 12, 11, 13] },
+          { label: b, value: 312, delta: { text: "−3%", up: false }, spark: [12, 11, 12, 10, 11, 10, 9] },
+          { label: c, value: 47, delta: { text: "+12%", up: true }, spark: [3, 4, 4, 5, 4, 6, 7] },
+        ],
+      };
+    }
+    case "rank":
+      return {
+        kind,
+        rows: wordsOr(words.rank, 5).map((label, i) => ({ label, value: [482, 315, 204, 128, 61][i] ?? 0 })),
+      };
+    case "days": {
+      const end = new Date();
+      const day = `${end.getFullYear()}-${String(end.getMonth() + 1).padStart(2, "0")}-${String(end.getDate()).padStart(2, "0")}`;
+      return {
+        kind,
+        end: day,
+        values: Array.from({ length: 84 }, (_, i) =>
+          Math.max(0, Math.round(3 + 2 * Math.sin(i / 3) + (i % 7 > 4 ? -3 : 0))),
+        ),
+      };
+    }
+    case "status": {
+      const [a = "", b = "", c = ""] = wordsOr(words.status, 3);
+      const all = (n: number) => Array.from({ length: 30 }, (_, i) => (i === n ? 0 : 1));
+      return {
+        kind,
+        rows: [
+          { label: a, state: "ok", value: "100%", checks: all(-1) },
+          { label: b, state: "ok", value: "99%", checks: all(17) },
+          {
+            label: c,
+            state: "warn",
+            value: words.statusSlow ?? "",
+            checks: Array.from({ length: 30 }, (_, i) => (i > 26 ? 0.5 : 1)),
+          },
+        ],
+      };
+    }
+    case "funnel":
+      return {
+        kind,
+        steps: wordsOr(words.funnel, 4).map((label, i) => ({ label, value: [1000, 320, 180, 64][i] ?? 0 })),
+      };
+    case "share":
+      return {
+        kind,
+        parts: wordsOr(words.share, 4).map((label, i) => ({ label, value: [46, 28, 16, 10][i] ?? 0 })),
+        unit: "%",
+      };
   }
 }
 
@@ -541,5 +885,25 @@ export function specHeadline(spec: WidgetSpec): string {
       return spec.rows.map((r) => r.text).join(" · ");
     case "text":
       return spec.items[0] ?? "";
+    case "stats":
+      return spec.items
+        .map((i) => `${i.label} ${i.prefix ? `${i.prefix} ` : ""}${i.value}${i.suffix ? ` ${i.suffix}` : ""}`)
+        .join(" · ");
+    case "rank":
+      return spec.rows.map((r) => `${r.label} ${r.value}`).join(", ");
+    case "days":
+      return `${spec.end}: ${spec.values[spec.values.length - 1] ?? 0}${spec.unit ? ` ${spec.unit}` : ""}`;
+    case "status":
+      return spec.rows.map((r) => `${r.label} ${r.value}`).join(" · ");
+    case "funnel":
+      return spec.steps.map((s) => `${s.label} ${s.value}`).join(" → ");
+    case "share":
+      return spec.parts.map((p) => `${p.label} ${p.value}${spec.unit === "%" ? "%" : ""}`).join(", ");
   }
+}
+
+/** What the agent says about its data, for the card's foot (the kinds without one say nothing). */
+export function noteOfSpec(spec: WidgetSpec | null): string | undefined {
+  if (!spec || spec.kind === "list" || spec.kind === "text") return undefined;
+  return spec.note;
 }

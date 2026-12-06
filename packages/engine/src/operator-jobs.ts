@@ -245,7 +245,7 @@ export const spentOf = <T extends { costNanoUsd: number }>({ costNanoUsd, ...spe
   costUsd: Math.round(costNanoUsd / 1e3) / 1e6,
 });
 
-export const OPERATOR_USAGE_GROUPS = ["agent", "day", "hour", "model", "provider", "payer"] as const;
+export const OPERATOR_USAGE_GROUPS = ["agent", "day", "hour", "model", "provider", "payer", "purpose"] as const;
 type UsageGroup = (typeof OPERATOR_USAGE_GROUPS)[number];
 
 /** How far back usage is read when no start is given, and the longest stretch one read covers. */
@@ -261,6 +261,8 @@ const GROUPS: Record<UsageGroup, SQL<string | null>> = {
   model: sql`${usageRecords.model}`,
   provider: sql`${usageRecords.provider}`,
   payer: sql`${usageRecords.billedTo}`,
+  // A platform judgment records its kind here (`follow_through`, `router`…), so a day of Jev splits by what it was for.
+  purpose: sql`${usageRecords.requestedModel}`,
 };
 const TOKENS = sql`sum(${usageRecords.inputTokens} + ${usageRecords.outputTokens}
   + ${usageRecords.cacheReadTokens} + ${usageRecords.cacheWriteTokens})`;

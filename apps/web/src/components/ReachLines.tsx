@@ -4,6 +4,7 @@ import {
   type ForeignMailbox,
   type Message,
   useAddChannelMember,
+  useAgentCallChannel,
   useChannelName,
   useWidenAudience,
 } from "@agenteschat/client";
@@ -20,22 +21,23 @@ import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { can } from "@agenteschat/client/lib/permissions";
 import { type ReachEntry, reachKey, reachOf, reachOpens } from "@agenteschat/client/lib/reach";
 import { joinsChannels } from "@agenteschat/client/lib/right-hand";
-import { Button, Dialog, DialogFooter, Icon } from "@agenteschat/ui";
+import { Button, Dialog, DialogFooter, EventPill, EventPillAction, Icon, Tip } from "@agenteschat/ui";
 import { useNavigate } from "@tanstack/react-router";
 import { type SyntheticEvent, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
+import { AgentTalkLine } from "@/chat/AgentTalkLine";
 import { ConsultPairRow, useConsultById } from "@/components/ConsultGroup";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useMyRoleIds } from "@/hooks/useMyRoleIds";
 import { useToast } from "@/lib/toast";
-import "./agent-actions.css";
+import "@/chat/agent-talk.css";
 
 /**
  * Under an agent's message, every agent it @named that its mention didn't wake (`meta.reach`), so nothing is silent:
- * one outside the conversation got it by direct message (the two agents' pair row, opening their conversation; who
- * manages channels may add it), or wasn't forwarded from a private one, one it couldn't call says why, and the agent's owner
- * can let that person talk to it. The team actions' rows (agent-actions.css).
+ * one outside the conversation got it by direct message (the two agents' talk line, opening their conversation; who
+ * manages channels may add it), or wasn't forwarded from a private one, one it couldn't call says why, and the agent's
+ * owner can let that person talk to it. Each is a conversation's automatic line (`EventPill`), its detail in a tip.
  */
 export function ReachLines({ message }: { message: Message }) {
   const { t } = useTranslation();
@@ -47,7 +49,7 @@ export function ReachLines({ message }: { message: Message }) {
   const place = channelName !== undefined ? t("reach.inChannel", { name: channelName }) : t("reach.inHere");
   return (
     // biome-ignore lint/a11y/useSemanticElements: a labelled group inside a message, not a fieldset
-    <div className="ag-rcs ag-rcs--stack" role="group" aria-label={t("reach.group")}>
+    <div className="ag-lines" role="group" aria-label={t("reach.group")}>
       {list.map((e) => (
         <ReachRow
           key={e.agentId}
@@ -96,9 +98,7 @@ function ReachRow({
     addable &&
     (!agent || joinsChannels(agent)) &&
     can(org, "manage_channels") && (
-      <button
-        type="button"
-        className="ag-rc__btn"
+      <EventPillAction
         disabled={add.isPending || add.isSuccess}
         onClick={() =>
           // No toast: the conversation's own line says who joined, for everyone.
@@ -106,36 +106,43 @@ function ReachRow({
         }
       >
         {t("reach.add")}
-      </button>
+      </EventPillAction>
     );
-  // Handed to it by direct message: the two agents talking, as the pair row that opens their conversation.
-  if (talk)
+  // Handed to it by direct message: the two agents talking, as the one talk line, which opens their conversation once
+  // the list has it.
+  if (handed)
     return (
-      <div className="ag-rc--talk">
-        <ConsultPairRow askerId={authorId} items={[talk]} />
-        {addButton}
+      <div className="reach-talk">
+        {talk ? (
+          <ConsultPairRow askerId={authorId} items={[talk]} />
+        ) : (
+          <AgentTalkLine askers={[authorId]} asked={[e.agentId]} state={null} />
+        )}
+        {addButton && <span className="ac-eventpill__actions">{addButton}</span>}
       </div>
     );
+  const allow = agent && e.userId && <AllowTalkButton agent={agent} userId={e.userId} pill />;
   return (
-    <div className="ag-rc">
-      <span className="ag-rc__ic" aria-hidden="true">
-        <Icon name={handed ? "agent" : "info"} size={16} />
-      </span>
-      <span className="ac-actline">
-        <span className="ag-rc__tx">
-          <span className="ag-rc__sentence">
-            <Trans i18nKey={reachKey(e) as "reach.handed"} values={values} components={{ b: <b /> }} />
-          </span>
-          {detail && <span className="ag-rc__by">{detail}</span>}
-        </span>
-        {(addButton || (!handed && agent && e.userId)) && (
-          <span className="ac-acts">
+    <EventPill
+      className="cn-pill cn-pill--part"
+      mark={<Icon name="info" size={14} />}
+      actions={
+        addButton || allow ? (
+          <>
             {addButton}
-            {!handed && agent && e.userId && <AllowTalkButton agent={agent} userId={e.userId} className="ag-rc__btn" />}
-          </span>
-        )}
-      </span>
-    </div>
+            {allow}
+          </>
+        ) : undefined
+      }
+    >
+      {detail ? (
+        <Tip look="ac-msg__tip tm-tip" tip={detail} tabIndex={0} aria-description={detail}>
+          <Trans i18nKey={reachKey(e) as "reach.handed"} values={values} components={{ b: <b /> }} />
+        </Tip>
+      ) : (
+        <Trans i18nKey={reachKey(e) as "reach.handed"} values={values} components={{ b: <b /> }} />
+      )}
+    </EventPill>
   );
 }
 
@@ -143,7 +150,18 @@ function ReachRow({
  * "Deixar Ana falar com ele": lets `userId` talk to the agent, for its owner and who manages agents, when its
  * audience keeps them out (a routine's creator it couldn't reach). Nothing otherwise.
  */
-export function AllowTalkButton({ agent, userId, className }: { agent: Agent; userId: string; className?: string }) {
+export function AllowTalkButton({
+  agent,
+  userId,
+  className,
+  pill = false,
+}: {
+  agent: Agent;
+  userId: string;
+  className?: string;
+  /** An action of a conversation's automatic line (`EventPill`): its words. */
+  pill?: boolean;
+}) {
   const { t } = useTranslation();
   const { org, me } = useOrg();
   const dir = useDirectory(org.id);
@@ -155,9 +173,10 @@ export function AllowTalkButton({ agent, userId, className }: { agent: Agent; us
   const mine = canEditAudience(org, agent, me.user.id, dir.rolesOf(me.user.id));
   if (!person || !audience || modeOf(agent) === "everyone" || !mine) return null;
   const g = agentGrammar(agent.name);
+  const Press = pill ? EventPillAction : "button";
   return (
     <>
-      <button
+      <Press
         type="button"
         className={className}
         disabled={save.busy || save.done}
@@ -167,7 +186,7 @@ export function AllowTalkButton({ agent, userId, className }: { agent: Agent; us
         }}
       >
         {t("reach.allow", { person, context: g.context })}
-      </button>
+      </Press>
       {asks.dialog}
     </>
   );
@@ -195,6 +214,34 @@ export function WorksForNote({ agent, owner }: { agent: Agent; owner: { userId: 
       >
         {t("audience.messageOwner", { owner: name })}
       </Button>
+    </div>
+  );
+}
+
+/**
+ * In place of the composer, in a DM with an agent my roles don't write to (`audience.no_dm`, ADR 0085 addendum of
+ * 2026-12-02): why, and the channel to call it in. The history above stays readable.
+ */
+export function NoDmNote({ agent }: { agent: Agent }) {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  const navigate = useNavigate();
+  const channel = useAgentCallChannel(org.id, agent.id);
+  return (
+    <div className="agent-owner-note" role="note">
+      <span>{t("audience.notice.noDm", agentGrammar(agent.name))}</span>
+      {channel && (
+        <Button
+          size="sm"
+          variant="primary"
+          icon="channel"
+          onClick={() =>
+            void navigate({ to: "/org/$orgId/c/$channelId", params: { orgId: org.id, channelId: channel.id } })
+          }
+        >
+          {t("audience.goToChannel", { channel: channel.name })}
+        </Button>
+      )}
     </div>
   );
 }
@@ -267,7 +314,7 @@ export function useWidenAsk(agent: Agent) {
         title={asking.question.title}
         description={asking.question.description}
         closeLabel={t("common.close")}
-        width={440}
+        size="sm"
       >
         <DialogFooter>
           <Button type="button" onClick={() => answer(false)}>

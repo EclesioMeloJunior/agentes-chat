@@ -25,22 +25,21 @@ import { useTranslation } from "react-i18next";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useOrg } from "@/providers/org";
-import { GROUPED_ROW, GroupedHeader, GroupedList, GroupedRow, SkeletonList } from "@/ui";
+import { GroupedHeader, GroupedList, GroupedRow, SkeletonList } from "@/ui";
 import { router } from "@/ui/navigation";
 import { useWidenAsk } from "../chat/ReachLines";
 import { Gap } from "../settings/parts";
 import { LoadFailed } from "../shared/FirstUse";
 import { useColors, useDirectory } from "../shared/hooks";
-import { agentLook } from "../shared/logic";
 import { PushedHeader } from "../shared/parts";
-import { EffortRamp, useBrainChoice, useEffortChoice } from "./EffortRamp";
+import { EffortRow, useBrainChoice, useEffortChoice } from "./EffortRow";
 import { accountKindOf, advancedResetInput, agentAccounts, agentChain } from "./logic";
 import { PlanReplies } from "./parts";
 import { useSaveBrain } from "./useSaveBrain";
 
 /*
  * An agent's "Configuração avançada" on the phone (ADR 0086), the web's dialog over "Quem pensa" as a screen of its
- * own, opened from "Pensa com" by its owner or an admin: how it thinks (effort on its computer, a ramp with a fixed
+ * own, opened from "Pensa com" by its owner or an admin: how it thinks (effort on its computer, its row with a fixed
  * model and a row that says "Automático" picks it otherwise; Velocidade where it applies; the context window, any
  * brain), who it answers ("Atende outras pessoas") and "Só esta conta" where its account could move on at a limit.
  * Each choice saves at once, like the rest of "Pensa com"; "Voltar ao padrão" puts them all back.
@@ -119,7 +118,8 @@ export function AgentAdvancedScreen({ agentId }: { agentId: string }) {
   const now = view ? advancedNow(view) : null;
   const shown = view && now ? withPending(view, now, pending) : null;
   const may = view?.canEdit === true;
-  const effort = useEffortChoice(agentId, shown?.effort);
+  // As stored (Automático included), not as the summary reads it.
+  const effort = useEffortChoice(agentId, pending.effort !== undefined ? pending.effort : view?.effort);
   const speed = useBrainChoice<BrainSpeed>(agentId, shown?.speed ?? "standard", (value) => ({ speed: value }));
 
   /**
@@ -155,7 +155,7 @@ export function AgentAdvancedScreen({ agentId }: { agentId: string }) {
                 <GroupedList>
                   {autoModel ? (
                     // "Automático" picks the effort too: the row says so and, on a plan, leads to a model, which
-                    // brings the ramp (a key's model is chosen on its AI's screen).
+                    // brings its choices (a key's model is chosen on its AI's screen).
                     <GroupedRow
                       label={t("agentPage.work.brain.effort")}
                       sub={t("agentPage.work.brain.effortText.auto")}
@@ -163,20 +163,17 @@ export function AgentAdvancedScreen({ agentId }: { agentId: string }) {
                       onPress={kind ? () => router.push(`/agent-model/${agentId}` as never) : undefined}
                     />
                   ) : (
-                    <View style={styles.ramp}>
-                      <EffortRamp
-                        value={effort.value}
-                        onChange={effort.change}
-                        levels={effortLevelsFor(
-                          view.brain,
-                          view.brain === "model" ? agent?.model : view.effectiveModel,
-                          view.options,
-                        )}
-                        color={agentLook(agent).color}
-                        kind={view.brain}
-                        disabled={!view.canEdit}
-                      />
-                    </View>
+                    <EffortRow
+                      value={effort.value}
+                      onChange={effort.change}
+                      levels={effortLevelsFor(
+                        view.brain,
+                        view.brain === "model" ? agent?.model : view.effectiveModel,
+                        view.options,
+                      )}
+                      kind={view.brain}
+                      disabled={!view.canEdit}
+                    />
                   )}
                 </GroupedList>
               </>
@@ -295,5 +292,4 @@ const styles = StyleSheet.create({
   screen: { flex: 1 },
   in: { paddingHorizontal: 16, paddingTop: 8 },
   // On a grouped row's edges, as the rows around it.
-  ramp: { paddingHorizontal: GROUPED_ROW.padX, paddingVertical: 12 },
 });

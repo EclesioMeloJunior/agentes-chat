@@ -281,6 +281,7 @@ describe("what stays out of reach on a hold", () => {
   test("Membros offers no invitation link that would open on a refusal", async () => {
     await open(held(seedState()), "members");
     expect(screen().queryByRole("button", { name: "Copiar link de convite" })).toBeNull();
+    expect(document.querySelector(".settings__head-acts")?.querySelector('[aria-label="Mais opções"]')).toBeNull();
   });
 
   test("an agent's page says neither Sem IA nor Conectar", async () => {

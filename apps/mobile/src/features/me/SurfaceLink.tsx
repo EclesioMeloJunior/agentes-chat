@@ -92,7 +92,7 @@ export function SurfaceLinkRow() {
           mark={iconUri(serverUrl(), surfaceMarkUrl(row.surface))}
           label={row.surface}
           labelLines={0}
-          {...(text.sub ? { sub: text.sub, subLines: 0 } : {})}
+          {...(text.sub ? { status: text.sub, subLines: 0 } : {})}
           {...(text.below ? { belowText: text.below } : {})}
           {...(text.hint ? { hint: { name: t("common.about", { label: row.surface }), text: text.hint } } : {})}
           {...(text.value ? { value: text.value } : {})}

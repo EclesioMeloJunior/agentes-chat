@@ -176,7 +176,7 @@ export const legalPl: Partial<Record<LegalKind, LegalDocument>> = {
       "Jakie dane zbieramy, co i dokąd wysyłają agenci, kto może widzieć Twój obszar roboczy oraz jakie przysługują Ci prawa.",
     courtesy:
       "Niniejszy dokument jest tłumaczeniem grzecznościowym. W przypadku rozbieżności z wersją angielską pierwszeństwo ma wersja angielska.",
-    updated: "2026-11-20",
+    updated: "2026-12-04",
     sections: [
       {
         id: "overview",
@@ -217,6 +217,7 @@ export const legalPl: Partial<Record<LegalKind, LegalDocument>> = {
           "W celu świadczenia i zabezpieczania Usługi (w tym wykrywania i powstrzymywania nadużyć), rozliczania planów, stosowania budżetów i limitów, odpowiadania na zgłoszenia do wsparcia, wypełniania obowiązków prawnych oraz wysyłania wiadomości dotyczących usługi, takich jak potwierdzenia adresu e-mail, zaproszenia, resetowanie hasła, prośby o zatwierdzenie i włączone przez Ciebie powiadomienia. Do osób z listy oczekujących wysyłamy e-maile wyłącznie w celu potwierdzenia adresu i zaproszenia.",
           "Aby odpowiadać na zgłoszenia do wsparcia oraz badać awarie i podejrzenia nadużyć, korzystamy z asystentów AI, którzy pracują dla naszego zespołu. Myślą oni za pomocą modeli Claude. Dostawcą tych modeli jest Anthropic, twórca Claude: asystenci łączą się z nim za pośrednictwem jego API, na jego warunkach komercyjnych, które nie pozwalają mu trenować jego modeli na tym, co otrzymuje. Odczytują zapisy dotyczące konta i korzystania: identyfikatory, stany i czasy, tekst błędów zarejestrowanych przez nasze systemy (z zamaskowanymi danymi uwierzytelniającymi i adresami) oraz imię i nazwisko lub nazwę tam, gdzie sprawa tego wymaga. Mogą wyszukać taki błąd w internecie. Osoba z naszego zespołu może również badać sprawę za pomocą narzędzia AI, z którego sama korzysta i które również myśli za pomocą modeli Claude: narzędzie to otrzymuje to, co ta osoba odczytuje, a może to obejmować adres e-mail jakiejś osoby.",
           "Gdy tworzony jest obszar roboczy, sprawdzamy jego rejestrację pod kątem nadużyć: domena adresu e-mail trafia do rejestru tej domeny, sieć pierwszego logowania (nigdy adres) do Team Cymru, a nazwa obszaru roboczego do TypeSafe. Na stronach rejestracji i logowania kontrola antybotowa prowadzona przez naszego dostawcę usług sieciowych odczytuje sygnały z Twojej przeglądarki.",
+          "**Polecenia:** jeśli utworzysz obszar roboczy przez link lub kod afiliacyjny innej osoby, ta osoba widzi go tylko jako kod i datę. Jeśli obszar roboczy wykupi plan, widzi też plan, jego status, ile zarabia na każdej z jego płatności oraz, przez 12 miesięcy, w których otrzymuje prowizję od jego płatności, adres e-mail osoby płacącej, częściowo ukryty (na przykład r•••••@g•••.com). Nigdy nie widzi imienia ani nazwiska, nazwy obszaru roboczego ani pełnego adresu e-mail. Partnerzy afiliacyjni widzą też sumy wizyt z ich linku: ile ich było oraz z jakich witryn i krajów. Aby pokazać ikonę każdej witryny, wysyłamy do usługi favicon Google nazwę witryny, nigdy dane o tym, kto ją odwiedził.",
           "Nie sprzedajemy danych osobowych, nie wykorzystujemy Treści Obszaru Roboczego do trenowania modeli uczenia maszynowego i nie zezwalamy na to naszym podmiotom podprzetwarzającym.",
         ],
       },
@@ -354,7 +355,7 @@ export const legalPl: Partial<Record<LegalKind, LegalDocument>> = {
         heading: "14. Pliki cookie i pamięć lokalna",
         blocks: [
           "Obszar roboczy korzysta wyłącznie z plików cookie i pamięci lokalnej niezbędnych do utrzymania Twojego zalogowania, ochrony formularzy oraz zapamiętania preferencji, takich jak motyw i język. Publiczna witryna agentes.chat zapamiętuje wybrany przez Ciebie język i korzysta z analityki Himetrica (sekcja 2). Nie używamy reklamowych plików cookie ani plików cookie służących do śledzenia między witrynami.",
-          "**Plik cookie polecenia:** gdy otworzysz link polecający do agentes.chat, nasz serwis rozliczeń zapisuje polecenie w jednym pliku cookie w Twojej przeglądarce na 60 dni, aby osoba, która wysłała link, otrzymała polecenie, jeśli wykupisz subskrypcję. W Europejskim Obszarze Gospodarczym, Wielkiej Brytanii i Szwajcarii ustawiamy go dopiero po wyrażeniu przez Ciebie zgody w agentes.chat. Aby zapomnieć polecenie na tym urządzeniu, otwórz https://agentes.chat/pl/privacy?forget-referral#cookies.",
+          "**Plik cookie polecenia:** gdy otworzysz link polecający do agentes.chat, nasz serwis rozliczeń zapisuje polecenie w jednym pliku cookie w Twojej przeglądarce na 60 dni, aby osoba, do której należy link, otrzymała polecenie, jeśli wykupisz subskrypcję. W Europejskim Obszarze Gospodarczym, Wielkiej Brytanii i Szwajcarii ustawiamy go dopiero po wyrażeniu przez Ciebie zgody w agentes.chat. Dopóki ten plik cookie jest aktywny, strona przechowuje na Twoim urządzeniu także rabat z linku, aby pokazywać Ci ceny po rabacie. Zapomnienie polecenia usuwa jedno i drugie. Aby zapomnieć polecenie na tym urządzeniu, otwórz https://agentes.chat/pl/privacy?forget-referral#cookies.",
         ],
       },
       {
@@ -368,7 +369,7 @@ export const legalPl: Partial<Record<LegalKind, LegalDocument>> = {
         id: "changes",
         heading: "16. Zmiany niniejszej polityki",
         blocks: [
-          "Możemy aktualizować niniejszą politykę. Istotne zmiany zostaną ogłoszone e-mailem lub w aplikacji przed ich wejściem w życie. Aktualna wersja jest zawsze dostępna na tej stronie. Jeżeli tłumaczenie różni się od wersji angielskiej, pierwszeństwo ma wersja angielska, chyba że przepisy prawa stanowią inaczej.",
+          "Możemy aktualizować niniejszą politykę. Aktualna wersja jest zawsze dostępna na tej stronie. Jeżeli tłumaczenie różni się od wersji angielskiej, pierwszeństwo ma wersja angielska, chyba że przepisy prawa stanowią inaczej.",
         ],
       },
       {

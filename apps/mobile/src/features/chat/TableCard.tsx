@@ -94,9 +94,10 @@ export function TableScreen() {
       </View>
     );
   }
+  // The copy's word is copyText's to say (Android 13 and later say it themselves); a refusal is said everywhere.
   const copy = () => {
-    void copyText(tsvOf(table)).then((ok) =>
-      toast(ok ? { title: t("mobile.table.copied"), icon: "check" } : { title: t("mobile.app.failed"), icon: "x" }),
+    void copyText(tsvOf(table), { confirm: () => toast({ title: t("mobile.table.copied"), icon: "check" }) }).then(
+      (ok) => ok || toast({ title: t("mobile.app.failed"), icon: "x" }),
     );
   };
   return (

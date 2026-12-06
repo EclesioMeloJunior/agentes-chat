@@ -85,10 +85,10 @@ export const openAtOf = (prefs: ChatPrefs | undefined): ChatOpenAt => prefs?.ope
  * so two tinted rows of a turn meet and never overlap.
  */
 export const CHAT_RHYTHM: Record<ChatStyle, { part: number; turn: number; card: number; block: number }> = {
-  left: { part: 8, turn: 20, card: 12, block: 4 },
-  comfortable: { part: 8, turn: 20, card: 12, block: 4 },
-  bubbles: { part: 8, turn: 16, card: 12, block: 1 },
-  compact: { part: 4, turn: 8, card: 12, block: 1 },
+  left: { part: 8, turn: 20, card: 8, block: 4 },
+  comfortable: { part: 8, turn: 20, card: 8, block: 4 },
+  bubbles: { part: 8, turn: 16, card: 8, block: 1 },
+  compact: { part: 4, turn: 8, card: 8, block: 1 },
 };
 
 /**

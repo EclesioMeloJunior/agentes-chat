@@ -18,6 +18,7 @@ import {
 import { joinNames } from "@agenteschat/client/lib/format";
 import { can } from "@agenteschat/client/lib/permissions";
 import {
+  BulkBar,
   Button,
   Checkbox,
   cx,
@@ -58,7 +59,6 @@ import { NewFileMenu } from "@/components/live/NewFile";
 import { cachedKind, openLivePage } from "@/components/live/open";
 import { COMPACT_QUERY } from "@/components/NavDrawer";
 import { useOrg } from "@/components/org-context";
-import { SelectionBar } from "@/components/SelectionBar";
 import { useFileDrop } from "@/hooks/useFileDrop";
 import { useRightHandLook } from "@/hooks/useRightHandLook";
 import type { MenuEntry } from "@/lib/context-menu";
@@ -66,6 +66,7 @@ import { entityMenu } from "@/lib/entity-menu";
 import { publicOrigin } from "@/lib/public-origin";
 import { STORAGE_KEYS, storage } from "@/lib/storage";
 import { useToast } from "@/lib/toast";
+import { workArea } from "@/lib/work-area";
 import "./drive.css";
 import { typingInField } from "@/lib/keys";
 
@@ -779,52 +780,38 @@ export function DrivePage({
             )}
 
             {pickedCount > 0 && (
-              <SelectionBar label={t("drive.selection")}>
-                <span className="drive-selbar__count">{t("drive.selected", { count: pickedCount })}</span>
-                {pickedCount < shownCount && (
-                  <Button size="sm" variant="ghost" icon="checks" onClick={selectAll}>
-                    <span className="drive-selbar__label">{t("drive.selectAll", { count: shownCount })}</span>
-                  </Button>
-                )}
+              <BulkBar
+                label={t("drive.selection")}
+                count={t("drive.selected", { count: pickedCount })}
+                selectAll={{
+                  label: t("drive.selectAll", { count: shownCount }),
+                  checked: pickedCount < shownCount ? "indeterminate" : true,
+                  onToggle: pickedCount < shownCount ? selectAll : clearSelection,
+                }}
+                clear={{ label: t("drive.clearSelection"), onClear: clearSelection }}
+                container={workArea()}
+              >
                 {picked.length > 0 && (
                   <>
                     <Button size="sm" variant="ghost" icon="download" onClick={() => void downloadPicked()}>
-                      <span className="drive-selbar__label">{t("artifacts.download")}</span>
+                      {t("artifacts.download")}
                     </Button>
                     <Button size="sm" variant="ghost" icon="link" onClick={() => void copyLinks()}>
-                      <span className="drive-selbar__label">{t("drive.copyLinks")}</span>
+                      {t("drive.copyLinks")}
                     </Button>
                   </>
                 )}
                 {uploads && (
                   <Button size="sm" variant="ghost" icon="move" onClick={moveSelection}>
-                    <span className="drive-selbar__label">{t("drive.move")}</span>
+                    {t("drive.move")}
                   </Button>
                 )}
                 {canDeleteSelection && (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    icon="trash"
-                    className="drive-selbar__danger"
-                    onClick={deleteSelection}
-                  >
-                    <span className="drive-selbar__label">
-                      {deletableFolders.length > 0 ? t("drive.delete") : t("drive.moveToTrash")}
-                    </span>
+                  <Button size="sm" variant="ghost" icon="trash" className="ac-btn--danger" onClick={deleteSelection}>
+                    {deletableFolders.length > 0 ? t("drive.delete") : t("drive.moveToTrash")}
                   </Button>
                 )}
-                <span className="drive-selbar__sep" aria-hidden="true" />
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  iconOnly
-                  icon="close"
-                  aria-label={t("drive.clearSelection")}
-                  title={t("drive.clearSelection")}
-                  onClick={clearSelection}
-                />
-              </SelectionBar>
+              </BulkBar>
             )}
           </>
         )}

@@ -5,7 +5,7 @@ import { useFitStep } from "@/hooks/useFitStep";
 
 /**
  * An agent's work in a list's line (ADR 0084 addendum of 2026-11-13): its status in bold words, "Waiting on you" in
- * amber and the rest in the ink (working, its face wears the orbit in its own colours), then its time. No plate: a
+ * amber and the rest in the ink (working, its face wears its aura), then its time. No plate: a
  * free agent's role is the line's badge, and the status takes its place. Short of room it drops the time, then says
  * its short form ("Waiting"); only a short form that still doesn't fit ends in "…". The words turn with a small rise.
  */

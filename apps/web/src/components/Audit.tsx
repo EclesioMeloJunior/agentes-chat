@@ -31,11 +31,13 @@ import {
   Button,
   Chip,
   type ChipProps,
+  CloseButton,
+  Disclosure,
   EmptyState,
   GroupHeading,
   Icon,
-  Menu,
   MenuItem,
+  MoreMenu,
   Refreshing,
   Segmented,
   Select,
@@ -315,11 +317,7 @@ function AuditPanel({ row, onClose }: { row: AuditRow; onClose: () => void }) {
           </h1>
           <MetaLine where={name} parts={[whenAt(t, i18n.language, row.at)]} />
         </div>
-        <Menu
-          align="end"
-          label={t("audit.panel.more")}
-          trigger={<Button size="sm" variant="ghost" iconOnly icon="more" aria-label={t("audit.panel.more")} />}
-        >
+        <MoreMenu label={t("audit.panel.more")}>
           <MenuItem
             icon="copy"
             onSelect={async () => {
@@ -329,8 +327,8 @@ function AuditPanel({ row, onClose }: { row: AuditRow; onClose: () => void }) {
           >
             {t("audit.panel.copyLink")}
           </MenuItem>
-        </Menu>
-        <Button size="sm" variant="ghost" iconOnly icon="close" aria-label={t("common.close")} onClick={onClose} />
+        </MoreMenu>
+        <CloseButton onClick={onClose} />
       </header>
 
       <div className="thread-panel__page audit-panel__body">
@@ -376,11 +374,7 @@ function AuditPanel({ row, onClose }: { row: AuditRow; onClose: () => void }) {
             <KeyValues entries={changeDetails} />
           </div>
         )}
-        <details className="audit-panel__tech">
-          <summary>
-            <Icon name="chevronRight" size={14} />
-            {t("audit.panel.tech")}
-          </summary>
+        <Disclosure summary={t("audit.panel.tech")} className="audit-panel__tech">
           <dl>
             <dt>{t("audit.panel.techAction")}</dt>
             <dd>{row.action}</dd>
@@ -411,7 +405,7 @@ function AuditPanel({ row, onClose }: { row: AuditRow; onClose: () => void }) {
             <dt>{t("audit.panel.techId")}</dt>
             <dd>{row.id}</dd>
           </dl>
-        </details>
+        </Disclosure>
       </div>
 
       {(row.channel || row.approval?.status === "pending") && (

@@ -56,6 +56,23 @@ export function composerLift(height: number, progress: number, lift: number): nu
 }
 
 /**
+ * Where the composer's box lays its ground, in points from the box's top, where the field is glass (iOS 26 and later,
+ * `DockBox`). The field's row ends at the box's bottom padding (`bottomPad`); `top` is the box's room over it, and
+ * `line` the field's one-line height. Nothing over the field: the ground starts at the top of the field's last line and
+ * fades in down it (`line` long, solid at the field's bottom), so what passes under the box shows through the glass
+ * and dissolves as it goes under, as the system's soft edge under its bars. Behind every line of the field the field's
+ * own blur takes what passes there (`FieldGlass`): its colors show, never its words behind the words typed. Something
+ * over the field (a line, the reply bar, a banner, a voice take's bar) or no field measured yet (`row` 0): 0, the box's
+ * top, its short fade there, so what stands there reads on the ground and never over words. A worklet.
+ */
+export function dockGroundTop(box: number, row: number, bottomPad: number, top: number, line: number): number {
+  "worklet";
+  if (row <= 0) return 0;
+  const over = box - bottomPad - row - top;
+  return over > 0.5 ? 0 : Math.max(0, box - bottomPad - line);
+}
+
+/**
  * The keyboard's room in the conversation's list as `KeyboardChatScrollView` takes it (its `getEffectiveHeight`): the
  * height the keyboard reached, less `offset` in the share it holds of the open keyboard's height (`target`). A worklet.
  */

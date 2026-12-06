@@ -61,18 +61,6 @@
   padding: 0;
   overflow: hidden auto;
 }
-/* The way out, over the sky: white, whatever the theme. */
-.mp__close {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  z-index: 1;
-  color: #fff;
-}
-.mp__close:hover {
-  background: #ffffff2e;
-  color: #fff;
-}
 /* Still reading: the picker's own shape (its AIs, its account, its models, its effort), so nothing jumps. */
 .mp__loading .ac-skeleton-group {
   display: flex;

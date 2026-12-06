@@ -659,7 +659,6 @@ function AdjustDialog({
       title={t("teamPlan.adjust.title", { name: agent.name })}
       closeLabel={t("common.close")}
       unsaved={unsaved}
-      width={560}
       leading={<AgentAvatar name={v.name || agent.name} appearance={lookOf(agent)} size="md" />}
     >
       <form
@@ -722,7 +721,7 @@ export function TeamMapDialog({ plan, open, onClose }: { plan: TeamPlan; open: b
       onOpenChange={(o) => !o && onClose()}
       title={t(modeKey(org, "teamPlan.map.title"))}
       closeLabel={t("common.close")}
-      width={960}
+      size="lg"
     >
       <DialogBody className="tp-map">
         <section className="tp-map__people" aria-label={t("teamPlan.map.people")}>
@@ -840,7 +839,7 @@ export function TeamTemplatesDialog({
         held ? t(modeKey(org, "teamPlan.templates.heldLead")) : t(modeKey(org, "teamPlan.templates.lead"), { name })
       }
       closeLabel={t("common.close")}
-      width={1040}
+      size="lg"
     >
       <Locked when={use.isPending}>
         <DialogBody>

@@ -41,6 +41,7 @@ import {
   startWifiPairing,
   stopPhone,
   syncMachinePhones,
+  TASK_OFFLINE_GRACE_MS,
   updateComputerDevice,
   updatePhoneDevice,
   ValidationError,
@@ -203,17 +204,26 @@ test("the list: the workspace's computer first, each computer's status, its phon
   expect(mine).toMatchObject({ mayUse: true, mayManage: true });
   expect(mine?.phones.every((p) => p.mayUse && p.mayManage)).toBe(true);
 
-  // Its computer gone quiet: its phones read offline with it.
+  // Its computer just gone quiet: it reads reconnecting, back by itself, and its phones offline with it.
   await f.db.update(schema.machines).set({ online: false }).where(eq(schema.machines.id, mac));
   const away = (await listDevices(f.db, f.org.id, rui.id)).devices[1]?.phones[0];
   expect(away?.status).toMatchObject({ kind: "offline", withHost: true });
+  expect((await listDevices(f.db, f.org.id, rui.id)).devices[1]?.status).toMatchObject({
+    kind: "moving",
+    maintenance: { kind: "reconnecting", away: true },
+  });
+  // Gone past the outage grace: offline.
+  await f.db
+    .update(schema.machines)
+    .set({ lastSeenAt: new Date(Date.now() - TASK_OFFLINE_GRACE_MS - 1000) })
+    .where(eq(schema.machines.id, mac));
   expect((await listDevices(f.db, f.org.id, rui.id)).devices[1]?.status).toEqual({
     kind: "offline",
     lastSeenAt: expect.any(String),
   });
 
   // Its runner's last close says why it went: the computer's status carries it.
-  const lastSeenAt = new Date(Date.now() - 60_000);
+  const lastSeenAt = new Date(Date.now() - TASK_OFFLINE_GRACE_MS - 60_000);
   const disconnects = [
     { connectedAt: lastSeenAt.toISOString(), at: new Date().toISOString(), code: 4408, reason: "no pong" },
   ];

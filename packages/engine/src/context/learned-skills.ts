@@ -8,6 +8,7 @@ import type { Judge } from "../judge";
 import { notifySkillUpdate } from "../notification-producers";
 import { requirePermission } from "../organizations";
 import { enqueue } from "../outbox";
+import { firstIn, productEvent } from "../product-events";
 import { queueSkillDescribe } from "../skill-library";
 import { restoreSkillSnapshot, type SkillSnapshot } from "../skill-updates";
 import {
@@ -374,7 +375,7 @@ export async function createSkillAsAgent(
     throw new ValidationError("You already made skills in this turn: put the rest in one of them with update_skill.");
   if ((made?.day ?? 0) >= SKILL_CREATE_LIMITS.perDay)
     throw new ValidationError("You made enough skills today: save this one with save_how_to and make it tomorrow.");
-  return ctx.db.transaction(async (tx) => {
+  const created = await ctx.db.transaction(async (tx) => {
     const db = tx as unknown as Database;
     const [skill] = await db
       .insert(skills)
@@ -404,6 +405,15 @@ export async function createSkillAsAgent(
     ]);
     return skill;
   });
+  // Product analytics: under the person who asked for it; none (the agent on its own), nothing is sent.
+  await productEvent(ctx.db, {
+    orgId: ctx.orgId,
+    userId: input.person,
+    event: "skill_added",
+    props: { source: "agent", personal: owner !== null },
+    first: { event: "first_skill_added", is: firstIn.skill(ctx.orgId) },
+  });
+  return created;
 }
 
 /**

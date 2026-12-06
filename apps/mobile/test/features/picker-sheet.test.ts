@@ -29,11 +29,15 @@ describe("pickers are the app's sheet, never the system's alert list", () => {
     expect(menu).toContain("{ask.title ? <SheetTitle title={ask.title} /> : null}");
     expect(menu).toContain("<ActionList");
     const sheet = src("features/shared/PickerSheet.tsx");
-    // Faces for people and agents, a tile for icons, the check on the one in use, a search on long lists.
-    expect(sheet).toContain('<Face who={{ type: "person", id: lead.userId }} size={36} />');
-    expect(sheet).toContain("<AgentFace agentId={lead.agentId} size={36} framed live={live} />");
+    // Faces for people and agents (Material's 40dp list avatar on Android), a tile for icons, the check on the one in
+    // use, a search on long lists.
+    expect(sheet).toContain('<Face who={{ type: "person", id: lead.userId }} size={FACE} />');
+    expect(sheet).toContain("<AgentFace agentId={lead.agentId} size={FACE} framed live={live} />");
+    expect(sheet).toContain("const FACE = ANDROID ? 40 : 36;");
     expect(sheet).toContain("const SEARCH_FROM = 9;");
-    expect(sheet).toContain("haptics.selection();");
+    // A pick ticks on iOS; Android's lists give a pick none.
+    expect(sheet).toMatch(/const pickTick = \(\) => \{\s*if \(!ANDROID\) haptics\.selection\(\);\s*\};/);
+    expect(sheet.match(/pickTick\(\);/g)).toHaveLength(2);
   });
 
   test("the pickers go through pickOne, with who or what each option is", () => {
@@ -121,12 +125,12 @@ describe("every sheet is the system's own (TrueSheet), and a sheet's next step s
     expect(app).not.toContain('name="approval/[id]"');
     expect(existsSync(join(import.meta.dir, "../../app/(app)/approval/[id].tsx"))).toBe(false);
     for (const route of ["approval/[id].tsx", "question/[id].tsx"]) {
-      expect({ route, pushed: existsSync(join(import.meta.dir, "../../app/(app)/(main)", route)) }).toEqual({
+      expect({ route, pushed: existsSync(join(import.meta.dir, "../../app/(app)/(main,sheet)", route)) }).toEqual({
         route,
         pushed: true,
       });
     }
-    expect(root("(app)/(main)/approval/[id].tsx")).toContain(
+    expect(root("(app)/(main,sheet)/approval/[id].tsx")).toContain(
       '<ApprovalSheet id={id} refuse={mode === "refuse"} onClose={goBack} />',
     );
     expect(root("(auth)/_layout.tsx")).toContain('<Sheet.Screen name="where" options={sheet(["auto"])} />');

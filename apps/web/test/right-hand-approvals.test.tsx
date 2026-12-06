@@ -93,8 +93,8 @@ describe("Lodi's page: what it does for me without asking (ADR 0139 §2)", () =>
     expect(last(state, "approvals.setRightHand")).toEqual([ORG_ID, { budgetCapNanoUsd: 30_000_000_000 }]);
 
     const guidance = within(card).getByRole("textbox", { name: "Como Lodi decide por você" });
-    const guidanceRow = guidance.closest(".settings-row") as HTMLElement;
-    expect(guidanceRow).not.toBe(budget.closest(".settings-row"));
+    const guidanceRow = guidance.closest(".ac-setrow") as HTMLElement;
+    expect(guidanceRow).not.toBe(budget.closest(".ac-setrow"));
     expect(within(guidanceRow).queryByRole("textbox", { name: "Orçamento a mais, por agente" })).toBeNull();
     expect(guidance.getAttribute("aria-describedby")).toBe("rh-guidance-help");
     // The last row, right over the card's foot: the rule that gives it its own depth below (stacked-ask-css).

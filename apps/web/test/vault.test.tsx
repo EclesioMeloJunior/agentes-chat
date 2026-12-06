@@ -235,7 +235,12 @@ const rows = () => [...document.querySelectorAll<HTMLElement>(".vlt-row")];
 describe("Settings › Vault (ADR 0144)", () => {
   test("lists the team's items and mine, each view with its count, and the connections", async () => {
     const { t } = await openVault();
-    expect(document.querySelector(".settings__body h2")?.textContent).toBe(t("settings.section.vault"));
+    expect(document.querySelector(".settings__body h2")?.textContent).toBe(t("access.kind.connectors"));
+    expect(
+      screen()
+        .getByRole("tab", { name: t("settings.section.vault") })
+        .getAttribute("aria-selected"),
+    ).toBe("true");
     const views = screen().getByRole("radiogroup", { name: t("vault.tab.label") });
     const tab = (key: string) => within(views).getByRole("radio", { name: new RegExp(`^${t(key)}`) });
     expect(tab("vault.tab.team").textContent).toContain("2");
@@ -483,7 +488,7 @@ describe("many items at once (ADR 0144)", () => {
     await click(rows()[1] as HTMLElement);
     expect(screen().queryByRole("dialog")).toBeNull();
     expect(bar.textContent).toContain(t("vault.bulk.selected", { count: 1 }));
-    await click(within(bar).getByRole("button", { name: t("vault.bulk.selectAll", { count: 2 }) }));
+    await click(within(bar).getByRole("checkbox", { name: t("vault.bulk.selectAll", { count: 2 }) }));
     expect(bar.textContent).toContain(t("vault.bulk.selected", { count: 2 }));
 
     await click(access);
@@ -502,7 +507,7 @@ describe("many items at once (ADR 0144)", () => {
     const { state, t } = await openVault();
     await click(screen().getByRole("button", { name: t("vault.bulk.select") }));
     const bar = screen().getByRole("toolbar", { name: t("vault.bulk.selection") });
-    await click(within(bar).getByRole("button", { name: t("vault.bulk.selectAll", { count: 2 }) }));
+    await click(within(bar).getByRole("checkbox", { name: t("vault.bulk.selectAll", { count: 2 }) }));
     await click(within(bar).getByRole("button", { name: t("vault.bulk.delete") }));
     const dialog = screen().getByRole("dialog", { name: t("vault.bulk.deleteTitle", { count: 2 }) });
     expect(dialog.textContent).toContain(t("vault.bulk.deleteText"));

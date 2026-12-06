@@ -706,17 +706,15 @@ describe("an offline computer's note", () => {
   });
 });
 
-test("pills never wrap; the pair row before a reply is one 26px line, its question's subject cut first", async () => {
+test("pills never wrap; the talk line before a reply cuts no name", async () => {
   const css = await builtCss("src/styles.css", "src/components/computer-queue.css");
   const value = (selector: string, property: string) =>
     declarations(css, selector).findLast(([p]) => p === property)?.[1];
   expect(value(".ac-chip", "white-space")).toBe("nowrap");
   expect(value(".cq-link", "white-space")).toBe("nowrap");
-  // One line 26 tall, whatever its words: the question's subject is what gives way.
-  expect(value(".consult-pair__row", "white-space")).toBe("nowrap");
-  expect(value(".consult-pair__row", "min-height")).toBe("26px");
-  expect(value(".consult-pair__row>.consult-pair__subject", "text-overflow")).toBe("ellipsis");
-  expect(value(".consult-pair__name", "text-overflow")).toBeUndefined();
+  // Its words wrap whole: nothing gives way with an ellipsis.
+  expect(value(".ac-eventpill__text", "text-overflow")).toBeUndefined();
+  expect(value(".ac-eventpill__text", "overflow-wrap")).toBe("anywhere");
 });
 
 test("a narrow header fits: the waiting count alone beside the computer, the names give way before any button", async () => {

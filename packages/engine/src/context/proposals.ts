@@ -343,6 +343,49 @@ export async function proposeFromItem(
   return proposal;
 }
 
+/**
+ * A text change the right hand offers on its own card (`right-hand-rules.ts`): it waits for a person to pick it
+ * there and is never reviewed (no `queueSettle`). Returns the open row of the same change when there is one, and null
+ * when it was refused before, changes nothing or would make the text too long.
+ */
+export async function offerTextChange(
+  db: Database,
+  input: {
+    orgId: string;
+    target: "org_context" | "agent_instructions";
+    agentId: string | null;
+    current: string;
+    proposedText: string;
+    proposedByAgentId: string;
+    rationale: string;
+    itemIds?: string[];
+  },
+): Promise<Proposal | null> {
+  const { current, proposedText } = input;
+  const max = input.target === "org_context" ? TEXT_MAX.context : TEXT_MAX.instructions;
+  if (proposedText === current || proposedText.length > max) return null;
+  const row = {
+    orgId: input.orgId,
+    target: input.target,
+    agentId: input.agentId,
+    baseHash: sha256(current),
+    proposedText,
+    diff: lineDiff(current, proposedText),
+  };
+  const same = await sameChange(db, row, ["pending", "rejected"]);
+  if (same) return same.status === "pending" ? same : null;
+  const [p] = await db
+    .insert(contextProposals)
+    .values({
+      ...row,
+      proposedByAgentId: input.proposedByAgentId,
+      rationale: input.rationale,
+      itemIds: input.itemIds ?? [],
+    })
+    .returning();
+  return p ?? null;
+}
+
 /** Each person's one inbox row for the proposals waiting on them: it stays until none does. */
 export const WAITING_GROUP = "proposals-waiting";
 
@@ -673,9 +716,10 @@ export async function decideProposal(
     deletion?: Omit<AgentDeletionDeps, "db" | "pubsub">;
     /**
      * Decided by the review (ADR 0219): `actorId` is who it is applied as, `agentId` the agent that applied it (null:
-     * a workspace-wide lesson no agent holds), `why` the review's line.
+     * a workspace-wide lesson no agent holds), `why` the review's line and `locale` the language it wrote it in for
+     * people (`reviewLanguage`).
      */
-    review?: { agentId: string | null; why: string | null };
+    review?: { agentId: string | null; why: string | null; locale?: string | null };
   } = {},
 ): Promise<Proposal> {
   const [p] = await db
@@ -747,6 +791,7 @@ export async function decideProposal(
         decidedByUserId: review ? null : actorId,
         decidedByAgentId: review?.agentId ?? null,
         review: review?.why ?? null,
+        reviewLocale: review?.why ? (review.locale ?? null) : null,
         decidedAt: new Date(),
         ...(status === "accepted" ? { proposedText: finalText } : {}),
       })
@@ -1648,18 +1693,27 @@ export async function actingPerson(db: Database, p: Proposal): Promise<string | 
 }
 
 /**
- * The review left a change out (ADR 0219): it is not applied, its why stays on it, and the agent that proposed it in a
- * conversation hears why. A memory lesson stays in memory, never proposed again (`proposedAt`).
+ * The review left a change out (ADR 0219): it is not applied, its why stays on it, in `locale` for the people who read
+ * it (`reviewLanguage`), and the agent that proposed it in a conversation hears why. A memory lesson stays in memory,
+ * never proposed again (`proposedAt`). `cause`: what refused it in the server's own words, for the audit log alone.
  */
 export async function declineByAgent(
   deps: { db: Database; pubsub?: PubSub },
   p: Proposal,
   agentId: string | null,
   why: string,
+  locale: string | null = null,
+  cause?: string,
 ) {
   const [row] = await deps.db
     .update(contextProposals)
-    .set({ status: "rejected", decidedByAgentId: agentId, review: cutText(why, 500), decidedAt: new Date() })
+    .set({
+      status: "rejected",
+      decidedByAgentId: agentId,
+      review: cutText(why, 500),
+      reviewLocale: locale,
+      decidedAt: new Date(),
+    })
     .where(and(eq(contextProposals.id, p.id), eq(contextProposals.status, "pending")))
     .returning();
   if (!row) return;
@@ -1668,7 +1722,7 @@ export async function declineByAgent(
     actor: agentId ? { type: "agent", id: agentId } : { type: "system", id: null },
     action: "proposal.left_out",
     target: p.agentId ? { type: "agent", id: p.agentId } : { type: "organization", id: p.orgId },
-    details: { proposalId: p.id, target: p.target, review: row.review },
+    details: { proposalId: p.id, target: p.target, review: row.review, ...(cause ? { cause } : {}) },
   });
   await tellProposer(deps, row).catch(() => {});
   await settled(deps, row).catch(() => {});

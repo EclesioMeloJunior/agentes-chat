@@ -162,7 +162,7 @@ describe("a read that didn't reach the server", () => {
   /** The lists a channel's read touches, cached: whether each was set to be read again. */
   const lists = [keys.channels(ORG_ID), keys.dms(ORG_ID), keys.unreadThreads(ORG_ID)];
   const seedLists = (qc: ReturnType<typeof makeServices>["queryClient"]) => {
-    for (const key of lists) qc.setQueryData(key, key === lists[2] ? 0 : []);
+    for (const key of lists) qc.setQueryData(key, key === lists[2] ? { count: 0, waiting: 0 } : []);
   };
   const readAgain = (qc: ReturnType<typeof makeServices>["queryClient"]) =>
     lists.map((key) => qc.getQueryState(key)?.isInvalidated === true);

@@ -3552,7 +3552,7 @@
                 },
                 "trigger": {
                   "type": "string",
-                  "enum": ["all", "mention", "router", "dm", "forum"],
+                  "enum": ["all", "mention", "router", "dm"],
                   "description": "`dm`, `mention` or `router` (nobody was named). `all`: every trigger."
                 },
                 "runs": {
@@ -5459,7 +5459,7 @@
           },
           "trigger": {
             "type": "string",
-            "enum": ["mention", "router", "dm", "forum"],
+            "enum": ["mention", "router", "dm"],
             "description": "`mention`, `dm` (a direct conversation) or `router` (nobody was named and the router picked it)."
           },
           "hop": {
@@ -5734,7 +5734,7 @@
                 },
                 "code": {
                   "type": ["string", "null"],
-                  "description": "An error's, or a tool result's own (`tool.unknown`, `tool.invalid_input`, `tool.failed`, `tool.not_allowed`…). On an error whose `reason` is `no_ai`: why the run had nothing to think with, one of `no_key`, `not_signed_in`, `no_computer`, `cli_missing`, `computer_away`, `computer_failed`, `cli_failed`, `plan_limit`, `model_limit`, `model_region`, `model_off`, `plan_inactive`, `commands_off`, `plan_not_shared`, `plans_not_yours`, `runner_outdated`, `plan_tools`, `plan_hold`, `plan_unattended`; null on a run from before the server kept it. On an error whose `reason` is `brain_stalled` (the computer stopped the CLI after it said nothing for too long): where it was, `model` (waiting for the model's answer), `tool` (in one of its own tools, `tool`) or `compacting`."
+                  "description": "An error's, or a tool result's own (`tool.unknown`, `tool.invalid_input`, `tool.failed`, `tool.not_allowed`…). On an error whose `reason` is `no_ai`: why the run had nothing to think with, one of `no_key`, `not_signed_in`, `no_computer`, `cli_missing`, `computer_away`, `computer_failed`, `cli_failed`, `plan_limit`, `model_limit`, `model_region`, `model_off`, `plan_inactive`, `commands_off`, `plan_not_shared`, `plans_not_yours`, `runner_outdated`, `plan_tools`, `account_on_hold`, `plan_hold`, `plan_unattended`; null on a run from before the server kept it. On an error whose `reason` is `brain_stalled` (the computer stopped the CLI after it said nothing for too long): where it was, `model` (waiting for the model's answer), `tool` (in one of its own tools, `tool`) or `compacting`."
                 },
                 "errorClass": {
                   "type": ["string", "null"],
@@ -6954,7 +6954,7 @@
                     },
                     "trigger": {
                       "type": "string",
-                      "enum": ["mention", "router", "dm", "forum"],
+                      "enum": ["mention", "router", "dm"],
                       "description": "`mention`, `dm` (a direct conversation) or `router` (nobody was named and the router picked it)."
                     },
                     "hop": {
@@ -7854,7 +7854,7 @@
               "properties": {
                 "group": {
                   "type": ["string", "null"],
-                  "description": "What `groupBy` names: an agent's id (null: calls made for the workspace, like routing), a UTC day (`2026-01-31`), the start of a UTC hour, a model, a provider, or who it is billed to."
+                  "description": "What `groupBy` names: an agent's id (null: calls made for the workspace, like routing), a UTC day (`2026-01-31`), the start of a UTC hour, a model, a provider, who it is billed to, or what it was for."
                 },
                 "billedTo": {
                   "type": "string",
@@ -11027,19 +11027,13 @@
                   },
                   "reason": {
                     "type": "string",
-                    "enum": ["capacity", "approval"],
-                    "description": "With `waiting`: capacity; ignored otherwise. `approval`, from an older client, reads as capacity."
+                    "enum": ["capacity"],
+                    "description": "With `waiting`: capacity; ignored otherwise."
                   },
                   "expectedReadyAt": {
                     "type": "string",
                     "format": "date-time",
                     "description": "With `preparing`: when the computer should be ready, at most 7 days ahead; ignored otherwise. A wait counts down to the earliest time it was told: a later one, or a report without one, leaves it as it is, so people see the wait run over."
-                  },
-                  "etaSeconds": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 604800,
-                    "description": "From an older client, in place of `expectedReadyAt`: read as that many seconds from now."
                   },
                   "specs": {
                     "allOf": [
@@ -14708,11 +14702,11 @@
           {
             "schema": {
               "type": "string",
-              "enum": ["agent", "day", "hour", "model", "provider", "payer"],
-              "description": "`payer`: who it is billed to. Absent: the total alone."
+              "enum": ["agent", "day", "hour", "model", "provider", "payer", "purpose"],
+              "description": "`payer`: who it is billed to. `purpose`: what a call was for: a platform judgment's kind (`follow_through`, `router`; judgments asked together are joined with `+`), else the model asked for. Absent: the total alone."
             },
             "required": false,
-            "description": "`payer`: who it is billed to. Absent: the total alone.",
+            "description": "`payer`: who it is billed to. `purpose`: what a call was for: a platform judgment's kind (`follow_through`, `router`; judgments asked together are joined with `+`), else the model asked for. Absent: the total alone.",
             "name": "groupBy",
             "in": "query"
           },

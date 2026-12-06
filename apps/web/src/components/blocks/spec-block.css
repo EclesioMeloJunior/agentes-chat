@@ -242,41 +242,10 @@ html:not([data-pointer]) .spec-block__slider input[type="range"]:focus-visible {
   overflow-x: auto;
 }
 
-.spec-block__more summary {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--muted);
-  cursor: pointer;
-  list-style: none;
-  border-radius: 6px;
-}
-.spec-block__more summary::-webkit-details-marker {
-  display: none;
-}
-.spec-block__more summary::before {
-  content: "";
-  width: 6px;
-  height: 6px;
-  border-right: 1.6px solid;
-  border-bottom: 1.6px solid;
-  transform: rotate(-45deg);
-  transition: transform 0.15s;
-}
-.spec-block__more[open] summary::before {
-  transform: rotate(45deg);
-}
-html:not([data-pointer]) .spec-block__more summary:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
-}
 .spec-block__more-body {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  margin-top: 8px;
   font-size: 12.5px;
   line-height: 18px;
   color: var(--muted);

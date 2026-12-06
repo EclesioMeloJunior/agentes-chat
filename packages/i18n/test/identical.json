@@ -363,7 +363,12 @@
       "connectors.names.datadog_ap2",
       "whatsApp.title",
       "onboarding.areas.list.marketing.title",
-      "onboarding.areas.list.marketing.role"
+      "onboarding.areas.list.marketing.role",
+      "composer.add.tipEmoji",
+      "widgets.kinds.rank",
+      "routines.github.reposPlaceholder",
+      "routines.github.authorsPlaceholder",
+      "routines.github.pathsPlaceholder"
     ],
     "es": [
       "surface.nudge.hours",
@@ -674,7 +679,11 @@
       "connectors.names.datadog_ap2",
       "whatsApp.title",
       "onboarding.areas.list.marketing.title",
-      "onboarding.areas.list.marketing.role"
+      "onboarding.areas.list.marketing.role",
+      "composer.add.tipEmoji",
+      "routines.github.reposPlaceholder",
+      "routines.github.authorsPlaceholder",
+      "routines.github.pathsPlaceholder"
     ],
     "fr": [
       "devices.threads",
@@ -1226,7 +1235,13 @@
       "unreads.conversations",
       "empty.appVersion",
       "approval.change.message",
-      "recents.where.code"
+      "recents.where.code",
+      "composer.add.tipEmoji",
+      "composer.add.tipAgent",
+      "routines.github.reposPlaceholder",
+      "routines.github.authorsPlaceholder",
+      "routines.github.pathsPlaceholder",
+      "channel.routineKind"
     ],
     "de": [
       "rightHand.place.online",
@@ -1761,7 +1776,11 @@
       "openOnPhone.tabComputer",
       "referrals.open",
       "recents.where.thread",
-      "recents.where.code"
+      "recents.where.code",
+      "routines.github.reposPlaceholder",
+      "routines.github.authorsPlaceholder",
+      "routines.github.pathsPlaceholder",
+      "channel.routineKind"
     ],
     "it": [
       "rightHand.place.online",
@@ -2188,7 +2207,12 @@
       "onboarding.areas.list.marketing.title",
       "onboarding.areas.list.marketing.role",
       "openOnPhone.tabComputer",
-      "recents.where.thread"
+      "recents.where.thread",
+      "composer.add.tipEmoji",
+      "routines.github.reposPlaceholder",
+      "routines.github.authorsPlaceholder",
+      "routines.github.pathsPlaceholder",
+      "channel.routineKind"
     ],
     "nl": [
       "rightHand.place.online",
@@ -2244,7 +2268,6 @@
       "agentComputer.state.offline",
       "agentPage.access.filter",
       "agentPage.activity.filters.routines",
-      "agentPage.activity.inMonth",
       "agentPage.activity.routine",
       "agentPage.activity.runs",
       "agentPage.activity.title",
@@ -2253,12 +2276,10 @@
       "agentPage.fields.machine",
       "agentPage.fields.model",
       "agentPage.fields.skills",
-      "agentPage.numbers.runs",
       "agentPage.overview.routines",
       "agentPage.settings.budget",
       "agentPage.ficha.computer",
       "agentPage.settings.computer",
-      "agentPage.stats.runs",
       "agentPage.work.brain.account",
       "agentPage.work.brain.advanced.context",
       "agentPage.work.brain.off",
@@ -2900,7 +2921,13 @@
       "openOnPhone.tabComputer",
       "referrals.open",
       "recents.where.thread",
-      "recents.where.code"
+      "recents.where.code",
+      "composer.add.tipEmoji",
+      "composer.add.tipAgent",
+      "routines.github.reposPlaceholder",
+      "routines.github.authorsPlaceholder",
+      "routines.github.pathsPlaceholder",
+      "channel.routineKind"
     ],
     "ja": [
       "live.sheet.args.k",
@@ -3094,7 +3121,10 @@
       "connectors.names.datadog_ap1",
       "connectors.names.datadog_ap2",
       "whatsApp.title",
-      "sidebarDms.agentTag"
+      "sidebarDms.agentTag",
+      "routines.github.reposPlaceholder",
+      "routines.github.authorsPlaceholder",
+      "routines.github.pathsPlaceholder"
     ],
     "ko": [
       "live.sheet.args.k",
@@ -3281,7 +3311,10 @@
       "connectors.names.datadog_ap1",
       "connectors.names.datadog_ap2",
       "whatsApp.title",
-      "sidebarDms.agentTag"
+      "sidebarDms.agentTag",
+      "routines.github.reposPlaceholder",
+      "routines.github.authorsPlaceholder",
+      "routines.github.pathsPlaceholder"
     ],
     "zh-Hans": [
       "channel.tooLong.fileName",
@@ -3457,7 +3490,10 @@
       "connectors.names.datadog_ap1",
       "connectors.names.datadog_ap2",
       "whatsApp.title",
-      "sidebarDms.agentTag"
+      "sidebarDms.agentTag",
+      "routines.github.reposPlaceholder",
+      "routines.github.authorsPlaceholder",
+      "routines.github.pathsPlaceholder"
     ],
     "id": [
       "rightHand.place.online",
@@ -3820,7 +3856,11 @@
       "onboarding.areas.list.marketing.title",
       "onboarding.areas.list.marketing.role",
       "sidebarDms.agentTag",
-      "skills.one.edit"
+      "skills.one.edit",
+      "composer.add.tipEmoji",
+      "routines.github.reposPlaceholder",
+      "routines.github.authorsPlaceholder",
+      "routines.github.pathsPlaceholder"
     ],
     "tr": [
       "live.canvas.inspector.model",
@@ -4052,7 +4092,11 @@
       "connectors.names.datadog_eu",
       "connectors.names.datadog_ap1",
       "connectors.names.datadog_ap2",
-      "whatsApp.title"
+      "whatsApp.title",
+      "composer.add.tipEmoji",
+      "routines.github.reposPlaceholder",
+      "routines.github.authorsPlaceholder",
+      "routines.github.pathsPlaceholder"
     ],
     "pl": [
       "rightHand.place.online",
@@ -4411,7 +4455,12 @@
       "whatsApp.title",
       "onboarding.areas.list.marketing.title",
       "onboarding.areas.list.marketing.role",
-      "sidebarDms.agentTag"
+      "sidebarDms.agentTag",
+      "composer.add.tipEmoji",
+      "composer.add.tipAgent",
+      "routines.github.reposPlaceholder",
+      "routines.github.authorsPlaceholder",
+      "routines.github.pathsPlaceholder"
     ],
     "ru": [
       "live.canvas.sizes.short.s",
@@ -4601,7 +4650,10 @@
       "connectors.names.datadog_eu",
       "connectors.names.datadog_ap1",
       "connectors.names.datadog_ap2",
-      "whatsApp.title"
+      "whatsApp.title",
+      "routines.github.reposPlaceholder",
+      "routines.github.authorsPlaceholder",
+      "routines.github.pathsPlaceholder"
     ]
   },
   "mobile-base": {
@@ -4628,6 +4680,7 @@
   },
   "mobile-features": {
     "pt-BR": [
+      "dashboards.example.status2",
       "browser.live.key.Enter",
       "browser.live.key.Escape",
       "browser.live.key.Tab",
@@ -4672,6 +4725,7 @@
       "aiHub.choice.api"
     ],
     "es": [
+      "dashboards.example.share2",
       "devices.os.android",
       "devices.os.ios",
       "devices.cpus",
@@ -4714,6 +4768,8 @@
       "voice.nowPlayingFile"
     ],
     "fr": [
+      "dashboards.example.stats3",
+      "dashboards.example.rank1",
       "devices.os.android",
       "devices.os.ios",
       "devices.cpus",
@@ -4808,6 +4864,8 @@
       "sections.title"
     ],
     "de": [
+      "dashboards.example.status1",
+      "dashboards.example.share1",
       "live.doc.styles.code",
       "devices.status.offline",
       "devices.os.android",
@@ -4891,6 +4949,9 @@
       "taskManager.routine"
     ],
     "it": [
+      "dashboards.example.rank3",
+      "dashboards.example.rank4",
+      "dashboards.example.share1",
       "devices.status.offline",
       "devices.os.android",
       "devices.os.ios",
@@ -4951,6 +5012,10 @@
       "taskManager.routine"
     ],
     "nl": [
+      "dashboards.example.rank1",
+      "dashboards.example.rank3",
+      "dashboards.example.status1",
+      "dashboards.example.share1",
       "devices.status.offline",
       "devices.cpus",
       "devices.connect.computers",
@@ -5099,6 +5164,8 @@
       "aiHub.missionAi"
     ],
     "id": [
+      "dashboards.example.rank4",
+      "dashboards.example.status2",
       "files.type.spreadsheet",
       "drive.kind.spreadsheet",
       "devices.status.offline",

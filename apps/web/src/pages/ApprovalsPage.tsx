@@ -22,7 +22,7 @@ import {
   type LinePlace,
   PHASE_STATUS,
 } from "@agenteschat/client/lib/approval-card";
-import { aheadPhase, approveAlwaysOffered } from "@agenteschat/client/lib/approval-kind";
+import { aheadPhase } from "@agenteschat/client/lib/approval-kind";
 import { approvalWords } from "@agenteschat/client/lib/approval-origin";
 import {
   type ApprovalEffect,
@@ -64,7 +64,6 @@ import {
   StepTrack,
   type StepTrackStep,
   Tip,
-  WorkSweep,
 } from "@agenteschat/ui";
 import { Link } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
@@ -84,7 +83,7 @@ import { Trans, useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import {
   AheadLine,
-  ApproveAlways,
+  ApprovalMore,
   approvalAction,
   approvalReadsOnly,
   approvalRisk,
@@ -93,7 +92,6 @@ import {
   CancelAhead,
   decisionLabel,
 } from "@/components/ApprovalItem";
-import { WhenAsksLink } from "@/components/ApprovalsLevelDialog";
 import { ConnectorIcon } from "@/components/ConnectorIcon";
 import { DetailsLink } from "@/components/details-link";
 import { EmailLetter } from "@/components/EmailLetter";
@@ -167,25 +165,38 @@ type ApprovalVia = {
 
 /** What an approval goes through: a mailbox, a server connected by address, a catalog connector, or the app itself. */
 export function useApprovalVia(approval: Approval): ApprovalVia {
+  return useApprovalVias([approval])(approval);
+}
+
+/**
+ * What each request goes through, as `useApprovalVia` says it, for a list read at once (a digest's rows): the servers
+ * connected by address are asked for only when one of the requests goes through one.
+ */
+export function useApprovalVias(list: readonly Pick<Approval, "connector">[]): (approval: Approval) => ApprovalVia {
   const { t } = useTranslation();
   const { org } = useOrg();
   const catalog = useCatalog();
-  // A server connected by address (`custom:{connectionId}`): its own name, and the preset's icon when it came from one.
-  const customId = approval.connector?.startsWith("custom:") ? approval.connector.slice("custom:".length) : null;
-  const servers = useCustomServers(org.id, customId !== null);
-  // An email goes through a mailbox, not a catalog connector ("email" has no entry): the box and its provider.
-  if (approval.email)
-    return { kind: "mail", name: approval.email.mailbox, account: approval.email.provider, def: null };
-  if (!approval.connector) return { kind: "own", name: t("approvals.panel.builtIn"), account: null, def: null };
-  const server = customId ? servers.data?.find((s) => s.id === customId) : undefined;
-  const custom = server ? fromServer(server, catalog.data?.connectors ?? []) : null;
-  const def = custom ? custom.def : (catalog.data?.connectors.find((c) => c.id === approval.connector) ?? null);
-  const name = custom
-    ? itemName(t, custom)
-    : customId
-      ? t("approvals.panel.orgConnector")
-      : connectorName(t, def ?? { id: approval.connector, label: approval.connector });
-  return { kind: "connector", name, account: approval.connectorAccount ?? null, def, image: custom?.image };
+  const servers = useCustomServers(
+    org.id,
+    list.some((a) => a.connector?.startsWith("custom:")),
+  );
+  return (approval) => {
+    // An email goes through a mailbox, not a catalog connector ("email" has no entry): the box and its provider.
+    if (approval.email)
+      return { kind: "mail", name: approval.email.mailbox, account: approval.email.provider, def: null };
+    if (!approval.connector) return { kind: "own", name: t("approvals.panel.builtIn"), account: null, def: null };
+    // A server connected by address (`custom:{connectionId}`): its own name, and its preset's icon when it has one.
+    const customId = approval.connector.startsWith("custom:") ? approval.connector.slice("custom:".length) : null;
+    const server = customId ? servers.data?.find((s) => s.id === customId) : undefined;
+    const custom = server ? fromServer(server, catalog.data?.connectors ?? []) : null;
+    const def = custom ? custom.def : (catalog.data?.connectors.find((c) => c.id === approval.connector) ?? null);
+    const name = custom
+      ? itemName(t, custom)
+      : customId
+        ? t("approvals.panel.orgConnector")
+        : connectorName(t, def ?? { id: approval.connector, label: approval.connector });
+    return { kind: "connector", name, account: approval.connectorAccount ?? null, def, image: custom?.image };
+  };
 }
 
 function ViaGlyph({ via }: { via: ApprovalVia }) {
@@ -286,10 +297,9 @@ export function ExactAction({
           </div>
         ))}
       {full && (
-        <details className="ap-exact__tech">
-          <summary>{t("approvals.technical")}</summary>
+        <Disclosure summary={t("approvals.technical")} className="ap-exact__tech">
           <pre>{`${approval.tool}\n${JSON.stringify(approval.params ?? {}, null, 2)}`}</pre>
-        </details>
+        </Disclosure>
       )}
     </div>
   );
@@ -1064,7 +1074,6 @@ function DecisionBar({
     return (
       <div className={cx("ap-bar", floating && "ap-bar--float")}>
         <p className="ap-bar__text ap-card__running">{t("approvals.running", { context: g.context, name })}</p>
-        <WorkSweep color={colorOf(agent)} />
       </div>
     );
   if (p !== "waiting" || !a.canDecide) {
@@ -1089,10 +1098,9 @@ function DecisionBar({
         : t("approvals.review.grants", { name, doing: approvalDoing(t, a, i18n.language) });
   return (
     <div className={cx("ap-bar ap-bar--acts ac-tailrow", floating && "ap-bar--float")}>
-      <WhenAsksLink approval={a} agent={agent} className="ap-bar__when" />
       <div className="ap-bar__acts ac-tail">
         <Locked when={deciding}>
-          {approveAlwaysOffered(a) && <ApproveAlways approval={a} agent={agent} also={also} />}
+          <ApprovalMore approval={a} agent={agent} also={also} />
           <Button size="sm" onClick={onRefuse}>
             {t("approval.refuse")}
             <Kbd>R</Kbd>
@@ -1342,7 +1350,6 @@ function Outcome({ approval: a, agent }: { approval: Approval; agent: Agent | un
           </button>
         </p>
       )}
-      {p === "running" && <WorkSweep color={colorOf(agent)} />}
     </Card>
   );
 }

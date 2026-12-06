@@ -90,6 +90,10 @@ test("it opens where it is fixed", () => {
   const section = (name: string): unknown => ({ to: "/org/$orgId/settings/$section", params: { section: name } });
   const open = (n: AppNotification): unknown => openTarget(n);
   expect(open(notice({ reason: "sign_in", names: ["Work"] }))).toEqual(section("usage"));
+  expect(open(notice({ reason: "sign_in_soon", names: ["Work"] }))).toEqual(section("usage"));
+  expect(teamWatchOf(notice({ reason: "sign_in_soon", names: ["Work"] }))?.act).toBe(
+    "notifications.teamWatch.act.sign_in",
+  );
   for (const reason of ["connector", "mailbox", "database"])
     expect(open(notice({ reason, names: ["X"] }))).toEqual(section("connectors"));
   expect(open(notice({ reason: "budget_out", names: ["Dev"] }, { source: { agentId: "a1" } }))).toEqual({

@@ -264,8 +264,14 @@ describe("the picker", () => {
   test("a short sheet that fits above the keyboard", () => {
     expect(pickerHeight(800, 0)).toBe(496);
     expect(pickerHeight(800, 340)).toBe(320);
+    expect(pickerHeight(800, 340, "ios")).toBe(320);
     // Never so small that the box and the chips are all there is.
     expect(pickerHeight(600, 340)).toBe(240);
+    // Android's sheet starts what it holds under its 48 handle band, 24 lower than iOS's: 24 less for the picker
+    // with the keyboard up; with it down the short share still decides.
+    expect(pickerHeight(800, 340, "android")).toBe(296);
+    expect(pickerHeight(800, 0, "android")).toBe(496);
+    expect(pickerHeight(600, 340, "android")).toBe(240);
   });
 
   test("two columns at their own proportions, each into the shortest", () => {

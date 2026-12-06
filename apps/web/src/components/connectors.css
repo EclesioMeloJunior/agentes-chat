@@ -1,0 +1,58 @@
+/*
+ * Connectors' rows. A step still to take (this server's GitHub app before it exists): the mark, the name and its button
+ * on one line, centred on each other, and what waits on a person under them from the name's edge, wrapping whole. On a
+ * phone the button goes under that line, full width.
+ */
+.store-item--step {
+  /* The connector mark's size (`.connector-icon`): the state line starts past it, on the name's edge. */
+  --store-mark: 36px;
+  flex-wrap: wrap;
+  gap: 0 var(--space-4);
+  padding-block: var(--space-3);
+}
+/* The head line's own room is the row's: the mark, the name and the button share one middle. */
+.store-item--step > .store-item__open {
+  align-items: center;
+  gap: var(--space-3);
+  padding-block: 0;
+}
+.store-item--step > .store-item__state {
+  flex-basis: 100%;
+  box-sizing: border-box;
+  padding-inline-start: calc(var(--store-mark) + var(--space-3));
+  padding-top: var(--space-1);
+  font-size: 13.5px;
+  line-height: 19px;
+  color: var(--muted);
+  text-wrap: pretty;
+}
+@media (max-width: 560px) {
+  .store-item--step > .store-item__open {
+    flex-basis: calc(100% - 32px);
+  }
+  .store-item--step > .store-item__state {
+    order: 1;
+  }
+  .store-item--step > .ac-btn {
+    order: 2;
+    flex-basis: 100%;
+    margin-top: var(--space-3);
+  }
+}
+/* A row's mark and name share one line and its state goes under both at the row's width, so the mark never owns a
+   column beside a state that wraps. */
+.store-item__open:has(> .store-item__text > small) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  row-gap: var(--space-1);
+}
+.store-item__open:has(> .store-item__text > small) > .store-item__text {
+  display: contents;
+}
+.store-item__open > .store-item__text > b.ac-captop {
+  margin-block-start: 0;
+}
+.store-item__open > .store-item__text > small {
+  grid-column: 1 / -1;
+}

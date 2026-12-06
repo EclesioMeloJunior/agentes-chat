@@ -171,7 +171,7 @@ const call = (gateway: ReturnType<typeof createToolGateway>, ctx: ToolContext, n
   gateway.invoke(ctx, { toolUseId: `call-${++seq}`, name, input: input as Record<string, unknown> });
 
 describe("the entries", () => {
-  test("23 services, each once: explicit actions under one prefix, names that never collide, no meta tool", () => {
+  test("24 services, each once: explicit actions under one prefix, names that never collide, no meta tool", () => {
     const ways = MCP_PRESETS.filter((p) => p.composio);
     expect(ways.map((p) => p.id).sort()).toEqual(
       [
@@ -188,6 +188,7 @@ describe("the entries", () => {
         "instagram",
         "intercom",
         "linkedin",
+        "meta-ads",
         "microsoft-teams",
         "onedrive",
         "pinterest",
@@ -251,6 +252,20 @@ describe("the entries", () => {
     expect(social.map((id) => [id, mcpPreset(id)?.category])).toEqual(social.map((id) => [id, "social"]));
   });
 
+  test("Meta Ads: reads go on their own; what can spend asks every time, deleting asks", () => {
+    const way = mcpPreset("meta-ads")?.composio;
+    if (!way) throw new Error("no Composio way for Meta Ads");
+    expect(way.actions.filter((a) => composioMcpTool(way, tool(a)).destructiveHint === true)).toEqual([
+      "METAADS_CREATE_CAMPAIGN",
+      "METAADS_CREATE_AD_SET",
+      "METAADS_CREATE_AD",
+      "METAADS_UPDATE_CAMPAIGN",
+      "METAADS_SET_AD_OBJECT_STATUS",
+      "METAADS_DELETE_AD_OBJECT",
+    ]);
+    expect(composioToolName(way, "METAADS_GET_INSIGHTS")).toBe("get_insights");
+  });
+
   test("Instagram's publish step and a LinkedIn link share are posts: plain writes, while any other publish or share asks", () => {
     expect(
       [
@@ -293,6 +308,9 @@ describe("the entries", () => {
     });
     expect(entry(without, "asana")?.via).toBeUndefined();
     expect(entry(without, "linear")).toMatchObject({ available: true, serverUrl: "https://mcp.linear.app/mcp" });
+    // Meta's server takes only the workspace's own app: it stays the way only without Composio.
+    expect(entry(without, "meta-ads")).toMatchObject({ available: true, serverUrl: "https://mcp.facebook.com/ads" });
+    expect(entry(without, "meta-ads")?.via).toBeUndefined();
 
     const withKey = connectorListing({ oauthApps: {}, composio: { client: createFakeComposioClient().client } });
     expect(entry(withKey, "drive")).toMatchObject({ available: true, via: "composio", auth: ["oauth"] });
@@ -302,6 +320,14 @@ describe("the entries", () => {
       via: "composio",
       serverUrl: composioToolkitUrl("asana"),
     });
+    expect(entry(withKey, "meta-ads")).toMatchObject({
+      available: true,
+      soon: false,
+      via: "composio",
+      auth: ["oauth"],
+      serverUrl: composioToolkitUrl("metaads"),
+    });
+    expect(entry(withKey, "linear")).toMatchObject({ serverUrl: "https://mcp.linear.app/mcp" });
     // Still Em breve: Composio has no toolkit for Mercado Pago, and would connect Vercel only with a pasted key.
     for (const id of ["mercadopago", "vercel"]) {
       expect(entry(withKey, id)).toMatchObject({ available: false, soon: true });

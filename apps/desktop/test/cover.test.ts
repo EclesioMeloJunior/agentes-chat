@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { readInstance } from "@agenteschat/client/lib/server";
 import { versionProblem } from "../src/control/server";
 import { networkFix, networkWords, privateTitle } from "../src/cover/network";
-import { STUCK_STEPS_MS, stuckAction } from "../src/cover/stuck";
+import { answeredAs, STUCK_STEPS_MS, stuckAction } from "../src/cover/stuck";
 import { desktopEn } from "../src/i18n/keys.en";
 import { desktopPtBR } from "../src/i18n/keys.pt-BR";
 
@@ -89,6 +89,23 @@ test("a page that never paints while its server answers: loaded again, then with
     expect(cover.stuck).toBeTruthy();
     expect(cover.showAnyway).toBeTruthy();
   }
+});
+
+test("a page that never paints: a server that moved is followed, something else at its address is said", () => {
+  const saved = "https://agentes-mini.tail1234.ts.net:8443";
+  const now = "https://agentes-mini.tail1234.ts.net";
+  const ok = readInstance(now, { name: "agentes.chat", api: 1, minApi: 1 });
+  expect(answeredAs(saved, ok)).toEqual({ as: "moved", to: now });
+  // Itself, or a server that names an address elsewhere as its own (not a move): the usual steps.
+  expect(answeredAs(now, ok)).toEqual({ as: "app" });
+  expect(answeredAs(saved, readInstance("https://chat.example.com", { name: "agentes.chat", api: 1 }))).toEqual({
+    as: "app",
+  });
+  expect(answeredAs(saved, { ok: false, server: saved, problem: "not-agentes" })).toEqual({ as: "other" });
+  for (const problem of ["unreachable", "certificate", "server-too-old"] as const) {
+    expect(answeredAs(saved, { ok: false, server: saved, problem })).toEqual({ as: "app" });
+  }
+  expect(answeredAs(saved, null)).toEqual({ as: "app" });
 });
 
 test("the cover never steps aside on its own while the page hasn't painted", () => {

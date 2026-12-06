@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { sql } from "@agenteschat/db";
 import { createTestDatabase } from "@agenteschat/db/testing";
 import type { Event } from "@sentry/core";
-import { createErrorReporter, noErrorReports } from "../src/error-reports";
+import { createErrorReporter, type ErrorReportsOptions, noErrorReports } from "../src/error-reports";
 import { scrubBreadcrumb, scrubEvent, scrubText, urlPattern } from "../src/error-scrub";
 
 const ORG_ID = "0b0e5b55-7e6c-4b51-9c3c-2f1d8f5a7c01";
@@ -116,7 +116,7 @@ describe("scrubbing (ADR 0104)", () => {
 
 /** A reporter whose server is a fake `fetch` that keeps every envelope it is sent. */
 async function reporterToFakeServer(
-  from: { platform?: string; runtime: { name: string } } = { runtime: { name: "bun" } },
+  from: Pick<ErrorReportsOptions, "platform" | "runtime" | "contexts"> = { runtime: { name: "bun" } },
 ) {
   const sent: { url: string; body: string }[] = [];
   const fake = (async (url: string | URL | Request, init?: RequestInit) => {
@@ -217,12 +217,20 @@ describe("the reporter", () => {
   });
 
   test("the phone app's reports say what runs them, scrubbed the same", async () => {
-    const { reporter, sent } = await reporterToFakeServer({ platform: "javascript", runtime: { name: "android" } });
+    const { reporter, sent } = await reporterToFakeServer({
+      platform: "javascript",
+      runtime: { name: "react-native", version: "0.88.0" },
+      contexts: { device: { model: "Pixel 9" }, os: { name: "Android", version: "16" } },
+    });
     reporter.capture(new Error("for ana@example.com"), { view: "computer", page_ready: false });
     expect(await reporter.flush(2000)).toBe(true);
     expect(eventOf(sent[0]?.body ?? "")).toMatchObject({
       platform: "javascript",
-      contexts: { runtime: { name: "android" } },
+      contexts: {
+        runtime: { name: "react-native", version: "0.88.0" },
+        device: { model: "Pixel 9" },
+        os: { name: "Android", version: "16" },
+      },
       tags: { view: "computer", page_ready: "false" },
       exception: { values: [{ value: "for [email]" }] },
     });

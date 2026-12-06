@@ -31,6 +31,7 @@ import {
   Dialog,
   DialogBody,
   DialogFooter,
+  Disclosure,
   Field,
   Icon,
   Input,
@@ -107,7 +108,6 @@ export function DatabaseConnectFlow({
       onOpenChange={(o) => !o && onClose()}
       title={<FlowTitle tile={<DatabaseIcon size="lg" />}>{title}</FlowTitle>}
       closeLabel={t("common.close")}
-      width={620}
       className="cflow"
     >
       <ol className="cflow__steps" aria-label={t("connectFlow.steps")}>
@@ -313,12 +313,7 @@ function ConnectStep({
             <Icon name="info" size={14} />
             <span>{t("database.dedicated")}</span>
           </p>
-          <details
-            className="cflow__more"
-            open={advanced}
-            onToggle={(e) => setAdvanced((e.currentTarget as HTMLDetailsElement).open)}
-          >
-            <summary>{t("mail.advanced")}</summary>
+          <Disclosure summary={t("mail.advanced")} className="cflow__more" open={advanced} onOpenChange={setAdvanced}>
             <div className="cflow__key">
               <p className="small muted">{t("database.advancedText")}</p>
               <div className="mail-host">
@@ -375,7 +370,7 @@ function ConnectStep({
                 />
               </Field>
             </div>
-          </details>
+          </Disclosure>
           {error && <Alert>{codeAndBold(t(`database.error.${error}`))}</Alert>}
         </DialogBody>
       </Locked>
@@ -970,7 +965,7 @@ export function DatabaseScopeDialog({
           : undefined
       }
       closeLabel={t("common.close")}
-      width={confirming ? 440 : 520}
+      size={confirming ? "sm" : "md"}
     >
       {confirming ? (
         <DialogFooter>
@@ -1058,7 +1053,7 @@ export function DatabaseReconnectDialog({
       title={t("database.reconnectTitle", { name: connection?.label ?? "" })}
       description={t("database.reconnectText", { user: connection?.username ?? "" })}
       closeLabel={t("common.close")}
-      width={480}
+      size="sm"
     >
       <form
         style={{ display: "contents" }}
@@ -1119,7 +1114,7 @@ export function DatabaseDisconnectDialog({
       title={t("connectors.disconnectTitle", { name })}
       description={using > 0 ? t("connectors.disconnectText", { count: using }) : t("connectors.disconnectTextNone")}
       closeLabel={t("common.close")}
-      width={440}
+      size="sm"
     >
       <DialogFooter>
         <Button onClick={onClose}>{t("common.cancel")}</Button>

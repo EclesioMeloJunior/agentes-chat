@@ -38,7 +38,7 @@ export function EditorsSection({ agent }: { agent: Agent }) {
             name: t("common.about", { label: t("editors.section") }),
             text: t("editors.note", agentGrammar(agent.name)),
           }}
-          sub={summary(agent)}
+          status={summary(agent)}
           subLines={2}
           {...(changes ? { chevron: true, onPress: () => openAgentEditors(agent.id) } : {})}
         />

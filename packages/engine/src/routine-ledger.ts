@@ -56,6 +56,7 @@ export function routineFailureCode(error: string | null | undefined): string {
   // A computer's failure reads as one, whatever its own code (`runner_error`, `timeout`); a CLI's too, whatever its
   // brain's (`claude_failed`, `codex_failed`) and whether it said why.
   if (coded === "computer_failed" || coded === "computer_timeout") return coded;
+  if (coded === "computer_recovering") return "computer_failed";
   if (coded?.startsWith("cli_")) return "cli_failed";
   const plain = /^([a-z][a-z_]*)(?::|$)/.exec(error ?? "");
   if (plain?.[1]) return plain[1];
@@ -83,6 +84,7 @@ export const OUTSIDE_RUN_ERRORS: ReadonlySet<string> = new Set([
   "run.our_error",
   "run.computer_failed",
   "run.computer_timeout",
+  "run.computer_recovering",
   "run.brain_interrupted",
   "run.interrupted",
 ]);

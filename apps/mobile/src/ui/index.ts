@@ -41,6 +41,7 @@ export {
   EventPillText,
 } from "./EventPill";
 export { CLICK_IN, FADE_IN, FADE_OUT, RISE_IN } from "./entrances";
+export { FAB_MARGIN, FAB_ROOM, FAB_SIZE, Fab, type FabProps } from "./Fab";
 export { type Fact, FactStrip } from "./FactStrip";
 export { type FilterItem, Filters, type FiltersProps } from "./Filters";
 export {
@@ -69,10 +70,11 @@ export {
   HeaderCapsule,
   type HeaderMenuItem,
   type SFSymbolName,
+  SheetClose,
   useHeaderActionOptions,
 } from "./headerActions";
 export { Icon, type IconName, type IconProps, type IconWeight } from "./Icon";
-export { ICON_BUTTON_SIZE, IconButton, type IconButtonProps, PLATE_EDGE_ROOM, usePlateEdge } from "./IconButton";
+export { ICON_BUTTON_SIZE, IconButton, type IconButtonProps } from "./IconButton";
 export { IconTile } from "./IconTile";
 export { InfoHint, type InfoHintOptions } from "./InfoHint";
 export { ICON_NAMES } from "./icons.data";
@@ -107,6 +109,7 @@ export { PRESS_IN, PRESS_OUT, PressScale, type PressScaleProps, ROW_PRESS_DELAY 
 export { ProviderLogo, type ProviderLogoProps, ProviderQuad, ProviderStack } from "./ProviderLogo";
 export { PULL_TINT, PullOrbit } from "./PullOrbit";
 export { type BadgePresence, badgeCell } from "./presence-badge";
+export { RefreshControl } from "./RefreshControl";
 export { RoleMark } from "./RoleMark";
 export { Row, type RowProps } from "./Row";
 export { ROW_CARD_INSET, RowAction } from "./RowAction";

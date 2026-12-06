@@ -25,6 +25,7 @@ export type KeyPurpose =
   | "routine-hooks"
   | "human-pass"
   | "github-app-manifest"
+  | "github-account-link"
   | "operator-input-digest"
   | "connector-media";
 

@@ -6,7 +6,7 @@ import type { MachineRequest } from "@agenteschat/adapters";
 import { accountCodeAad, OPENCODE_KEY_PROVIDER } from "@agenteschat/adapters/machine-protocol";
 import { sealSecret } from "@agenteschat/adapters/secret-box";
 import { setTool } from "../../runner/access";
-import { AccountManager, accountEnv, opencodeKeyOf } from "../../runner/accounts";
+import { AccountManager, accountEnv, grantOf, opencodeKeyOf } from "../../runner/accounts";
 import { AcpError } from "../../runner/acp";
 import { type CodexBrainEvent, CodexThreads } from "../../runner/brain-codex";
 import {
@@ -562,6 +562,27 @@ for (const version of VERSIONS) {
       );
       expect(limited.final).toMatchObject({ code: "plan_limit" });
       expect(limited.events.some((e) => e.type === "limit")).toBe(true);
+
+      // System mode, a key root keeps for all agents: it comes with the turn, which runs in the agent's own folder.
+      const own = path.join(root, "agent-home", "accounts", "opencode", ACCOUNT);
+      mkdirSync(own, { recursive: true });
+      const granted = (grant: object) => ({
+        ...ctx,
+        grant,
+        codex: {
+          ...ctx.codex,
+          accounts: { accountDir: () => null, agentHome: (kind: string) => (kind === "opencode" ? own : null) },
+        },
+      });
+      expect(await final({ runId: run(8) }, granted({ kind: "opencode_key", key: KEY }))).toMatchObject({
+        type: "done",
+      });
+      expect(
+        logOf(log)
+          .filter((l) => l.start)
+          .at(-1),
+      ).toMatchObject({ dataHome: own, apiKey: KEY });
+      expect(await final({ runId: run(9) }, granted({ kind: "none" }))).toMatchObject({ code: "not_logged_in" });
     },
     20_000,
   );
@@ -753,7 +774,7 @@ test.skipIf(!posix)(
 );
 
 test.skipIf(!posix)(
-  "a turn that hears nothing from OpenCode stops as its provider's limit; a CLI that isn't there is missing",
+  "a turn that hears nothing from OpenCode 1.x stops as its provider's limit, from 2.x as a failure to try again; a CLI that isn't there is missing",
   async () => {
     const root = tempDir("brain-opencode-");
     dirs.push(root);
@@ -776,8 +797,21 @@ test.skipIf(!posix)(
       spawn: fakeSpawn,
       silenceMs: 400,
     };
+    // OpenCode 2.x names a limit out loud and waits out a quiet provider itself: its silence is no limit.
     await runOpencodeTurn(input, opts);
-    // As at a limit the provider refused out loud: the run moves to the next account of its order.
+    expect(events.at(-1)).toMatchObject({
+      type: "error",
+      code: "opencode_failed",
+      message: expect.stringContaining("heard nothing from its provider"),
+      retryable: true,
+      worked: false,
+    });
+    expect(events.some((e) => e.type === "limit")).toBe(false);
+
+    // 1.x waits out a limit in silence: as at a limit the provider refused out loud, the run moves to the next account.
+    events.length = 0;
+    process.env.FAKE_OPENCODE_VERSION = "1";
+    await runOpencodeTurn(input, opts);
     expect(events.slice(-2)).toMatchObject([
       { type: "limit" },
       { type: "error", code: "plan_limit", message: expect.stringContaining("said nothing for"), worked: false },
@@ -869,6 +903,42 @@ test.skipIf(!posix)("an OpenCode account is its sealed key: no key, no sign-in",
   m.invalidate();
   expect((await m.list()).find((a) => a.id === id)).toMatchObject({ loggedIn: true, provider: "zen" });
 });
+
+test.skipIf(!posix)(
+  "system mode: an OpenCode key for all agents stays root's and comes with each turn, never lent",
+  async () => {
+    const home = tempDir("opencode-accounts-");
+    dirs.push(home);
+    const chowned: string[] = [];
+    const m = new AccountManager({
+      root: path.join(home, "accounts"),
+      orgId: () => ORG,
+      commands: { opencode: [process.execPath, FAKE] },
+      lending: { chown: async (file) => void chowned.push(file) },
+    });
+    managers.push(m);
+    const keep = async (id: string, shared: boolean) => {
+      const begun = await m.begin("opencode", id, false, undefined, OPENCODE_KEY_PROVIDER, shared);
+      const aad = accountCodeAad(id, ORG);
+      await m.code(id, aad, await sealSecret(begun.publicKey as string, KEY, aad));
+    };
+    const all = "0193eeee-0000-7000-8000-0000000000e2";
+    await keep(all, true);
+    expect(m.status(all).account).toMatchObject({ kind: "opencode", loggedIn: true, provider: "zen", shared: true });
+    expect(await m.grant("opencode", all)).toEqual({ kind: "opencode_key", key: KEY });
+    expect(await m.lendTo("opencode", all, 21001)).toBe(false);
+    expect(chowned).toEqual([]);
+    // The worker takes off root's frame only a key that looks like one.
+    expect(grantOf({ kind: "opencode_key", key: KEY })).toEqual({ kind: "opencode_key", key: KEY });
+    expect(grantOf({ kind: "opencode_key", key: "short" })).toBeNull();
+
+    // Made for one agent (an older server): its folder is lent, nothing handed over.
+    const one = "0193eeee-0000-7000-8000-0000000000e3";
+    await keep(one, false);
+    expect(m.status(one).account?.shared).toBeUndefined();
+    expect(await m.grant("opencode", one)).toBeNull();
+  },
+);
 
 /** Waits for `check` (polling), at most `ms`. */
 async function waitFor(check: () => boolean, ms = 10_000) {

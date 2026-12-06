@@ -19,12 +19,14 @@ import { managesAgent } from "@agenteschat/client/lib/audience";
 import { createContext, useContext } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
-import { Button, Icon, RoleMark, Text, useToast } from "@/ui";
+import { Button, RoleMark, Text, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
+import { openAgentAi } from "../ai/AgentAiScreen";
 import { openAgentsAi } from "../ai/AgentSetupScreen";
 import { closeOptionPick, openOptionPick, type PickChoice } from "../dashboards/option-pick";
+import { chooseAction } from "../settings/parts";
 import { Face } from "../shared/Face";
-import { useColors, useDirectory, useMeId, useMyRoleIds, useOrgId, useOwnerRoles } from "../shared/hooks";
+import { useDirectory, useMeId, useMyRoleIds, useOrgId, useOwnerRoles } from "../shared/hooks";
 import { useBulkToast } from "./bulk-toast";
 
 /*
@@ -51,18 +53,18 @@ interface Picking {
   toggle: (agentId: string) => void;
 }
 
+/** A row's own menu (a long press): the agents I may change, and the same Mudar sheet for one. */
+export const AgentMenuContext = createContext<{ can: ReadonlySet<string>; open: (agent: Agent) => void } | null>(null);
+
 /** Null outside "Selecionar": the rows open their agent as always. */
 export const PickingContext = createContext<Picking | null>(null);
 export const usePicking = () => useContext(PickingContext);
 
-/** A row's mark while picking: the system's empty circle, the accent's filled check once picked. */
-export function PickMark({ on }: { on: boolean }) {
-  const c = useColors();
-  return <Icon name={on ? "checkc" : "circle"} filled={on} size={24} color={on ? c.agent : c.label3} />;
-}
-
-/** The strip over the list while picking: how many, then IA, Setor and Responsável. */
-export function AgentsBulkStrip({ picked, groups }: { picked: Agent[]; groups: AgentGroup[] }) {
+/**
+ * Mudar IA, Setor and Responsável for `picked` (several from the strip, one from a row's menu), in one sheet: the strip
+ * stays one line whatever the language.
+ */
+export function useAgentsChange(groups: AgentGroup[]) {
   const { t } = useTranslation();
   const bulk = useAgentsBulk(useOrgId());
   const run = useRun();
@@ -71,119 +73,134 @@ export function AgentsBulkStrip({ picked, groups }: { picked: Agent[]; groups: A
   const meId = useMeId();
   const toast = useToast();
   const names = useBulkToast().names;
-  const { can, cannot } = splitByRight(picked, managesAgent);
-  const off = picked.length === 0 || bulk.isPending;
-  const note = (key: "cannotSector" | "cannotOwner") =>
-    cannot.length > 0
-      ? t(`team.list.bulk.${key}`, { count: cannot.length, names: names(cannot.map((a) => a.id)) })
-      : undefined;
-  // Nobody here it may change: why, instead of an empty list.
-  const pick = (key: "cannotSector" | "cannotOwner", open: () => void) =>
-    can.length === 0 ? toast({ title: note(key) ?? "", icon: "lock" }) : open();
+  return (picked: readonly Agent[], title: string) => {
+    const { can, cannot } = splitByRight([...picked], managesAgent);
+    const note = (key: "cannotSector" | "cannotOwner") =>
+      cannot.length > 0
+        ? t(`team.list.bulk.${key}`, { count: cannot.length, names: names(cannot.map((a) => a.id)) })
+        : undefined;
+    // Nobody here it may change: why, instead of an empty list.
+    const pick = (key: "cannotSector" | "cannotOwner", open: () => void) =>
+      can.length === 0 ? toast({ title: note(key) ?? "", icon: "lock" }) : open();
 
-  const sector = () =>
-    pick("cannotSector", () => {
-      openOptionPick({
-        title: t("team.list.bulk.sector"),
-        value: null,
-        note: note("cannotSector"),
-        options: [
-          ...groups.map((g) => ({ key: g.id, label: g.name })),
-          { key: NO_GROUP, label: t("agentGroups.none") },
-        ],
-        apply: (key) => {
-          closeOptionPick();
-          const groupId = key === NO_GROUP ? null : key;
-          const ids = can.map((a) => a.id).filter((id) => (groupOf(groups, id)?.id ?? null) !== groupId);
-          const before = sectorsBefore(groups, ids);
-          const name = groups.find((g) => g.id === groupId)?.name ?? "";
-          run(
-            ids,
-            () => bulk.mutateAsync({ type: "sector", changes: ids.map((agentId) => ({ agentId, groupId })) }),
-            ({ done }) =>
-              t(groupId ? "team.list.bulk.movedTo" : "team.list.bulk.movedOut", {
-                count: done.length,
-                names: names(done),
-                sector: name,
-              }),
-            ({ done }) => bulk.mutateAsync({ type: "sector", changes: before.filter((b) => done.includes(b.agentId)) }),
-          );
-        },
+    const sector = () =>
+      pick("cannotSector", () => {
+        openOptionPick({
+          title: t("team.list.bulk.sector"),
+          value: null,
+          note: note("cannotSector"),
+          options: [
+            ...groups.map((g) => ({ key: g.id, label: g.name })),
+            { key: NO_GROUP, label: t("agentGroups.none") },
+          ],
+          apply: (key) => {
+            closeOptionPick();
+            const groupId = key === NO_GROUP ? null : key;
+            const ids = can.map((a) => a.id).filter((id) => (groupOf(groups, id)?.id ?? null) !== groupId);
+            const before = sectorsBefore(groups, ids);
+            const name = groups.find((g) => g.id === groupId)?.name ?? "";
+            run(
+              ids,
+              () => bulk.mutateAsync({ type: "sector", changes: ids.map((agentId) => ({ agentId, groupId })) }),
+              ({ done }) =>
+                t(groupId ? "team.list.bulk.movedTo" : "team.list.bulk.movedOut", {
+                  count: done.length,
+                  names: names(done),
+                  sector: name,
+                }),
+              ({ done }) =>
+                bulk.mutateAsync({ type: "sector", changes: before.filter((b) => done.includes(b.agentId)) }),
+            );
+          },
+        });
+        router.push("/option-pick");
       });
-      router.push("/option-pick");
-    });
 
-  const owner = () =>
-    pick("cannotOwner", () => {
-      const roleOptions: PickChoice[] = ownerRoles(roles ?? []).map((r) => ({
-        key: roleOwnerValue(r.id),
-        label: r.name,
-        leading: <RoleMark color={r.color} icon={r.icon} size={32} />,
-        group: t("audience.roles"),
-      }));
-      const people: PickChoice[] = [...dir.memberById.values()].map((m) => ({
-        key: m.userId,
-        label: m.userId === meId ? t("newAgent.you", { name: m.name }) : m.name,
-        leading: <Face who={{ type: "person", id: m.userId }} size={32} live={false} />,
-        ...(roleOptions.length > 0 ? { group: t("audience.people") } : {}),
-      }));
-      openOptionPick({
-        title: t("team.list.bulk.owner"),
-        value: null,
-        note: note("cannotOwner"),
-        options: [
-          ...roleOptions,
-          ...people,
-          { key: NOBODY, label: t("newAgent.noOwnerOption"), sub: t("newAgent.noOwnerShort"), icon: "members" },
-        ],
-        apply: (key) => {
-          closeOptionPick();
-          const patch = ownerPatchOf(key, NOBODY);
-          const changing = can.filter((a) => ownerValueOf(a, NOBODY) !== key);
-          const ids = changing.map((a) => a.id);
-          const before = ownersBefore(changing);
-          const who = patch.ownerRoleId
-            ? roles?.find((r) => r.id === patch.ownerRoleId)?.name
-            : patch.ownerUserId
-              ? dir.memberById.get(patch.ownerUserId)?.name
-              : null;
-          run(
-            ids,
-            () => bulk.mutateAsync({ type: "owner", changes: ids.map((agentId) => ({ agentId, ...patch })) }),
-            (r) => ownerSaid(t, r, who, names),
-            (r) => bulk.mutateAsync(ownersBack(before, r)),
-            (done) => t("team.list.bulk.ownerUndone", { count: done.length, names: names(done) }),
-          );
-        },
+    const owner = () =>
+      pick("cannotOwner", () => {
+        const roleOptions: PickChoice[] = ownerRoles(roles ?? []).map((r) => ({
+          key: roleOwnerValue(r.id),
+          label: r.name,
+          leading: <RoleMark color={r.color} icon={r.icon} size={32} />,
+          group: t("audience.roles"),
+        }));
+        const people: PickChoice[] = [...dir.memberById.values()].map((m) => ({
+          key: m.userId,
+          label: m.userId === meId ? t("newAgent.you", { name: m.name }) : m.name,
+          leading: <Face who={{ type: "person", id: m.userId }} size={32} live={false} />,
+          ...(roleOptions.length > 0 ? { group: t("audience.people") } : {}),
+        }));
+        openOptionPick({
+          title: t("team.list.bulk.owner"),
+          value: null,
+          note: note("cannotOwner"),
+          options: [
+            ...roleOptions,
+            ...people,
+            { key: NOBODY, label: t("newAgent.noOwnerOption"), sub: t("newAgent.noOwnerShort"), icon: "members" },
+          ],
+          apply: (key) => {
+            closeOptionPick();
+            const patch = ownerPatchOf(key, NOBODY);
+            const changing = can.filter((a) => ownerValueOf(a, NOBODY) !== key);
+            const ids = changing.map((a) => a.id);
+            const before = ownersBefore(changing);
+            const who = patch.ownerRoleId
+              ? roles?.find((r) => r.id === patch.ownerRoleId)?.name
+              : patch.ownerUserId
+                ? dir.memberById.get(patch.ownerUserId)?.name
+                : null;
+            run(
+              ids,
+              () => bulk.mutateAsync({ type: "owner", changes: ids.map((agentId) => ({ agentId, ...patch })) }),
+              (r) => ownerSaid(t, r, who, names),
+              (r) => bulk.mutateAsync(ownersBack(before, r)),
+              (done) => t("team.list.bulk.ownerUndone", { count: done.length, names: names(done) }),
+            );
+          },
+        });
+        router.push("/option-pick");
       });
-      router.push("/option-pick");
-    });
 
+    chooseAction(
+      title,
+      [
+        {
+          icon: "bulb",
+          label: t("team.list.bulk.ai"),
+          // One agent: its own AI, as every other way to it.
+          onPress: () =>
+            picked.length === 1 && picked[0] ? openAgentAi(picked[0].id) : openAgentsAi(picked.map((a) => a.id)),
+        },
+        ...(groups.length > 0
+          ? [{ icon: "members" as const, label: t("team.list.bulk.sector"), onPress: sector }]
+          : []),
+        { icon: "person", label: t("team.list.bulk.owner"), onPress: owner },
+      ],
+      t("common.cancel"),
+    );
+  };
+}
+
+/** The strip over the list while picking: how many, and one Mudar that offers IA, Setor and Responsável. */
+export function AgentsBulkStrip({ picked, groups }: { picked: Agent[]; groups: AgentGroup[] }) {
+  const { t } = useTranslation();
+  const change = useAgentsChange(groups);
+  const pending = useAgentsBulk(useOrgId()).isPending;
+  const count = t("team.agents", { count: picked.length });
   return (
     <View style={styles.strip}>
       <Text variant="subhead" tone="muted" style={styles.count} numberOfLines={1}>
-        {t("team.agents", { count: picked.length })}
+        {count}
       </Text>
-      <View style={styles.buttons}>
-        <Button
-          variant="secondary"
-          size="sm"
-          label={t("team.list.bulk.ai")}
-          disabled={off}
-          onPress={() => openAgentsAi(picked.map((a) => a.id))}
-        />
-        {groups.length > 0 ? (
-          <Button variant="secondary" size="sm" label={t("team.list.bulk.sector")} disabled={off} onPress={sector} />
-        ) : null}
-        <Button
-          variant="secondary"
-          size="sm"
-          label={t("team.list.bulk.owner")}
-          disabled={off}
-          loading={bulk.isPending}
-          onPress={owner}
-        />
-      </View>
+      <Button
+        variant="secondary"
+        size="sm"
+        label={t("agentsBulk.change")}
+        disabled={picked.length === 0 || pending}
+        loading={pending}
+        onPress={() => change(picked, count)}
+      />
     </View>
   );
 }
@@ -215,7 +232,13 @@ function useRun() {
 
 const styles = StyleSheet.create({
   // Under the large title, on the list's own side margin, as Agentes' rows.
-  strip: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 12, gap: 10 },
-  count: { minWidth: 0 },
-  buttons: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  strip: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 16,
+    paddingTop: 4,
+    paddingBottom: 12,
+    gap: 12,
+  },
+  count: { flex: 1, minWidth: 0 },
 });

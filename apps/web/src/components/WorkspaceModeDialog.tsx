@@ -2,7 +2,17 @@ import type { OrgSettings, WorkspaceMode } from "@agenteschat/client";
 import { useUpdateSettings } from "@agenteschat/client";
 import { can } from "@agenteschat/client/lib/permissions";
 import { modeSwitchLines } from "@agenteschat/client/lib/personal-view";
-import { Button, Dialog, DialogBody, DialogFooter, Field, Input, Locked, OptionList } from "@agenteschat/ui";
+import {
+  Button,
+  CloseButton,
+  Dialog,
+  DialogBody,
+  DialogFooter,
+  Field,
+  Input,
+  Locked,
+  OptionList,
+} from "@agenteschat/ui";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { DeletionLine } from "@/components/DeleteWorkspace";
@@ -73,7 +83,7 @@ export function WorkspaceModeDialog({
       onOpenChange={(o) => !o && onClose()}
       title={t(`personalMode.${words}.title`)}
       closeLabel={t("common.close")}
-      width={480}
+      size="sm"
       initialFocus={team ? nameField : undefined}
     >
       <div className="mode-dialog__hero">
@@ -83,15 +93,7 @@ export function WorkspaceModeDialog({
           you={{ name: me.user.name || me.user.email, image: me.user.image ?? null }}
           life={life}
         />
-        <Button
-          variant="ghost"
-          size="sm"
-          iconOnly
-          icon="close"
-          className="mode-dialog__close"
-          aria-label={t("common.close")}
-          onClick={onClose}
-        />
+        <CloseButton className="mode-dialog__close" onClick={onClose} />
       </div>
       {/* The dialog's name is its hidden title; this is the same sentence, drawn. */}
       <div className="mode-dialog__head" aria-hidden="true">
@@ -164,7 +166,7 @@ export function InviteModeQuestion({ open, onClose, onGo }: { open: boolean; onC
         title={t("personalMode.invite.title")}
         description={t("personalMode.invite.lead")}
         closeLabel={t("common.close")}
-        width={480}
+        size="sm"
       >
         <DialogBody>
           <OptionList

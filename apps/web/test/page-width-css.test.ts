@@ -8,6 +8,7 @@ const css = topLevel(
     "src/pages/issues.css",
     "src/pages/routines.css",
     "src/pages/team.css",
+    "src/pages/home.css",
     "src/components/missions/missions.css",
   ),
 );
@@ -23,13 +24,17 @@ test("pages use the width they have: no column capped short of the work area, si
     ".wiki-prose .md",
     // Rendered Markdown anywhere (a Drive report, a skill, the wiki), as a message's words already are.
     ".md",
-    // Lists (Threads, Aprovações, Notificações), Drive, tasks, routines, the team.
+    // Lists (Threads, Aprovações, Notificações), Início, Drive, tasks, routines, the team.
     ".page--list",
+    ".page--list.home",
     ".drive",
     ".issues",
     ".issue-description",
     ".routines",
     ".page.team",
+    // Settings and the connector store it opens.
+    ".settings",
+    ".store-wrap",
     // A task's page, proposals, an agent's memory, search results.
     ".page--full",
     ".mi-q p",
@@ -41,7 +46,6 @@ test("what is narrow on purpose stays narrow: forms, empty states and the Terms'
   expect(maxWidth(".page")).toBe("920px");
   expect(maxWidth(".page--narrow")).toBe("720px");
   expect(maxWidth(".page--mid")).toBe("860px");
-  expect(maxWidth(".settings")).toBe("1120px");
   expect(maxWidth(".newag__content")).toBe("660px");
 });
 

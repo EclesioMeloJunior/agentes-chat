@@ -2,7 +2,7 @@ import { memo } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import { TAB_BADGE } from "@/lib/nav";
-import { Count, LineIcon, PixelOrbit, PressScale, SCREEN_X, SideScroll, Text, weights } from "@/ui";
+import { Count, LineIcon, PressScale, SCREEN_X, SideScroll, Text, weights } from "@/ui";
 import type { RowAction } from "../channel-sectors/menus";
 import { WaitMark } from "../chat/WaitMark";
 import { AgentFace, Face } from "../shared/Face";
@@ -10,7 +10,7 @@ import { GroupFace } from "../shared/GroupFace";
 import { useColors } from "../shared/hooks";
 import { ChannelTile } from "../shared/parts";
 import { OpensConversation } from "./ConversationRowView";
-import { CollapsibleSection } from "./HomeSection";
+import { CollapsibleSection, type SectionHold } from "./HomeSection";
 import type { ConversationRow } from "./logic";
 import { faceMark, type RowFacts } from "./rowFacts";
 
@@ -47,6 +47,8 @@ export interface PinnedStripProps {
   onHold: (row: ConversationRow) => void;
   holdActions: (row: ConversationRow) => RowAction[];
   holdLabel: string;
+  /** Its header's hold: Conversas' menu for this part (hide it, arrange them). */
+  sectionHold?: SectionHold;
 }
 
 /**
@@ -54,17 +56,32 @@ export interface PinnedStripProps {
  * until they choose), side by side from the left, the first face in line with the rows' faces, on a strip that scrolls
  * sideways once they pass the edge. Each is the app's own face for it, all of one size: an agent's living body (at work,
  * dozing while it waits for its offline computer, its presence on the corner), a person's photo, a channel's tile; its
- * name under it on one line, after the mark its row's second line would carry (the orbit at work, the amber square for
- * what waits on you, a clock for a wait elsewhere), and its unread count on the face's corner as the app's badge. A tap
+ * name under it on one line, after the mark its row's second line would carry (the amber square for what waits on you,
+ * a clock for a wait elsewhere; at work its face wears its aura), and its unread count on the face's corner as the
+ * app's badge. A tap
  * opens the conversation as its row does (an agent with none yet starts one); the long press is the row's own (iOS's
  * menu under the conversation's preview, the sheet elsewhere), with Tirar do topo. A section like the others: its
  * header hides it, remembered. Nothing pinned: no strip.
  */
-export function PinnedStrip({ items, collapsed, onToggle, onStart, onHold, holdActions, holdLabel }: PinnedStripProps) {
+export function PinnedStrip({
+  items,
+  collapsed,
+  onToggle,
+  onStart,
+  onHold,
+  holdActions,
+  holdLabel,
+  sectionHold,
+}: PinnedStripProps) {
   const { t } = useTranslation();
   if (items.length === 0) return null;
   return (
-    <CollapsibleSection title={t("mobile.chats.favorites")} collapsed={collapsed} onToggle={onToggle}>
+    <CollapsibleSection
+      title={t("mobile.chats.favorites")}
+      collapsed={collapsed}
+      onToggle={onToggle}
+      {...(sectionHold ? { hold: sectionHold } : {})}
+    >
       {/* A fade at the edge where more pinned faces wait past it. */}
       <SideScroll contentContainerStyle={styles.strip}>
         {items.map((it) => (
@@ -100,22 +117,26 @@ const PinnedFace = memo(function PinnedFace({
   const { t } = useTranslation();
   const c = useColors();
   const name = r.kind === "channel" ? r.name : r.kind === "dm" ? r.with.name : r.title;
-  // At work, an agent's face wears the orbit, as its row's does; the mark before the name then says nothing more.
-  const ringed = r.kind === "dm" && r.with.type === "agent" && facts.face === "run";
+  // At work, an agent's face wears its aura, as its row's does (a channel's agents each in its group's face).
   const face =
     r.kind === "dm" ? (
       r.with.type === "agent" ? (
-        <AgentFace agentId={r.with.id} size={FACE} mode={facts.face} live={live} presence orbit={ringed} />
+        <AgentFace agentId={r.with.id} size={FACE} mode={facts.face} live={live} presence />
       ) : (
         <Face who={{ type: r.with.type, id: r.with.id }} size={FACE} live={false} presence />
       )
     ) : r.kind === "channel" && r.face ? (
-      <GroupFace agentIds={r.face.agentIds} personIds={r.face.personIds} count={r.face.count} size={FACE} />
+      <GroupFace
+        agentIds={r.face.agentIds}
+        personIds={r.face.personIds}
+        count={r.face.count}
+        size={FACE}
+        working={facts.working}
+      />
     ) : (
       <ChannelTile size={FACE} />
     );
-  const lineMark = faceMark(facts.line);
-  const mark = ringed && lineMark === "orbit" ? null : lineMark;
+  const mark = faceMark(facts.line);
   const unread = r.unread > 0;
   const a11y = [
     name,
@@ -163,11 +184,7 @@ const PinnedFace = memo(function PinnedFace({
             ) : null}
           </View>
           <View style={styles.name}>
-            {mark === "orbit" ? (
-              <LineIcon variant="footnote" size={MARK} mark>
-                <PixelOrbit color={facts.orbit} size={MARK} />
-              </LineIcon>
-            ) : mark === "wait" ? (
+            {mark === "wait" ? (
               <LineIcon variant="footnote" size={7} mark>
                 <WaitMark size={7} still />
               </LineIcon>
@@ -190,11 +207,11 @@ const PinnedFace = memo(function PinnedFace({
 });
 
 const styles = StyleSheet.create({
-  // Room above for a badge standing over a face's corner and for the orbit's tip: a ring turned upright reaches 0.24 of
-  // the face past it (14 points here), and a strip that scrolls clips what passes its top.
+  // Room above for a badge standing over a face's corner and for a face's aura (`workAuraWidth`: a 2.5-point line right
+  // outside a 48-point face): a strip that scrolls clips what passes its top.
   strip: { paddingHorizontal: SIDE, gap: GAP, paddingTop: 11, paddingBottom: 4 },
   item: { width: ITEM },
-  // The name far enough under the face that the upright ring's tip stays above its letters.
+  // The name far enough under the face that its aura stays above its letters.
   itemIn: { alignItems: "center", gap: 10, paddingVertical: 4 },
   badge: { position: "absolute", top: -6, right: -8, padding: 2, borderRadius: 999 },
   name: { flexDirection: "row", alignItems: "center", gap: 4, maxWidth: "100%" },

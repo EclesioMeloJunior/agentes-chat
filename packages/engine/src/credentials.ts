@@ -41,6 +41,7 @@ import {
 } from "./errors";
 import type { KeyCheck, ModelGateway } from "./gateway";
 import { requirePermission } from "./organizations";
+import { firstIn, productEvent } from "./product-events";
 import { orgModelProvider } from "./router";
 import { billingHold } from "./standing";
 
@@ -282,6 +283,15 @@ export async function createCredential(
     void ensureOpenRouterModels();
   }
   await passed?.record(row.id);
+  // Product analytics: a new key (not the same one saved again), by its provider.
+  if (!same)
+    await productEvent(db, {
+      orgId,
+      userId: actorId,
+      event: "ai_account_connected",
+      props: { kind: "api_key", provider: input.provider },
+      first: { event: "first_ai_account_connected", is: firstIn.aiAccount(orgId) },
+    });
   return {
     ...summary(row),
     isDefault:

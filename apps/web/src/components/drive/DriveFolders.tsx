@@ -20,7 +20,7 @@ import {
   Icon,
   Input,
   Locked,
-  Menu,
+  MoreMenu,
   OptionList,
 } from "@agenteschat/ui";
 import { useQueryClient } from "@tanstack/react-query";
@@ -110,7 +110,7 @@ function NameDialog({
   }, [open, initial]);
   const empty = !name.trim();
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && onClose()} title={title} closeLabel={t("common.close")} width={420}>
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()} title={title} closeLabel={t("common.close")} size="sm">
       <form
         style={{ display: "contents" }}
         onSubmit={(e) => {
@@ -148,7 +148,7 @@ function NameDialog({
   );
 }
 
-/** "Mover para…": the folders as a tree, the top level first; never into a folder being moved or one inside it. */
+/** "Mover para": the folders as a tree, the top level first; never into a folder being moved or one inside it. */
 function MoveDialog({
   drag,
   from,
@@ -189,7 +189,7 @@ function MoveDialog({
       onOpenChange={(o) => !o && onClose()}
       title={t("drive.moveTitle", { count })}
       closeLabel={t("common.close")}
-      width={480}
+      size="sm"
     >
       <form
         style={{ display: "contents" }}
@@ -398,7 +398,7 @@ export function useFolderActions() {
         }
         description={t(one ? "drive.deleteFolderBody" : "drive.deleteItemsBody")}
         closeLabel={t("common.close")}
-        width={460}
+        size="sm"
       >
         <DialogFooter>
           <Button onClick={() => setDeleting(null)} disabled={removing}>
@@ -514,15 +514,9 @@ function FolderMore({ folder, actions, may, onOpen }: Pick<FolderItemProps, "fol
   const { t } = useTranslation();
   const label = t("drive.folderMore", { name: folder.name });
   return (
-    <Menu
-      align="end"
-      label={label}
-      trigger={
-        <Button size="sm" variant="ghost" iconOnly icon="more" aria-label={label} title={t("artifacts.moreShort")} />
-      }
-    >
+    <MoreMenu label={label} title={t("artifacts.moreShort")}>
       <MenuEntries entries={folderEntries(t, folder, actions, () => onOpen(folder.id), may)} />
-    </Menu>
+    </MoreMenu>
   );
 }
 

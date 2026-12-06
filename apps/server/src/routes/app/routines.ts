@@ -70,6 +70,24 @@ const MailFilterSchema = z
     text: z.string().max(200).optional(),
   })
   .openapi("MailFilter");
+/** Which pull requests and comments fire a GitHub pull request routine; the defaults fill what's left out. */
+const GitHubFilterSchema = z
+  .object({
+    repos: z
+      .array(z.string().max(300))
+      .max(50)
+      .openapi({ description: "`owner/name` or `owner/*`; empty: the agent's." }),
+    byOurAgents: z.boolean().openapi({ description: "Pull requests our agents opened." }),
+    prAuthors: z.array(z.string().max(60)).max(50).openapi({ description: "GitHub usernames; empty: anyone." }),
+    commentAuthors: z.array(z.string().max(100)).max(50).openapi({
+      description: "Members (user ids) whose comments count, by their GitHub sign-in; empty: people with write access.",
+    }),
+    paths: z.array(z.string().max(200)).max(50).openapi({ description: "At least one changed file matches." }),
+    ignorePaths: z.array(z.string().max(200)).max(50).openapi({ description: "Changed files that don't count." }),
+    sameRepoOnly: z.boolean().openapi({ description: "A fork's pull requests are left out." }),
+    maxRunsPerPr: z.number().int().min(1).max(50).openapi({ description: "Runs per pull request a day, at most." }),
+  })
+  .openapi("GitHubRoutineFilter");
 const Reminder = z
   .object({
     id: z.uuid().openapi({ description: "A one-off routine: also listed in Routines." }),
@@ -254,7 +272,7 @@ const Routine = z
         description: z.string(),
         rule: ScheduleRuleSchema.nullable(),
       }),
-      z.object({ type: z.literal("event"), event: Event }),
+      z.object({ type: z.literal("event"), event: Event, github: GitHubFilterSchema.optional() }),
       z.object({
         type: z.literal("once"),
         at: z.string(),
@@ -417,7 +435,7 @@ const TriggerInput = z.union([
       timezone: z.string().max(64).optional(),
     })
     .openapi({ description: "A phrase (`weekdays at 9am`, or pt `dias úteis às 9h`) or a `rule` from the picker." }),
-  z.object({ type: z.literal("event"), event: Event }),
+  z.object({ type: z.literal("event"), event: Event, github: GitHubFilterSchema.partial().optional() }),
   z.object({
     type: z.literal("once"),
     at: z.iso.datetime({ offset: true }),

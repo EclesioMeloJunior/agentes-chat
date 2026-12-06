@@ -5,7 +5,7 @@ import { ME_FALLBACK, ME_PAGES, meSplit } from "../../src/features/me/split";
 import { hrefOfRoute } from "../../src/features/shared/split-store";
 
 const src = (path: string) => readFileSync(join(import.meta.dir, "../../src/features", path), "utf8");
-const MAIN = join(import.meta.dir, "../../app/(app)/(main)");
+const MAIN = join(import.meta.dir, "../../app/(app)/(main,sheet)");
 
 describe("Você in two panes (ADR 0212)", () => {
   test("its own pages, each a route of its own; Notificações while none is chosen, never pushed when it closes", () => {
@@ -46,7 +46,11 @@ describe("Você in two panes (ADR 0212)", () => {
     expect(me).toContain(
       '<GroupedRow icon="smile" label={label} {...lit("/me/status")} chevron onPress={() => open("/me/status")} />',
     );
-    expect(me).toContain('action={{ label: t("mobile.me.edit"), onPress: () => open("/me/account"), opens: true }}');
+    // Editar: the bar's word on iOS, its edit icon button on Android; both open Conta beside the list.
+    expect(me).toContain('{ action: { label: t("mobile.me.edit"), onPress: () => open("/me/account"), opens: true } }');
+    expect(me.replace(/\s+/g, " ")).toContain(
+      'icon: "pen" as const, sf: "pencil" as const, label: t("mobile.me.edit"), onPress: () => open("/me/account"),',
+    );
     // An agent of yours is pushed, never a page of Você's.
     // biome-ignore lint/suspicious/noTemplateCurlyInString: the screen's source
     expect(me).toContain("onPress={() => pushScreen(`/agent/${agentId}`)}");

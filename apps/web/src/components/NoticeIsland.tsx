@@ -10,7 +10,7 @@ import {
   quickReply,
   waitingCardOf,
 } from "@agenteschat/client/lib/notifications";
-import { Button, CountBadge, cx, Icon, Kbd, Locked, prefersReducedMotion } from "@agenteschat/ui";
+import { Button, CloseButton, CountBadge, cx, Icon, Kbd, Locked, prefersReducedMotion } from "@agenteschat/ui";
 import { Link, useRouterState } from "@tanstack/react-router";
 import {
   type CSSProperties,
@@ -448,15 +448,7 @@ function NoticeRow({ n, dir, channelName }: { n: AppNotification; dir: Dir; chan
           </>
         )}
       </div>
-      <Button
-        variant="ghost"
-        size="sm"
-        icon="close"
-        iconOnly
-        aria-label={t("island.dismiss")}
-        className="ni__x"
-        onClick={() => island.dismiss(n.id)}
-      />
+      <CloseButton label={t("island.dismiss")} className="ni__x" onClick={() => island.dismiss(n.id)} />
     </li>
   );
 }

@@ -15,9 +15,9 @@
 .dk-way__row {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-3);
   /* No side padding: the mark starts on the column's edge and the radio ends on it, as the buttons around do. */
-  padding: 12px 0;
+  padding: var(--space-3) 0;
   cursor: pointer;
 }
 .dk-way__glyph {
@@ -53,8 +53,8 @@ svg.dk-way__mark {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 12px;
-  padding: 0 0 12px 32px;
+  gap: var(--space-3);
+  padding: 0 0 var(--space-3) var(--space-8);
 }
 /* Settings: the 32 px slot of its rows (the mark centred in it), the part from the words at 44. */
 .dk-way--compact .dk-way__glyph {
@@ -70,7 +70,7 @@ svg.dk-way__mark {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: var(--space-3);
 }
 .dk-way__note,
 .dk-way__line {
@@ -83,7 +83,7 @@ svg.dk-way__mark {
 .dk-way__line {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
 }
 .dk-way__line--ok > .ac-icon {
   flex: none;
@@ -98,14 +98,14 @@ svg.dk-way__mark {
 .dk-way__wait {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-1);
 }
 /* A drawing: its two 48 px tiles (ADR 0265 §6) with no shadow, the trail between them. */
 .dk-way__hop {
   display: inline-flex;
   align-items: center;
-  gap: 12px;
-  margin-bottom: 8px;
+  gap: var(--space-3);
+  margin-bottom: var(--space-2);
 }
 .dk-way__hoptile {
   display: grid;
@@ -118,7 +118,7 @@ svg.dk-way__mark {
 }
 .dk-way__trail {
   display: inline-flex;
-  gap: 4px;
+  gap: var(--space-1);
 }
 .dk-way__trail i {
   width: 6px;
@@ -134,7 +134,7 @@ svg.dk-way__mark {
 .dk-way__now {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   margin: 0;
   font-size: 13px;
   line-height: 18px;
@@ -154,7 +154,7 @@ svg.dk-way__mark {
   display: inline-flex;
   align-items: baseline;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-2);
 }
 .dk-way__tunnel b {
   color: var(--ink);

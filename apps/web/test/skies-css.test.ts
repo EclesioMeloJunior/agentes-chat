@@ -29,26 +29,6 @@ test("the setup rail's horizon ships in the rail's column, under its steps, neve
   expect(shipped.some((d) => /^(position:absolute|inset:|top:|z-index:)/.test(d))).toBe(false);
 });
 
-test("a service's × ships in the full ink on its sky, its ink as far from the top as from the side", async () => {
-  const selector = ".catalog-svc .ac-dialog__close > .ac-btn--glyph";
-  const glyph = await ships("layout.css", "src/styles.css", selector);
-  expect(glyph).toContain("color:var(--ink)");
-  // It reaches up and down as far as the kit's row makes it reach sideways, so its row is its ink, placed evenly.
-  const kit = squeeze(
-    declarations(
-      topLevel(await Bun.file(join(SRC, "../../../packages/ui/src/styles/components.css")).text()),
-      ".ac-acts > .ac-btn--glyph",
-    ),
-  );
-  const sideways = kit.find((d) => d.startsWith("margin-inline:"))?.slice("margin-inline:".length);
-  expect(sideways).toBeTruthy();
-  expect(glyph).toContain(`margin-block:${sideways}`);
-  const row = await ships("layout.css", "src/styles.css", ".catalog-svc .ac-dialog__close");
-  expect(row).toEqual(expect.arrayContaining(["top:var(--dialog-pad)", "right:var(--dialog-pad)"]));
-  // The sheet's own inset, where its icon and words start, under the sky's densest top rows.
-  expect(await ships("layout.css", "src/styles.css", ".ac-dialog.catalog-svc")).toContain("--dialog-pad:24px");
-});
-
 test("a closed browser's sky takes the line's room in the computer window, steps or not, at every width", async () => {
   // Not only while the line is empty: a run's first step comes before the frame that ends the closed state.
   const selector = ".cmp-body:has(> .brw-ac.is-surface.is-closed) > .cmp-steps-row";

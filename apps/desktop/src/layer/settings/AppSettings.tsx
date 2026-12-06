@@ -5,7 +5,7 @@
  * About; and, while agents work here, the advanced limits.
  */
 import type { AppLocale } from "@agenteschat/i18n/locale";
-import { Button, Dialog, DialogFooter, Select, Switch } from "@agenteschat/ui";
+import { Button, Dialog, DialogFooter, Section, Select, SettingRow, Switch } from "@agenteschat/ui";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useHost } from "../../app";
@@ -15,7 +15,7 @@ import { NOTCH_PREF } from "../../control/notch";
 import { SITE_NOTIFY_PREF } from "../../control/notify";
 import { useLocalServer, usePending, usePref } from "../../hooks";
 import { detectedLocale, LOCALE_PREF, locales, switchDesktopLocale } from "../../i18n";
-import { CardTitle, hintFor, PrefCard, PrefHead, PrefRow } from "../../ui/settings";
+import { hintFor } from "../../ui/settings";
 import { useToast } from "../../ui/Toast";
 import { Advanced } from "./Advanced";
 import { ReachChooser, ReachRows, useReach } from "./fixes";
@@ -119,35 +119,28 @@ export function AppSettings({ ctx }: { ctx: SettingsContext }) {
 
   return (
     <>
-      <PrefHead title={t("desktop.settings.app.title")} />
-
-      <section data-focus="notifications">
-        <CardTitle>{t("desktop.settings.app.notifications")}</CardTitle>
-        <PrefCard>
-          <PrefRow
+      <div className="dk-group" data-focus="notifications">
+        <Section title={t("desktop.settings.app.notifications")}>
+          <SettingRow
             title={t("desktop.prefs.general.notifySiteTitle")}
             hint={hintFor(t, t("desktop.prefs.general.notifySiteTitle"), t("desktop.prefs.general.notifySiteDesc"))}
             htmlFor="notify-site"
-            end={
-              <Switch
-                id="notify-site"
-                aria-describedby="notify-site-hint"
-                checked={notifySite}
-                onCheckedChange={(on) => {
-                  setNotifySite(on);
-                  void host.setSiteNotify(on).catch(() => {});
-                }}
-              />
-            }
-          />
+          >
+            <Switch
+              id="notify-site"
+              checked={notifySite}
+              onCheckedChange={(on) => {
+                setNotifySite(on);
+                void host.setSiteNotify(on).catch(() => {});
+              }}
+            />
+          </SettingRow>
           {works && (
             <>
-              <PrefRow
-                title={t("desktop.prefs.general.notifyTitle")}
-                htmlFor="notify"
-                end={<Switch id="notify" checked={notify} onCheckedChange={setNotify} />}
-              />
-              <PrefRow
+              <SettingRow title={t("desktop.prefs.general.notifyTitle")} htmlFor="notify">
+                <Switch id="notify" checked={notify} onCheckedChange={setNotify} />
+              </SettingRow>
+              <SettingRow
                 title={t("desktop.prefs.general.notifyBrowserTitle")}
                 hint={hintFor(
                   t,
@@ -155,41 +148,30 @@ export function AppSettings({ ctx }: { ctx: SettingsContext }) {
                   t("desktop.prefs.general.notifyBrowserDesc"),
                 )}
                 htmlFor="notify-browser"
-                end={
-                  <Switch
-                    id="notify-browser"
-                    aria-describedby="notify-browser-hint"
-                    checked={notifyBrowser}
-                    onCheckedChange={setNotifyBrowser}
-                  />
-                }
-              />
+              >
+                <Switch id="notify-browser" checked={notifyBrowser} onCheckedChange={setNotifyBrowser} />
+              </SettingRow>
             </>
           )}
-        </PrefCard>
-      </section>
+        </Section>
+      </div>
 
-      <CardTitle>{t("desktop.settings.app.thisApp")}</CardTitle>
-      <PrefCard>
-        <PrefRow
-          title={t("shell.language")}
-          htmlFor="language"
-          end={
-            <Select
-              id="language"
-              size="sm"
-              align="end"
-              // Never picked: the system's language shows as the one chosen (and keeps following it until a pick).
-              value={language === "auto" ? detectedLocale() : language}
-              onValueChange={(v) => {
-                setLanguage(v);
-                switchDesktopLocale(i18n, v, host.platform);
-              }}
-              options={locales.map((l) => ({ value: l.code, label: l.label }))}
-            />
-          }
-        />
-        <PrefRow
+      <Section title={t("desktop.settings.app.thisApp")}>
+        <SettingRow title={t("shell.language")} htmlFor="language">
+          <Select
+            id="language"
+            size="sm"
+            align="end"
+            // Never picked: the system's language shows as the one chosen (and keeps following it until a pick).
+            value={language === "auto" ? detectedLocale() : language}
+            onValueChange={(v) => {
+              setLanguage(v);
+              switchDesktopLocale(i18n, v, host.platform);
+            }}
+            options={locales.map((l) => ({ value: l.code, label: l.label }))}
+          />
+        </SettingRow>
+        <SettingRow
           title={t("desktop.prefs.general.launchTitle")}
           hint={
             launchHint
@@ -197,55 +179,49 @@ export function AppSettings({ ctx }: { ctx: SettingsContext }) {
               : undefined
           }
           htmlFor="launch"
-          end={
-            <Switch
-              id="launch"
-              aria-describedby={launchHint ? "launch-hint" : undefined}
-              checked={launch === true}
-              disabled={launch === null}
-              onCheckedChange={(on) => {
-                setLaunch(on);
-                host
-                  .setAutostart(on)
-                  .then(ctx.essentials.reread)
-                  .catch(() => {
-                    setLaunch(!on);
-                    toast(t("desktop.common.error"), "alert");
-                  });
-              }}
-            />
-          }
-        />
-        {mac && (
-          <PrefRow
-            title={t("desktop.prefs.general.menuBarTitle")}
-            htmlFor="menu-bar"
-            end={<Switch id="menu-bar" checked={iconShown} onCheckedChange={setMenuBar} />}
+        >
+          <Switch
+            id="launch"
+            checked={launch === true}
+            disabled={launch === null}
+            onCheckedChange={(on) => {
+              setLaunch(on);
+              host
+                .setAutostart(on)
+                .then(ctx.essentials.reread)
+                .catch(() => {
+                  setLaunch(!on);
+                  toast(t("desktop.common.error"), "alert");
+                });
+            }}
           />
+        </SettingRow>
+        {mac && (
+          <SettingRow title={t("desktop.prefs.general.menuBarTitle")} htmlFor="menu-bar">
+            <Switch id="menu-bar" checked={iconShown} onCheckedChange={setMenuBar} />
+          </SettingRow>
         )}
         {mac && works && (
-          <PrefRow
+          <SettingRow
             title={t("desktop.prefs.general.notchTitle")}
             hint={hintFor(t, t("desktop.prefs.general.notchTitle"), t("desktop.prefs.general.notchDesc"))}
             htmlFor="notch"
-            end={
-              <Switch
-                id="notch"
-                aria-describedby="notch-hint"
-                checked={notch}
-                onCheckedChange={(on) => {
-                  setNotch(on);
-                  host.setNotch(on).catch(() => {
-                    setNotch(!on);
-                    toast(t("desktop.common.error"), "alert");
-                  });
-                }}
-              />
-            }
-          />
+          >
+            <Switch
+              id="notch"
+              checked={notch}
+              onCheckedChange={(on) => {
+                setNotch(on);
+                host.setNotch(on).catch(() => {
+                  setNotch(!on);
+                  toast(t("desktop.common.error"), "alert");
+                });
+              }}
+            />
+          </SettingRow>
         )}
         {linux && (
-          <PrefRow
+          <SettingRow
             title={t("desktop.prefs.general.compatTitle")}
             hint={hintFor(
               t,
@@ -258,25 +234,22 @@ export function AppSettings({ ctx }: { ctx: SettingsContext }) {
                 : t("desktop.prefs.general.compatDesc"),
             )}
             htmlFor="compat"
-            end={
-              <Switch
-                id="compat"
-                aria-describedby="compat-hint"
-                checked={compat !== false}
-                disabled={compat === null || compatSaving || compatOwn}
-                onCheckedChange={(on) => void changeCompat(on)}
-              />
-            }
-          />
+          >
+            <Switch
+              id="compat"
+              checked={compat !== false}
+              disabled={compat === null || compatSaving || compatOwn}
+              onCheckedChange={(on) => void changeCompat(on)}
+            />
+          </SettingRow>
         )}
-      </PrefCard>
+      </Section>
 
       {local.run && <HereChoices />}
 
-      <section data-focus="servers">
-        <CardTitle>{t("desktop.settings.app.servers")}</CardTitle>
+      <div className="dk-group" data-focus="servers">
         <Servers />
-      </section>
+      </div>
 
       <Updates update={ctx.update} />
       <About />
@@ -287,8 +260,7 @@ export function AppSettings({ ctx }: { ctx: SettingsContext }) {
         onOpenChange={(open) => !open && !reopening && setAskReopen(false)}
         title={t("desktop.prefs.general.reopenTitle")}
         description={t(local.run ? "desktop.tray.quitHereBody" : "desktop.prefs.general.reopenBody")}
-        closeLabel={t("desktop.common.close")}
-        width={440}
+        size="sm"
       >
         <DialogFooter bar>
           <Button onClick={() => setAskReopen(false)} disabled={reopening}>
@@ -321,30 +293,13 @@ function HereChoices() {
   // The way's words under the switch while it is on.
   const way = local.way?.kind === "address" ? "wayAddress" : "wayTailscale";
   return (
-    <section data-focus="telemetry">
-      <CardTitle>{t("desktop.server.title")}</CardTitle>
-      <PrefCard>
-        <PrefRow
+    <div className="dk-group" data-focus="telemetry">
+      <Section title={t("desktop.server.title")}>
+        <SettingRow
           title={t("desktop.here.reach")}
           hint={hintFor(t, t("desktop.here.reach"), t("desktop.here.reachText"))}
           htmlFor="here-reach"
-          desc={local.reach ? t(`desktop.settings.server.${way}`) : null}
-          end={
-            <Switch
-              id="here-reach"
-              aria-describedby="here-reach-hint"
-              checked={local.reach}
-              disabled={reach.reaching || !running || (choosing && !local.reach)}
-              onCheckedChange={(on) => {
-                if (!on) {
-                  reach.askOff();
-                  return;
-                }
-                reach.clear();
-                setChoosing(true);
-              }}
-            />
-          }
+          status={local.reach ? t(`desktop.settings.server.${way}`) : null}
           under={
             choosing &&
             !local.reach && (
@@ -356,9 +311,23 @@ function HereChoices() {
               />
             )
           }
-        />
+        >
+          <Switch
+            id="here-reach"
+            checked={local.reach}
+            disabled={reach.reaching || !running || (choosing && !local.reach)}
+            onCheckedChange={(on) => {
+              if (!on) {
+                reach.askOff();
+                return;
+              }
+              reach.clear();
+              setChoosing(true);
+            }}
+          />
+        </SettingRow>
         <ReachRows control={reach} port={local.port} choosing={choosing && !local.reach} />
-        <PrefRow
+        <SettingRow
           title={t("desktop.here.usage")}
           hint={hintFor(
             t,
@@ -366,20 +335,18 @@ function HereChoices() {
             t("common.joinSentences", { a: t("desktop.here.usageText"), b: t("desktop.server.usageRestart") }),
           )}
           htmlFor="here-usage-prefs"
-          end={
-            <Switch
-              id="here-usage-prefs"
-              aria-describedby="here-usage-prefs-hint"
-              checked={local.usage}
-              disabled={busy !== null}
-              onCheckedChange={(on) =>
-                void run("usage", () => host.setLocalUsage(on).catch(() => toast(t("desktop.common.error"), "alert")))
-              }
-            />
-          }
-        />
-      </PrefCard>
+        >
+          <Switch
+            id="here-usage-prefs"
+            checked={local.usage}
+            disabled={busy !== null}
+            onCheckedChange={(on) =>
+              void run("usage", () => host.setLocalUsage(on).catch(() => toast(t("desktop.common.error"), "alert")))
+            }
+          />
+        </SettingRow>
+      </Section>
       {reach.dialog}
-    </section>
+    </div>
   );
 }

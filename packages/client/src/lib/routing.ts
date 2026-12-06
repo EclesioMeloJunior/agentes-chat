@@ -11,6 +11,12 @@ import { providerLabel } from "./providers";
 export const picksForMe = (routing: AiRouting | undefined) =>
   !routing || routing.mine === "jev" || routing.mine === "model" || routing.mine === "plan";
 
+/**
+ * Whether the channel's responsible agent, set to answer on its own, takes what a person says to the room: with any
+ * router on, also rules alone (no key, plans only). Only with the router off does it wait for a mention.
+ */
+export const leadTakesRoom = (routing: AiRouting | undefined) => routing?.mine !== "off";
+
 /** What "On its own" means for this person's messages: the topic, only replies and follow-ups, or only mentions. */
 export const replyAloneKey = (routing: AiRouting | undefined) =>
   picksForMe(routing)

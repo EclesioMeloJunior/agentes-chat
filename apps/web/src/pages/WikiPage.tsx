@@ -10,8 +10,8 @@ import {
   GroupHeading,
   Icon,
   Kbd,
-  Menu,
   MenuItem,
+  MoreMenu,
   PageHeader,
   SearchField,
 } from "@agenteschat/ui";
@@ -430,15 +430,11 @@ function WikiNav({
           />
         )}
         {can(org, "edit_wiki") && (
-          <Menu
-            align="end"
-            label={moreLabel}
-            trigger={<Button size="sm" variant="ghost" iconOnly icon="more" aria-label={moreLabel} title={moreLabel} />}
-          >
+          <MoreMenu label={moreLabel}>
             <MenuItem icon="upload" onSelect={onImport}>
               {t("wiki.import.cta")}
             </MenuItem>
-          </Menu>
+          </MoreMenu>
         )}
       </div>
       <SearchField

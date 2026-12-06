@@ -31,7 +31,7 @@ import {
 } from "@agenteschat/client/lib/computer";
 import { CUSTOM_PROVIDER } from "@agenteschat/client/lib/endpoints";
 import { errorText, holdText, keyRefusal } from "@agenteschat/client/lib/errors";
-import { NAMES_SHOWN, namesText } from "@agenteschat/client/lib/format";
+import { joinNames, NAMES_SHOWN, namesText } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { brainTool, cliCommandWayOut, installableCli, machineTitle } from "@agenteschat/client/lib/machines";
 import {
@@ -197,11 +197,13 @@ export function usePlanGates(orgId: string, agentId: string | undefined, poll: n
   // A poll that fails once keeps the last view: a sign-in in progress goes on. A read that failed with nothing to show
   // ends the panel's wait with Tentar de novo.
   const failed = (brain.isError && !view) || (ai.isError && !ai.data) || (setupQ.isError && !setupQ.data);
+  // Its first reads still on their way (a gate that stays loading once they are in waits on something else).
+  const reading = asks && (brain.isPending || ai.isPending || setupQ.isPending);
   const { refetch: setupAgain } = setupQ;
   const retry = useCallback(() => {
     for (const again of [brainAgain, accountsAgain, setupAgain]) void again();
   }, [brainAgain, accountsAgain, setupAgain]);
-  return { gateOf, view, row, failed, retry, edition, waited, markWaited, catching };
+  return { gateOf, view, row, failed, reading, retry, edition, waited, markWaited, catching };
 }
 
 export type PlanGates = ReturnType<typeof usePlanGates>;
@@ -513,13 +515,7 @@ export function ExistingRows({
       {list(false)}
       {/* A row's sign-in panel, under the list: mounted while the rows change around it. */}
       {panel}
-      <Dialog
-        open={all}
-        onOpenChange={setAll}
-        title={t("connectAi.chat.allTitle")}
-        closeLabel={t("common.close")}
-        width={520}
-      >
+      <Dialog open={all} onOpenChange={setAll} title={t("connectAi.chat.allTitle")} closeLabel={t("common.close")}>
         {all && <DialogBody>{list(true)}</DialogBody>}
       </Dialog>
       {dimmedWhy && <SettingNote icon={dimmedOff ? "computer" : "alert"}>{dimmedWhy}</SettingNote>}
@@ -560,7 +556,6 @@ export function KeyUntested({ cred, onTested }: { cred: Credential; onTested: (c
         onOpenChange={setOpen}
         title={t("endpoint.modelsTitle", { name: cred.label })}
         closeLabel={t("common.close")}
-        width={520}
       >
         {open && (
           <EndpointForm
@@ -794,7 +789,8 @@ export function useGatesWithoutAgent(orgId: string, on: boolean, poll: number | 
       machines: machines.data,
       standing: org.standing,
     });
-  return { at, edition, accounts: ai.data?.accounts };
+  const reading = on && (ai.isPending || machines.isPending || setupQ.isPending);
+  return { at, edition, accounts: ai.data?.accounts, reading };
 }
 
 export type GatesWithoutAgent = ReturnType<typeof useGatesWithoutAgent>;
@@ -810,6 +806,8 @@ export function PlanWithoutAgent({
   onKey,
   onComputer,
   onDone,
+  plain = false,
+  actionsAt,
 }: {
   choice: PlanChoice;
   gates: GatesWithoutAgent;
@@ -819,6 +817,13 @@ export function PlanWithoutAgent({
   /** None on the onboarding (`PlanPanelProps.onComputer`). */
   onComputer?: () => void;
   onDone: (account: MachineAccount) => void;
+  /**
+   * "Add account" (`AddAccountDialog`): the dialog names the plan, and this is always one more account, a new sign-in
+   * even where the person already has one of this plan there.
+   */
+  plain?: boolean;
+  /** With `plain`: the dialog's footer, where the sign-in's buttons go. */
+  actionsAt?: HTMLElement | null;
 }) {
   const { t } = useTranslation();
   const { org } = useOrg();
@@ -827,7 +832,7 @@ export function PlanWithoutAgent({
   const [added, setAdded] = useState<MachineAccount | null>(null);
   const { gate, computer } = gates.at(choice);
   // An account of this plan they already have (their agents deleted) thinks for the next one: no second sign-in.
-  const has = added ?? freePlanAccount(gates.accounts, choice);
+  const has = added ?? (plain ? null : freePlanAccount(gates.accounts, choice));
   const title = planTitle(t, choice);
   const cloud = gates.edition === "cloud";
   const row = machines.data?.find((m) => m.id === computer?.machineId);
@@ -844,9 +849,13 @@ export function PlanWithoutAgent({
   // Only whoever connected the computers there signs a plan in on them: a computer of their own is the way on.
   const elsewhere = gate.state === "locked" && !cloud;
   const pairsOwn = elsewhere && can(org, "pair_computers");
-  return (
-    <Card as="section" className="ai-panel ai-panel--plan" aria-label={title}>
-      <PanelHead lead={<ProviderLogo id={planMark(choice)} size="sm" />} title={title} sub={planTiers(t, choice)} />
+  // Another account of a plan the browser is likely signed in to already: the provider's page would take that one.
+  const kind = kindOf(choice);
+  const theirs = plain
+    ? (gates.accounts ?? []).filter((a) => a.mine && a.machineId === computer?.machineId && planOfAccount(a) === choice)
+    : [];
+  const body = (
+    <>
       {has ? (
         <>
           <SettingNote icon="check" live>
@@ -884,13 +893,25 @@ export function PlanWithoutAgent({
               </Button>
             </span>
           )}
+          {steps && theirs.length > 0 && !isPlanId(choice) && (
+            <SettingNote icon="info">
+              {t("agentPage.work.brain.add.haveNote", {
+                accounts: joinNames(
+                  theirs.map((a) => accountTitle(t, a)),
+                  t,
+                ),
+                brand: planLabel(t, choice),
+              })}
+            </SettingNote>
+          )}
           {steps && (
             <AddAccount
               machineId={computer?.machineId ?? ""}
-              kind={kindOf(choice)}
+              kind={kind}
               computer={cloud ? t("connectAi.theComputer") : name}
               {...(isPlanId(choice) ? { provider: choice } : {})}
-              local={computer?.mine}
+              {...(plain ? { fresh: true } : {})}
+              {...(plain && actionsAt ? { actionsAt } : {})}
               ready={gate.state === "ready"}
               onAdded={(a) => {
                 setAdded(a);
@@ -899,9 +920,16 @@ export function PlanWithoutAgent({
               onSigningIn={setSigningIn}
             />
           )}
-          {steps && <p className="small muted">{t("connectAi.forNewAgentsHint")}</p>}
+          {steps && !plain && <p className="small muted">{t("connectAi.forNewAgentsHint")}</p>}
         </>
       )}
+    </>
+  );
+  if (plain) return <div className="arrival-main__steps">{body}</div>;
+  return (
+    <Card as="section" className="ai-panel ai-panel--plan" aria-label={title}>
+      <PanelHead lead={<ProviderLogo id={planMark(choice)} size="sm" />} title={title} sub={planTiers(t, choice)} />
+      {body}
     </Card>
   );
 }
@@ -1626,7 +1654,6 @@ function PlanSteps({
           again={login ? login.again : signedOut?.id}
           fresh={existing.length > 0 && otherChosen}
           email={turn && sameAs ? sameAs : login ? login.email : signedOut?.email}
-          local={view?.ownSignIn}
           ready={ready}
           loading={gates.catching}
           {...(perAgent

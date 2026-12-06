@@ -23,6 +23,11 @@ export interface ApprovalCardProps extends Omit<HTMLAttributes<HTMLElement>, "ti
   why?: ReactNode;
   /** Buttons: "Aprovar …" (primary), "Recusar", "Ver diff" (ghost). */
   actions?: ReactNode;
+  /**
+   * The rest, in a ⋯ at the end of the same row (a `MoreMenu`: "Always approve this", "Change when asked"), so the card
+   * keeps one row of actions.
+   */
+  more?: ReactNode;
   /** Small agent avatar before `who` (list pages). */
   avatar?: ReactNode;
   /** Decided cards shrink to one line. */
@@ -47,6 +52,7 @@ export function ApprovalCard({
   action,
   detail,
   actions,
+  more,
   avatar,
   compact,
   wide,
@@ -86,7 +92,12 @@ export function ApprovalCard({
       {action && <div className="ac-approval__action">{action}</div>}
       {detail && <p className="ac-approval__detail">{detail}</p>}
       {why && <p className="ac-approval__why">{why}</p>}
-      {actions && <div className="ac-approval__actions ac-acts">{actions}</div>}
+      {(actions || more) && (
+        <div className="ac-approval__actions ac-acts">
+          {actions}
+          {more && <span className="ac-approval__more">{more}</span>}
+        </div>
+      )}
     </Tag>
   );
 }

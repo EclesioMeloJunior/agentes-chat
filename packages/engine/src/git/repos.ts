@@ -93,7 +93,7 @@ export async function agentRepositoryList(db: Executor, orgId: string, agentId: 
 }
 
 /** Whether every entry of `next` was already in reach with `current` (empty = every repository). */
-function withinRepos(current: readonly string[], next: readonly string[]) {
+export function withinRepos(current: readonly string[], next: readonly string[]) {
   if (current.length === 0) return true;
   if (next.length === 0) return false;
   const have = new Set(current.map((e) => e.toLowerCase()));

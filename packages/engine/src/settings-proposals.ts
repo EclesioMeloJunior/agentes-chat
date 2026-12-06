@@ -3,6 +3,7 @@ import { and, type Database, type Executor, eq, isNull, schema } from "@agentesc
 import { accessInputOf, replaceableGrants, setAgentAccess } from "./access";
 import { moveAgentToGroup } from "./agent-groups";
 import { type Agent, archiveAgent, getAgent, unarchiveAgent, updateAgent, validateAgentFields } from "./agents";
+import { accountDisplayName, accountNameColumns } from "./ai-accounts/name";
 import { setAgentAppearance, validateAppearance } from "./appearance";
 import {
   agentEditorIds,
@@ -541,7 +542,7 @@ async function withAccountForModel(db: Database, agent: Agent, wanted: WantedLin
   const kind = typeof maker === "string" ? brainOfMaker(maker) : null;
   if (!kind) return wanted;
   const accounts = await db
-    .select({ id: machineAccounts.id, label: machineAccounts.label, machineId: machineAccounts.machineId })
+    .select({ id: machineAccounts.id, ...accountNameColumns, machineId: machineAccounts.machineId })
     .from(machineAccounts)
     .where(
       and(
@@ -553,7 +554,10 @@ async function withAccountForModel(db: Database, agent: Agent, wanted: WantedLin
     );
   const account = accounts.find((a) => a.machineId === agent.machineId) ?? accounts[0];
   if (!account) return wanted;
-  return [{ field: "ai_account", to: { brain: kind, accountId: account.id }, label: { to: account.label } }, ...wanted];
+  return [
+    { field: "ai_account", to: { brain: kind, accountId: account.id }, label: { to: accountDisplayName(account) } },
+    ...wanted,
+  ];
 }
 
 /** Why a line can't be proposed (null: it can). */

@@ -4,12 +4,11 @@ import { groupOf } from "@agenteschat/client/lib/agent-groups";
 import { aiStateOf } from "@agenteschat/client/lib/no-ai";
 import { rightHandOf } from "@agenteschat/client/lib/right-hand";
 import { noSectorsCopy } from "@agenteschat/client/lib/team-views";
-import { Button, EmptyState, Icon, PixelSpinner, RoleMark, spriteTone } from "@agenteschat/ui";
+import { Button, EmptyState, Icon, RoleMark, spriteTone } from "@agenteschat/ui";
 import { type CSSProperties, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { NoAiChip } from "@/components/NoAi";
 import { useOrg } from "@/components/org-context";
-import { colorOf } from "@/components/Sky";
 import { useDirectory } from "@/hooks/useDirectory";
 import { lookOf } from "@/lib/look";
 
@@ -79,7 +78,10 @@ export const sectorStyle = (group: AgentGroup | null | undefined) =>
     ? ({ "--sector": spriteTone((group.color ?? "graphite") as Parameters<typeof spriteTone>[0]) } as CSSProperties)
     : undefined;
 
-/** What an agent is up to: working, no AI yet, or available (nothing while it waits for its computer or plan). */
+/**
+ * What an agent is up to: working (in words: its face beside it wears its aura, ADR 0084 §26), no AI yet, or available
+ * (nothing while it waits for its computer or plan).
+ */
 export function AgentNow({ agent }: { agent: TeamAgent }) {
   const { t } = useTranslation();
   const { org } = useOrg();
@@ -87,7 +89,6 @@ export function AgentNow({ agent }: { agent: TeamAgent }) {
   if (agent.busy)
     return (
       <span className="team-now" data-busy="">
-        <PixelSpinner size={14} color={colorOf(agent)} />
         {t("team.workingNow")}
       </span>
     );

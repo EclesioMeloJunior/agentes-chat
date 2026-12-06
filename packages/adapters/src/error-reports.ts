@@ -52,6 +52,8 @@ export interface ErrorReportsOptions {
   /** What runs the reporting code: the server's Bun, the phone app's JavaScript engine. */
   platform?: string;
   runtime: { name: string; version?: string };
+  /** Contexts every report carries: where it runs (Sentry's `device`, `os`, `app`), never who uses it. */
+  contexts?: Record<string, Record<string, unknown>>;
 }
 
 /** Reports wait at most this long for the server that takes them. */
@@ -104,6 +106,7 @@ export async function createErrorReporter(
       for (const [name, value] of Object.entries(tags)) {
         if (value !== undefined && value !== null && value !== "") scope.setTag(name, String(value));
       }
+      for (const [name, context] of Object.entries(options.contexts ?? {})) scope.setContext(name, context);
       const told = (error ?? {}) as Partial<ReportedError>;
       if (Array.isArray(told.fingerprint)) scope.setFingerprint(told.fingerprint);
       if (told.level) scope.setLevel(told.level);

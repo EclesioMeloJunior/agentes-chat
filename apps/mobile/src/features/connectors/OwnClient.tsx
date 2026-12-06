@@ -89,8 +89,10 @@ export function OwnClient({
             size="sm"
             label={t("common.copy")}
             disabled={!redirectUri}
+            // The app says it was copied only where the system doesn't say it itself (`copyText`). An address to
+            // register at the vendor, nothing secret: it shows in the system's preview.
             onPress={() =>
-              void copyText(redirectUri).then((ok) => ok && toast({ title: t("connectFlow.ownClient.copied") }))
+              void copyText(redirectUri, { confirm: () => toast({ title: t("connectFlow.ownClient.copied") }) })
             }
           />
         </View>

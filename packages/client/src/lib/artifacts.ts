@@ -52,10 +52,15 @@ export function artifactText(content: ArtifactContent): string | undefined {
 }
 
 /**
- * Files a message shows as tiles before a "+ N files" button that shows the rest: a message that carries dozens (a
+ * Files a message shows before "+ N files", which opens the viewer on the rest: a message that carries dozens (a
  * person's batch of photos, an older reply) stays readable and loads only these. The web and the phone share it.
  */
-export const MESSAGE_FILES_SHOWN = 6;
+export const MESSAGE_FILES_SHOWN = 5;
+/** On the phone videos run the message's full width and two fill the screen: past three, two show. */
+export const MESSAGE_VIDEOS_SHOWN = 2;
+
+/** How many of `count` files show: all of them up to one past `max` ("+ 1" would only take the last one's place). */
+export const filesShown = (count: number, max = MESSAGE_FILES_SHOWN) => (count > max + 1 ? max : count);
 
 /**
  * `message.meta.artifacts` entries we can show: each file once, at its newest version (where it first came). A live

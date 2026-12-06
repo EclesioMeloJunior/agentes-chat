@@ -30,13 +30,29 @@ on:
         description: "Release notes (optional; default = commit subjects since the last release)"
         type: string
         required: false
+      emulator:
+        description: "Build for the Android emulator instead (x86_64, the preview app, debug-signed, with the timing log on): kept as the run's artifact, nothing goes to the Play Store"
+        type: boolean
+        default: false
+      screens:
+        description: "Pictures instead of a build: the number of an emulator run of this workflow, whose app is opened on the emulator with this commit's JavaScript and walked through its preview screens. Nothing goes to the Play Store"
+        type: string
+        required: false
+      tours:
+        description: "With `screens`: the preview links to walk, separated by spaces (what follows agenteschat://)"
+        type: string
+        default: "preview?tour=system&v=app preview/kit"
+      api:
+        description: "With `screens`: the emulator's Android API level"
+        type: string
+        default: "35"
 
 permissions:
   contents: read
 
 # A preview and a production build of the same branch don't cancel each other.
 concurrency:
-  group: android-${{ github.ref }}-${{ inputs.variant }}
+  group: android-${{ github.ref }}-${{ inputs.variant }}${{ inputs.emulator && '-emulator' || '' }}${{ inputs.screens && '-screens' || '' }}
   cancel-in-progress: true
 
 defaults:
@@ -48,6 +64,7 @@ jobs:
   # goes up (apps/mobile/versions.json's android, the other store's untouched), committed and tagged android-v<version>
   # on main, as the desktop app's (desktop.yml); elsewhere, with none, or a preview, the build carries the current version.
   version:
+    if: ${{ !inputs.emulator && !inputs.screens }}
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 10
     permissions:
@@ -71,6 +88,7 @@ jobs:
 
   build:
     needs: version
+    if: ${{ !inputs.emulator && !inputs.screens }}
     # Fits GitHub's standard runner (4 cores, 16 GB, ubuntu-24.04 with the Android SDK): the steps below free disk,
     # add swap and cap Gradle's workers and heaps. With every core and a 6 GB heap for both Gradle and Kotlin's
     # daemon next to the parallel C++ compiles, the runner was shut down mid-build, most likely out of memory.
@@ -213,3 +231,137 @@ jobs:
       - name: Remove the key and Firebase's file
         if: always()
         run: rm -f "$RUNNER_TEMP/upload.keystore" "$RUNNER_TEMP/google-services.json"
+
+  # For the emulator: the preview app for x86_64, signed with a debug key (no upload key: nothing leaves the run), with
+  # the timing log on (`src/lib/perf-bench.ts`: the preview screens walk themselves). Kept as the run's artifact.
+  emulator:
+    if: ${{ inputs.emulator }}
+    runs-on: ${{ vars.CI_RUNNER_XLARGE || 'ubuntu-latest' }}
+    timeout-minutes: 90
+    env:
+      APP_VARIANT: preview
+      APP_PLATFORM: android
+      EXPO_PUBLIC_PERF_LOG: "1"
+    steps:
+      - name: Disk and swap
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/share/swift /opt/ghc /usr/local/.ghcup /usr/local/share/boost \
+            /opt/hostedtoolcache/CodeQL
+          sudo fallocate -l 8G /extra.swap
+          sudo chmod 600 /extra.swap
+          sudo mkswap /extra.swap > /dev/null
+          sudo swapon /extra.swap
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        with:
+          distribution: temurin
+          java-version: 17
+      - run: bun install --frozen-lockfile
+      - name: Native project
+        working-directory: apps/mobile
+        run: bunx expo prebuild --platform android --clean --no-install
+      - name: Build
+        working-directory: apps/mobile/android
+        run: |
+          echo "ANDROID_VERSION_CODE=$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
+          ./gradlew --no-daemon --max-workers=2 "-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g" \
+            "-Pkotlin.daemon.jvmargs=-Xmx2g" "-PreactNativeArchitectures=x86_64" assembleRelease
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-emulator-${{ github.run_number }}
+          path: apps/mobile/android/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+  # The preview screens (apps/mobile/app/preview) on the emulator, with nobody at the screen. The app is an emulator
+  # build of an earlier run (`screens`: its number) with this commit's JavaScript put in its place, signed again with a
+  # throwaway debug key: only the JavaScript may have changed since. Each preview link is opened with an intent and
+  # walks itself, saying each step in the log (`[perf] previewStep`); a picture is taken after each, in the light and
+  # the dark theme. The pictures are the run's artifact.
+  screens:
+    if: ${{ inputs.screens }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+    env:
+      APP_VARIANT: preview
+      APP_PLATFORM: android
+      EXPO_PUBLIC_PERF_LOG: "1"
+    steps:
+      - name: KVM for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        with:
+          distribution: temurin
+          java-version: 17
+      - run: bun install --frozen-lockfile
+      - name: The emulator app
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.screens }}
+        run: |
+          gh run download "$RUN" --repo "$GITHUB_REPOSITORY" --pattern 'android-emulator-*' --dir "$RUNNER_TEMP/app"
+          apk=$(find "$RUNNER_TEMP/app" -name '*.apk' | head -1)
+          test -f "$apk"
+          echo "BUILT_APK=$apk" >> "$GITHUB_ENV"
+      # As the Gradle build does it: the bundle compiled for Hermes, in the APK's assets.
+      - name: This commit's JavaScript
+        working-directory: apps/mobile
+        run: |
+          entry=$(node -e "require('expo/scripts/resolveAppEntry')" "$PWD" android absolute | tail -n 1)
+          bunx expo export:embed --platform android --dev false --reset-cache \
+            --entry-file "$entry" --bundle-output "$RUNNER_TEMP/index.android.bundle" --assets-dest "$RUNNER_TEMP/res"
+          hermesc=$(ls ../../node_modules/.bun/hermes-compiler@*/node_modules/hermes-compiler/hermesc/linux64-bin/hermesc | head -1)
+          mkdir -p "$RUNNER_TEMP/swap/assets"
+          "$hermesc" -emit-binary -max-diagnostic-width=80 -O -out "$RUNNER_TEMP/swap/assets/index.android.bundle" \
+            "$RUNNER_TEMP/index.android.bundle"
+          tools="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          cp "$BUILT_APK" "$RUNNER_TEMP/work.apk"
+          zip -q -d "$RUNNER_TEMP/work.apk" assets/index.android.bundle
+          (cd "$RUNNER_TEMP/swap" && zip -q -0 "$RUNNER_TEMP/work.apk" assets/index.android.bundle)
+          "$tools/zipalign" -f -p 4 "$RUNNER_TEMP/work.apk" "$RUNNER_TEMP/aligned.apk"
+          keytool -genkeypair -keystore "$RUNNER_TEMP/debug.keystore" -storepass android -keypass android \
+            -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 30 -dname "CN=Android Debug,O=Android,C=US"
+          "$tools/apksigner" sign --ks "$RUNNER_TEMP/debug.keystore" --ks-pass pass:android --key-pass pass:android \
+            --ks-key-alias androiddebugkey --out "$RUNNER_TEMP/app.apk" "$RUNNER_TEMP/aligned.apk"
+          echo "APK=$RUNNER_TEMP/app.apk" >> "$GITHUB_ENV"
+      - name: Pictures
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        env:
+          TOURS: ${{ inputs.tours }}
+        with:
+          api-level: ${{ inputs.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          cores: 4
+          ram-size: 4096M
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: bash .github/scripts/android-screens.sh "$APK" "$RUNNER_TEMP/screens" chat.agentes.app.preview
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: android-screens-${{ github.run_number }}
+          path: ${{ runner.temp }}/screens
+          if-no-files-found: warn
+          retention-days: 7

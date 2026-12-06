@@ -1,10 +1,20 @@
 import { bodyTones } from "@agenteschat/ui/agent/engine";
-import { StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 import Svg, { Path, Rect } from "react-native-svg";
 import { Icon, type IconName } from "./Icon";
 import { TILE_TINTS, type TileTint } from "./icons.sf";
 import { MarkIcon } from "./MarkIcon";
 import { ditherPaths, roleMarkFit } from "./role-mark";
+
+const ANDROID = Platform.OS === "android";
+
+/**
+ * A list row's tile: the system Settings' 30 points on iOS; on Android Material 3's leading avatar, 40dp, cornered 12
+ * (30% of it, as every tile).
+ */
+export const ROW_TILE = ANDROID ? 40 : 30;
+/** The icon in a row's tile on Android: a Material 3 list item's 24dp icon (the dither's own fit stops at 20). */
+const ROW_GLYPH = 24;
 
 const ON_TILE = "#ffffff";
 /** The glyph's one-point shadow, as a role's mark has it (`RoleMark`): white reads on the dither's light cells too. */
@@ -39,7 +49,7 @@ const TILE_COLORS: Record<TileTint, string> = {
  */
 export function IconTile({
   icon,
-  size = 30,
+  size = ROW_TILE,
   danger = false,
   mark = null,
   tint,
@@ -53,7 +63,8 @@ export function IconTile({
   mark?: string | null;
 }) {
   const color = TILE_COLORS[danger ? "red" : (tint ?? TILE_TINTS[icon] ?? "gray")];
-  const { cells, icon: glyph } = roleMarkFit(size);
+  const { cells, icon: fitted } = roleMarkFit(size);
+  const glyph = ANDROID && size === ROW_TILE ? ROW_GLYPH : fitted;
   const tones = bodyTones(color);
   const drawn = (ink: string) =>
     mark ? (

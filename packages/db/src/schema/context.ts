@@ -271,8 +271,18 @@ export const contextProposals = pgTable(
     decidedByUserId: text().references(() => users.id, { onDelete: "set null" }),
     /** The agent that decided it after its review (ADR 0219); null when a person did. */
     decidedByAgentId: uuid().references(() => agents.id, { onDelete: "set null" }),
-    /** The review's one line on why it was applied or left out (English, for the agent and the apps). */
+    /**
+     * The review's one line on why it was applied or left out, for the people who look after the agent and for the
+     * agent: in `review_locale`, or, on a row from before it had one, in English or in the language of the text it
+     * changed.
+     */
     review: text(),
+    /**
+     * The app language `review` was written in for people (a code of `@agenteschat/i18n/locale`): the person who asked
+     * for the change, else who looks after the agent, else the workspace's first owner (ADR 0219). Null on a row the
+     * review never wrote for people: the apps show none of its line there but on a text change, whose language it took.
+     */
+    reviewLocale: text(),
     decidedAt: timestamp({ withTimezone: true }),
     undoneByUserId: text().references(() => users.id, { onDelete: "set null" }),
     undoneAt: timestamp({ withTimezone: true }),
@@ -316,6 +326,32 @@ export const outcomes = pgTable(
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index().on(t.orgId, t.agentId, t.createdAt), index().on(t.orgId, t.subject)],
+);
+
+/**
+ * One agent's week as the weekly quality pass measured it, with no model call (`packages/engine/src/agent-quality.ts`):
+ * its numbers, and the one measure far off its own usual of the four weeks before (`flag`), which its owner's next card
+ * from the right hand shows once.
+ */
+export const agentQualityWeeks = pgTable(
+  "agent_quality_weeks",
+  {
+    id: uuid()
+      .primaryKey()
+      .$defaultFn(() => Bun.randomUUIDv7()),
+    orgId: uuid()
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    agentId: uuid()
+      .notNull()
+      .references(() => agents.id, { onDelete: "cascade" }),
+    /** The UTC Monday the measured week ended on: one row per agent and week. */
+    week: date({ mode: "string" }).notNull(),
+    numbers: jsonb().$type<Record<string, number | null>>().notNull(),
+    flag: jsonb().$type<Record<string, unknown>>(),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique().on(t.agentId, t.week), index().on(t.orgId, t.createdAt)],
 );
 
 /** Reactions on messages (thumbs up/down on agent replies feed agent lessons and relevance). */

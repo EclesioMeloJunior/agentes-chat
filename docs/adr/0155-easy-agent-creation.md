@@ -90,3 +90,10 @@ owner and who manages it included. The checklist is a first step, so an agent al
 checklist doesn't keep showing it in its chat. A run that ends `done` sets `agents.setup.used`
 (`markSetupUsed`, one statement per agent and process). Migration 0382 marks the agents that had already finished a
 run. The right hand's first run keeps its own rows.
+
+## Amendment (2026-12-02): Início's way back is in its greeting (§6)
+
+Início no longer shows a line of its own back to the right hand's card. Its name ("Continue de onde parou") said the
+same as the "Continuar de onde parou" section right under it, and Lodi showed in both. While a row is open for an
+owner, the greeting's line ends with the way back: "Primeiros passos · 2 de 5 ›", after what waits on the person, or
+after "Seu workspace está pronto." when nothing does. It opens Lodi's conversation, where the card is.

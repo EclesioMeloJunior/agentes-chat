@@ -176,7 +176,7 @@ export const legalId: Partial<Record<LegalKind, LegalDocument>> = {
       "Apa yang kami kumpulkan, apa yang dikirim agen dan ke mana, siapa yang dapat melihat ruang kerja Anda, dan hak-hak yang Anda miliki.",
     courtesy:
       "Dokumen ini adalah terjemahan yang disediakan semata-mata untuk kemudahan. Apabila terdapat perbedaan dengan versi bahasa Inggris, versi bahasa Inggris yang berlaku.",
-    updated: "2026-11-20",
+    updated: "2026-12-04",
     sections: [
       {
         id: "overview",
@@ -217,6 +217,7 @@ export const legalId: Partial<Record<LegalKind, LegalDocument>> = {
           "Untuk menyediakan dan mengamankan Layanan (termasuk mendeteksi dan menghentikan penyalahgunaan), menagih paket, menerapkan anggaran dan batasan, menanggapi permintaan dukungan, memenuhi kewajiban hukum, dan mengirim pesan layanan seperti konfirmasi email, undangan, pengaturan ulang kata sandi, permintaan persetujuan, dan notifikasi yang Anda aktifkan. Kami mengirim email kepada daftar tunggu hanya untuk mengonfirmasi alamat dan untuk mengundang Anda.",
           "Untuk menjawab permintaan dukungan dan untuk menelaah gangguan dan dugaan penyalahgunaan, kami menggunakan asisten AI yang bekerja untuk tim kami. Asisten tersebut berpikir dengan model Claude. Penyedia model-model tersebut adalah Anthropic, yang membuat Claude: asisten tersebut menjangkaunya melalui API-nya, berdasarkan ketentuan komersialnya, yang tidak mengizinkannya melatih modelnya dengan apa yang diterimanya. Asisten tersebut membaca catatan akun dan penggunaan: pengenal, status, dan waktu, teks galat yang dicatat sistem kami (dengan kredensial dan alamat disamarkan), dan sebuah nama apabila suatu kasus membutuhkannya. Asisten tersebut dapat mencari galat semacam itu di web. Seseorang di tim kami juga dapat menelaah suatu kasus dengan alat AI yang digunakannya sendiri, yang juga berpikir dengan model Claude: alat tersebut menerima apa yang dibaca orang itu, dan hal itu dapat mencakup alamat email seseorang.",
           "Ketika suatu ruang kerja dibuat, kami memeriksa pendaftarannya terhadap penyalahgunaan: domain email dikirim ke registri domain tersebut, jaringan pada saat masuk pertama kali (tidak pernah alamatnya) ke Team Cymru, dan nama ruang kerja ke TypeSafe. Pada halaman pendaftaran dan halaman masuk, pemeriksaan bot yang dijalankan oleh penyedia jaringan kami membaca sinyal dari peramban Anda.",
+          "**Referal:** jika Anda membuat ruang kerja melalui tautan atau kode afiliasi milik orang lain, orang tersebut hanya melihatnya sebagai sebuah kode dan tanggal. Jika ruang kerja itu berlangganan paket, orang tersebut juga melihat paketnya, statusnya, berapa yang ia peroleh dari setiap pembayarannya, dan, selama 12 bulan ketika ia menerima komisi dari pembayarannya, alamat email orang yang membayar dengan sebagian disamarkan (misalnya r•••••@g•••.com). Orang tersebut tidak pernah melihat nama, nama ruang kerja, atau alamat email lengkap. Afiliasi juga melihat total kunjungan melalui tautan mereka: berapa banyak, serta dari situs dan negara mana. Untuk menampilkan ikon setiap situs, kami mengirim nama situs tersebut ke layanan favicon Google, tidak pernah siapa yang mengunjunginya.",
           "Kami tidak menjual data pribadi, tidak menggunakan Konten Ruang Kerja untuk melatih model pembelajaran mesin, dan tidak mengizinkan subprosesor kami untuk melakukannya.",
         ],
       },
@@ -354,7 +355,7 @@ export const legalId: Partial<Record<LegalKind, LegalDocument>> = {
         heading: "14. Cookie dan penyimpanan lokal",
         blocks: [
           "Ruang kerja hanya menggunakan cookie dan penyimpanan lokal yang diperlukan untuk menjaga Anda tetap masuk, melindungi formulir, dan mengingat preferensi seperti tema dan bahasa. Situs publik agentes.chat mengingat bahasa yang Anda pilih dan menggunakan analitik Himetrica (Bagian 2). Kami tidak menggunakan cookie iklan atau pelacakan lintas situs.",
-          "**Cookie referal:** saat Anda membuka tautan referal ke agentes.chat, layanan penagihan kami menyimpan referal tersebut dalam satu cookie di browser Anda selama 60 hari, agar orang yang mengirim tautan mendapat kredit jika Anda berlangganan. Di Wilayah Ekonomi Eropa, Inggris, dan Swiss, kami hanya memasangnya setelah Anda menyetujuinya di agentes.chat. Untuk melupakan referal di perangkat ini, buka https://agentes.chat/id/privacy?forget-referral#cookies.",
+          "**Cookie referal:** saat Anda membuka tautan referal ke agentes.chat, layanan penagihan kami menyimpan referal tersebut dalam satu cookie di browser Anda selama 60 hari, agar pemilik tautan mendapat kredit jika Anda berlangganan. Di Wilayah Ekonomi Eropa, Inggris, dan Swiss, kami hanya memasangnya setelah Anda menyetujuinya di agentes.chat. Selama cookie tersebut berlaku, situs juga menyimpan diskon tautan di perangkat Anda untuk menampilkan harga setelah diskon. Melupakan referal akan menghapus keduanya. Untuk melupakan referal di perangkat ini, buka https://agentes.chat/id/privacy?forget-referral#cookies.",
         ],
       },
       {
@@ -368,7 +369,7 @@ export const legalId: Partial<Record<LegalKind, LegalDocument>> = {
         id: "changes",
         heading: "16. Perubahan atas kebijakan ini",
         blocks: [
-          "Kami dapat memperbarui kebijakan ini. Perubahan material akan diumumkan melalui email atau di aplikasi sebelum berlaku. Versi terkini selalu tersedia di halaman ini. Apabila suatu terjemahan berbeda dengan versi bahasa Inggris, versi bahasa Inggris yang berlaku, kecuali apabila hukum menentukan lain.",
+          "Kami dapat memperbarui kebijakan ini. Versi terkini selalu tersedia di halaman ini. Apabila suatu terjemahan berbeda dengan versi bahasa Inggris, versi bahasa Inggris yang berlaku, kecuali apabila hukum menentukan lain.",
         ],
       },
       {

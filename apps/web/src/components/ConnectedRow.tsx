@@ -1,5 +1,5 @@
 import type { Agent } from "@agenteschat/client";
-import { AvatarStack, FoldRow } from "@agenteschat/ui";
+import { AvatarStack, Disclosure } from "@agenteschat/ui";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
@@ -35,16 +35,16 @@ export function ConnectedRow({
 }) {
   const { t } = useTranslation();
   return (
-    <FoldRow
+    <Disclosure
       className="connected-row"
       face={icon}
-      title={
+      summary={
         <span className="list-title">
           <span>{name}</span>
           {chips}
         </span>
       }
-      body={meta && <MetaLine>{meta}</MetaLine>}
+      meta={meta && <MetaLine>{meta}</MetaLine>}
       end={
         <span className="connected-row__who small muted">
           {using.length > 0 && (
@@ -68,7 +68,7 @@ export function ConnectedRow({
           ),
       )}
       {actions && <div className="ac-acts">{actions}</div>}
-    </FoldRow>
+    </Disclosure>
   );
 }
 

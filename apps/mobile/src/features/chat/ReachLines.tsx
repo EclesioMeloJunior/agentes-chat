@@ -5,6 +5,7 @@ import {
   channelsQuery,
   type ForeignMailbox,
   type Message,
+  useAgentCallChannel,
   useApi,
   useWidenAudience,
 } from "@agenteschat/client";
@@ -17,6 +18,7 @@ import {
   modeOf,
   opensOthersPlan,
   othersPrivateAgent,
+  planKeepsOut,
   unavailableNotice,
   widenQuestion,
 } from "@agenteschat/client/lib/audience";
@@ -26,27 +28,30 @@ import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { type ReachEntry, reachKey, reachOf, reachOpens } from "@agenteschat/client/lib/reach";
 import { useQuery } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, StyleSheet, View } from "react-native";
 import { useOrg } from "@/providers/org";
-import { Button, LineIcon, ROW_CARD_INSET, RowAction, Text, useTheme, useToast } from "@/ui";
+import { Button, EventPill, EventPillAction, EventPillText, LineIcon, RowAction, Text, useTheme, useToast } from "@/ui";
+import { router } from "@/ui/navigation";
+import { chatHref } from "../links/logic";
 import { useOpenDm } from "../new/useOpenDm";
 import { useOrgId } from "../shared/hooks";
 import { roleIdsOf } from "../shared/owner";
 import { tapHaptic } from "../shared/parts";
+import { AgentTalkLine } from "./AgentTalkLine";
 import { boldRuns } from "./actions";
 import { ConsultPairRow, useConsultById } from "./ConsultGroup";
-import { useCardTop, useMessageCardFrame } from "./look";
+import { useCardTop } from "./look";
 import { useRowDirectory, useRowMeId, useRowRoles } from "./row-data";
 
 const LIST_GAP = 8;
 
 /**
  * On the phone, under an agent's message, every agent it @named that its mention didn't wake (`meta.reach`): one
- * outside the conversation got it by direct message (the quote of the two agents' talk, opening their conversation), one it couldn't call
- * says why, and the agent's owner can let that person talk to it. The receipts' card, as the team actions' rows
- * beside it (TeamChecks.tsx): a sunken fill here stood apart from the raised cards under the same reply.
+ * outside the conversation got it by direct message (the two agents' talk line, opening their conversation), one it couldn't call
+ * says why, and the agent's owner can let that person talk to it. Each is the conversation's automatic line
+ * (`EventPill`), as the team actions' beside it (TeamChecks.tsx).
  */
 export function ReachLines({ message: m }: { message: Message }) {
   const list = reachOf(m.meta);
@@ -64,8 +69,7 @@ export function ReachLines({ message: m }: { message: Message }) {
 
 function Row({ entry: e, channelId, authorId }: { entry: ReachEntry; channelId: string; authorId: string }) {
   const { t } = useTranslation();
-  const { colors } = useTheme();
-  const card = useMessageCardFrame();
+  const [open, setOpen] = useState(false);
   const orgId = useOrgId();
   const api = useApi();
   const dir = useRowDirectory();
@@ -85,40 +89,45 @@ function Row({ entry: e, channelId, authorId }: { entry: ReachEntry; channelId: 
   ]
     .filter(Boolean)
     .join(" · ");
-  // Handed to it by direct message: the two agents' row, as a reply's, opening their conversation. Under another such
-  // row they stack with the list's own gap.
+  // Handed to it by direct message: the two agents' talk line, as a reply's, opening their conversation once the list
+  // has it. Under another such line they stack with the list's own gap.
   if (talk) return <ConsultPairRow askerId={authorId} channelId={channelId} items={[talk]} />;
+  if (handed) return <AgentTalkLine askers={[authorId]} asked={[e.agentId]} state={null} />;
+  // The conversation's automatic line (`EventPill`), as the web's: why it opens under it.
   return (
-    <View style={[styles.one, card.style]}>
-      <View style={styles.head}>
-        <LineIcon name={handed ? "chat" : "info"} size={15} color={colors.muted} variant="small" />
-        <View style={styles.words}>
-          <Text variant="small" tone="ink2">
-            {runs.map((r, i) =>
-              r.bold ? (
-                <Text key={String(i)} variant="small" tone="ink" style={styles.bold}>
-                  {r.text}
-                </Text>
-              ) : (
-                r.text
-              ),
-            )}
-          </Text>
-          {detail ? (
-            <Text variant="footnote" tone="faint" numberOfLines={1} style={styles.detail}>
+    <EventPill
+      mark="info"
+      actions={[
+        agent && e.userId ? <AllowTalkAction key="allow" agent={agent} userId={e.userId} inLine /> : null,
+        detail ? (
+          <EventPillAction
+            key="show"
+            label={open ? t("chat.notice.hide") : t("chat.notice.show")}
+            expanded={open}
+            onPress={() => setOpen(!open)}
+          />
+        ) : null,
+      ]}
+      below={
+        open && detail ? (
+          <EventPillText>
+            <Text variant="footnote" tone="muted">
               {detail}
             </Text>
-          ) : null}
-        </View>
-      </View>
-      {/* The action under the words, on their column: a long one ("Deixar Heitor Lima falar com ela") beside them
-          squeezed the words into three cut lines. */}
-      {!handed && agent && e.userId ? (
-        <View style={styles.act}>
-          <AllowTalkAction agent={agent} userId={e.userId} />
-        </View>
-      ) : null}
-    </View>
+          </EventPillText>
+        ) : null
+      }
+    >
+      {runs.map((r, i) =>
+        r.bold ? (
+          <Text key={String(i)} variant="small" tone="ink" style={styles.bold}>
+            {r.text}
+          </Text>
+        ) : (
+          r.text
+        ),
+      )}
+    </EventPill>
   );
 }
 
@@ -126,7 +135,16 @@ function Row({ entry: e, channelId, authorId }: { entry: ReachEntry; channelId: 
  * "Deixar Ana falar com ele": lets `userId` talk to the agent, for its owner and who manages agents, when its
  * audience keeps them out (a routine's creator it couldn't reach). Nothing otherwise.
  */
-export function AllowTalkAction({ agent, userId }: { agent: Agent; userId: string }) {
+export function AllowTalkAction({
+  agent,
+  userId,
+  inLine = false,
+}: {
+  agent: Agent;
+  userId: string;
+  /** An action of a conversation's automatic line (`EventPill`), not a row's. */
+  inLine?: boolean;
+}) {
   const { t } = useTranslation();
   const orgId = useOrgId();
   const { org } = useOrg();
@@ -141,21 +159,22 @@ export function AllowTalkAction({ agent, userId }: { agent: Agent; userId: strin
   const mine = me ? canEditAudience(org ?? undefined, agent, me, roleIdsOf(dir.memberById, me)) : false;
   if (!person || !audience || !me || modeOf(agent) === "everyone" || !mine) return null;
   const g = agentGrammar(agent.name);
-  return (
-    <RowAction
-      label={t("reach.allow", { person, context: g.context })}
-      // Off while it saves and once done: a second tap isn't offered (the toast says it took).
-      disabled={save.busy || save.done}
-      onPress={() => {
-        if (save.busy || save.done) return;
-        tapHaptic();
-        // A failure says why (it used to do nothing at all, and the person was left guessing).
-        save
-          .saveAsync(audience, ask(audience))
-          .then((saved) => saved && toast({ title: t("reach.allowed", { person, name: g.name }) }))
-          .catch((error: unknown) => toast({ title: errorText(t, error), icon: "x" }));
-      }}
-    />
+  const label = t("reach.allow", { person, context: g.context });
+  // Off while it saves and once done: a second tap isn't offered (the toast says it took).
+  const disabled = save.busy || save.done;
+  const onPress = () => {
+    if (save.busy || save.done) return;
+    if (!inLine) tapHaptic();
+    // A failure says why (it used to do nothing at all, and the person was left guessing).
+    save
+      .saveAsync(audience, ask(audience))
+      .then((saved) => saved && toast({ title: t("reach.allowed", { person, name: g.name }) }))
+      .catch((error: unknown) => toast({ title: errorText(t, error), icon: "x" }));
+  };
+  return inLine ? (
+    <EventPillAction label={label} disabled={disabled} onPress={onPress} />
+  ) : (
+    <RowAction label={label} disabled={disabled} onPress={onPress} />
   );
 }
 
@@ -249,6 +268,36 @@ export function AgentLocked({ agent }: { agent: Agent }) {
 }
 
 /**
+ * In place of the composer, in a DM with an agent my roles don't write to (`audience.no_dm`, ADR 0085 addendum of
+ * 2026-12-02), and on its page: why, and the channel to call it in (full width, the card's one button).
+ */
+export function AgentNoDm({ agent }: { agent: Agent }) {
+  const { t } = useTranslation();
+  const orgId = useOrgId();
+  const channel = useAgentCallChannel(orgId, agent.id);
+  return (
+    <View style={styles.locked}>
+      <Text variant="small" tone="muted" style={styles.lockedText}>
+        {t("audience.notice.noDm", agentGrammar(agent.name))}
+      </Text>
+      {channel ? (
+        <Button
+          variant="primary"
+          size="sm"
+          wide
+          wrap
+          label={t("audience.goToChannel", { channel: channel.name })}
+          onPress={() => {
+            tapHaptic();
+            router.push(chatHref(channel.id));
+          }}
+        />
+      ) : null}
+    </View>
+  );
+}
+
+/**
  * Over the composer, as the web's line under my message: why each agent my message here named won't answer me
  * (`agent.unavailable`), in my words.
  */
@@ -257,10 +306,14 @@ export function UnavailableLines({ notices }: { notices: AgentUnavailableEvent[]
   const { colors } = useTheme();
   const dir = useRowDirectory();
   const roles = useRowRoles();
-  if (notices.length === 0) return null;
+  // Its plan's: the line under my message says it, with the way out (`TalkAskLines`).
+  const shown = notices.filter(
+    (n) => n.code !== "audience.plan_owner_only" || !planKeepsOut(dir.agentById.get(n.agentId)),
+  );
+  if (shown.length === 0) return null;
   return (
     <View style={styles.unavailable} accessibilityLiveRegion="polite">
-      {notices.map((n) => (
+      {shown.map((n) => (
         <View key={n.agentId} style={styles.unavailableRow}>
           <LineIcon name="lock" size={13} color={colors.muted} variant="footnote" />
           <Text variant="footnote" tone="muted" style={styles.grow}>
@@ -324,23 +377,4 @@ const styles = StyleSheet.create({
   // A row, centered along it: the button's own `alignSelf` would beat a column's `alignItems`.
   letIn: { alignSelf: "stretch", flexDirection: "row", justifyContent: "center" },
   bold: { fontWeight: "600" },
-  // The icon on the words' first line, the words across the card, as wide as they are; the action under them on their
-  // column.
-  one: {
-    alignSelf: "flex-start",
-    maxWidth: "100%",
-    gap: 4,
-    paddingVertical: 12,
-    ...ROW_CARD_INSET,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderTopLeftRadius: 6,
-    borderTopRightRadius: 14,
-    borderBottomRightRadius: 14,
-    borderBottomLeftRadius: 14,
-  },
-  head: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
-  words: { flexShrink: 1, minWidth: 0 },
-  // The text column: the icon's 15 and the 8 after it.
-  act: { paddingLeft: 15 + 8, alignItems: "flex-start" },
-  detail: { marginTop: 2 },
 });

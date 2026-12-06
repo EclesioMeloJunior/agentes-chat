@@ -752,6 +752,7 @@ export function agentRoutes(deps: AppDeps) {
                     "plans_not_yours",
                     "runner_outdated",
                     "plan_tools",
+                    "account_on_hold",
                   ])
                   .optional(),
                 own: z.enum(["claude_code", "codex", "cursor", "opencode", "grok", "antigravity", "devin"]).optional(),
@@ -770,6 +771,23 @@ export function agentRoutes(deps: AppDeps) {
                   description:
                     "Its state for background work (a routine, a widget's build) where that differs from `state`: the right hand's thinks with the workspace's own AI, nobody's.",
                 }),
+                signedOut: z
+                  .object({
+                    accountId: z.string(),
+                    label: z.string(),
+                    machineId: z.uuid(),
+                    ownerUserId: z.string().nullable(),
+                    via: z.string().optional(),
+                    hold: z.object({ appealUrl: z.string().optional() }).optional().openapi({
+                      description:
+                        "Not signed out: its provider put it on hold (`account_on_hold`), with the provider's appeal link when its CLI printed one.",
+                    }),
+                  })
+                  .optional()
+                  .openapi({
+                    description:
+                      "Its own account is signed out (`not_signed_in` on an account, not the computer's own sign-in): which, on which computer and whose, who signs it in again. `via`: the account its runs go on with meanwhile (then `ready`); absent when it is pinned to its account or no other account can.",
+                  }),
               }),
             ),
             routing: z.object({

@@ -14,13 +14,17 @@ import { isServerUrl } from "@agenteschat/client/lib/custom-tools";
 import { knownErrorText } from "@agenteschat/client/lib/errors";
 import {
   appAccountsText,
+  githubAppName,
   githubAppPanel,
   githubDisconnectNote,
+  githubMeText,
   installationReach,
+  isGitHubLogin,
   missingEventsText,
   removedText,
   removeInstallationText,
   serverAppNeedText,
+  serverAppSteps,
   serverAppToSetUp,
 } from "@agenteschat/client/lib/github-app";
 import type { TFunction } from "i18next";
@@ -515,6 +519,42 @@ describe("GitHub through the agentes.chat app (ADR 0156), as the web shows it", 
     });
   });
 
+  test("once GitHub says who owns the app: its logo, moving a person's app to its organization, and This is me", async () => {
+    const en = await translator("en");
+    const setup = {
+      source: "settings" as const,
+      slug: "acme-agents",
+      htmlUrl: "https://github.com/apps/acme-agents",
+      state: "ok" as const,
+      canCreate: false,
+      owner: { login: "ana-gh", type: "User" },
+      settingsUrl: "https://github.com/settings/apps/acme-agents",
+    };
+    // GitHub didn't answer: nothing to ask.
+    expect(serverAppSteps(info({ setup: { ...setup, owner: undefined } }))).toBeNull();
+    expect(
+      serverAppSteps(info({ setup, installations: [install("acme")], me: { linked: false, login: null } })),
+    ).toEqual({
+      owner: "ana-gh",
+      settingsUrl: setup.settingsUrl,
+      transfer: { org: "acme", url: "https://github.com/settings/apps/acme-agents/advanced" },
+      isYou: true,
+    });
+    // An organization's app, read by someone linked: only its logo.
+    const orgs = { ...setup, owner: { login: "acme", type: "Organization" } };
+    expect(
+      serverAppSteps(info({ setup: orgs, installations: [install("acme")], me: { linked: true, login: "x" } })),
+    ).toMatchObject({ transfer: null, isYou: false });
+    expect(githubMeText(en, { linked: true, login: "ana-gh" })).toBe("Your GitHub account: linked as @ana-gh.");
+    expect(githubMeText(en, { linked: false, login: null })).toContain("don't wake agents");
+    expect(githubMeText(en, undefined)).toBeNull();
+    // GitHub's 34 characters, the workspace's name shortened to fit.
+    expect(githubAppName(en, "Acme")).toBe("Acme agents");
+    expect(githubAppName(en, "A workspace with a very long name indeed").length).toBe(34);
+    expect(["acme", "acme-labs", "a1"].every(isGitHubLogin)).toBe(true);
+    expect(["", "-acme", "acme-", "ac--me", "not an org!", "x".repeat(40)].some(isGitHubLogin)).toBe(false);
+  });
+
   test("this server's app is a step to set up for its owner until it exists and is installed here, as on the web", async () => {
     const en = await translator("en");
     const setup = (over: Partial<NonNullable<GitHubAppInfo["setup"]>> = {}) => ({
@@ -530,7 +570,7 @@ describe("GitHub through the agentes.chat app (ADR 0156), as the web shows it", 
     expect(step(info())).toEqual([false, null]);
     expect(
       step(info({ setup: setup({ source: null, slug: null, htmlUrl: null, state: "off", canCreate: true }) })),
-    ).toEqual([true, "This server's app isn't created yet"]);
+    ).toEqual([true, "Not created yet"]);
     expect(step(info({ setup: setup({ state: "invalid" }) }))).toEqual([true, "Invalid"]);
     const events = { missing: ["issue_comment"], url: "https://github.com/settings/apps/acme-agents/permissions" };
     expect(step(info({ setup: setup({ events }) }))).toEqual([true, "The app is missing events"]);
@@ -540,6 +580,12 @@ describe("GitHub through the agentes.chat app (ADR 0156), as the web shows it", 
     expect(step(info({ setup: setup({ events }), installations: [install("acme")] }))).toEqual([
       false,
       "The app is missing events",
+    ]);
+    // The server's address moved and GitHub lacks its new callback URL: a step again, even installed.
+    const callback = { url: "https://agentes-mini.tail1234.ts.net/api/app/github-app/callback", reachable: false };
+    expect(step(info({ setup: setup({ callback }), installations: [install("acme")] }))).toEqual([
+      true,
+      "Add its new callback URL",
     ]);
   });
 
@@ -648,7 +694,7 @@ describe("GitHub through the agentes.chat app (ADR 0156), as the web shows it", 
     expect(back).toContain("useCompleteGitHubApp(orgId)");
     expect(back).toContain("installationIdOf(params.installation_id)");
     // The server's own app is made in the browser, which a one-time sign-in of the app's signs in, back to Conectores.
-    expect(app).toContain("/settings/connectors`, handover: true }");
+    expect(app).toContain("/settings/connectors?service=on:github-app`,\n        handover: true,");
   });
 
   test("a provider refusing this server's own app: the finish says what's wrong and who fixes it", async () => {
@@ -751,9 +797,9 @@ describe("a service's own page", () => {
   test("a catalog row pushes the page; the page connects straight, or says who does, and leads to the connection", () => {
     const gallery = readFileSync(join(import.meta.dir, "../../src/features/connectors/ConnectorsScreen.tsx"), "utf8");
     expect(gallery).toContain("const open = (def: ConnectorDef) => openService(def.id, personal);");
-    expect(gallery).toContain(
-      'router.push({ pathname: "/connectors/service/[id]", params: { id, ...(personal ? { personal: "1" } : {}) } });',
-    );
+    // Under the base in use: pushed over the app's screens, or inside the sheet the bar opens.
+    expect(gallery).toContain("router.push(connectorsHref(`/service/");
+    expect(gallery).toContain('{ personal: personal ? "1" : undefined }) as never);');
     const page = readFileSync(join(import.meta.dir, "../../src/features/connectors/ServicePage.tsx"), "utf8");
     expect(page).toContain("sheet.open(<ConnectSheet def={def} personal={personal} fromPage />)");
     // The sheet skips what the page already said: a new one starts on connecting.
@@ -765,7 +811,7 @@ describe("a service's own page", () => {
     expect(page).toContain('template="pattern"');
     // Nothing of ours in its bar: the system's back over a clear bar.
     expect(page).toContain('<PushedHeader title="" plate solid={false} grouped />');
-    const layout = readFileSync(join(import.meta.dir, "../../app/(app)/(main)/_layout.tsx"), "utf8");
+    const layout = readFileSync(join(import.meta.dir, "../../app/(app)/(main,sheet)/_layout.tsx"), "utf8");
     expect(layout).toContain('"connectors/service/[id]": cover,');
   });
 });

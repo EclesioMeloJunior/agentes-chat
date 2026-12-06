@@ -61,11 +61,14 @@ describe("MediaRow", () => {
     const grouped = src("ui/Grouped.tsx");
     expect(grouped).toContain("const flat = media && Boolean(icon || leading);");
     // The head holds the lead, the label and what ends it; what was under the label goes under the head, whole width.
+    // A label that wraps keeps the lead and the end on its first line (`headFirst`), never on its middle.
     expect(grouped).toMatch(
-      /<View style=\{styles\.mediaHead\}>\s*\{lead\}\s*<View style=\{styles\.grow\}>\{labelText\}<\/View>\s*\{end\}\s*<\/View>\s*\{hasUnder \? <View>\{under\}<\/View> : null\}/,
+      /<View style=\{\[styles\.mediaHead, ANDROID \? m3\.mediaHead : null, headFirst \? styles\.firstLine : null\]\}>\s*\{lead\}\s*<View style=\{styles\.grow\}>\{labelText\}<\/View>\s*\{end\}\s*<\/View>\s*\{hasUnder \? <View>\{under\}<\/View> : null\}/,
     );
     expect(grouped).toContain('media: { flexDirection: "column", alignItems: "stretch", gap: MEDIA_ROW.under }');
+    // 12 apart on iOS; on Android a Material list's 12 between its slots (`M3_ROW.gap`).
     expect(grouped).toContain('mediaHead: { flexDirection: "row", alignItems: "center", gap: 12 }');
+    expect(grouped).toContain("mediaHead: { gap: M3_ROW.gap },");
   });
 
   test("release 13's rows, a lead beside three lines or more on the web, are media rows on the phone too", () => {

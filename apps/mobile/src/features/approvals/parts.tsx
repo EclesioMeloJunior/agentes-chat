@@ -17,6 +17,7 @@ import {
   type ApprovalWarning,
   approvalPlace,
   approvalWarning,
+  whereOnCard,
 } from "@agenteschat/client/lib/approval-review";
 import {
   alwaysRoutineName,
@@ -30,33 +31,25 @@ import { nextLabel } from "@agenteschat/client/lib/format";
 import { connectorName } from "@agenteschat/client/lib/scopes";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import type { TFunction } from "i18next";
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Alert, Platform, Pressable, StyleSheet, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { useOrg } from "@/providers/org";
-import { Button, Chip, HoldButton, haptics, type IconName, LineIcon, Text, useReducedMotion, useToast } from "@/ui";
-import { useInfoHint } from "@/ui/InfoHint";
+import { Button, Chip, haptics, type IconName, LineIcon, Text, useReducedMotion, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
 import { REVEAL } from "../chat/ClippedMessage";
 import { parseInline } from "../chat/logic";
 import { Spans } from "../chat/MessageSpans";
 import { MessageText } from "../chat/MessageText";
 import { ConnectorIcon, IconTile } from "../connectors/ConnectorIcon";
+import { hasOwnMark } from "../connectors/logic";
 import { AgentFace } from "../shared/Face";
 import { useColors, useDirectory, useOrgId } from "../shared/hooks";
 import { genderOf } from "../shared/logic";
 import { successHaptic } from "../shared/parts";
-import {
-  approvalRisk,
-  approvalSaid,
-  approvalTable,
-  approvalTraits,
-  approveAlwaysHint,
-  approveAlwaysLabel,
-  approveAlwaysOffered,
-  approveAlwaysToast,
-} from "./logic";
+import { ApprovalDecision } from "./ApprovalDecision";
+import { approvalRisk, approvalSaid, approvalTable, approvalTraits, approveAlwaysToast } from "./logic";
 
 /**
  * The exact request, in reading order: the action in words, the action itself (an email as it will be,
@@ -114,28 +107,43 @@ export function approvalHeadline(t: TFunction, a: Approval, locale: string) {
 
 /**
  * The app a request goes through: the connector (a server connected by address goes by its preset's mark and its
- * own name), a mailbox for an email, our own tools otherwise. Its name heads the request's source line.
+ * own name), a mailbox for an email, our own tools otherwise. Its name heads the request's source line. `logo`: a
+ * connector with a mark of its own (`hasOwnMark`), which a line of words may carry in place of its name.
  */
 export function useApprovalSource(a: Approval) {
+  return useApprovalSources([a])(a);
+}
+
+/**
+ * Each request's app as `useApprovalSource` says it, for a list read at once (a digest's rows): the servers connected
+ * by address are asked for only when one of the requests goes through one.
+ */
+export function useApprovalSources(list: readonly Pick<Approval, "connector">[]) {
   const { t } = useTranslation();
   const orgId = useOrgId();
   const catalog = useCatalog();
-  const customId = a.connector?.startsWith("custom:") ? a.connector.slice("custom:".length) : null;
-  const servers = useCustomServers(orgId, customId !== null);
-  if (a.email) return { kind: "mail" as const, name: a.email.mailbox, def: null, image: undefined };
-  if (!a.connector)
-    return { kind: "builtin" as const, name: t("approvals.panel.builtIn"), def: null, image: undefined };
-  const server = customId ? servers.data?.find((s) => s.id === customId) : undefined;
-  const custom = server ? fromServer(server, catalog.data?.connectors ?? []) : null;
-  const def = custom ? custom.def : (catalog.data?.connectors.find((d) => d.id === a.connector) ?? null);
-  const name = custom
-    ? itemName(t, custom)
-    : customId
-      ? t("approvals.panel.orgConnector")
-      : def
-        ? connectorName(t, def)
-        : a.connector;
-  return { kind: "connector" as const, name, def, image: custom?.image };
+  const servers = useCustomServers(
+    orgId,
+    list.some((a) => a.connector?.startsWith("custom:")),
+  );
+  const defs = catalog.data?.connectors ?? [];
+  return (a: Approval) => {
+    if (a.email) return { kind: "mail" as const, name: a.email.mailbox, def: null, image: undefined, logo: false };
+    if (!a.connector)
+      return { kind: "builtin" as const, name: t("approvals.panel.builtIn"), def: null, image: undefined, logo: false };
+    const customId = a.connector.startsWith("custom:") ? a.connector.slice("custom:".length) : null;
+    const server = customId ? servers.data?.find((s) => s.id === customId) : undefined;
+    const custom = server ? fromServer(server, defs) : null;
+    const def = custom ? custom.def : (defs.find((d) => d.id === a.connector) ?? null);
+    const name = custom
+      ? itemName(t, custom)
+      : customId
+        ? t("approvals.panel.orgConnector")
+        : def
+          ? connectorName(t, def)
+          : a.connector;
+    return { kind: "connector" as const, name, def, image: custom?.image, logo: hasOwnMark(def, custom?.image) };
+  };
 }
 
 /**
@@ -284,19 +292,20 @@ export function ApprovalMark({
 }
 
 /**
- * Where a request acts and through what (ADR 0273): `line`, under its title on the card ("acme/loja · GitHub"; an
- * email, the mailbox it goes from); `target`, beside the service's mark on its screen (the place alone, else the
- * service's name).
+ * Where a request acts and through what (ADR 0273). On its card (`card`), under `title`: only a connector's, only what
+ * the title doesn't already say, the service once (its mark when it has one, else its name: `whereOnCard`); the card
+ * of one request and each request on a card of several read it here, never from the values it runs with. On its screen
+ * (`target`), beside the service's mark: the place alone, else the service's name; an email, the mailbox it goes from.
  */
-export function useApprovalWhere(a: Approval): { line: string; target: string } {
+export function useApprovalWhere(a: Approval, title = ""): { card: string | null; marked: boolean; target: string } {
   const { t } = useTranslation();
   const source = useApprovalSource(a);
   if (a.email) {
     const from = t("mobile.approval.fromMailbox", { from: a.email.from || a.email.mailbox });
-    return { line: from, target: from };
+    return { card: null, marked: false, target: from };
   }
   const place = approvalPlace(a);
-  return { line: [place, source.name].filter(Boolean).join(" · "), target: place ?? source.name };
+  return { ...whereOnCard(place, title, source), target: place ?? source.name };
 }
 
 /** Each warning's mark: a revert's undo, what leaves the arrow out, the rest a flag. */
@@ -683,42 +692,28 @@ export function HeldLine({ approval: a, waitsOn }: { approval: Approval; waitsOn
           }}
         />
       </Text>
-      {decidable || freeable ? (
+      {decidable ? (
+        <ApprovalDecision
+          high={high}
+          label={high ? t("mobile.approval.hold") : t("mobile.approval.approve")}
+          refuseLabel={t("mobile.approval.refuse")}
+          onApprove={() => approve()}
+          onRefuse={refuse}
+          disabled={busy}
+        />
+      ) : null}
+      {freeable ? (
         <View style={styles.heldActs}>
-          {decidable ? (
-            high ? (
-              <HoldButton size="card" label={t("mobile.approval.hold")} disabled={busy} onConfirm={() => approve()} />
-            ) : (
-              <Button
-                variant="primary"
-                size="card"
-                label={t("mobile.approval.approve")}
-                disabled={busy}
-                onPress={() => approve()}
-              />
-            )
-          ) : null}
-          {decidable ? (
-            <Button
-              variant="secondary"
-              size="card"
-              label={t("mobile.approval.refuse")}
-              disabled={busy}
-              onPress={refuse}
-            />
-          ) : null}
-          {freeable ? (
-            <Button
-              variant="secondary"
-              size="card"
-              label={t("approval.held.runNow")}
-              disabled={busy}
-              loading={runNow.isPending}
-              onPress={() =>
-                runNow.mutate({ id: a.id }, { onError: () => toast({ title: t("mobile.app.failed"), icon: "x" }) })
-              }
-            />
-          ) : null}
+          <Button
+            variant="secondary"
+            size="card"
+            label={t("approval.held.runNow")}
+            disabled={busy}
+            loading={runNow.isPending}
+            onPress={() =>
+              runNow.mutate({ id: a.id }, { onError: () => toast({ title: t("mobile.app.failed"), icon: "x" }) })
+            }
+          />
         </View>
       ) : null}
     </View>
@@ -760,36 +755,22 @@ export function ApproveAllByAgent() {
             style={[styles.byAgentRow, i > 0 && [styles.byAgentDivided, { borderTopColor: c.line2 }]]}
           >
             <View style={styles.byAgentWho}>
-              <AgentFace agentId={g.agentId} size={20} />
+              {/* On the words' first line when they wrap (a long name), not on their middle. */}
+              <LineIcon variant="subhead" size={20}>
+                <AgentFace agentId={g.agentId} size={20} />
+              </LineIcon>
               <Text variant="subhead" tone="ink" style={styles.byAgentName}>
                 {t("approval.byAgent.head", { count: g.ids.length, name })}
               </Text>
             </View>
-            <View style={styles.heldActs}>
-              {high ? (
-                <HoldButton
-                  size="card"
-                  label={t("approval.byAgent.approve")}
-                  disabled={decide.isPending}
-                  onConfirm={() => go(g.ids, "approve")}
-                />
-              ) : (
-                <Button
-                  variant="primary"
-                  size="card"
-                  label={t("approval.byAgent.approve")}
-                  disabled={decide.isPending}
-                  onPress={() => go(g.ids, "approve")}
-                />
-              )}
-              <Button
-                variant="secondary"
-                size="card"
-                label={t("approval.byAgent.refuse")}
-                disabled={decide.isPending}
-                onPress={() => go(g.ids, "refuse")}
-              />
-            </View>
+            <ApprovalDecision
+              high={high}
+              label={t("approval.byAgent.approve")}
+              refuseLabel={t("approval.byAgent.refuse")}
+              onApprove={() => go(g.ids, "approve")}
+              onRefuse={() => go(g.ids, "refuse")}
+              disabled={decide.isPending}
+            />
           </View>
         );
       })}
@@ -826,50 +807,6 @@ export function useCancelAhead() {
   };
 }
 
-/** "Aprovar sempre" in a request card's row of buttons, the same size as the others (its ⓘ: `ApproveAlwaysInfo`). */
-export function ApproveAlwaysButton({
-  approval: a,
-  disabled,
-  onPress,
-}: {
-  approval: Approval;
-  disabled: boolean;
-  onPress: () => void;
-}) {
-  const { t } = useTranslation();
-  if (!approveAlwaysOffered(a)) return null;
-  return (
-    <Button variant="secondary" size="card" label={approveAlwaysLabel(t, a)} disabled={disabled} onPress={onPress} />
-  );
-}
-
-/**
- * What "Aprovar sempre" covers and where to undo it, behind an ⓘ (a touch screen has no tooltip): `children` puts the
- * ⓘ after the button, in the row that holds only buttons, and its words under the row (null while closed, so the row
- * keeps no room for them). Both null where the request doesn't offer it.
- */
-export function ApproveAlwaysInfo({
-  approval: a,
-  name,
-  children,
-}: {
-  approval: Approval | undefined;
-  name: string;
-  children: (info: { button: ReactNode; text: ReactNode }) => ReactNode;
-}) {
-  const { t } = useTranslation();
-  const offered = a ? approveAlwaysOffered(a) : false;
-  const info = useInfoHint({
-    name: t("common.about", { label: a ? approveAlwaysLabel(t, a) : "" }),
-    text: a && offered ? approveAlwaysHint(t, a, name || t("channel.unknownAgent")) : "",
-  });
-  return (
-    <>
-      {children(offered ? { button: info.button, text: info.open ? info.text : null } : { button: null, text: null })}
-    </>
-  );
-}
-
 const styles = StyleSheet.create({
   held: { width: "100%", gap: 8, marginTop: 4 },
   heldActs: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 },
@@ -877,7 +814,7 @@ const styles = StyleSheet.create({
   byAgent: { paddingHorizontal: 16, marginBottom: 8 },
   byAgentRow: { gap: 8, paddingVertical: 12 },
   byAgentDivided: { borderTopWidth: StyleSheet.hairlineWidth },
-  byAgentWho: { flexDirection: "row", alignItems: "center", gap: 8 },
+  byAgentWho: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
   byAgentName: { flexShrink: 1 },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
   facts: { borderRadius: 14, paddingHorizontal: 12, paddingVertical: 4 },

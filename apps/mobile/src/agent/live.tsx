@@ -42,13 +42,13 @@ export function LiveRow({ rows, id, children }: { rows: RowsOnScreen; id: string
 }
 
 /**
- * On the UI thread: living things hold still now (a list moving, a screen sliding in, the app in the background), as
- * the shared frame clock does. What moves on the UI thread's own clock (an agent's rings, `OrbitFace`) reads it on each
- * frame, so a list's scroll holds it with no message to the JS thread and no render.
+ * On the UI thread: an agent at work holds still now (a screen sliding in, the app in the background; never a list
+ * moving), as the shared frame clock's faces at work do. What moves on the UI thread's own clock (an agent's aura,
+ * `AuraFace`) reads it on each frame, with no message to the JS thread and no render.
  */
-export const livingStill = makeMutable(false);
+export const workStill = makeMutable(false);
 frameClock.watchStill((still) => {
-  if (livingStill.value !== still) livingStill.value = still;
+  if (workStill.value !== still) workStill.value = still;
 });
 
 /**
@@ -83,8 +83,9 @@ export const useFacesAwake = () => useSyncExternalStore(subscribeWake, isAwake, 
 const SETTLE_MS = 150;
 
 /**
- * Living things hold still while a list moves (`frameClock.hold`): the faces' frames are work on the same thread that
- * places the rows. `hold` when a drag or a glide starts, `settle` when it ends.
+ * Idle living things hold still while a list moves (`frameClock.holdIdle`): the faces' frames are work on the same
+ * thread that places the rows. An agent at work keeps moving, its face and its aura: frozen under the finger, its sign
+ * of work read as a stuck app. `hold` when a drag or a glide starts, `settle` when it ends.
  */
 export function useStillWhileScrolling() {
   const release = useRef<(() => void) | null>(null);
@@ -92,7 +93,7 @@ export function useStillWhileScrolling() {
   const hold = useCallback(() => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
-    if (!release.current) release.current = frameClock.hold();
+    if (!release.current) release.current = frameClock.holdIdle();
   }, []);
   const settle = useCallback(() => {
     if (timer.current) clearTimeout(timer.current);

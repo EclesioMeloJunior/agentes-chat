@@ -1,19 +1,29 @@
 import { type Approval, useChangeWhenAsks, useUndoWhenAsks } from "@agenteschat/client";
-import { APPROVALS_LEVELS, approvalsLevelOf, changesWhenAsks } from "@agenteschat/client/lib/approvals-level";
+import {
+  APPROVALS_LEVELS,
+  approvalsLevelOf,
+  changesWhenAsks,
+  followsWorkspace,
+} from "@agenteschat/client/lib/approvals-level";
 import { can } from "@agenteschat/client/lib/permissions";
 import { useTranslation } from "react-i18next";
-import { StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet } from "react-native";
 import { useOrg } from "@/providers/org";
-import { Button, useToast } from "@/ui";
+import { Text, useToast } from "@/ui";
 import { useFailed } from "../routines/hooks";
 import { useDirectory, useOrgId } from "../shared/hooks";
 import { pickOne } from "../shared/PickerSheet";
 
 /**
- * "Mudar quando perguntar" on a waiting approval (ADR 0173), as the web's: for who decides it and may set its agent's
- * level (who manages that agent, the server's `canManage`), the agent's three choices in the picker sheet. Choosing
- * approves nothing. Who may set the workspace's level gets "Para todos os agentes do workspace" under them. A toast
- * says the new choice, with Desfazer.
+ * When an agent asks for approval (ADR 0173), changed from one of its waiting requests, as the web's "Change when it
+ * asks": for who decides it and may set its agent's level (who manages that agent, the server's `canManage`), the
+ * agent's three choices in the picker sheet. Choosing approves nothing. Who may set the workspace's level gets "For
+ * every agent in the workspace" under them. A toast says the new choice, with Undo.
+ *
+ * The choice now, in the words of the row that shows it ("Ask before acting", with the picker's own verb): `value`, the
+ * level in a word or two ("Only when risky"), the one asked for while it saves and then the saved one, which the
+ * agents' list holds from the save on (`changeWhenAsksMutation`), so the old one never shows again in between; `note`,
+ * "like the workspace" while the agent follows the workspace's choice (a choice for every agent, saving, is one).
  */
 export function useWhenAsks(approval: Approval | undefined) {
   const { t } = useTranslation();
@@ -68,28 +78,46 @@ export function useWhenAsks(approval: Approval | undefined) {
       },
     );
   };
-  return { shown, open: () => void open(), pending: change.isPending || undo.isPending };
+  const level = (change.isPending ? change.variables?.level : undefined) ?? approvalsLevelOf(agent);
+  const follows = change.isPending ? Boolean(change.variables?.everyAgent) : followsWorkspace(agent);
+  return {
+    shown,
+    value: t(`approvalsLevel.${level}.when`),
+    note: follows ? t("approvalsLevel.likeWorkspace") : undefined,
+    open: () => void open(),
+    pending: change.isPending || undo.isPending,
+  };
 }
 
-/** The quiet link under a card's decision (the notifications' cards). */
+/**
+ * Under the right hand's digest of routine requests, when one agent asked them all: the row of the request's screen in
+ * the digest's own shape, one line of words as its "See the other N" (wrapping, never cut), what it sets and the choice
+ * now ("Ask before acting: Only when risky", "· like the workspace" while the agent follows it). A tap opens the same
+ * choices. A conversation's approval card has none: its request's screen holds the row (`ApprovalSheet`).
+ */
 export function WhenAsksLink({ approval }: { approval: Approval }) {
   const { t } = useTranslation();
   const when = useWhenAsks(approval);
   if (!when.shown) return null;
   return (
-    <View style={styles.line}>
-      <Button
-        variant="text"
-        size="card"
-        label={t("approvalsLevel.change")}
-        disabled={when.pending}
-        onPress={when.open}
-      />
-    </View>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ disabled: when.pending }}
+      disabled={when.pending}
+      hitSlop={8}
+      onPress={when.open}
+      style={({ pressed }) => [styles.line, (pressed || when.pending) && styles.dim]}
+    >
+      <Text variant="footnote" style={styles.semibold}>
+        {t("approvalsLevel.whenAsksLine", { level: [when.value, when.note].filter(Boolean).join(" · ") })}
+      </Text>
+    </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  // Its words at the start edge, as wide as they are.
-  line: { flexDirection: "row" },
+  // From the digest's edge, as wide as its words, as tall as its "See the other N".
+  line: { alignSelf: "flex-start", minHeight: 28, justifyContent: "center" },
+  semibold: { fontWeight: "600" },
+  dim: { opacity: 0.6 },
 });

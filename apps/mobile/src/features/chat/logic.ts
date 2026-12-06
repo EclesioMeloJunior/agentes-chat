@@ -8,13 +8,13 @@ import type {
   MessageConsultation,
   MessagePin,
   ReactionCount,
+  RunConsultation,
   TypingWho,
 } from "@agenteschat/client";
 import { agentProposalOf, costlyProposalOf, stretchCardOf } from "@agenteschat/client/lib/action-cards";
 import { type ActivityEntry, barEntries, type barWords, markedPieces, markInk } from "@agenteschat/client/lib/activity";
 import { splitChannelRefs } from "@agenteschat/client/lib/channel-refs";
 import type { ChatStyle, ChatTextSize } from "@agenteschat/client/lib/chat-look";
-import type { RelayedAnswer } from "@agenteschat/client/lib/consult-group";
 import { agentsByAnyHandle } from "@agenteschat/client/lib/directory";
 import { loneIdRef, splitIdRefs } from "@agenteschat/client/lib/id-refs";
 import { issueWorkOf } from "@agenteschat/client/lib/issues";
@@ -35,6 +35,7 @@ import { replyOf } from "@agenteschat/client/lib/reply";
 import { isRoutineCall, routineReplyOf } from "@agenteschat/client/lib/routines";
 import { secretRequestOf } from "@agenteschat/client/lib/secret-requests";
 import type { TableColumnKind } from "@agenteschat/client/lib/table";
+import type { TalkNotice } from "@agenteschat/client/lib/talk-line";
 import { usagePauseCardOf } from "@agenteschat/client/lib/usage-pause";
 import { voiceOf } from "@agenteschat/client/lib/voice";
 import { type AgentColorName, gradientOf, mentionTone, mixHex } from "@agenteschat/ui/agent/engine";
@@ -145,6 +146,19 @@ export const chatCellOf = (cell: { fontSize?: number; lineHeight?: number }, tex
   };
 };
 
+/** How far a mention's plate stands in from the screen's edges (`mentionPlateFrame`). */
+export const MENTION_INSET = 6;
+
+/**
+ * Where a mention of me that no bubble says is painted, around its row: a plate `MENTION_INSET` in from the screen's
+ * edges and half a turn over and under the row's words, which stay where they are (it reaches past the row's own
+ * `block`). On a quote (or the line about a file's part) it starts at the row's top, never over what is above it.
+ */
+export const mentionPlateFrame = (block: number, turn: number, onQuote: boolean) => {
+  const past = block - turn / 2;
+  return { left: MENTION_INSET, right: MENTION_INSET, top: onQuote ? 0 : past, bottom: past };
+};
+
 /**
  * A row in the list, `gap` under what shows above it. Its plate (a mention, a press) reaches past its content, and it
  * gives that room back, so the next row counts from what shows too.
@@ -234,8 +248,10 @@ export type ChatRow =
       continued?: boolean;
       /** The message it groups under (what hangs under that one ends the run: `runAround`). */
       above?: Message;
-      /** Another agent's words it passes on (`relayedAnswers`): quoted at its top, their own row folded away. */
-      relay?: RelayedAnswer<Message>;
+      /** A consulted agent's words no message of its asker quotes: its question's pair row in their place. */
+      standIn?: RunConsultation;
+      /** Talk rows right after it folded into its one line ("Theo and Iris ⇄ Atlas"): every one it stands for. */
+      talk?: TalkNotice[];
     };
 
 /** A row's key: an optimistic message keeps it when the server copy (same `clientId`) replaces it. */

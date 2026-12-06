@@ -1295,8 +1295,10 @@ describe("realtime: machines and agent computers", () => {
     expect(applyMachineEvent(qc, ORG_ID, { type: "machine.status", machineId: "m1", online: false } as never)).toBe(
       true,
     );
-    expect(qc.getQueryData<Machine[]>(keys.machines(ORG_ID))?.[0]?.online).toBe(false);
-    expect(qc.getQueryData<AgentComputer>(keys.computer(ORG_ID, ADA_ID))?.target).toMatchObject({ online: false });
+    // Gone: the server says whether it is reconnecting or offline, so both are asked again, never patched offline.
+    expect(qc.getQueryState(keys.machines(ORG_ID))?.isInvalidated).toBe(true);
+    expect(qc.getQueryState(keys.computer(ORG_ID, ADA_ID))?.isInvalidated).toBe(true);
+    expect(qc.getQueryData<AgentComputer>(keys.computer(ORG_ID, ADA_ID))?.target).toMatchObject({ online: true });
     applyMachineEvent(qc, ORG_ID, { type: "machine.updated", machineId: "m1", name: "Sala 2" } as never);
     expect(qc.getQueryData<Machine[]>(keys.machines(ORG_ID))?.[0]?.name).toBe("Sala 2");
     expect(qc.getQueryData<AgentComputer>(keys.computer(ORG_ID, ADA_ID))?.target).toMatchObject({ name: "Sala 2" });

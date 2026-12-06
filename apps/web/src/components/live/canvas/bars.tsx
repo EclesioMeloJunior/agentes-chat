@@ -9,7 +9,17 @@ import {
   type NoteColor,
   type ShapeView,
 } from "@agenteschat/live/canvas";
-import { Button, type ButtonProps, Icon, type IconName, Menu, MenuItem, MenuSeparator, Popover } from "@agenteschat/ui";
+import {
+  Button,
+  type ButtonProps,
+  Icon,
+  type IconName,
+  Menu,
+  MenuItem,
+  MenuSeparator,
+  MoreMenu,
+  Popover,
+} from "@agenteschat/ui";
 import { type CSSProperties, type KeyboardEvent, type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { type FontChoices, FontPicker, fontWeights } from "../type/FontPicker";
@@ -481,18 +491,13 @@ function ArrangeMenu({ onAction }: { onAction(a: BarAction): void }) {
 }
 
 /** ⋯: a picture's details, copy and full view; then duplicate, lock and delete. */
-function MoreMenu({ shapes, onAction }: { shapes: readonly ShapeView[]; onAction(a: BarAction): void }) {
+function ShapeMore({ shapes, onAction }: { shapes: readonly ShapeView[]; onAction(a: BarAction): void }) {
   const { t } = useTranslation();
   const name = t("live.canvas.bar.more");
   const locked = shapes.every((s) => s.locked);
   const picture = shapes.length === 1 && shapes[0]?.type === "image" && shapes[0].asset;
   return (
-    <Menu
-      label={name}
-      align="end"
-      side="top"
-      trigger={<Button size="sm" variant="ghost" iconOnly icon="more" aria-label={name} title={name} />}
-    >
+    <MoreMenu label={name} side="top">
       {picture && (
         <>
           <MenuItem icon="info" onSelect={() => onAction({ kind: "details" })}>
@@ -517,7 +522,7 @@ function MoreMenu({ shapes, onAction }: { shapes: readonly ShapeView[]; onAction
       <MenuItem icon="trash" danger onSelect={() => onAction({ kind: "delete" })}>
         {t("live.canvas.actions.delete")}
       </MenuItem>
-    </Menu>
+    </MoreMenu>
   );
 }
 
@@ -790,7 +795,7 @@ export function SelectionBar({
       {tools && <Divider />}
       {end}
       <ArrangeMenu onAction={onAction} />
-      <MoreMenu shapes={shapes} onAction={onAction} />
+      <ShapeMore shapes={shapes} onAction={onAction} />
     </div>
   );
 }

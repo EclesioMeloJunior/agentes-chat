@@ -34,7 +34,7 @@ const pages = () =>
 
 describe("help pages", () => {
   test("every page in both languages, with the same sections in the same order and blocks of the same shape", () => {
-    expect(SLUGS.length).toBe(13);
+    expect(SLUGS.length).toBe(14);
     // Jev's key is a self-hosted server's own; who answers a message, every edition's.
     expect([HELP_PAGES.jev, HELP_PAGES["who-answers"]]).toEqual(["selfhost", "both"]);
     for (const slug of SLUGS) {
@@ -127,10 +127,10 @@ function deadHelpLinks(docs: HelpDocument[]): string[] {
     });
 }
 
-/** The arguments of each `helpUrl(…)` call, split at the commas outside brackets and strings. */
-function helpUrlCalls(source: string): string[][] {
+/** The arguments of each `<name>(…)` call, split at the commas outside brackets and strings. */
+function callArgs(source: string, name: "helpUrl" | "docsUrl"): string[][] {
   const calls: string[][] = [];
-  for (const m of source.matchAll(/\bhelpUrl\(/g)) {
+  for (const m of source.matchAll(new RegExp(`\\b${name}\\(`, "g"))) {
     const args: string[] = [];
     let start = (m.index ?? 0) + m[0].length;
     let depth = 0;
@@ -155,13 +155,23 @@ function helpUrlCalls(source: string): string[][] {
   return calls;
 }
 
-/** The help pages the apps link to, as `[slug, section]`: `helpUrl("<slug>", …, "<section>")` and `<HelpLink …>`. */
+/**
+ * The help pages the code links to, as `[slug, section]`: `helpUrl("<slug>", …, "<section>")`,
+ * `docsUrl(…, "<slug>", "<section>")`, `<HelpLink …>` and a docs address written out.
+ */
 function linksIn(source: string): [string, string | undefined][] {
   const literal = (arg = "") => /^"([^"]+)"$/.exec(arg)?.[1];
-  const calls = helpUrlCalls(source).flatMap(([slug, , section]): [string, string | undefined][] => {
-    const page = literal(slug);
-    return page ? [[page, literal(section)]] : [];
-  });
+  const page = (slug?: string, section?: string): [string, string | undefined][] => {
+    const name = literal(slug);
+    return name ? [[name, literal(section)]] : [];
+  };
+  const calls = [
+    ...callArgs(source, "helpUrl").flatMap(([slug, , section]) => page(slug, section)),
+    ...callArgs(source, "docsUrl").flatMap(([, slug, section]) => page(slug, section)),
+  ];
+  const urls = [...source.matchAll(/\/\/agentes\.chat\/(?:[a-z]{2}\/)?docs\/([a-z0-9-]+)(?:#([a-z0-9-]+))?/g)].map(
+    (m): [string, string | undefined] => [m[1] ?? "", m[2]],
+  );
   const tags = [...source.matchAll(/<HelpLink\b([^>]*)>/g)].map((m) => {
     const attrs = m[1] ?? "";
     return [/\bslug="([^"]+)"/.exec(attrs)?.[1] ?? "", /\bsection="([^"]+)"/.exec(attrs)?.[1]] as [
@@ -169,7 +179,7 @@ function linksIn(source: string): [string, string | undefined][] {
       string | undefined,
     ];
   });
-  return [...calls, ...tags];
+  return [...calls, ...tags, ...urls];
 }
 
 describe("links to the help pages", () => {
@@ -189,14 +199,20 @@ describe("links to the help pages", () => {
       ["import", "other-apps"],
     ]);
     expect(linksIn('<HelpLink\n  slug="wiki"\n>')).toEqual([["wiki", undefined]]);
+    expect(linksIn('docs: docsUrl("en", "integration-apps"),')).toEqual([["integration-apps", undefined]]);
+    expect(linksIn('docsUrl(locale, "memory", "proposals")')).toEqual([["memory", "proposals"]]);
+    expect(linksIn("docsUrl(locale, slug, id)")).toEqual([]);
+    expect(linksIn('"see https://agentes.chat/pt/docs/computers#folders"')).toEqual([["computers", "folders"]]);
+    expect(linksIn('"https://agentes.chat/docs/install-on-a-server"')).toEqual([["install-on-a-server", undefined]]);
   });
 
-  test("every app links only to pages and sections that exist", () => {
-    const apps = readdirSync(join(REPO, "apps"))
-      .map((app) => join(REPO, "apps", app, "src"))
+  test("every app and package links only to pages and sections that exist", () => {
+    const dirs = ["apps", "packages"]
+      .flatMap((top) => readdirSync(join(REPO, top)).map((name) => join(REPO, top, name, "src")))
+      .concat(join(REPO, "apps", "desktop", "src-tauri", "src"))
       .filter((dir) => existsSync(dir));
     const wrong: string[] = [];
-    for (const file of apps.flatMap((dir) => sourceFiles(dir, /\.tsx?$/)))
+    for (const file of dirs.flatMap((dir) => sourceFiles(dir, /\.(tsx?|rs)$/)))
       for (const [slug, section] of linksIn(withoutComments(readFileSync(file, "utf8")))) {
         const ids = isHelpSlug(slug) ? helpDocument(slug, "en").sections.map((s) => s.id) : null;
         if (!ids || (section && !ids.includes(section))) wrong.push(`${relative(REPO, file)}: ${slug}#${section}`);

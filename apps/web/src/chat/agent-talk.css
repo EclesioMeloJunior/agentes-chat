@@ -1,0 +1,51 @@
+/*
+ * One agent asking another (AgentTalkLine), on the kit's talk line: the sentence is the button, and its press area
+ * covers the whole line (faces and state word too), so a click anywhere on it opens the conversation.
+ */
+.talk-line--opens .ac-eventpill__frame {
+  position: relative;
+  padding-inline: var(--space-2);
+  border-radius: var(--radius-sm);
+}
+.talk-line--opens .ac-eventpill__frame:hover {
+  background: var(--plate);
+}
+.talk-line__open {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+  cursor: pointer;
+}
+.talk-line__open::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+.talk-line--opens .ac-eventpill__frame:hover .talk-line__open,
+.talk-line__open[aria-pressed="true"] {
+  color: var(--ink);
+}
+html:not([data-pointer]) .talk-line__open:focus-visible {
+  outline: none;
+}
+html:not([data-pointer]) .talk-line__open:focus-visible::after {
+  box-shadow: var(--focus-ring);
+}
+/* The faces of the two sides stand a step apart; each side's faces overlap as the kit's stack does. */
+.talk-line .ac-eventpill__mark {
+  gap: var(--space-2);
+}
+/* The arrows between the two sides: the kit's icon gap from each name, the same on both sides. */
+.talk-line__arrows {
+  margin-inline: var(--icon-gap-sm);
+  color: var(--faint);
+}
+/* A reply's automatic lines (team checks, who a mention didn't reach): one under the other. */
+.ag-lines {
+  display: flex;
+  flex-direction: column;
+}

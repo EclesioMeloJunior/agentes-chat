@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import type { AgentBrain, AiComputer, MachineAccount } from "@agenteschat/client";
 import { ApiError } from "@agenteschat/client";
+import { SIGN_IN_STALL_MS } from "@agenteschat/client/lib/machines";
 import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
@@ -425,6 +426,55 @@ describe("Quem pensa: the account on the computer and the effort (ADR 0041)", ()
     await settle(6);
     expect(busy().textContent).toBe("Código enviado. O MacBook está terminando de entrar.");
     expect(shownText(block)).not.toContain("Não deu para enviar o código.");
+  });
+
+  test("Claude's email verification code never goes: the line says what it is and where to go instead", async () => {
+    const { block, paste, sealed } = await codeField();
+    expect(hintOf("Cole o código que o Claude mostrar depois que você entrar", block).text).toBe(
+      "Um código longo, com um # no meio. Se o Claude mostrar um código de verificação de 6 dígitos, digite-o na página do Claude que abriu daqui, e ela mostra o código longo. Se essa página sumiu, escolha “Sign in here instead” e termine por lá.",
+    );
+    await paste("482 913");
+    expect(sealed()).toBeNull();
+    expect(shownText(block)).toContain(
+      "Esse é o código de verificação de 6 dígitos do Claude. Digite-o na página do Claude que abriu daqui e cole o código longo que ela mostrar. Se essa página sumiu, escolha “Sign in here instead” e termine por lá.",
+    );
+    expect(shownText(block)).not.toContain("Isso não parece o código do Claude.");
+    expect((within(block).getByRole("button", { name: "Enviar ao MacBook" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  test("no code minutes after Claude's page opened: the line about the verification code, and Tentar de novo starts over", async () => {
+    // The stall's timer is the only one this long: it is kept to run by hand, the clock moved past it.
+    const realTimeout = globalThis.setTimeout;
+    let stall: (() => void) | null = null;
+    globalThis.setTimeout = ((fn: () => void, ms?: number, ...rest: unknown[]) => {
+      if (ms === SIGN_IN_STALL_MS + 100) {
+        stall = fn;
+        return 0;
+      }
+      return realTimeout(fn, ms, ...rest);
+    }) as typeof setTimeout;
+    try {
+      const { state, api, block } = await codeField();
+      const first = fakeMachinesOf.get(api)?.lastLogin()?.loginId;
+      const line =
+        "Nenhum código ainda? Se o Claude mostrou um código de verificação de 6 dígitos, digite-o na página do Claude";
+      expect(shownText(block)).not.toContain(line);
+      expect(stall).not.toBeNull();
+      setSystemTime(new Date(Date.now() + SIGN_IN_STALL_MS + 1000));
+      await act(async () => stall?.());
+      expect(shownText(block)).toContain(line);
+      await click(within(block).getByRole("button", { name: "Tentar de novo" }));
+      await settle(4);
+      expect(state.calls.find((c) => c.method === "machines.cancelAccountLogin")?.args).toEqual([
+        ORG_ID,
+        "machine_1",
+        first,
+      ]);
+      expect(screen().getByRole("button", { name: "Entrar com Claude" })).toBeTruthy();
+      expect(shownText(document.body)).not.toContain(line);
+    } finally {
+      globalThis.setTimeout = realTimeout;
+    }
   });
 
   test("the computer giving up on the code ends the sign-in with its reason, the focus still in the block", async () => {

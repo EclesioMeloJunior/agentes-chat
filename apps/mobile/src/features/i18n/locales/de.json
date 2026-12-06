@@ -105,6 +105,10 @@
     "search": "Suche",
     "withCount": "{{label}}, {{count}}"
   },
+  "dock": {
+    "goTo": "Gehe zu",
+    "goToWaiting": "{{label}}, {{waiting}}"
+  },
   "home": {
     "greeting": {
       "morning": "Guten Morgen, {{name}}",
@@ -287,7 +291,7 @@
   },
   "new": {
     "title": "Neu",
-    "chat": "Chatten mit…",
+    "chat": "Chatten mit",
     "name": "Name",
     "channelFine": "Für ein Team oder ein Thema.",
     "channelPersonal": "Gruppenunterhaltung",
@@ -603,7 +607,7 @@
       "tonight": "Heute Abend",
       "tomorrowMorning": "Morgen früh"
     },
-    "custom": "Zeit wählen…",
+    "custom": "Zeit wählen",
     "tomorrow": "Morgen",
     "todayAt": "Heute, {{time}}",
     "tomorrowAt": "Morgen, {{time}}",
@@ -1033,8 +1037,9 @@
     "title": "Suche",
     "short": "Suchen",
     "recent": "Zuletzt",
-    "placeholder": "Chats, Agenten, Nachrichten durchsuchen",
+    "placeholder": "Personen, Agenten, Nachrichten durchsuchen",
     "actions": "Aktionen",
+    "people": "Personen",
     "agents": "Agenten",
     "conversations": "Chats",
     "messages": "Nachrichten",
@@ -1086,6 +1091,7 @@
       "notifications": "Mitteilungen, Push, Kennzeichen",
       "approvals": "genehmigen, delegieren",
       "start": "öffnen, Start, erster Bildschirm",
+      "homeLayout": "Startseite, Bereiche, ausblenden, verbergen, Reihenfolge, Widgets, Favoriten",
       "activity": "Werkzeuge, was Agenten getan haben",
       "chatLook": "Blasen, Nachrichten, Unterhaltung",
       "wallpaper": "Hintergrund, Hintergrundbild, Foto",
@@ -1112,6 +1118,21 @@
       "import": "exportieren, importieren, migrieren",
       "audit": "Protokoll, Verlauf"
     }
+  },
+  "homeLayout": {
+    "title": "Chats anpassen",
+    "top": "Oben",
+    "field": "Feld für {{name}}",
+    "fieldHint": "Um {{name}} unter dem Titel zu schreiben",
+    "parts": "Was angezeigt wird",
+    "widgetsHint": "Die Widgets deiner Agenten",
+    "always": "Immer",
+    "hint": "Halte den Griff gedrückt und ziehe, um die Reihenfolge zu ändern. Die Liste der Chats wird immer angezeigt. Gilt für dieses Handy.",
+    "reset": "Auf Standard zurücksetzen",
+    "move": "{{name}} verschieben",
+    "hide": "In Chats ausblenden",
+    "hidden": "{{name}} ist nicht mehr in Chats",
+    "options": "Optionen für {{name}}"
   },
   "me": {
     "title": "Du",
@@ -1312,7 +1333,11 @@
       "unmute": "Ton an",
       "fullscreen": "Vollbild",
       "open": "Öffnen",
-      "cantPlay": "Dieses Video kann auf diesem Handy nicht abgespielt werden."
+      "cantPlay": "Dieses Video kann auf diesem Handy nicht abgespielt werden.",
+      "at": "{{time}} von {{length}}",
+      "playing": "Wird abgespielt",
+      "paused": "Pausiert",
+      "ended": "Beendet"
     },
     "talk": {
       "hint": {
@@ -1345,7 +1370,7 @@
       "canceled": "Abgebrochen"
     },
     "columnEmpty": "Hier ist gerade nichts.",
-    "commentHere": "Kommentieren…",
+    "commentHere": "Kommentieren",
     "state": {
       "running": "Arbeitet",
       "waiting": "Wartet auf dich",
@@ -1521,7 +1546,7 @@
     "create": "Erstellen",
     "when": {
       "custom": "Auf deine Art",
-      "write": "Auf deine Art schreiben…",
+      "write": "Auf deine Art schreiben",
       "day": "Tag",
       "monthDay": "Tag {{day}}",
       "lastDay": "Letzter Tag"
@@ -1736,7 +1761,6 @@
       "forgotten": "Vergessen"
     },
     "thinks": "Denkt mit",
-    "asksApproval": "Bittet um deine Freigabe",
     "uses": {
       "title": "Was er nutzen kann",
       "title_female": "Was sie nutzen kann",
@@ -2890,6 +2914,28 @@
       "titlePlaceholder": "Ein kurzer Name für das Widget",
       "titleSaved": "Titel gespeichert"
     },
+    "example": {
+      "stats1": "Besucher",
+      "stats2": "Aufrufe",
+      "stats3": "Sitzungen",
+      "rank1": "Direkt",
+      "rank2": "Suche",
+      "rank3": "Social Media",
+      "rank4": "E-Mail",
+      "rank5": "Anzeigen",
+      "status1": "Website",
+      "status2": "Anmeldung",
+      "status3": "Zahlungen",
+      "statusSlow": "seit 10 Min. langsam",
+      "funnel1": "Besucht",
+      "funnel2": "Registriert",
+      "funnel3": "Ausprobiert",
+      "funnel4": "Bezahlt",
+      "share1": "Team",
+      "share2": "Privat",
+      "share3": "Unternehmen",
+      "share4": "Kostenlos"
+    },
     "formatAuto": "{{name}} wählt die beste aus",
     "newWidget": {
       "realData": "Echte Daten",
@@ -3301,6 +3347,7 @@
     "keyFallbackHint": "Nach dem letzten Konto machen die Agenten mit dem API-Schlüssel des Workspaces weiter, der pro Nutzung abrechnet. Missionen wechseln nie zum Schlüssel.",
     "keyFallbackLocked": "Nur ein Admin ändert das.",
     "limits": "Limits",
+    "usage": "Nutzung nach Agent",
     "permissions": "Berechtigungen",
     "manage": "Verwalten",
     "manageSub": "Umbenennen, neu anmelden, entfernen",
@@ -3316,8 +3363,8 @@
       "ownerOf": "Nur {{name}}",
       "admins": "Du und Admins",
       "adminsOf": "{{name}} und Admins",
-      "roles": "Rollen…",
-      "people": "Personen…",
+      "roles": "Rollen",
+      "people": "Personen",
       "everyone": "Alle",
       "agentOwner": "Nur der Besitzer des Agenten",
       "rolesCount_one": "{{count}} Rolle",

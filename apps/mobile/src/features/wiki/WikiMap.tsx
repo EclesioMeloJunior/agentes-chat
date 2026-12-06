@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import { ActivityIndicator, Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button, Filters, Icon, insetPastFold, Text, useFoldRoom } from "@/ui";
+import { barTitleStyle } from "@/ui/navigation";
 import { Constellation } from "../constellation/Constellation";
 import { linkCount, mostLinked, pagesMap, type StarMap } from "../constellation/logic";
 import { useOrgId } from "../shared/hooks";
@@ -17,9 +18,10 @@ import { openWikiPage } from "./WikiScreen";
 const NIGHT = "#070b14";
 /**
  * The bar over the night: its title and back in white whatever the theme (the theme's ink is near black in light,
- * unreadable on the night).
+ * unreadable on the night). The title keeps the bar's own type (`barTitleStyle`: Material 3's Title Large on Android),
+ * since this style takes the place of the stack's.
  */
-const NIGHT_BAR = { headerTintColor: "#ffffff", headerTitleStyle: { color: "#ffffff" } } as const;
+const NIGHT_BAR = { headerTintColor: "#ffffff", headerTitleStyle: barTitleStyle("#ffffff") } as const;
 
 type MapFilter = "all" | "agent" | `folder:${string}`;
 

@@ -268,7 +268,7 @@ function ServerInstructions({
         <GroupedRow
           label={view.title}
           labelLines={0}
-          sub={view.status}
+          status={view.status}
           subLines={0}
           toggle={on}
           onPress={() => onChange(!on)}

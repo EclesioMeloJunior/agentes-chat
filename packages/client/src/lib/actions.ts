@@ -6,7 +6,7 @@ import {
   type ApiRule,
   WORKSPACE_ACTION_IDS,
 } from "../api/types";
-import { ownActionName } from "./approval-words";
+import { approveAlwaysWords, ownActionName } from "./approval-words";
 import { joinNames } from "./format";
 
 /** A receipt's `params.rule` when it is a rule (`freq`, `timezone`); anything else is none. */
@@ -211,6 +211,9 @@ export function workspaceActionWords(action: string, words: Record<string, strin
       ...words,
       level: t(`approvalsLevel.${words.level}.title` as never, { defaultValue: words.level }) as string,
     };
+  // `approve_always`: what "Aprovar sempre" keeps, as its approval card's button words it.
+  if (action === "approve_always" && words.tool)
+    return { ...words, actions: approveAlwaysWords(t, { approveAlways: alwaysKindOfWords(words) }) };
   if (action === "set_notifications" && words.category)
     return {
       ...words,
@@ -218,6 +221,12 @@ export function workspaceActionWords(action: string, words: Record<string, strin
     };
   return words;
 }
+
+/** The kind an `approve_always` card keeps, from its words (`tool`, and its `actions` one a line). */
+export const alwaysKindOfWords = (words: Record<string, string>) => ({
+  tool: words.tool ?? "",
+  actions: (words.actions ?? "").split("\n").filter(Boolean),
+});
 
 /** A translated sentence's `<b>…</b>` marks as runs, for a surface that draws them itself (React Native has no HTML). */
 export function boldRuns(text: string): { text: string; bold: boolean }[] {

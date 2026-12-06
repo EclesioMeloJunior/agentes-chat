@@ -10,7 +10,7 @@ test("a computer's page on the phone: its internet for the agents, as the web's 
   // Shown where there is something to lend to, and to whoever may change it or while it is on.
   expect(computer).toContain("d.shareInternet && (d.mayManage || sharing)");
   expect(computer).toContain('label={t("devices.shareInternet")}');
-  expect(computer).toContain("sub={shareInternetText(t, d, lending) ?? undefined}");
+  expect(computer).toContain("status={shareInternetText(t, d, lending) ?? undefined}");
   // What goes through it depends on the server: all TCP on the Cloud, what follows proxy settings on one's own.
   expect(computer).toContain("text: shareInternetHint(t, auth.data),");
   // Its owner turns it on; an admin may only turn it off.

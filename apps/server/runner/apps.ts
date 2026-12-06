@@ -431,7 +431,7 @@ export class AppControl {
       const [tar, tarArgs] = unpackCommand(
         archive,
         staging,
-        { url, hash: { algorithm: "sha256", value: want }, archive: "tar.gz", executable: exeName(this.platform) },
+        { archive: "tar.gz" },
         this.platform as NodeJS.Platform,
         this.opts.env,
       );

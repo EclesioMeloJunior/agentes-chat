@@ -44,7 +44,7 @@ function fakeRunner() {
       authMethod: "claude.ai",
       plan: "max",
       mcpServers: [
-        { name: "notes", type: "stdio", needs: ["NOTES_TOKEN"] },
+        { name: "notes", type: "stdio", needs: ["NOTES_TOKEN"], tools: ["delete_all", "search"] },
         { name: "tracker", type: "http" },
       ],
     },
@@ -77,8 +77,8 @@ test("own MCP servers: whoever connected the computer picks them, and Claude Cod
     canAdd: true,
     plan: null,
     servers: [
-      { name: "notes", type: "stdio", needs: ["NOTES_TOKEN"], on: false, keys: [] },
-      { name: "tracker", type: "http", on: false, keys: [] },
+      { name: "notes", type: "stdio", needs: ["NOTES_TOKEN"], tools: ["delete_all", "search"], on: false, keys: [] },
+      { name: "tracker", type: "http", on: false, keys: [], missing: [], hidden: [] },
     ],
   });
   const first = await ask("@dev oi");
@@ -96,6 +96,15 @@ test("own MCP servers: whoever connected the computer picks them, and Claude Cod
   expect(second?.personalMcp).toBe(false);
   expect(second?.localMcp).toEqual({ servers: [{ name: "notes" }] });
 
+  // A tool hidden from the agent goes with each turn, for the runner to deny (OWN_MCP_TOOLS_PROTOCOL).
+  const hiding = await api(`/agents/${agentId}/computer/own-mcp`, {
+    method: "PUT",
+    json: { servers: [{ name: "notes", hidden: ["delete_all"] }] },
+  });
+  expect(hiding.status).toBe(200);
+  expect(await hiding.json()).toMatchObject({ servers: [{ name: "notes", hidden: ["delete_all"] }, { hidden: [] }] });
+  expect((await ask("@dev sem apagar"))?.localMcp).toEqual({ servers: [{ name: "notes", hidden: ["delete_all"] }] });
+
   // Every server: what the computer reports.
   expect((await api(`/agents/${agentId}/computer/own-mcp`, { method: "PUT", json: { on: true } })).status).toBe(200);
   expect((await ask("@dev mais uma"))?.localMcp).toEqual({ servers: [{ name: "notes" }, { name: "tracker" }] });
@@ -106,7 +115,7 @@ test("own MCP servers: whoever connected the computer picks them, and Claude Cod
   });
   expect(unknown.status).toBe(400);
   expect(JSON.stringify(await unknown.json())).toContain("claude mcp add --scope user");
-  expect(runner.turns).toHaveLength(3);
+  expect(runner.turns).toHaveLength(4);
 
   // Same-origin only, as every change.
   const forged = await api(`/agents/${agentId}/computer/own-mcp`, {

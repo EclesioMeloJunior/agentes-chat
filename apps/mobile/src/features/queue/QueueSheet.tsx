@@ -29,7 +29,7 @@ import { errorText } from "@agenteschat/client/lib/errors";
 import { devicePlanName } from "@agenteschat/client/lib/no-ai";
 import { type ReactNode, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Platform, Pressable, StyleSheet, View } from "react-native";
 import Animated, { FadeIn, FadeOut, LayoutAnimationConfig, LinearTransition } from "react-native-reanimated";
 import {
   Button,
@@ -39,6 +39,7 @@ import {
   GroupedList,
   GroupedRow,
   Icon,
+  IconButton,
   type IconName,
   PressScale,
   SHEET_X,
@@ -47,6 +48,7 @@ import {
   useReducedMotion,
   useToast,
 } from "@/ui";
+import { BadgedBarButton } from "@/ui/headerActions";
 import { router } from "@/ui/navigation";
 import { useComputerSays, useWatchableComputer } from "../chat/DmComputerButton";
 import { openComputer } from "../computer/AgentComputerRow";
@@ -83,7 +85,8 @@ export function useOpenQueue() {
 
 /**
  * The conversation bar's way into the line while turns wait for the computer: the waiting icon with how many wait.
- * The bar sits outside the screen's sheet host, so the screen opens the sheet (`onPress`).
+ * The bar sits outside the screen's sheet host, so the screen opens the sheet (`onPress`). On Android it is one of the
+ * bar's icon buttons with the count in Material 3's badge on its icon (`BadgedBarButton`).
  */
 export function QueueButton({
   queue,
@@ -99,12 +102,19 @@ export function QueueButton({
 }) {
   const { t } = useTranslation();
   const c = useColors();
+  const label = says ? `${queueButtonText(t, queue)}, ${says}` : queueButtonText(t, queue);
+  if (Platform.OS === "android")
+    return (
+      <BadgedBarButton count={queue.waiting.length} max={99}>
+        <IconButton icon={icon} label={label} onPress={onPress} />
+      </BadgedBarButton>
+    );
   return (
     <PressScale
       to={0.9}
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={says ? `${queueButtonText(t, queue)}, ${says}` : queueButtonText(t, queue)}
+      accessibilityLabel={label}
       hitSlop={4}
       style={styles.button}
     >
@@ -399,6 +409,7 @@ function WorkingRow({
     <ActiveLine row={w} act={act}>
       <QueueLine
         agentId={w.agentId}
+        working
         position={null}
         name={words.agentName(w.agentId)}
         line={`${words.line(w)} · ${elapsed}`}
@@ -441,9 +452,11 @@ function WaitingRow({
 /**
  * One turn, two lines: the agent's face and name, its place in line ("1º") and the time, then what for and where
  * (wrapping). `mine` highlights my own request; `first` (waiting, a person waits on it) also says "You go first".
+ * `working`: the turn the computer runs now, its face in its aura (ADR 0084 §26).
  */
 export function QueueLine({
   agentId,
+  working = false,
   position,
   name,
   line,
@@ -453,6 +466,7 @@ export function QueueLine({
   onOpen,
 }: {
   agentId: string;
+  working?: boolean;
   position: number | null;
   name: string;
   line: string;
@@ -468,7 +482,7 @@ export function QueueLine({
   return (
     <View style={[styles.row, mine && { backgroundColor: c.sunken }]}>
       <OpensAgent agentId={agentId}>
-        <AgentFace agentId={agentId} size={20} live={false} />
+        <AgentFace agentId={agentId} size={20} live={false} mode={working ? "run" : "idle"} />
       </OpensAgent>
       <Pressable
         style={styles.text}

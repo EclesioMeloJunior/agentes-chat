@@ -104,6 +104,20 @@ describe("one-click MCP connectors", () => {
     expect(auth(false)).toMatchObject({ intercom: ["oauth", "api_key"], "intercom-eu": ["oauth", "api_key"] });
   });
 
+  test("PlanetScale: its own server, one click with OAuth or its service token as the key (a Bearer token)", () => {
+    const url = "https://mcp.pscale.dev/mcp/planetscale";
+    expect(presetForServer(`${url}/`)).toMatchObject({ id: "planetscale", category: "dev" });
+    expect(presetForServer(url)?.keyScheme).toBeUndefined();
+    expect(connectorListing({ oauthApps: {}, cloud: true }).find((e) => e.id === "planetscale")).toMatchObject({
+      kind: "remote_mcp",
+      serverUrl: url,
+      available: true,
+      soon: false,
+      auth: ["oauth", "api_key"],
+      iconUrl: "/connectors/planetscale.svg",
+    });
+  });
+
   test("every connector in the catalog has a logo the web app serves", () => {
     const web = resolve(import.meta.dir, "../../../apps/web/public");
     for (const b of Object.values(CONNECTOR_BRANDS)) {

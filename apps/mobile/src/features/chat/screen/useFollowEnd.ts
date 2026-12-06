@@ -101,6 +101,7 @@ export function useFollowEnd({
         ...(r.kind === "message" && r.message.author.id
           ? { who: `${r.message.author.type}:${r.message.author.id}` }
           : {}),
+        ...(r.kind === "message" ? { at: r.message.createdAt } : {}),
       })),
     [rows, meId, myHandle],
   );
@@ -284,6 +285,7 @@ export function useFollowEnd({
     isFresh,
     letGo,
     listRef,
+    openedAt,
     openedMessages,
     postedNow,
     readHold,

@@ -3,12 +3,16 @@
  * the reply's tools (the card face, its hairline and cut corner), flat icons. Every row wraps whole, the icon on its
  * first line, never cut with "…". Undone rows are struck through and dimmed.
  */
-/* As wide as its words, up to about 60 characters, and never past the column. */
+/* The width of every card in a message (its tools, a request), never past the column. */
 .ag-rc,
 .ag-rcg {
-  width: fit-content;
-  max-width: min(100%, 480px);
+  width: 100%;
+  max-width: var(--msg-card-w);
   box-sizing: border-box;
+}
+/* A card's gap from the words above it, as every card in a message has (the kit's `--msg-card-gap`). */
+.ac-msg.ac-msg .ac-msg__body > :is(.ac-msg__text, .ac-msg-media) ~ .ag-rcs {
+  margin-top: var(--msg-card-gap);
 }
 /* Its own room outside a message: in one, the conversation's rhythm sets it (`.ac-msg .ac-msg__body > *`). */
 :where(:not(.ac-msg__body)) > .ag-rcs {
@@ -226,35 +230,11 @@ html:not([data-pointer]) .ag-rc__btn:focus-visible {
   display: flex;
   margin: 4px 0 -2px;
 }
-/* A hand-off by direct message: the two agents' pair row, across the conversation as any pair row is, from past the
-   row's face. An action goes on its own line under it, so the two stay on the middle. */
-.ag-rc--talk {
+/* A hand-off by direct message: the one talk line, its action ("Add to channel") right under it on the same middle. */
+.reach-talk {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
+  flex-direction: column;
   align-items: center;
-  gap: 6px;
-  margin-left: calc(-1 * var(--msg-lead));
-}
-/* A line across the conversation stands between turns, as the list's own pair line does: the turn's gap on both sides,
-   of which the body's part gap is one. */
-.ag-rcs .ag-rc--talk {
-  padding-block: calc(var(--msg-turn-gap) - var(--msg-part-gap));
-}
-/* Two lines in a row stack as one group, as the list's quiet lines do: the part gap between them, past the room the
-   one above keeps under it and the stack's 6px. */
-.ag-rcs .ag-rc--talk + .ag-rc--talk {
-  padding-top: 0;
-  margin-top: calc(2 * var(--msg-part-gap) - var(--msg-turn-gap) - 6px);
-}
-.ag-rc--talk > .ag-rc__btn {
-  min-height: 26px;
-  font-size: 13px;
-}
-/* The row's own edge is short of the line's (`.consult-pair`) by a look's side padding: the rest is the same 16px. */
-.ag-rcs .ag-rc--talk > .consult-pair {
-  flex: 1 1 100%;
-  padding-inline: calc(16px - var(--msg-inline));
 }
 
 /*

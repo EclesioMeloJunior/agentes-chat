@@ -79,7 +79,7 @@ test("Lodi's old settings address opens Lodi's page: three groups, the face open
   expect(screen().queryByRole("button", { name: "Parar de receber" })).toBeNull();
   for (const name of ["Resumo do dia", "Semana da equipe"]) {
     const selects = screen().getByRole("group", { name });
-    expect(within(selects.closest(".settings-row") as HTMLElement).getByRole("switch", { name })).toBeTruthy();
+    expect(within(selects.closest(".ac-setrow") as HTMLElement).getByRole("switch", { name })).toBeTruthy();
   }
   await act(async () => fireEvent.click(screen().getByRole("button", { name: "Mudar o visual do Lodi" })));
   await settle(4);
@@ -88,11 +88,11 @@ test("Lodi's old settings address opens Lodi's page: three groups, the face open
   await settle(2);
   // The value is under the row's name, the chevron at its end: no button of its own, nothing floating right.
   const ai = row(/^IA de quem não tem plano próprio/);
-  expect(ai.matches(".settings-row--open")).toBe(true);
-  expect(ai.querySelector(".settings-row__status")?.textContent).toBe("Plano Trabalho · Sonnet 5.5");
-  expect(ai.querySelector(".settings-row__status .ac-provider-logo, .settings-row__status svg")).toBeTruthy();
-  expect(ai.querySelector(".settings-row__chevron")).toBeTruthy();
-  expect(ai.querySelector(".settings-row__value")).toBeNull();
+  expect(ai.matches(".ac-setrow--open")).toBe(true);
+  expect(ai.querySelector(".ac-setrow__status")?.textContent).toBe("Plano Trabalho · Sonnet 5.5");
+  expect(ai.querySelector(".ac-setrow__status .ac-provider-logo, .ac-setrow__status svg")).toBeTruthy();
+  expect(ai.querySelector(".ac-setrow__chevron")).toBeTruthy();
+  expect(ai.querySelector(".ac-setrow__value")).toBeNull();
   expect(screen().queryByRole("button", { name: "Usar uma chave de API" })).toBeNull();
   // Who a plan serves is its owner's choice in IA e uso (ADR 0059 §3): no lending switch here.
   expect(screen().queryByRole("switch", { name: /Emprestar/ })).toBeNull();
@@ -123,7 +123,7 @@ test("a member's Lodi page has nothing of the workspace's: Sua IA is one row tha
   expect(screen().queryByText("Nome e visual")).toBeNull();
   expect(screen().queryByText("Quem pode usar")).toBeNull();
   const mine = row(/^Sua IA/);
-  expect(mine.querySelector(".settings-row__status")?.textContent).toBe("Ninguém te responde aqui ainda");
+  expect(mine.querySelector(".ac-setrow__status")?.textContent).toBe("Ninguém te responde aqui ainda");
   expect(screen().queryByRole("button", { name: "Conectar meu plano" })).toBeNull();
   await act(async () => fireEvent.click(mine));
   await settle(4);
@@ -268,7 +268,7 @@ test("Poderes do workspace is one row for everyone that opens what only Lodi doe
   await renderApp(`/org/${ORG_ID}/agents/${LODI_ID}`, { api: createFakeApi(state) });
   await settle(8);
   const powers = row(/^Poderes do workspace/);
-  expect(powers.matches(".settings-row--open")).toBe(true);
+  expect(powers.matches(".ac-setrow--open")).toBe(true);
   await act(async () => fireEvent.click(powers));
   await settle(4);
   const dialog = screen().getByRole("dialog", { name: "Poderes do workspace" });
@@ -352,10 +352,10 @@ test("the worst case keeps its shape: a very long account and owner name stay un
   await renderApp(`/org/${ORG_ID}/agents/${LODI_ID}`, { api });
   await settle(8);
   const ai = row(/^IA de quem não tem plano próprio/);
-  const value = ai.querySelector(".settings-row__status .rh-value") as HTMLElement;
+  const value = ai.querySelector(".ac-setrow__status .rh-value") as HTMLElement;
   expect(value.textContent).toBe(`Plano ${long} · conta de Maximiliana-Bernardette · Sonnet 5.5`);
   // Under the name, in the words' column: never a second column squeezing the name, never cut.
-  expect(value.closest(".settings-row__text")).toBeTruthy();
+  expect(value.closest(".ac-setrow__text")).toBeTruthy();
   const css = await Bun.file(new URL("../src/layout.css", import.meta.url).pathname).text();
   const rule = css.split("\n.rh-value {")[1]?.split("}")[0] ?? "";
   expect(rule).toContain("overflow-wrap: anywhere");

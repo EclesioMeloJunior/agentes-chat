@@ -1,8 +1,11 @@
 /**
- * The team peeking up from behind the tab bar as Conversas is pulled past its last row (`TeamPeek`): the conversation's
- * own peek (`../chat/peek.ts`) with a row of faces. Who peeks, where each one stands and how it rises with the pull.
- * Pure, so the pose runs on the UI thread (a worklet) and in tests.
+ * The team peeking up from behind the tab bar (on the iPhone's bottom toolbar, its search field) as Chats is pulled
+ * past its last row (`TeamPeek`): the conversation's own peek (`../chat/peek.ts`) with a row of faces. Who peeks, where
+ * the row stands, where each face stands in it and how it rises with the pull. Pure, so the pose runs on the UI thread
+ * (a worklet) and in tests.
  */
+import { agentLayout } from "@/agent/poses";
+import { TOOLBAR_TOP, toolbarField } from "@/ui/toolbar-glass";
 import { PEEK_AT, PEEK_RISE, PEEK_SIZE } from "../chat/peek";
 
 /** At most this many faces: the right hand in the middle, two on each side. */
@@ -11,6 +14,18 @@ export const TEAM_PEEK_MAX = 5;
 export const TEAM_PEEK_STEP = 8;
 /** Between two faces of the row. */
 export const TEAM_PEEK_GAP = 8;
+/**
+ * How far the row's outermost faces may reach over the round ends of the search field they stand on (on the iPhone's
+ * bottom toolbar): 4 points in, the end is a third of a point under the field's straight top, about a pixel.
+ */
+export const TEAM_PEEK_OVER_END = 4;
+
+/** How wide a face is drawn in its box: its body (`agentLayout`), centered, the widest it is (no accessory). */
+const FACE_DRAWN = agentLayout(PEEK_SIZE, false).inner;
+
+/** How wide a row of `faces` is drawn: from the first face's left edge to the last one's right edge. */
+export const teamRowWidth = (faces: number) =>
+  faces * PEEK_SIZE + (faces - 1) * TEAM_PEEK_GAP - (PEEK_SIZE - FACE_DRAWN);
 
 interface PeekRow {
   kind: string;
@@ -48,6 +63,36 @@ export function teamRow(ids: readonly string[]): { id: string; rank: number }[] 
     row[slot] = { id: ids[i] ?? "", rank: Math.floor(Math.abs(slot - middle)) };
   });
   return row;
+}
+
+/**
+ * Where the row's box stands: its bottom edge, in points over the screen's bottom edge. The faces come up from there,
+ * cut below it, so it is the top of what stands at the foot. Inside a tab the bottom safe area (`safeBottom`) already
+ * ends at the tab bar's top, as it holds the bar; the work-along strip stands on the bar (`foot`, its height). On the
+ * iPhone's bottom toolbar (`toolbar`) the safe area doesn't hold the toolbar, which the system places from the
+ * screen's bottom edge: the box stands on the top of its glass (`TOOLBAR_TOP`), so no face is ever under it, with a
+ * home indicator or without one. Nothing stands over the toolbar while the team peeks: a work line's capsule there
+ * keeps the peek off, as the tab bar's accessory does (`ChatsScreen`).
+ */
+export function teamPeekFloor(safeBottom: number, foot: number, toolbar: boolean): number {
+  return toolbar ? TOOLBAR_TOP : safeBottom + foot;
+}
+
+/**
+ * Where the row stands across a screen `width` points wide: its box's edges, in points in from the screen's left and
+ * right sides, and how many faces it holds. On the tab bar, across the screen, all of them: the bar's straight top runs
+ * under the whole row. On the iPhone's bottom toolbar, over its search field (`toolbarField`), centered on it, so no
+ * face stands over the places button or the room beside it, where its flat cut would hang over nothing; and only as
+ * many faces as the field's straight top holds, as its round ends drop away under a face (`TEAM_PEEK_OVER_END`). A
+ * narrower iPhone shows fewer, the right hand always (`teamPeekers` puts it first).
+ */
+export function teamPeekSpan(width: number, toolbar: boolean): { left: number; right: number; faces: number } {
+  if (!toolbar) return { left: 0, right: 0, faces: TEAM_PEEK_MAX };
+  const field = toolbarField(width);
+  const room = field.flat.right - field.flat.left + 2 * TEAM_PEEK_OVER_END;
+  let faces = TEAM_PEEK_MAX;
+  while (faces > 1 && teamRowWidth(faces) > room) faces--;
+  return { left: field.left, right: width - field.right, faces };
 }
 
 /**

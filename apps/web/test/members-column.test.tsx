@@ -151,8 +151,8 @@ describe("the members column", () => {
     const ada = row(column() as HTMLElement, "Ada") as HTMLElement;
     // Named "Perfil de Ada", described by all it shows (presence, line, chips).
     expect(ada.getAttribute("aria-label")).toBe("Perfil de Ada");
-    // What it does here: its face wears the orbit, labelled, and the row's title; the row keeps its height.
-    expect(ada.querySelector(".ac-orbit > .ac-avatar")).not.toBeNull();
+    // What it does here: its face wears its aura, labelled, and the row's title; the row keeps its height.
+    expect(ada.querySelector(".ac-avatar--running > .ac-aura")).not.toBeNull();
     expect(ada.querySelector(".members-side__text .ac-visually-hidden")?.textContent).toBe("pensando");
     expect(ada.querySelector(".ac-pixspin")).toBeNull();
     expect(document.getElementById(ada.getAttribute("aria-describedby") ?? "")?.getAttribute("title")).toContain(

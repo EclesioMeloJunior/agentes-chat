@@ -44,7 +44,9 @@ test("suggestions sit under their agent's face, a line each with no button; the 
   expect(card).not.toContain('variant="secondary"');
   expect(card).not.toContain('size="sm"');
   // What opens a place leads the section, then the rest by agent, in the order each agent first shows.
-  expect(card).toContain("const places = card.rows.filter(opensPlace);");
+  expect(card).toContain('const places = card.rows.filter((row) => opensPlace(row) && row.kind !== "kpi");');
+  // The numbers the reader named lead the card, above its counts.
+  expect(card.indexOf("{kpis.map((row, i) => {")).toBeLessThan(card.indexOf("teamWeekShowsCounts(card) ? ("));
   expect(card).toContain("const groups = teamWeekGroups(card.rows);");
   // One face per group with its title beside it; under it each row's words leave out the agent's name.
   expect(card).toContain("<AgentFace agentId={group.agentId} size={FACE} live={false} />");
@@ -203,7 +205,7 @@ test("the other switches show only for a feature the server lists, the workspace
   expect(screen).toContain(".filter((r) => shows(r.id))");
   expect(screen).toContain('can(org, "configure") && settings');
   // A workspace switch says who it is for under its name, and saves through the workspace's settings.
-  expect(screen).toContain('sub={t("rightHand.settings.groupWorkspace")}');
+  expect(screen).toContain('status={t("rightHand.settings.groupWorkspace")}');
   expect(screen).toContain(".mutateAsync({ [id]: next })");
   // A switch flips on the tap; only the row whose save is on its way waits for it, every other one stays live.
   expect(screen).not.toMatch(/disabled=\{(set|setSettings)\.isPending\}/);
@@ -320,7 +322,9 @@ test("suggestions: Lodi's own fixes are its review's, and the ones that can be p
   const card = src("right-hand/TeamWeekCard.tsx");
   // A fix is a proposal its review applies or leaves out (ADR 0219): never marked, applied or accepted from the card.
   expect(card).toContain('const isFix = (row: TeamWeekRow): row is FixRowData => "proposalId" in row;');
-  expect(card).toContain('const open = rows.filter((r) => r.state === "open" && !isFix(r.row));');
+  expect(card).toContain(
+    'const open = rows.filter((r) => r.state === "open" && !isFix(r.row) && r.row.kind !== "kpi");',
+  );
   expect(card).not.toContain('decision: "accept"');
   // "Reviewing…" until the review ends, then how it ended, its why and Undo while the reader may put it back.
   const fix = card.slice(card.indexOf("function FixRow("), card.indexOf("function Tick("));
@@ -338,4 +342,39 @@ test("suggestions: Lodi's own fixes are its review's, and the ones that can be p
   // One put back from its receipt (an older card's Undo) reads undone, with nothing left to undo.
   expect(fix).toContain("const back = Boolean(receipt?.undoneAt);");
   expect(fix).toContain('? t("rightHand.card.undone")');
+});
+
+test("a number the reader named: its value and how it moved, in their language, opening where it comes from", () => {
+  const row = {
+    id: "kpi:k",
+    kind: "kpi",
+    kpiId: "k",
+    name: "Sales",
+    value: 3600,
+    prefix: "$",
+    before: 4000,
+    change: -10,
+    higherIsBetter: true,
+    place: { to: "board", dashboardId: "d" },
+  } as TeamWeekRow;
+  const names = {
+    agent: () => "",
+    handle: () => null,
+    channel: () => "",
+    usd: () => "",
+    join: (l: string[]) => l.join(", "),
+    since: () => "",
+  };
+  expect(teamWeekRowText(tOf("en"), "en", row, names)).toEqual({
+    title: "Sales: $3,600",
+    line: "Down 10% on last week",
+    action: "Open where it comes from",
+  });
+  expect(teamWeekRowText(tOf("pt-BR"), "pt-BR", { ...row, before: null, change: null }, names).line).toBe(
+    "Ainda nada da semana passada para comparar",
+  );
+  expect(opensPlace(row)).toBe(true);
+  const card = src("right-hand/TeamWeekCard.tsx");
+  expect(card).toContain('place.to === "board"');
+  expect(card).toContain("lessLabel={t(teamWeekLessOf(row).key)}");
 });

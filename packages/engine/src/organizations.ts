@@ -59,6 +59,7 @@ import { addressDomain } from "./mail/text";
 import { recordOperatorEvent } from "./operator-events";
 import { enqueue } from "./outbox";
 import { memberKeysSql, memberRankSql, type Permission, resolvePermissions } from "./permissions";
+import { firstIn, productEvent } from "./product-events";
 import { ensureRightHand, followOwner } from "./right-hand";
 import { queueWelcome } from "./right-hand-welcome";
 import { addMemberRolesInTx, createDefaultRoles, givableRoleIds, rolesStillThere, stillGivableRoleIds } from "./roles";
@@ -314,7 +315,7 @@ export async function createOrganization(
 ) {
   if (input.mode !== undefined && !isWorkspaceMode(input.mode))
     throw new ValidationError(`mode must be one of ${WORKSPACE_MODES.join(", ")}`);
-  return db.transaction(async (tx) => {
+  const made = await db.transaction(async (tx) => {
     // One create at a time per person, checked after the lock: two at once would both start waiting for a plan. A
     // deletion of the account waits for this workspace, or this finds the account gone (a cached session cookie
     // outlives it).
@@ -374,9 +375,6 @@ export async function createOrganization(
         orgId: organization.id,
         name: "general",
         createdByUserId: userId,
-        // Everyone in a team's workspace ends up in #general, so its agents answer in threads (ADR 0214); a personal
-        // workspace's has no one else to keep its main timeline clear for.
-        ...(input.mode === "personal" ? { replyInThreads: false } : {}),
       })
       .returning();
     if (!general) throw new Error("channel insert returned nothing");
@@ -389,6 +387,15 @@ export async function createOrganization(
     });
     return { organization, general, existing: false };
   });
+  // Product analytics: a new workspace (not the onboarding's own one found again), by what it is for.
+  if (!made.existing)
+    await productEvent(db, {
+      orgId: made.organization.id,
+      userId,
+      event: "workspace_created",
+      props: { mode: input.mode ?? "team" },
+    });
+  return made;
 }
 
 /** The onboarding's steps, in order: a workspace's only moves forward through them. */
@@ -654,6 +661,40 @@ export async function hasPassword(db: Database, userId: string): Promise<boolean
     )
     .limit(1);
   return row !== undefined;
+}
+
+/** The providers the account is linked to (Google, GitHub, Apple). */
+export async function linkedSignIns(db: Database, userId: string): Promise<SignInProvider[]> {
+  const rows = await db.select({ providerId: accounts.providerId }).from(accounts).where(eq(accounts.userId, userId));
+  return rows.map((r) => r.providerId).filter((id): id is SignInProvider => SIGN_IN_PROVIDERS.has(id));
+}
+
+/**
+ * Unlinks a provider, never the account's last way in (`sign_in.last`): a password, or another provider this server
+ * signs in with (`signsIn`). A GitHub account linked through the GitHub App doesn't sign in where GitHub sign-in is off,
+ * so it never counts as the way left.
+ */
+export async function unlinkSignIn(
+  db: Database,
+  userId: string,
+  provider: SignInProvider,
+  signsIn: (provider: SignInProvider) => boolean,
+) {
+  await db.transaction(async (tx) => {
+    const rows = await tx
+      .select({ providerId: accounts.providerId, password: accounts.password })
+      .from(accounts)
+      .where(eq(accounts.userId, userId))
+      .for("update");
+    if (!rows.some((r) => r.providerId === provider)) throw new NotFoundError("Not linked", "sign_in.not_linked");
+    const left = rows.some((r) =>
+      r.providerId === "credential"
+        ? r.password !== null
+        : r.providerId !== provider && SIGN_IN_PROVIDERS.has(r.providerId) && signsIn(r.providerId as SignInProvider),
+    );
+    if (!left) throw new ConflictError("This is the only way this account signs in", "sign_in.last");
+    await tx.delete(accounts).where(and(eq(accounts.userId, userId), eq(accounts.providerId, provider)));
+  });
 }
 
 /**
@@ -949,7 +990,16 @@ export async function setMyWorkArea(db: Database, userId: string, area: string) 
 }
 
 /**
- * The person's name and photo as saved, their language and whether it follows each device's, and their area.
+ * Whether this server sends product analytics about the person (`ANALYTICS_API_URL`, ADR 0274): turned off or on again
+ * by the person, in the onboarding or under Settings › Your account. About the person, on every device.
+ */
+export async function setMyProductAnalytics(db: Database, userId: string, on: boolean) {
+  await db.update(users).set({ productAnalytics: on }).where(eq(users.id, userId));
+}
+
+/**
+ * The person's name and photo as saved, their language and whether it follows each device's, their area and whether
+ * their browsers send product analytics.
  */
 export async function myAccount(db: Database, userId: string) {
   const [row] = await db
@@ -959,6 +1009,7 @@ export async function myAccount(db: Database, userId: string) {
       locale: users.locale,
       localeAuto: users.localeAuto,
       workArea: users.workArea,
+      productAnalytics: users.productAnalytics,
       deletionDueAt: users.deletionDueAt,
       deletionRequestedAt: users.deletionRequestedAt,
       emailUndelivered: users.emailUndelivered,
@@ -973,6 +1024,7 @@ export async function myAccount(db: Database, userId: string) {
     locale: row?.locale ?? null,
     localeAuto: row?.localeAuto ?? true,
     workArea: row?.workArea ?? null,
+    productAnalytics: row?.productAnalytics ?? true,
     emailUndelivered: row?.emailUndelivered ?? null,
   };
 }
@@ -1885,6 +1937,15 @@ export async function sendInvitation(
       ...(input.fromRequest ? { fromRequest: true } : {}),
     },
   });
+  // Product analytics: a new invitation (not one sent again), by role and whether someone asked to join first.
+  if (!existing && !input.resent)
+    await productEvent(db, {
+      orgId: input.orgId,
+      userId: input.invitedBy,
+      event: "invitation_sent",
+      props: { via: input.fromRequest ? "request" : "email", role: invitation.role },
+      first: { event: "first_invitation_sent", is: firstIn.invitation(input.orgId) },
+    });
   /** `token` goes in the link and is never stored. */
   return { invitation, token };
 }
@@ -2101,6 +2162,13 @@ export async function inviteLink(
       .returning();
     if (!link) throw new Error("invite link insert returned nothing");
     await recordOperatorEvent(tx, { type: "invitation.created", orgId, userId: actorId, data: { link: true } });
+    await productEvent(tx, {
+      orgId,
+      userId: actorId,
+      event: "invitation_sent",
+      props: { via: "link" },
+      first: { event: "first_invitation_sent", is: firstIn.invitation(orgId) },
+    });
     return { link, token, made: true };
   });
 }
@@ -2585,6 +2653,16 @@ export async function joinOrganization(
   // The right hand greets who is new here, once: its job's key is spent for good, so a rejoin gets none.
   if (!member) await queueWelcome(tx, orgId, userId);
   if (!member) await enqueueAccountContact(tx, userId);
+  // Product analytics, under the person who joined: once per person and workspace (a rejoin isn't a new member).
+  if (!member)
+    await productEvent(tx, {
+      orgId,
+      userId,
+      event: "member_joined",
+      props: { role, outside: Boolean(outsideOf) },
+      once: `${orgId}:${userId}`,
+      first: { event: "first_member_joined", is: firstIn.member(orgId) },
+    });
   // Nothing a closed request kept stays (ADR 0090): the password it chose goes, and the page's key is spent, so that
   // page reads it closed and signs in no one.
   const closing = await tx

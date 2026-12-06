@@ -1,6 +1,6 @@
 import type { WorkTone } from "@agenteschat/client/lib/agent-work";
 import { upperFirst } from "@agenteschat/client/lib/format";
-import { orbitColors } from "@agenteschat/ui/agent/orbit";
+import { workAuraColors } from "@agenteschat/ui/agent/aura";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import { CHROME_MAX_SCALE, LIST_PREVIEW, Text, useTheme, weights } from "@/ui";
@@ -9,7 +9,7 @@ import { withAlpha } from "@/ui/palette";
 /**
  * An agent's status in a list's second line (the web's `AgentWorkLine`): its word in bold, first letter up, then what
  * follows it (` · 22 min`, what it asks) in `restTone`, one line that ends in "…". Only what waits on you takes a colour
- * (amber); working, its face wears the orbit in its own colours, so the word stays in the ink. No plate, so a row
+ * (amber); working, its face wears its aura in its own colours, so the word stays in the ink. No plate, so a row
  * never shows two badges (an agent's role beside its name is one).
  */
 export function StatusWord({
@@ -45,7 +45,7 @@ export function StatusBadge({ text, tone, color }: { text: string; tone: WorkTon
   const { colors: c, scheme } = useTheme();
   const dark = scheme === "dark";
   const lead =
-    tone === "you" ? c.amber : tone === "done" ? c.ok : tone === "working" ? orbitColors(color, dark).rings[0] : null;
+    tone === "you" ? c.amber : tone === "done" ? c.ok : tone === "working" ? workAuraColors(color, dark).mid : null;
   return (
     <View style={[styles.badge, { backgroundColor: lead ? withAlpha(lead, dark ? 0.26 : 0.13) : c.plate }]}>
       <Text

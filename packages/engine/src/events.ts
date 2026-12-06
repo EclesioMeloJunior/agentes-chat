@@ -864,7 +864,8 @@ export function activityLine(message: MessageView): ActivityLine | null {
   return Buffer.byteLength(JSON.stringify(line)) <= ACTIVITY_LINE_LIMIT ? line : null;
 }
 
-export async function publishMessageCreated(pubsub: PubSub, posted: MessageView) {
+/** `activity: false`: a message changed in place, which the conversation lists don't hear (nothing new to count). */
+export async function publishMessageCreated(pubsub: PubSub, posted: MessageView, options: { activity?: boolean } = {}) {
   // The parts of a long agent text written ahead of this one go out first, each as the message it is.
   const { before, ...message } = posted;
   for (const part of before ?? []) await publishMessageCreated(pubsub, part);
@@ -876,6 +877,7 @@ export async function publishMessageCreated(pubsub: PubSub, posted: MessageView)
     messageId: message.id,
     ...(inline ? { message } : { threadId: message.threadId, agentRunId: message.agentRunId, authorUserId }),
   });
+  if (options.activity === false) return;
   try {
     const line = activityLine(message);
     await pubsub.publish(chatActivityTopic, {

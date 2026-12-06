@@ -43,7 +43,6 @@ export function TeamMemoryCard() {
     <Card aria-labelledby="sec-team-memory">
       <CardHeader
         id="sec-team-memory"
-        icon="members"
         title={title}
         hint={{ name: t("common.about", { label: title }), text: t("teamMemory.help") }}
       />

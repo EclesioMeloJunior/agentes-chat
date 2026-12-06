@@ -1,7 +1,7 @@
 import { useImageModels } from "@agenteschat/client";
 import { formatInt, whenAt } from "@agenteschat/client/lib/format";
 import type { ShapeView } from "@agenteschat/live/canvas";
-import { Button, Icon } from "@agenteschat/ui";
+import { Button, CloseButton, Icon } from "@agenteschat/ui";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar, PersonAvatar } from "@/components/AgentAvatar";
 import { useOrg } from "@/components/org-context";
@@ -46,15 +46,7 @@ export function ImageInspector({
     <aside className="cnv-insp" aria-label={t("live.canvas.inspector.title")}>
       <header className="cnv-insp__head">
         <h2 className="cnv-insp__title">{gen ? t("live.canvas.inspector.generated") : t("live.canvas.kinds.image")}</h2>
-        <Button
-          size="sm"
-          variant="ghost"
-          iconOnly
-          icon="close"
-          aria-label={t("live.canvas.inspector.close")}
-          title={t("live.canvas.inspector.close")}
-          onClick={onClose}
-        />
+        <CloseButton label={t("live.canvas.inspector.close")} onClick={onClose} />
       </header>
       <div className="cnv-insp__body">
         {shape.asset && (

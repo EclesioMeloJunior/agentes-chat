@@ -10,6 +10,10 @@
 html[data-fullscreen] {
   --layer-lights: 12px;
 }
+/* A Mac: the kit's dialogs keep clear of the window's top bar, as on the site. */
+body[data-window="app"][data-mac] {
+  --window-top: var(--layer-bar);
+}
 
 body[data-window="app"] {
   background: var(--bg);

@@ -237,8 +237,11 @@ async function insertRun(
   return null;
 }
 
-/** What became of an event: a new run, joined to a queued one, gathered for after the one working, or a repeat. */
-export type EventOutcome = "queued" | "merged" | "gathered" | "duplicate";
+/**
+ * What became of an event: a new run, joined to a queued one, gathered for after the one working, a repeat, or
+ * dropped since its line had its day's runs (`dailyCap`).
+ */
+export type EventOutcome = "queued" | "merged" | "gathered" | "duplicate" | "capped";
 
 /**
  * An event for a routine (§6.3, §6.5): a repeat of an event it already got is dropped; else it joins
@@ -258,6 +261,8 @@ export async function queueEventRun(
     line?: string;
     /** A run's event can take no more (the next event waits in a run of its own, behind it). */
     full?: (event: Record<string, unknown>) => boolean;
+    /** At most this many new runs of its line in a day: an event that would start one more is dropped. */
+    dailyCap?: number;
   },
 ): Promise<{ outcome: EventOutcome; runId: string | null }> {
   const merge = input.merge ?? mergeEvents;
@@ -305,6 +310,19 @@ export async function queueEventRun(
       if (!pending) return { outcome: "merged" as const, runId: newest.id };
       runId = newest.id;
     } else {
+      if (input.dailyCap !== undefined) {
+        const [made] = await tx
+          .select({ n: sql<number>`count(*)::int` })
+          .from(routineRuns)
+          .where(
+            and(
+              eq(routineRuns.routineId, routine.id),
+              inLine(line),
+              sql`${routineRuns.createdAt} > now() - interval '1 day'`,
+            ),
+          );
+        if ((made?.n ?? 0) >= input.dailyCap) return { outcome: "capped" as const, runId: null };
+      }
       const row = await insertRun(tx, routine, {
         at: input.at ?? new Date(),
         trigger: "event",

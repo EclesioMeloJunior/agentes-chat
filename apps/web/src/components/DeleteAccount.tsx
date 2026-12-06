@@ -110,7 +110,6 @@ export function DeleteAccountDialog({ open, onClose }: { open: boolean; onClose:
       title={t("deleteAccount.title")}
       description={t("deleteAccount.intro")}
       closeLabel={t("common.close")}
-      width={520}
     >
       <form
         style={{ display: "contents" }}

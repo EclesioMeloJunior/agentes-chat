@@ -268,6 +268,12 @@ const KNOWN = {
   "routine.editor_only": "errors.routine.editorOnly",
   "routine.widget_fixed": "errors.routine.widgetFixed",
   "routine.agent_not_in_channel": "errors.routine.agentNotInChannel",
+  "routine.github_repo_invalid": "errors.routine.githubRepoInvalid",
+  "routine.github_author_invalid": "errors.routine.githubAuthorInvalid",
+  "routine.github_repo_not_allowed": "errors.routine.githubRepoNotAllowed",
+  "routine.github_path_invalid": "errors.said.tooLong",
+  "routine.github_filter_too_many": "errors.said.tooMany",
+  "routine.github_commenter_not_member": "errors.said.notInWorkspace",
   "routine.webhook_paused": "errors.routine.webhookPaused",
   "routine.group_by_invalid": "errors.routine.groupByInvalid",
   "routine.continue_extra_off": "errors.routine.continueExtraOff",
@@ -427,6 +433,7 @@ const KNOWN = {
   "skill.picked_twice": "errors.skill.pickedTwice",
   "skill.draft_unavailable": "errors.skill.draftUnavailable",
   "skill.draft_no_ai": "errors.skill.draftNoAi",
+  "skill.draft_plan_failed": "errors.skill.draftPlanFailed",
   "skill.draft_failed": "errors.skill.draftFailed",
   "skill.draft_empty": "errors.skill.draftEmpty",
   "skill.change_empty": "errors.skill.changeEmpty",
@@ -743,6 +750,10 @@ const KNOWN = {
   "github_app.owner_required": "githubApp.requested",
   "github_app.owner_unknown": "githubApp.ownerUnknown",
   "github_app.misconfigured": "githubApp.misconfigured",
+  "github_link.other_user": "githubApp.linkOtherUser",
+  "github_link.undo_gone": "githubApp.undo.goneLead",
+  "github_app.callback_missing": "githubApp.callback.missing",
+  "sign_in.last": "signIns.last",
   github_app_env: "githubApp.server.line.env",
 } as const;
 
@@ -959,6 +970,25 @@ export function answerWithin<T>(promise: Promise<T>, ms: number): Promise<T> {
 
 /** No answer from the server: none at all (`NetworkError`), or only the proxy's while it restarts or is down. */
 export const noAnswer = (error: unknown) => error instanceof NetworkError || serverUnreachable(error);
+
+/**
+ * A throw that is the network's: `fetch` reached no server (`NetworkError`, React Native's "Network request failed").
+ * The phone's global `fetch` is Expo's, which throws a plain `Error` "fetch failed: …" for any native request failure
+ * (offline, unreachable, TLS, cancelled), not a `TypeError`.
+ */
+export const networkThrow = (error: unknown) =>
+  error instanceof NetworkError ||
+  (error instanceof TypeError && /network|fetch/i.test(error.message)) ||
+  (error instanceof Error && error.message.startsWith("fetch failed: "));
+
+/**
+ * A failure of the device's own, worth its error report: not an answer of the server's (it reports its own failures),
+ * not the network's, and not a request stopped on purpose or by its timer.
+ */
+export const deviceFailure = (error: unknown) =>
+  !(error instanceof ApiError) &&
+  !networkThrow(error) &&
+  !(error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError"));
 
 /**
  * A known server code in the person's language, and any other limit (a 429, or `rate_limited`) as "too many tries",
@@ -1211,6 +1241,12 @@ const OAUTH_RETURNS = {
   "github_app.owner_unknown": "githubApp.ownerUnknown",
   "github_app.misconfigured": "githubApp.misconfigured",
   requested: "githubApp.requested",
+  other_user: "githubApp.linkOtherUser",
+  "github_link.other_user": "githubApp.linkOtherUser",
+  callback: "githubApp.callback.missing",
+  // Better Auth's own codes, back from linking a provider in Sua conta.
+  account_already_linked_to_different_user: "githubApp.linkOtherUser",
+  email_does_not_match: "signIns.emailMismatch",
 } as const;
 
 /**

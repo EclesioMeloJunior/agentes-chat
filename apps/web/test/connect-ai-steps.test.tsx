@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
+import { afterEach, describe, expect, jest, setSystemTime, test } from "bun:test";
 import type {
   Agent,
   AgentBrain,
@@ -11,6 +11,7 @@ import type {
 } from "@agenteschat/client";
 import { ApiError, applyMachineEvent, keys } from "@agenteschat/client";
 import { LOGIN_RECONNECT_MS } from "@agenteschat/client/lib/machines";
+import { CATCH_UP_MS } from "@agenteschat/client/lib/no-ai";
 import { LOGIN_PER_AGENT } from "@agenteschat/client/lib/plans";
 import { en } from "@agenteschat/i18n";
 import { icons } from "@agenteschat/ui";
@@ -1239,7 +1240,16 @@ describe("Conectar uma IA: one picker, plans first", () => {
     api.machines.computerSetup = () => new Promise(() => {});
     await renderApp(`/org/${ORG_ID}/settings/keys`, { api });
     await settle(6);
-    await click(screen().getByRole("button", { name: "Adicionar conta" }));
+    // What it opens on waits for that answer, then shows anyway after `CATCH_UP_MS`.
+    jest.useFakeTimers();
+    try {
+      await act(async () => fireEvent.click(screen().getByRole("button", { name: "Adicionar conta" })));
+      expect(screen().queryByRole("dialog", { name: "Conectar uma IA" })).toBeNull();
+      await act(async () => jest.advanceTimersByTime(CATCH_UP_MS));
+    } finally {
+      jest.useRealTimers();
+    }
+    await settle(3);
     const dialog = screen().getByRole("dialog", { name: "Conectar uma IA" });
     expect(within(dialog).queryByRole("button", { name: "Conectar um computador" })).toBeNull();
     expect(dialog.textContent).not.toMatch(/Conecte um seu|computador conectado/);
@@ -1778,33 +1788,21 @@ describe("Atende outras pessoas, in the plan's panel", () => {
 });
 
 describe("All agents: one plan for the team, a login per agent", () => {
-  test("the team's first screen: whom on one line, the AIs as the list, a plan asking one login per agent says so", async () => {
+  test("the team's first screen: whom on one line, the AIs as the list, one line each; the footer's note and Not now", async () => {
     const { dialog } = await connect({ crew: true });
     expect(inBand(dialog)).toBe(true);
     expect(shownText(dialog)).toContain("Conectar uma IA para o time");
     const line = dialog.querySelector(".arrival-forline") as HTMLElement;
     expect(line.querySelectorAll(".ac-avatar")).toHaveLength(3);
     expect(shownText(line)).toBe("3 agentes sem IAEscolher");
-    // No tabs and no select: the AIs are the list. On the MacBook each agent signs in to Claude on its own.
+    // No tabs and no select: the AIs are the list, a name each and nothing beside it. A plan that signs in once per
+    // agent there says so on its steps, one agent at a time.
     expect(dialog.querySelector(".ai-picker")).toBeNull();
-    const tag = (name: RegExp) =>
-      within(dialog).getByRole("button", { name }).closest(".ac-optrow")?.querySelector(".ac-optrow__side");
-    expect(tag(/^Claude/)?.textContent).toBe("Um login por agente");
-    expect(tag(/^ChatGPT/)?.textContent).toBe("Um login por agente");
-    // The footer: the quiet note at its start, "Not now" at its end.
-    expect(shownText(dialog.querySelector(".ac-dialog__foot") as HTMLElement)).toBe(
-      "Sem uma IA, os agentes não respondem.Agora não",
-    );
-    cleanup();
-    // Where one sign-in thinks for all of them, nothing to warn about.
-    const SHARING: AiComputer = { ...MAC, shares: { claude_code: true, codex: true, key: true } };
-    const shared = await connect({ crew: true, computers: [SHARING] });
-    expect(
-      within(shared.dialog)
-        .getByRole("button", { name: /^Claude/ })
-        .closest(".ac-optrow")
-        ?.querySelector(".ac-optrow__side"),
-    ).toBeNull();
+    expect(dialog.querySelector(".arrival-opts .ac-optrow__side, .arrival-opts .ac-optrow__desc")).toBeNull();
+    // The footer: the quiet note at its start, "Not now" at its end, a plain button.
+    const foot = dialog.querySelector(".ac-dialog__foot") as HTMLElement;
+    expect(shownText(foot)).toBe("Sem uma IA, os agentes não respondem.Agora não");
+    expect(within(foot).getByRole("button", { name: "Agora não" }).classList.contains("ac-btn--ghost")).toBe(false);
   });
 
   test("Choose: one row per agent, all checked; the footer counts them, and the plan's steps are for those kept", async () => {
@@ -2256,7 +2254,11 @@ describe("All agents: one plan for the team, a login per agent", () => {
       machineId: "machine_1",
       computer: "MacBook",
     };
-    const { state, dialog, choose } = await connect({ accounts: [gpt] });
+    const { state, dialog, choose } = await connect({
+      accounts: [gpt],
+      // With an account already there, Settings' Add account is one more account: an agent's Connect offers the old one.
+      path: `/org/${ORG_ID}/settings/keys?connect=ai`,
+    });
     await choose("ChatGPT");
     const panel = within(dialog).getByRole("region", { name: "Seu plano do ChatGPT" });
     expect(panel.textContent).toContain(
@@ -2282,7 +2284,11 @@ describe("All agents: one plan for the team, a login per agent", () => {
       machineId: "machine_1",
       computer: "MacBook",
     };
-    const { state, dialog, choose } = await connect({ accounts: [gpt] });
+    const { state, dialog, choose } = await connect({
+      accounts: [gpt],
+      // With an account already there, Settings' Add account is one more account: an agent's Connect offers the old one.
+      path: `/org/${ORG_ID}/settings/keys?connect=ai`,
+    });
     await choose("ChatGPT");
     const panel = within(dialog).getByRole("region", { name: "Seu plano do ChatGPT" });
     expect(panel.textContent).toContain("Você já tem walt@acme.com aqui. Entre de novo nela, ou use outra conta.");
@@ -2306,7 +2312,11 @@ describe("All agents: one plan for the team, a login per agent", () => {
       machineId: "machine_1",
       computer: "MacBook",
     };
-    const { state, dialog, choose } = await connect({ accounts: [gpt] });
+    const { state, dialog, choose } = await connect({
+      accounts: [gpt],
+      // With an account already there, Settings' Add account is one more account: an agent's Connect offers the old one.
+      path: `/org/${ORG_ID}/settings/keys?connect=ai`,
+    });
     await choose("ChatGPT");
     const panel = within(dialog).getByRole("region", { name: "Seu plano do ChatGPT" });
     expect(panel.textContent).not.toContain("Você já tem ChatGPT aqui");

@@ -633,6 +633,21 @@ export const ptBR: Words = {
       },
     },
   },
+  githubLinked: {
+    subject: "Uma conta do GitHub foi vinculada à sua conta do agentes.chat",
+    preheader: "Se não foi você, dá para desvincular por 7 dias.",
+    headline: "Uma conta do GitHub foi vinculada",
+    body: (login, day, time) => [
+      "A conta do GitHub ",
+      { b: login },
+      ` foi vinculada à sua conta em ${day} às ${time}. Os comentários dela no GitHub agora acordam agentes como se fossem seus.`,
+    ],
+    notYou:
+      "Não foi você? Aperte o botão em até 7 dias. A conta do GitHub é desvinculada e todas as sessões da sua conta são encerradas.",
+    button: "Não fui eu",
+    small: "Se foi você, não precisa fazer nada.",
+    why: "Você recebeu este e-mail porque uma conta do GitHub foi vinculada à sua conta do agentes.chat.",
+  },
   surface: {
     linked: {
       subject: (surface) => `${surface} foi vinculado à sua conta do agentes.chat`,

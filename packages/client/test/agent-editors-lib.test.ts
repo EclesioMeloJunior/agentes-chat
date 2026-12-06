@@ -152,8 +152,13 @@ describe("Who can edit: what it names", () => {
 });
 
 describe("Who can edit: what each person may do, from the server's flags", () => {
-  const member: OrgSummary = { id: "org", name: "Acme", role: "member", permissions: ["read", "talk_to_agents"] };
-  const keyHolder: OrgSummary = { ...member, permissions: ["read", "talk_to_agents", "manage_agents"] };
+  const member: OrgSummary = {
+    id: "org",
+    name: "Acme",
+    role: "member",
+    permissions: ["read", "talk_to_agents", "dm_agents"],
+  };
+  const keyHolder: OrgSummary = { ...member, permissions: ["read", "talk_to_agents", "dm_agents", "manage_agents"] };
 
   test("manages, edits and sets up routines only where the server says so; absent is no", () => {
     expect(managesAgent(iara({ canManage: true }))).toBe(true);

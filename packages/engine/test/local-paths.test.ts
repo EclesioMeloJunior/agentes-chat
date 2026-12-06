@@ -256,14 +256,14 @@ describe("a path on the agent's computer", () => {
   });
 });
 
-/** A computer that writes files and shares them: only the names and the scope matter here. */
+/** A computer that writes files (Files only's scope) and shares them: only the names and the scopes matter here. */
 const computer: ToolSource = {
   name: "computer",
   tools: async () =>
     ["write_file", "upload_file"].map((name) => ({
       name,
       description: name === "upload_file" ? "Share a file from your computer in this conversation." : "Write a file.",
-      scope: "sandbox:run",
+      scope: name === "upload_file" ? "sandbox:run" : "sandbox:files",
       inputSchema: { type: "object" },
       execute: async () => ({ content: "done" }),
     })),

@@ -88,3 +88,12 @@ also finds it in Aprovações and opens it, in a channel they aren't in too.
 A mailbox's owner who leaves the workspace (removed, leaving, or deleting their account) takes it from every agent in
 the same transaction (`dropMailOfOwner`, audited `owner_left`), and its actions waiting or approved and not run are
 canceled (`cancelMailboxApprovals`); rejoining doesn't give it back.
+
+## Addendum: no hourly cap on requests (2026-12-05)
+
+Item 8 is gone. A cap refused real decisions: an agent past 5 requests in an hour got no card, so it held the decision
+or left it as chat text, and approvals are the person's to make. A request already guards itself: it pauses its run
+until decided, the same agent's waiting requests in one conversation join one card with one notification, and it
+expires. The only brake left folds duplicates: a request identical to one of the same agent still waiting (same
+`actionHash`, from another run) is refused with a line saying its card already waits, so a looping agent adds no card.
+Any different request always gets its own.

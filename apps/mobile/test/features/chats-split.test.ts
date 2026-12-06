@@ -172,7 +172,7 @@ describe("Conversas in two panes (ADR 0212)", () => {
       /else if \(opener && r\.channelId\) \{\s*const chat = chatOfRow\(r\);\s*if \(chat\) opener\.open\(chat\);/,
     );
     // No preview to peek at: the conversation opens next to the list, the long press is the row's menu.
-    expect(rows).toContain('const peeks = Platform.OS === "ios" && peekHref !== null && !opener;');
+    expect(rows).toContain('const peeks = Platform.OS === "ios" && peekHref !== null && !opener && !inSheet;');
     // The right hand's field, a new DM, another channel and the start page open there too.
     expect(src("right-hand/Pin.tsx")).toContain(
       "else if (opener) opener.open({ channelId: row.channelId, threadId: null });",

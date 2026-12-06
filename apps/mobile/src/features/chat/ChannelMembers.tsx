@@ -20,12 +20,12 @@ import { isConnected, sheetGroups } from "@agenteschat/client/lib/member-groups"
 import { can, leavesChannel, makesAgents, managesChannel, setsAutoReply } from "@agenteschat/client/lib/permissions";
 import { agentMemberLine, agentStatusShort, agentWhyKey, isAgentOff, liveLine } from "@agenteschat/client/lib/presence";
 import { joinsChannels } from "@agenteschat/client/lib/right-hand";
-import { picksForMe, replyAloneKey } from "@agenteschat/client/lib/routing";
+import { leadTakesRoom, picksForMe, replyAloneKey } from "@agenteschat/client/lib/routing";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { RefreshControl, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { LayoutAnimationConfig } from "react-native-reanimated";
 import { useOrg } from "@/providers/org";
 import {
@@ -36,6 +36,7 @@ import {
   GroupedList,
   GroupedRow,
   Locked,
+  RefreshControl,
   SCREEN_X,
   SearchField,
   SkeletonList,
@@ -97,7 +98,7 @@ const lineOf = (
       : t("channelMembers.aloneLine", agentGrammar(w.name));
   if (!lead) return line;
   const responsible = t("channelMembers.lead");
-  return w.autoReply && picksForMe(routing) ? responsible : [responsible, line].join(" · ");
+  return w.autoReply && leadTakesRoom(routing) ? responsible : [responsible, line].join(" · ");
 };
 
 /**
@@ -305,6 +306,7 @@ export function ChannelMembersScreen({ channelId }: { channelId: string }) {
                             sub={subtitleOf(w)}
                             // Off for now (the web's Offline rows): in faint, under its own header.
                             faint={off(w)}
+                            working={w.kind === "agent" && presence.agent(w.id)?.presence === "working"}
                             opens={opens(w, mine)}
                             ring={c.raised}
                             onOpen={open}
@@ -335,8 +337,8 @@ export function ChannelMembersScreen({ channelId }: { channelId: string }) {
 type RowOpens = "screen" | "menu" | "profile" | null;
 
 /**
- * One member: the face (an agent's opens its profile), the name, the line under it, faint while off. Drawn again only
- * when what it shows changes, not at every change of anyone's presence.
+ * One member: the face (an agent's opens its profile, in its aura at work: ADR 0084 §26), the name, the line under
+ * it, faint while off. Drawn again only when what it shows changes, not at every change of anyone's presence.
  */
 const RosterRow = memo(function RosterRow({
   kind,
@@ -345,6 +347,7 @@ const RosterRow = memo(function RosterRow({
   label,
   sub,
   faint,
+  working,
   opens,
   ring,
   onOpen,
@@ -355,6 +358,8 @@ const RosterRow = memo(function RosterRow({
   label: string;
   sub: string;
   faint: boolean;
+  /** An agent at work: its face wears its aura in place of the "working" badge. */
+  working: boolean;
   opens: RowOpens;
   /** The surface the face's presence badge is ringed in. */
   ring: string;
@@ -362,7 +367,9 @@ const RosterRow = memo(function RosterRow({
   /** Always with a face: GroupedList reads it to start the hairline after the face's column, as a GroupedRow's. */
   leading: boolean;
 }) {
-  const face = <Face who={{ type: kind, id }} size={FACE} live={false} presence ring={ring} />;
+  const face = (
+    <Face who={{ type: kind, id }} size={FACE} live={false} presence ring={ring} mode={working ? "run" : "idle"} />
+  );
   const what = opens;
   const tap =
     what === null

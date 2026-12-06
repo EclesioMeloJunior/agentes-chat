@@ -21,10 +21,13 @@ import {
   useSyncExternalStore,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { Platform } from "react-native";
+import { Platform, type ScrollEvent, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { type AnyHref, withPath } from "@/features/dock/logic";
+import { afterSheets, leaveSectionSheet, openSectionLink, placeNow, type SheetOpen } from "@/features/dock/sheets";
 import { isStill, landsOnRoot, STILL_PARAM, withConversationUnder } from "@/features/links/landing";
 import { needsHeaderBlur, pushOnce } from "@/lib/nav";
+import { withAlpha } from "./palette";
 import { useTheme } from "./theme";
 
 /**
@@ -34,15 +37,75 @@ import { useTheme } from "./theme";
  */
 
 const legacyBlur = needsHeaderBlur(Platform.OS, Platform.Version);
+const ANDROID = Platform.OS === "android";
+
+/**
+ * The bar's own title: on Android Material 3's small app bar title (Title Large: 22sp, regular, in the system's sans
+ * serif, which the native header otherwise draws at AppCompat's 20dp medium), in sp so it follows the system's font
+ * size; the system's own on iOS. `color`: the bar's ink.
+ */
+export function barTitleStyle(color: string): NativeStackNavigationOptions["headerTitleStyle"] {
+  return ANDROID ? { color, fontFamily: "sans-serif", fontWeight: "400", fontSize: 22 } : { color };
+}
 
 const push = pushOnce((...args: Parameters<typeof expoRouter.push>) => expoRouter.push(...args));
+
+/** The ways to follow a link that the app places itself (`follow`). */
+type Follow = "push" | "navigate" | "replace" | "dismissTo";
+type FollowOptions = Parameters<typeof expoRouter.push>[1];
+
+/** A section's sheet opened in place of its hidden tab (`openSectionLink`), each push once per tap. */
+const sheetRouter: SheetOpen = {
+  push: (href) => push(href as Href),
+  navigate: (href) => expoRouter.navigate(href as Href),
+  dismissTo: (href) => expoRouter.dismissTo(href as Href),
+};
+
+/**
+ * A link followed where it lives on this phone now (`placeNow`, the iPhone's toolbar and its section sheets,
+ * `features/dock`): while a section sheet is up, a conversation (the app's main place, where the lightbox presents)
+ * opens on the screens under it, named with their group, and the sheet closes as it opens (TrueSheet's navigator goes
+ * back to its base route and hands it the screen), a link to the conversation in front there too; a tab's root closes
+ * the sheet and is followed from the screens under it once the sheet is gone, and so is a conversation over another
+ * one in front there (a thread of it included), pushed: in one action only TrueSheet's navigator gets the link's push,
+ * and the conversation in front took the new one's params in its place; on the docked iPhone a section's tab root
+ * opens its sheet, its tab being hidden; anything else as expo-router places it (inside a sheet, in the sheet's copy of
+ * the screens).
+ */
+function follow(how: Follow, href: Href, options?: FollowOptions) {
+  const place = placeNow(href as AnyHref);
+  if (place.kind === "sheet") return openSectionLink(href as AnyHref, place.section, how, sheetRouter);
+  if (place.kind === "leave") {
+    leaveSectionSheet();
+    // A conversation is pushed whatever the link asked: any other way takes the place of the conversation in front (its
+    // route has no id of its own), and what the link would replace was in the sheet, gone with it.
+    const then = place.push ? "push" : how;
+    afterSheets(() => FOLLOW[then](href, options));
+    return;
+  }
+  const to = place.kind === "base" ? (withPath(href as AnyHref, place.path) as Href) : href;
+  if (how === "push") push(to, options);
+  else expoRouter[how](to, options);
+}
+
+const FOLLOW: Record<Follow, (href: Href, options?: FollowOptions) => void> = {
+  push: (href, options) => follow("push", href, options),
+  navigate: (href, options) => follow("navigate", href, options),
+  replace: (href, options) => follow("replace", href, options),
+  dismissTo: (href, options) => follow("dismissTo", href, options),
+};
+
+const isFollow = (key: string | symbol): key is Follow =>
+  key === "push" || key === "navigate" || key === "replace" || key === "dismissTo";
+
 /**
  * The app's router: expo-router's, whose screens a quick double tap would push twice (its stack only folds a push of a
- * screen marked `singular`), pushing each screen once per tap (`pushOnce`). expo-router binds its methods after the
- * first render, so each is read when called. Every screen imports this one, never expo-router's.
+ * screen marked `singular`), pushing each screen once per tap (`pushOnce`), and following each link where it lives on
+ * this phone (`follow`: the iPhone's section sheets). expo-router binds its methods after the first render, so each is
+ * read when called. Every screen imports this one, never expo-router's.
  */
 export const router: typeof expoRouter = new Proxy(expoRouter, {
-  get: (target, key, receiver) => (key === "push" ? push : Reflect.get(target, key, receiver)),
+  get: (target, key, receiver) => (isFollow(key) ? FOLLOW[key] : Reflect.get(target, key, receiver)),
 });
 
 /** A piece of the native header that changes with the screen (actions, a custom title). */
@@ -157,7 +220,7 @@ export function useLargeTitleOptions(): NativeStackNavigationOptions {
       headerStyle: { backgroundColor: "transparent" },
       headerShadowVisible: false,
       headerLargeTitleEnabled: false,
-      headerTitleStyle: { color: colors.ink },
+      headerTitleStyle: barTitleStyle(colors.ink),
       headerTintColor: colors.ink,
       contentStyle: { backgroundColor: colors.bg, ...side },
     }),
@@ -167,13 +230,14 @@ export function useLargeTitleOptions(): NativeStackNavigationOptions {
 
 /**
  * The stack inside a tab (Conversas, Agentes, Atividade): its root screen sets its large title (`LargeTitleScreen`).
- * The title is set here too so the first frame already has it.
+ * The title is set here too so the first frame already has it, and so is `root`, more of the root's own options its
+ * first frame already needs (the search tab on Android: no bar, its search bar stands in the bar's place).
  */
-export function TabStack({ title }: { title: string }) {
+export function TabStack({ title, root }: { title: string; root?: NativeStackNavigationOptions }) {
   const options = useLargeTitleOptions();
   return (
     <Stack screenOptions={options}>
-      <Stack.Screen name="index" options={{ title }} />
+      <Stack.Screen name="index" options={root ? { title, ...root } : { title }} />
     </Stack>
   );
 }
@@ -193,7 +257,7 @@ export function CoverTabStack({ title }: { title: string }) {
       headerStyle: { backgroundColor: "transparent" },
       headerShadowVisible: false,
       headerLargeTitleEnabled: false,
-      headerTitleStyle: { color: colors.ink },
+      headerTitleStyle: barTitleStyle(colors.ink),
       headerTintColor: colors.ink,
       contentStyle: { backgroundColor: colors.bg, ...side },
     }),
@@ -228,7 +292,7 @@ export function usePushedOptions(): NativeStackNavigationOptions {
       headerTransparent: false,
       headerStyle: { backgroundColor: colors.bg },
       headerShadowVisible: false,
-      headerTitleStyle: { color: colors.ink },
+      headerTitleStyle: barTitleStyle(colors.ink),
       headerTintColor: colors.ink,
       gestureEnabled: true,
       // From the right on both platforms (Android's default rises from below); a cross-fade with less motion.
@@ -316,3 +380,68 @@ export const coverBarOptions: NativeStackNavigationOptions = {
   headerTransparent: true,
   headerStyle: { backgroundColor: "transparent" },
 };
+
+/**
+ * A pushed screen's opaque bar on Android once its page scrolls under it: the bars' tone (`colors.chrome`, Material 3's
+ * container color on scroll), and its resting color again back at the top. Returns the page's scroll view's `onScroll`:
+ * nothing on iOS, where the system's bar does this itself, nor with `on` false (a page in a pane, ADR 0212, whose bar
+ * is the pane's). The tone goes in the header's native props, which win over the color the screen's `PushedHeader`
+ * sets, so a bar whose options change while the page is scrolled (its word that saves turning on) keeps it; a screen of
+ * a sheet's navigator has no such bar and is left alone.
+ */
+export function useScrolledBar(on = true): ((e: ScrollEvent) => void) | undefined {
+  const navigation = useNavigation();
+  const { colors } = useTheme();
+  const scrolled = useRef(false);
+  const tone = colors.chrome;
+  const paint = useCallback(
+    (now: boolean) => {
+      if (navigation.getState()?.type !== "stack") return;
+      const options: NativeStackNavigationOptions = {
+        unstable_nativeProps: now ? { headerConfig: { backgroundColor: tone } } : {},
+      };
+      navigation.setOptions(options);
+    },
+    [navigation, tone],
+  );
+  // The theme changing while the page is scrolled: the bar takes the new theme's tone.
+  useEffect(() => {
+    if (scrolled.current) paint(true);
+  }, [paint]);
+  const onScroll = useCallback(
+    (e: ScrollEvent) => {
+      const now = e.nativeEvent.contentOffset.y > 0;
+      if (now === scrolled.current) return;
+      scrolled.current = now;
+      paint(now);
+    },
+    [paint],
+  );
+  return ANDROID && on ? onScroll : undefined;
+}
+
+/** From this navigation inset on, the system's bar is three-button navigation's (48dp), not gesture navigation's handle. */
+const THREE_BUTTON_NAV = 40;
+/** How much of the page's color the band behind the buttons keeps. */
+const NAV_SCRIM = 0.8;
+
+/**
+ * Behind Android's three-button navigation, on a page that scrolls under it with no bar of its own at its foot: a
+ * translucent band in the page's color, as the system draws when it enforces the bar's contrast (the app turns that off
+ * so its tab bar paints the strip itself, `plugins/with-android-theme.js`), so the buttons never stand on the rows
+ * passing under them. Nothing with gesture navigation (a thin handle) nor on iOS.
+ */
+export function NavBarScrim({ color }: { color: string }) {
+  const { bottom } = useSafeAreaInsets();
+  if (!ANDROID || bottom < THREE_BUTTON_NAV) return null;
+  return (
+    <View
+      pointerEvents="none"
+      style={[styles.navScrim, { height: bottom, backgroundColor: withAlpha(color, NAV_SCRIM) }]}
+    />
+  );
+}
+
+const styles = StyleSheet.create({
+  navScrim: { position: "absolute", left: 0, right: 0, bottom: 0 },
+});

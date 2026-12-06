@@ -5,6 +5,7 @@ import { ownsAgentMe } from "@agenteschat/client/lib/agent-owner";
 import {
   accountChoices,
   accountInLine,
+  accountTitle,
   offersSignInAgain,
   ownSignInListed,
   ownSignInName,
@@ -34,7 +35,7 @@ import { limitOffers, planState } from "@agenteschat/ui/plan-state";
 import { useQueryClient } from "@tanstack/react-query";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
+import { Platform, ScrollView, StyleSheet, View } from "react-native";
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useOrg } from "@/providers/org";
@@ -49,6 +50,8 @@ import {
   insetPastFold,
   motion,
   ProviderLogo,
+  padPastFold,
+  RefreshControl,
   SCREEN_X,
   SkeletonList,
   Text,
@@ -61,15 +64,14 @@ import { Gap } from "../settings/parts";
 import { AgentFace } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
 import { useColors, useDirectory, useMeId, usePullRefresh } from "../shared/hooks";
-import { agentLook } from "../shared/logic";
 import { PushedHeader } from "../shared/parts";
 import { PlanMeter, PlanModels } from "../usage/parts";
 import { openAgentAddAccount } from "./AgentAddAccountScreen";
-import { advancedOf, openAgentAdvanced } from "./AgentAdvancedScreen";
+import { openAgentAdvanced } from "./AgentAdvancedScreen";
 import { openAgentSetup } from "./AgentSetupScreen";
 import { AiChoiceFields, AskLine } from "./AiChoice";
 import { CliFetchNote } from "./CliFetchNote";
-import { EffortRamp, useEffortChoice } from "./EffortRamp";
+import { EffortRow, useEffortChoice } from "./EffortRow";
 import {
   accountInput,
   accountKindOf,
@@ -542,8 +544,8 @@ export function AgentAiScreen({ agentId }: { agentId: string }) {
                       leading={<ProviderLogo id={a.provider ?? a.kind} size="sm" />}
                       label={
                         used === null
-                          ? t("aiAccounts.usage.offer.useUnknown", { label: a.label })
-                          : t("aiAccounts.usage.offer.use", { label: a.label, pct: used })
+                          ? t("aiAccounts.usage.offer.useUnknown", { label: accountTitle(t, a) })
+                          : t("aiAccounts.usage.offer.use", { label: accountTitle(t, a), pct: used })
                       }
                       checked={a.id === account}
                       onPress={() => void choose(a)}
@@ -644,11 +646,18 @@ const CHANGE_FACE = 28;
 
 /** How far the dock travels to leave the screen, past its own height. */
 const DOCK_OUT = 28;
+/**
+ * Android docks the effort in Material 3's bottom bar (16 at its sides, 12 over it and under it, the bars' tone, across
+ * the screen's foot) instead of a capsule floating over the list.
+ */
+const DOCKED = Platform.OS === "android";
+/** Between the list's last row and the effort's bar over it. */
+const DOCK_CLEAR = 16;
 
 /**
- * The effort, floating over the model list in the thumb's reach, whatever is scrolled under it. It slides away with
- * "Automático", which picks the effort too. Folded like a book, the ramp keeps to the half past the fold, so its thumb
- * never slides through the curve (ADR 0212).
+ * The effort, floating over the model list in the thumb's reach, whatever is scrolled under it (on Android docked in
+ * the bottom bar across the screen's foot, `DOCKED`). It slides away with "Automático", which picks the effort too.
+ * Folded like a book, it keeps to the half past the fold, so it never sits across the curve (ADR 0212).
  */
 function EffortDock({
   agentId,
@@ -668,7 +677,7 @@ function EffortDock({
   const dir = useDirectory();
   const { orgId } = useOrg();
   const view = useAgentBrain(orgId, agentId, true, false, scope).data;
-  const effort = useEffortChoice(agentId, view ? advancedOf(view).effort : undefined, scope);
+  const effort = useEffortChoice(agentId, view?.effort, scope);
   const out = useSharedValue(shown ? 0 : 1);
   const height = useSharedValue(0);
   // A drawer's slide (`motion.sheet`); with reduced motion it is simply there or gone.
@@ -678,6 +687,23 @@ function EffortDock({
   const slid = useAnimatedStyle(() => ({
     transform: [{ translateY: out.get() * (height.get() + insets.bottom + DOCK_OUT) }],
   }));
+  const row = (
+    <EffortRow
+      value={effort.value}
+      onChange={effort.change}
+      levels={
+        view
+          ? effortLevelsFor(
+              view.brain,
+              view.brain === "model" ? dir.agentById.get(agentId)?.model : view.effectiveModel,
+              view.options,
+            )
+          : []
+      }
+      kind={view?.brain}
+      disabled={view?.canEdit !== true}
+    />
+  );
   return (
     <Animated.View
       pointerEvents={shown ? "auto" : "none"}
@@ -688,30 +714,27 @@ function EffortDock({
         onHeight(e.nativeEvent.layout.height);
       }}
       style={[
-        styles.dock,
-        { bottom: insets.bottom + 8, boxShadow: shadows.e2 },
-        foldSide && insetPastFold(foldSide, SCREEN_X),
+        ...(DOCKED
+          ? [
+              styles.docked,
+              { paddingBottom: insets.bottom + 12, backgroundColor: colors.chrome },
+              foldSide && padPastFold(foldSide, SCREEN_X),
+            ]
+          : [
+              styles.dock,
+              { bottom: insets.bottom + 8, boxShadow: shadows.e2 },
+              foldSide && insetPastFold(foldSide, SCREEN_X),
+            ]),
         slid,
       ]}
     >
-      <Glass liquid intensity={70} style={[styles.dockGlass, { borderColor: colors.line2 }]}>
-        <EffortRamp
-          value={effort.value}
-          onChange={effort.change}
-          levels={
-            view
-              ? effortLevelsFor(
-                  view.brain,
-                  view.brain === "model" ? dir.agentById.get(agentId)?.model : view.effectiveModel,
-                  view.options,
-                )
-              : []
-          }
-          kind={view?.brain}
-          color={agentLook(dir.agentById.get(agentId)).color}
-          disabled={view?.canEdit !== true}
-        />
-      </Glass>
+      {DOCKED ? (
+        row
+      ) : (
+        <Glass liquid intensity={70} style={[styles.dockGlass, { borderColor: colors.line2 }]}>
+          {row}
+        </Glass>
+      )}
     </Animated.View>
   );
 }
@@ -755,7 +778,12 @@ export function AgentModelScreen({ agentId, scope }: { agentId: string; scope?: 
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
         refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />}
-        contentContainerStyle={[styles.in, { paddingBottom: insets.bottom + 24 + (fixed ? dock : 0) }]}
+        // The list's end clears the effort over it: the floating capsule's room (iOS), or the docked bar's whole height
+        // (Android, the navigation bar's inset in it).
+        contentContainerStyle={[
+          styles.in,
+          { paddingBottom: fixed && DOCKED ? dock + DOCK_CLEAR : insets.bottom + 24 + (fixed ? dock : 0) },
+        ]}
       >
         {brain.isPending ? (
           <SkeletonList rows={4} />
@@ -773,7 +801,7 @@ export function AgentModelScreen({ agentId, scope }: { agentId: string; scope?: 
                     <GroupedRow
                       key={r.value}
                       label={r.label}
-                      {...(r.sub ? { sub: r.sub } : {})}
+                      {...(r.sub ? { status: r.sub } : {})}
                       {...(r.note ? { hint: { name: t("common.about", { label: r.label }), text: r.note } } : {})}
                       {...(isAuto(r.value)
                         ? { icon: "sparkle" as const }
@@ -831,4 +859,6 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     overflow: "hidden",
   },
+  // Android's docked bar across the screen's foot (its bottom room, the navigation bar's inset and 12, set inline).
+  docked: { position: "absolute", left: 0, right: 0, bottom: 0, paddingHorizontal: SCREEN_X, paddingTop: 12 },
 });

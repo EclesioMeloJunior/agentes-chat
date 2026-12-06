@@ -807,7 +807,7 @@ describe("Chat: what a routine found", () => {
     const row = screen()
       .getAllByRole("article")
       .find((a) => a.textContent?.includes("Achei 3 erros novos")) as HTMLElement;
-    const tag = within(row).getByRole("link", { name: "Rotina «Sentry diário»" });
+    const tag = within(row).getByRole("link", { name: "Sentry diário" });
     // A new tab still lands on Rotinas with the routine open; a click opens it here, over the conversation.
     expect(tag.getAttribute("href")).toContain("open=rt-s");
     await click(tag);
@@ -854,7 +854,7 @@ describe("Chat: what a routine found", () => {
     const { api } = withRoutines([routine({ id: "rt-bd", name: "Resumo da manhã" })], runs, state);
     const { router } = await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
     await settle(6);
-    await click(screen().getByRole("link", { name: "Rotina «Resumo da manhã»" }));
+    await click(screen().getByRole("link", { name: "Resumo da manhã" }));
     await settle(4);
     const dialog = screen().getByRole("dialog", { name: "Resumo da manhã" });
     await runsTab(dialog);

@@ -1,0 +1,72 @@
+/* What turns voice into text (`VoiceEngine`): three choices, then the chosen one's fields under all of them. */
+.voice-setup {
+  display: flex;
+  flex-direction: column;
+  gap: var(--form-gap);
+  min-width: 0;
+}
+/* Every choice's fields in one cell, as tall as the tallest: switching moves nothing around it. */
+.voice-setup__panels {
+  display: grid;
+  min-width: 0;
+}
+.voice-setup__panel {
+  grid-area: 1 / 1;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.voice-setup__panel[inert] {
+  visibility: hidden;
+}
+.voice-setup__panel > .ac-acts {
+  align-self: flex-start;
+}
+/* The provider beside its key while both fit, the key under it when not. */
+.voice-setup__pair {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--form-gap);
+}
+.voice-setup__which {
+  flex: 1 1 11rem;
+  min-width: 0;
+}
+.voice-setup__pair > .voice-setup__field {
+  flex: 2 1 16rem;
+}
+.voice-setup__field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.voice-setup__line {
+  display: flex;
+  gap: var(--space-2);
+}
+.voice-setup__line > .ac-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+/* Settings › Voz: the choice stands a section's step under the switch (the card's own gap is half of it). */
+.voice-card > .ac-section {
+  margin-top: var(--space-3);
+}
+/* An address or a helper's error has no spaces to break at: it wraps anywhere rather than run past the card. */
+.voice-setup .ac-setnote {
+  overflow-wrap: anywhere;
+}
+/* The card's lone primary action fills it on a phone. */
+@media (max-width: 640px) {
+  .voice-setup__go {
+    display: flex;
+    width: 100%;
+  }
+  .voice-setup__go > .ac-btn {
+    flex: 1;
+  }
+}

@@ -13,6 +13,12 @@ export const HOLD_MS = 220;
  * take it into the take. Below the time a person takes to start speaking after the haptic.
  */
 export const START_SOUND_MS = 90;
+/**
+ * Whether the recorder still has to be prepared. Android's refuses a second prepare (`AudioRecorderAlreadyPrepared`),
+ * and a press that never reached the hold leaves it prepared: every take after it failed to start. iOS prepares again,
+ * setting its audio session up as it does.
+ */
+export const mustPrepare = (os: string, status: { canRecord: boolean }) => os !== "android" || !status.canRecord;
 /** How far left deletes, and how far up locks. */
 export const CANCEL_X = -110;
 export const LOCK_Y = -70;

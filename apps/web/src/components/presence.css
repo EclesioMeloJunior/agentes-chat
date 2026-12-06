@@ -115,10 +115,6 @@
   line-height: 16px;
 }
 
-/* "Definir status": the preview, the line and its suggestions, when it clears, how you appear. */
-.ac-dialog__body.status-dialog {
-  gap: 18px;
-}
 /* What it says above, then the face, the name and the status as a MediaRow. */
 .status-preview {
   --presence-ring: var(--card-well, var(--sunken));

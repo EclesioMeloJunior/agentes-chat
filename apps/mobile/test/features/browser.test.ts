@@ -11,6 +11,7 @@ import {
   frameView,
   handoffIsMine,
   heldTakeoversHere,
+  type LiveRun,
   machineProfiles,
   pointerInView,
   pointerShare,
@@ -30,6 +31,7 @@ import {
   touchOnPage,
   waitsForPage,
 } from "../../src/features/browser/logic";
+import { type Row, withLiveRows } from "../../src/features/chat/screen/rows";
 import { featureKeysEn } from "../../src/features/i18n/keys.en";
 import { featureKeysPtBR } from "../../src/features/i18n/keys.pt-BR";
 import { handoffHref, hrefForPush, hrefFromUrl, notificationHref } from "../../src/features/links/logic";
@@ -447,5 +449,33 @@ describe("handing the agent's page back", () => {
     // The sheet holds the words back on the first press: only the next one sends them.
     const form = read("features/shared/PromptForm.tsx");
     expect(form).toContain("if (confirm && !warned && confirm.when(text.trim())) return setHeld(text);");
+  });
+});
+
+describe("the browser card in the conversation", () => {
+  test("it stays where it showed: a message sent while the agent browses goes under it", () => {
+    const message = (id: string, createdAt: string) =>
+      ({ kind: "message", key: id, grouped: false, message: { id, createdAt } }) as unknown as Row;
+    const run = {
+      runId: "r1",
+      agentId: "a1",
+      triggerMessageId: "ask",
+      work: [
+        { kind: "call", id: "c1", tool: "browser_open", running: true, since: Date.parse("2026-12-04T10:00:10Z") },
+      ],
+    } as unknown as LiveRun;
+    const rows = [message("ask", "2026-12-04T10:00:00Z"), message("also", "2026-12-04T10:00:30Z")];
+    const card: Row = { kind: "browser", key: "browser-a1", run };
+    const wait = { kind: "wait", key: "wait-r2" } as unknown as Row;
+    expect(withLiveRows(rows, [card, wait]).map((r) => r.key)).toEqual(["ask", "browser-a1", "also", "wait-r2"]);
+    // Nothing sent since it showed: at the end, as before.
+    expect(withLiveRows(rows.slice(0, 1), [card]).map((r) => r.key)).toEqual(["ask", "browser-a1"]);
+    // The same person's run is cut by the card: the row under it shows their face and name again.
+    const run2 = [
+      { ...rows[0], continued: true },
+      { ...rows[1], grouped: true },
+    ] as Row[];
+    const [ask, , also] = withLiveRows(run2, [card]) as Extract<Row, { kind: "message" }>[];
+    expect([ask?.continued, also?.grouped]).toEqual([false, false]);
   });
 });

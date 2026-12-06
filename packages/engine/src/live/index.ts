@@ -84,11 +84,13 @@ export {
   IMAGE_CALL_TIMEOUT_MS,
   type ImageFailure,
   type ImageModelOption,
+  type ImageProviderSaid,
   type ImageRequestInput,
   type ImageRequestStatus,
   type ImageRequestView,
   imageFailureOf,
   imageModelsFor,
+  imageProviderSaid,
   imageRequestOf,
   LIVE_IMAGE_JOB,
   type LiveImageDeps,
@@ -158,6 +160,7 @@ export {
 export { enableSvgRasterizer } from "./svg-raster";
 export {
   carriesLiveFile,
+  chatImageFailure,
   createLiveFileToolSource,
   LIVE_ACTIVITY,
   LIVE_TOOL_LIMITS,

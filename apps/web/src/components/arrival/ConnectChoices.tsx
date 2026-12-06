@@ -1,12 +1,5 @@
 import { joinNames } from "@agenteschat/client/lib/format";
-import {
-  type AiChoice,
-  PLAN_CHOICES,
-  type PlanChoice,
-  planLabel,
-  planMark,
-  planTiers,
-} from "@agenteschat/client/lib/no-ai";
+import { type AiChoice, PLAN_CHOICES, type PlanChoice, planLabel, planMark } from "@agenteschat/client/lib/no-ai";
 import { Icon, type OptionLinkItem, OptionLinks, ProviderLogo, ProviderStack } from "@agenteschat/ui";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -19,74 +12,59 @@ const OTHERS = PLAN_CHOICES.filter((c) => !FIRST.includes(c) && c !== FREE);
 const OTHERS_SHOWN = 3;
 
 /**
- * Which AI, as the first thing a new workspace's owner is asked (ADR 0160): one row each, in words, instead of the
- * picker's two controls. Flat rows (ADR 0264, the onboarding's look everywhere the choices show): each maker's bare
- * mark on the title's line in a column as wide as the other plans' stack of marks, no card and no chip. A pick opens
- * that plan's own steps (`PlanPanel`, `KeyPanel`), unchanged.
+ * Which AI (ADR 0160): one row each, its maker's mark and name on one line, no description. The only line under a
+ * name is a fact that changes the pick: the plan doesn't run on that computer's system. A pick opens that plan's own
+ * steps (`PlanPanel`, `KeyPanel`), unchanged.
  */
 export function ConnectChoices({
   onPick,
   dims,
   mayAddKey,
-  perAgent,
   offSystem,
 }: {
   onPick: (choice: AiChoice) => void;
   /** A plan that can't sign in now: its mark dims, and its steps say why. */
   dims: (choice: PlanChoice) => boolean;
-  /** The computer's system where a plan doesn't run there (`planOffSystem`): its card says so before it is picked. */
+  /** The computer's system where a plan doesn't run there (`planOffSystem`): its row says so before it is picked. */
   offSystem?: (choice: PlanChoice) => string | null;
   mayAddKey: boolean;
-  /**
-   * For several agents: a plan that will ask for one login per agent there ends its card saying so, quietly, before
-   * it is picked (ADR 0160, addendum).
-   */
-  perAgent?: (choice: PlanChoice) => boolean;
 }) {
   const { t } = useTranslation();
   const [others, setOthers] = useState(false);
-  const card = (
-    choice: AiChoice,
-    leading: ReactNode,
-    title: string,
-    description: string,
-    more: Pick<OptionLinkItem, "side"> = {},
-  ): OptionLinkItem => ({ value: choice, leading, title, description, onSelect: () => onPick(choice), ...more });
+  const row = (choice: AiChoice, leading: ReactNode, title: string, description?: string): OptionLinkItem => ({
+    value: choice,
+    leading,
+    title,
+    ...(description ? { description } : {}),
+    onSelect: () => onPick(choice),
+  });
   const off = (c: PlanChoice) => offSystem?.(c) ?? null;
-  const plan = (c: PlanChoice) =>
-    card(
+  const plan = (c: PlanChoice) => {
+    const system = off(c);
+    return row(
       c,
       <ProviderLogo id={planMark(c)} size="xs" off={dims(c)} />,
       planLabel(t, c),
-      off(c) ? t("connectAi.offSystem", { system: off(c) }) : (planTiers(t, c) ?? ""),
-      // A plan that can't run there has no logins to count.
-      perAgent?.(c) && !off(c) ? { side: t("connectAi.team.perAgent") } : {},
+      system ? t("connectAi.offSystem", { system }) : undefined,
     );
+  };
   const offOthers = OTHERS.filter((c) => off(c));
   const more: OptionLinkItem = {
     value: "others",
     leading: <ProviderStack ids={OTHERS.slice(0, OTHERS_SHOWN).map(planMark)} />,
     title: t("arrival.connect.others"),
-    description: (
-      <>
-        {joinNames(
-          OTHERS.map((c) => planLabel(t, c)),
-          t,
-        )}
-        {offOthers.length > 0 && (
-          <span className="ac-optrow__desc">
-            {t("connectAi.offSystemSome", {
-              count: offOthers.length,
-              names: joinNames(
-                offOthers.map((c) => planLabel(t, c)),
-                t,
-              ),
-              system: off(offOthers[0] as PlanChoice),
-            })}
-          </span>
-        )}
-      </>
-    ),
+    ...(offOthers.length > 0
+      ? {
+          description: t("connectAi.offSystemSome", {
+            count: offOthers.length,
+            names: joinNames(
+              offOthers.map((c) => planLabel(t, c)),
+              t,
+            ),
+            system: off(offOthers[0] as PlanChoice),
+          }),
+        }
+      : {}),
     end: "chevronDown",
     button: { "aria-expanded": false },
     onSelect: () => setOthers(true),
@@ -98,15 +76,8 @@ export function ConnectChoices({
       options={[
         ...FIRST.map(plan),
         ...(others ? OTHERS.map(plan) : [more]),
-        ...(mayAddKey
-          ? [card("key", <Icon name="key" size={20} />, t("connectAi.key.title"), t("connectAi.key.sub"))]
-          : []),
-        card(
-          FREE,
-          <ProviderLogo id={planMark(FREE)} size="xs" off={dims(FREE)} />,
-          t("arrival.connect.free"),
-          t("arrival.connect.freeText"),
-        ),
+        ...(mayAddKey ? [row("key", <Icon name="key" size={20} />, t("connectAi.key.title"))] : []),
+        row(FREE, <ProviderLogo id={planMark(FREE)} size="xs" off={dims(FREE)} />, t("arrival.connect.free")),
       ]}
     />
   );

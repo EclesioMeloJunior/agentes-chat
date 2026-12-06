@@ -40,8 +40,8 @@ describe("finding the settings", () => {
     await click(within(menu).getByRole("menuitem", { name: /^Conectores/ }));
     await settle(6);
     expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/settings/connectors`);
-    // The section's own title (the connectors card has a "Conectores" heading too).
-    expect(document.querySelector(".settings__body .ac-pagehead h2")?.textContent).toBe("Conectores e MCPs");
+    // The entry's title, first in the page, its tabs under it.
+    expect(document.querySelector(".settings__body .ac-pagehead h2")?.textContent).toBe("Conectores");
   });
 
   test("the workspace menu lists my workspaces (this one marked) and a digit opens an option", async () => {
@@ -100,14 +100,14 @@ describe("finding the settings", () => {
   });
 
   test("every section has its own URL, with the sub-nav marking it", async () => {
-    // Each with the entry of the list that holds it.
+    // Each with the entry of the list that holds it, whose name titles the page, its tabs under it.
     const sections: [string, string, string][] = [
       ["account", "Sua conta", "account"],
-      ["general", "Geral", "general"],
-      ["members", "Membros", "members"],
-      ["invites", "Convites", "members"],
-      ["access", "Agentes e acesso", "connectors"],
-      ["connectors", "Conectores e MCPs", "connectors"],
+      ["general", "Workspace", "general"],
+      ["members", "Pessoas", "members"],
+      ["invites", "Pessoas", "members"],
+      ["access", "Conectores", "connectors"],
+      ["connectors", "Conectores", "connectors"],
       ["storage", "Armazenamento", "storage"],
       ["devices", "Dispositivos", "devices"],
       ["usage", "IA e uso", "usage"],
@@ -302,7 +302,7 @@ describe("finding the settings", () => {
       await go("settings/account", state);
       const item = screen().getByRole("button", { name: /^Fuso horário/ });
       // On a line of its own, as Perfil's: a long name ("Los Angeles (Pacífico dos EUA)") has the row's width.
-      const line = item.querySelector(".settings-row__status")?.textContent;
+      const line = item.querySelector(".ac-setrow__status")?.textContent;
       expect({ zone, line }).toEqual({ zone, line: words });
       cleanup();
     }

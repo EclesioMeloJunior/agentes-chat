@@ -202,7 +202,7 @@ describe("one + per part", () => {
     ).toBeTruthy();
   });
 
-  test("Mensagens diretas' + is Nova mensagem, opening Ir para…", async () => {
+  test("Mensagens diretas' + is Nova mensagem, opening Ir para", async () => {
     await go(asMember());
     let asked = 0;
     const count = () => asked++;

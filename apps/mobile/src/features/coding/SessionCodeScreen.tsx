@@ -2,7 +2,7 @@ import { type CodeSession, useCodeFiles, useCodeGitLog, useCodeSession } from "@
 import { relativeTime } from "@agenteschat/client/lib/format";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
+import { ScrollView, StyleSheet, View } from "react-native";
 import {
   GROUPED_ROW,
   GroupedFooter,
@@ -10,6 +10,7 @@ import {
   GroupedList,
   GroupedRow,
   type HeaderAction,
+  RefreshControl,
   SCREEN_X,
   SearchField,
   Segmented,

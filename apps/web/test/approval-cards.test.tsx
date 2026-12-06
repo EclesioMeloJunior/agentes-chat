@@ -61,13 +61,12 @@ describe("The inbox: requests sharing a card", () => {
     await click(row("ap-g1"));
     const group = card();
     expect(group.querySelector(".rq__lead")?.textContent).toBe("Preciso do seu ok para seguir com estes 2:");
-    // Each request a row of the card, with its values and its own decision.
+    // Each request a row of the card with its own decision, never with the values it runs with (its call's own line,
+    // "panel.goal_upsert · month=2026-11", kept after its connection went): its details show them.
     const items = [...group.querySelectorAll(".rq__items > .rq__item")];
     expect(items.map((li) => ids(li))).toEqual([["ap-g1"], ["ap-g2"]]);
-    expect(items.map((li) => li.querySelector(".rq__wt small")?.textContent)).toEqual([
-      "panel.goal_upsert · month=2026-11",
-      "panel.goal_upsert · month=2026-12",
-    ]);
+    expect(items.map((li) => li.querySelector(".rq__wt small")?.textContent ?? null)).toEqual([null, null]);
+    expect(group.textContent).not.toContain("month=");
     // Its two buttons over them all are one group, in the card's footer.
     const foot = group.querySelector(".rq__foot") as HTMLElement;
     expect([...foot.querySelectorAll(":scope > button")].map((b) => b.textContent)).toEqual([

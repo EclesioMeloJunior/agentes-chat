@@ -159,10 +159,11 @@ export function TurnText({ text }: { text: string }) {
 }
 
 /**
- * The stacked mini bodies, a few at most (`barFaces`, or the `faces` given): each on a plate so overlaps stay
- * readable. An agent on its own asking another, or handing it work, shows both, with an arrow (the one asked is
- * thinking). When the one asked waits on the person reading, the pulsing wait mark takes the arrow's place and it
- * looks up; when it waits on someone else, a quiet clock does and it rests. Nothing when there is no face to stack.
+ * The faces of who is on it, a few at most (`barFaces`, or the `faces` given). Agents stand in their tile, as the one
+ * in the row's face column, side by side so each one's aura (an agent at work) shows whole; people stack on a plate so
+ * overlaps stay readable. An agent on its own asking another, or handing it work, shows both, with an arrow (the one
+ * asked is thinking). When the one asked waits on the person reading, the pulsing wait mark takes the arrow's place
+ * and it looks up; when it waits on someone else, a quiet clock does and it rests. Nothing when there is no face.
  */
 export function WorkingStack({
   entries,
@@ -175,8 +176,8 @@ export function WorkingStack({
   const dir = useDirectory(org.id);
   const asking = barAsking(entries);
   if (faces.length === 0) return null;
-  const tok = (key: string, node: ReactNode) => (
-    <span key={key} className="ac-typing__tok">
+  const tok = (key: string, node: ReactNode, agent = true) => (
+    <span key={key} className="ac-typing__tok" data-agent={agent || undefined}>
       {node}
     </span>
   );
@@ -184,11 +185,11 @@ export function WorkingStack({
     <span className="ac-typing__avatars" aria-hidden="true">
       {faces.map((e) => {
         if (e.type === "person")
-          return tok(`p:${e.id}`, <Avatar size="xs" name={e.name} imageUrl={dir.memberById.get(e.id)?.image} />);
+          return tok(`p:${e.id}`, <Avatar size="xs" name={e.name} imageUrl={dir.memberById.get(e.id)?.image} />, false);
         if (asking && e.consult === asking)
           return (
             <Fragment key={`c:${e.id}`}>
-              {tok(`a:${e.id}`, <AgentAvatar agentId={e.id} size="xs" name={e.name} state="idle" />)}
+              {tok(`a:${e.id}`, <AgentAvatar agentId={e.id} size="sm" name={e.name} state="idle" />)}
               <span className="ac-typing__to">
                 {asking.yours ? (
                   <WaitMark />
@@ -202,14 +203,14 @@ export function WorkingStack({
                 `t:${asking.to}`,
                 <AgentAvatar
                   agentId={asking.to}
-                  size="xs"
+                  size="sm"
                   name={asking.toName}
                   state={asking.yours ? "waiting" : asking.wait ? "idle" : "thinking"}
                 />,
               )}
             </Fragment>
           );
-        return tok(`a:${e.id}`, <AgentAvatar agentId={e.id} size="xs" name={e.name} state="writing" />);
+        return tok(`a:${e.id}`, <AgentAvatar agentId={e.id} size="sm" name={e.name} state="writing" />);
       })}
     </span>
   );

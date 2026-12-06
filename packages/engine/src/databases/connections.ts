@@ -13,6 +13,7 @@ import { openSecret, sealSecret } from "../crypto";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import { publicHostAddress, type ResolveHost, resolveHostDns } from "../net-guard";
 import { requirePermission } from "../organizations";
+import { firstIn, productEvent } from "../product-events";
 import { identPath } from "./identifiers";
 
 const { dbConnections, agentScopes } = schema;
@@ -599,6 +600,13 @@ export async function createDatabaseConnection(
       canWrite: tested.result.canWrite,
       ...wholeServerDetails(s, tested.result),
     },
+  });
+  await productEvent(deps.db, {
+    orgId,
+    userId: actorId,
+    event: "connector_connected",
+    props: { app: "database", provider: provider ?? "other", personal: false },
+    first: { event: "first_connector_connected", is: firstIn.connector(orgId) },
   });
   return { ok: true, connection: dbConnectionView(row) };
 }

@@ -81,6 +81,7 @@ import {
   spentClaimHash,
 } from "./organizations";
 import { enqueue } from "./outbox";
+import { firstIn, productEvent } from "./product-events";
 import { givableRoleIds } from "./roles";
 import { accountClosed, accountInUse, closedOrg } from "./standing";
 
@@ -1287,6 +1288,13 @@ export async function createInviteLink(
     details: linkDetails(link),
   });
   await recordOperatorEvent(db, { type: "invitation.created", orgId, userId: actorId, data: { link: true } });
+  await productEvent(db, {
+    orgId,
+    userId: actorId,
+    event: "invitation_sent",
+    props: { via: "link" },
+    first: { event: "first_invitation_sent", is: firstIn.invitation(orgId) },
+  });
   return { link, token, made: true };
 }
 

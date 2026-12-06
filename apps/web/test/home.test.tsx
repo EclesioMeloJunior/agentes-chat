@@ -277,8 +277,8 @@ describe("Início", () => {
         .getAttribute("href"),
     ).toBe(`/org/${ORG_ID}/routines?open=rt-week`);
 
-    // Everything is set up here: no line back to a checklist, no calm line.
-    expect(document.querySelector(".home-continue")).toBeNull();
+    // Everything is set up here: no way back to a checklist, no calm line.
+    expect(document.querySelector(".home-steps")).toBeNull();
     expect(screen().queryByText("Tudo em dia")).toBeNull();
 
     // A row opens where the inbox would, and reads the item.
@@ -290,18 +290,18 @@ describe("Início", () => {
     expect(state.calls).toContainEqual({ method: "notifications.read", args: [ORG_ID, "n-approval", true] });
   });
 
-  test("while Lodi's first-run checklist has a row left: one line back to it, never a second list (ADR 0155 §6)", async () => {
+  test("while Lodi's first-run checklist has a row left: the greeting's line leads back to it, never a second list (ADR 0155 §6)", async () => {
     const state = withRightHand(seedState({ agents: [] }), { setup: { role: null, done: [] } });
     state.members = state.members.filter((m) => m.userId === "u-walter");
     state.connections = [];
     const { router } = await renderApp(`/org/${ORG_ID}/home`, { api: backend(state) });
     await settle(6);
+    // The card's three rows (ADR 0162): an AI, apps, people. No line of its own: one title, the greeting's.
     expect(document.querySelector(".ac-pagehead__meta")?.textContent).toBe(
-      "Seu workspace está pronto. Comece por aqui.",
+      "Seu workspace está pronto. Primeiros passos · 1 de 3",
     );
-    // The card's three rows (ADR 0162): an AI, apps, people.
-    const line = document.querySelector(".home-continue") as HTMLElement;
-    expect(line.textContent).toBe("Continue de onde parou · 1 de 3");
+    const line = document.querySelector(".ac-pagehead__meta .home-steps") as HTMLElement;
+    expect(line.textContent).toBe("Primeiros passos · 1 de 3");
     expect(screen().queryByRole("region", { name: "Primeiros passos" })).toBeNull();
     for (const empty of ["Desde a sua última visita", "Próximas rotinas"])
       expect(screen().queryByRole("region", { name: empty })).toBeNull();
@@ -310,17 +310,17 @@ describe("Início", () => {
     expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/dm/agent/${LODI_ID}`);
   });
 
-  test("no line for a member, nor once the checklist is done or gone", async () => {
+  test("no way back for a member, nor once the checklist is done or gone", async () => {
     const member = withRightHand(seedState(), { setup: { role: null, done: [] } });
     const org = member.me?.organizations[0];
     if (org) org.role = "member";
     await renderApp(`/org/${ORG_ID}/home`, { api: backend(member) });
     await settle(4);
-    expect(document.querySelector(".home-continue")).toBeNull();
+    expect(document.querySelector(".home-steps")).toBeNull();
     cleanup();
     await renderApp(`/org/${ORG_ID}/home`, { api: backend(withRightHand(seedState())) });
     await settle(4);
-    expect(document.querySelector(".home-continue")).toBeNull();
+    expect(document.querySelector(".home-steps")).toBeNull();
   });
 
   test("asking an agent sends the message in its DM, which opens with it", async () => {
@@ -425,9 +425,13 @@ describe("what opens when the app starts", () => {
     expect(screen().getByRole("dialog", { name: "Conectar uma IA" })).toBeTruthy();
   });
 
-  test("chosen on Início's header, kept on the server for every device", async () => {
+  test("chosen in Settings › Account, not on Início, kept on the server for every device", async () => {
     const state = seedState();
     await renderApp(`/org/${ORG_ID}/home`, { api: backend(state) });
+    await settle(4);
+    expect(screen().queryByRole("combobox", { name: "Ao abrir o app" })).toBeNull();
+    cleanup();
+    await renderApp(`/org/${ORG_ID}/settings/account`, { api: backend(state) });
     await settle(4);
     const choice = screen().getByRole("combobox", { name: "Ao abrir o app" });
     expect(choice.textContent).toBe("Início");

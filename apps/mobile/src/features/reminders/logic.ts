@@ -44,7 +44,7 @@ export function reminderPresets(now = new Date()): { preset: ReminderPreset; at:
   });
 }
 
-// ── "Escolher…" ──────────────────────────────────────────────────────────────
+// ── "Escolher" ──────────────────────────────────────────────────────────────
 
 export interface ClockTime {
   hour: number;
@@ -68,7 +68,7 @@ export function dayChoices(now = new Date(), count = 7): Date[] {
 /** That day at that time. */
 export const atDayTime = (day: Date, t: ClockTime) => atLocal(day, t.hour, t.minute);
 
-/** Where "Escolher…" starts: two hours ahead on the hour, or tomorrow at 9h when that is late at night. */
+/** Where "Escolher" starts: two hours ahead on the hour, or tomorrow at 9h when that is late at night. */
 export function defaultCustom(now = new Date()): { dayOffset: number; time: ClockTime } {
   const hour = now.getHours() + 2;
   if (hour >= 22) return { dayOffset: 1, time: { hour: MORNING_HOUR, minute: 0 } };

@@ -127,7 +127,7 @@ describe("a channel", () => {
       "Editar canal",
       "Duplicar canal",
       "Adicionar aos favoritos",
-      "Fundo da conversa…",
+      "Fundo da conversa",
       "Copiar link",
       "Sair do canal",
       "Arquivar canal",

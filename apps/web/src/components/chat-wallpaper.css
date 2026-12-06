@@ -82,9 +82,6 @@
   pointer-events: none;
 }
 /* Settings › Conversations' Background row: the DMs' background beside Choose…. */
-.wallpaper-row__end {
-  gap: var(--space-3);
-}
 .wallpaper-row__name {
   color: var(--ink-muted);
   font-size: 13px;

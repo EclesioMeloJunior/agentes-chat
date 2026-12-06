@@ -81,3 +81,29 @@ above: our tools only, no checkout, none of the owner's MCP servers.
   but acts only through agentes.chat tools, with no shell or files.
 - No runner change: every runner that locks (`LOCKED_BRAIN_PROTOCOL`) takes it. An older one ends the turn with a way
   to update. The turn-end judge never suggests shell or files to a locked turn.
+
+## Addendum (2026-12-03): "Files only", and the owner's MCP servers apart from Run code
+
+Turning Run code off locked the turn to our tools alone, so it also took the CLI's own Read, Edit and Write, and
+the locked turn's MCP config kept only our bridge, so the owner's MCP servers the agent picked (ADR 0032, addendum
+2026-12-02) went too. An agent that reads untrusted text had to keep a shell to keep its files or its servers.
+
+1. **"Files only" is the middle level of Run code.** A new built-in scope, `sandbox:files`, carries `read_file`,
+   `write_file`, `list_files`, `review_media` and `request_folder_access`. `sandbox:run` implies it (`impliedByWrite`), so every agent with Run
+   code keeps its file tools and no migration is needed. On the Access screen the running-code area reads Sem acesso,
+   Só arquivos, Ler e escrever (`levelWord`), on the web and on the phone. Like Run code, "all tools" never covers it.
+2. **A computer-brain agent at "Files only"** (`sandbox:files` without `sandbox:run`) gets `turnLock` = `files`. On
+   Claude Code (runner `FILES_TURN_PROTOCOL`, 102) that is a `files` turn: `--tools Read,Edit,Write,Glob,Grep,ToolSearch`,
+   every other tool of its own denied, the agent's folder and its granted folders (`--add-dir`, the existing
+   confinement), edits there accepted, an edit elsewhere refused by our prompt with the way to ask for a folder, no
+   settings files, skills or slash commands, none of the agent's secrets. Its `init` is checked like a `chat` turn's
+   (`filesToolsBreach`): a shell offered anyway ends the turn. Every other CLI, an older runner and a sign-in several
+   agents share get the locked `chat` turn instead, and reach files through our file tools, never a shell. The
+   Access row says which, plainly. The computer's Commands switch, the right hand and an app's run stay `chat`.
+3. **The owner's MCP servers follow their own setting**, not Run code: a `chat` or `files` turn on runner 102 or later
+   loads the servers the agent picked (Vault keys through the runner's relay as before), and the turn's guard accepts
+   them and their tools. Their calls reach our permission prompt (a locked turn with them runs in `default` mode with
+   the prompt tool), which no longer needs `sandbox:run`. The approvals level gates them as before. A run an app's
+   message started loads none of them, whatever the approvals level (`ownMcpFields`), as before this addendum: a
+   person outside the workspace never drives the owner's servers. A `plan` turn loads none. The Access screen shows the
+   servers as a row of their own, linking to where they are picked.

@@ -54,6 +54,11 @@
     transition: none;
   }
 }
+/* A place's long name wraps from its start, as its rows' titles do. */
+.threads-group__head .ac-grouphead__title > button {
+  text-align: start;
+  overflow-wrap: anywhere;
+}
 .threads-group__head [aria-expanded="false"] .threads-group__chev {
   transform: rotate(-90deg);
 }
@@ -107,13 +112,13 @@
   opacity: 0;
 }
 .thread-row:hover .thread-row__check,
-.thread-row__check:focus-visible,
+.thread-row:has(:focus-visible) .thread-row__check,
 .thread-row.is-picked .thread-row__check,
 .threads-groups[data-selecting] .thread-row__check {
   opacity: 1;
 }
 .thread-row:hover .thread-row__face,
-.thread-row:has(.thread-row__check:focus-visible) .thread-row__face,
+.thread-row:has(:focus-visible) .thread-row__face,
 .thread-row.is-picked .thread-row__face,
 .threads-groups[data-selecting] .thread-row__face {
   opacity: 0;
@@ -136,16 +141,15 @@
   letter-spacing: -0.01em;
   color: var(--ink);
   text-align: left;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
   cursor: pointer;
 }
-/* The name and its unread count: the name gives way first, the count stays whole. */
+/* The name and its unread count: the name wraps (a title is meaning, never cut), the count stays whole beside its
+   first line. */
 .thread-row__head {
   flex: none;
   display: inline-flex;
-  align-items: center;
+  align-items: baseline;
   gap: var(--space-2);
   max-width: 55%;
   min-width: 0;
@@ -348,5 +352,27 @@ html:not([data-pointer]) .thread-row__resolved:focus-visible {
     position: static;
     transform: none;
     margin-left: auto;
+  }
+  /* Touch: the ⋯ ends the title's first line (its 20px line box sits at the row's top plus the rise), so it never takes
+     a line of its own under the row, and the time keeps its place on the state's line. */
+  @media (hover: none) {
+    .thread-row__title {
+      padding-right: calc(var(--control-h-sm) + var(--space-2));
+    }
+    .thread-row__end {
+      position: static;
+    }
+    .thread-row__actions {
+      position: absolute;
+      top: var(--cap-top);
+      right: var(--space-3);
+      height: 20px;
+      align-items: center;
+      padding: 0;
+      background: none;
+    }
+    .thread-row .thread-row__ago {
+      visibility: visible;
+    }
   }
 }

@@ -938,7 +938,7 @@ export function NewAgentDialog({
         ) : undefined
       }
       closeLabel={t("common.close")}
-      width={1000}
+      size="lg"
       className="nac"
       onEscapeKeyDown={(e) => {
         // Esc closes the look first, then the dialog.
@@ -1630,7 +1630,7 @@ function SkillDialog({
         </span>
       }
       closeLabel={t("common.close")}
-      width={460}
+      size="sm"
       className="nac-app"
     >
       <DialogBody>
@@ -1693,7 +1693,7 @@ function AppLevelDialog({
         agentName ? t("newAgentCard.app.lead", { ...g, app: name }) : t("newAgentCard.app.leadBlank", { app: name })
       }
       closeLabel={t("common.close")}
-      width={460}
+      size="sm"
       className="nac-app"
     >
       <DialogBody>

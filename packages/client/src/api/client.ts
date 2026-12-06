@@ -1,3 +1,4 @@
+import type { TrackerSend } from "@agenteschat/analytics";
 import type { AppLocale } from "@agenteschat/i18n/locale";
 import type { PlanModel } from "@agenteschat/providers/plans";
 import type { CodeApi } from "../code/api";
@@ -8,6 +9,7 @@ import type { LegacyPrefsPatch, LodiPrefs, LodiPrefsPatch } from "../lib/right-h
 import type { Seat } from "../lib/seat";
 import type { ServerRelease } from "../lib/server-release";
 import type { TeamWeekAct } from "../lib/team-week";
+import type { UnreadThreads } from "../lib/unread";
 import type { Wallpaper } from "../lib/wallpaper";
 import type { AudienceChoice } from "../lib/who-sees";
 import type { WikiAccess } from "../lib/wiki";
@@ -63,6 +65,7 @@ import type {
   AgentMailboxInput,
   AgentOwnMcp,
   AgentOwnMcpChange,
+  AgentPerformance,
   AgentPlanUsage,
   AgentProposal,
   AgentProxies,
@@ -346,7 +349,9 @@ import type {
   SidebarPlace,
   SidebarSection,
   SidebarView,
+  SignInMethod,
   SignInOptions,
+  SignInProvider,
   Skill,
   SkillDetail,
   SkillDraft,
@@ -547,6 +552,13 @@ export interface ApiClient {
     updateMe(input: { locale: AppLocale; auto?: boolean }): Promise<void>;
     /** My own area, asked once during the onboarding, or `skipped` (`PUT /me/work-area`). */
     setWorkArea(area: WorkAreaAnswer): Promise<void>;
+    /** Whether the server sends product analytics about me (`PUT /me/product-analytics`), on every device. */
+    setProductAnalytics(on: boolean): Promise<void>;
+    /**
+     * One call of product analytics' tracker (`POST /t/{call}`, ADR 0274, `@agenteschat/analytics`): sent even as the
+     * page closes. The answer's JSON (`i` reads it), or nothing.
+     */
+    track: TrackerSend;
     /** A one-time sign-in for the phone app, shown as a QR code. */
     phoneSignIn(): Promise<PhoneSignIn>;
     /**
@@ -554,6 +566,10 @@ export interface ApiClient {
      * `reauth.sign_in` (403) without a sign-in in the last 10 minutes.
      */
     addPassword(password: string): Promise<void>;
+    /** The providers I sign in with, and the ones I may link. */
+    signIns(): Promise<{ providers: SignInMethod[] }>;
+    /** Unlinks one; `sign_in.last` (409) when nothing else would sign me in. */
+    unlinkSignIn(provider: SignInProvider): Promise<void>;
     /** What deleting my account would close, leave and remove. */
     deletionPlan(): Promise<AccountDeletionPlan>;
     /**
@@ -744,6 +760,12 @@ export interface ApiClient {
       plan?: string,
     ): Promise<{ url: string; expiresAt: string }>;
     /**
+     * The sealed address of what the billing service takes off the workspace's plans for you (owners and admins; ADR
+     * 0079): the browser reads it with its own cookies, adding `locale`, within 5 minutes. `billing.off` 404 on a
+     * server without billing.
+     */
+    billingOffer(orgId: string): Promise<{ url: string; expiresAt: string }>;
+    /**
      * Its payer moves the workspace's plan to `to`, another workspace where they manage billing that has no plan in
      * force (ADR 0079): the billing service moves it within a minute. `billing.off` 404 on a server without billing.
      */
@@ -872,6 +894,8 @@ export interface ApiClient {
     list(orgId: string): Promise<Agent[]>;
     /** Its month by account and day, and the account it thinks with now (ADR 0063). */
     planUsage(orgId: string, agentId: string): Promise<AgentPlanUsage>;
+    /** Its last seven days against its usual week (its owner or an admin). */
+    performance(orgId: string, agentId: string): Promise<AgentPerformance>;
     /** The agents as a team: grouped by person, with who consulted whom in the last day. */
     team(orgId: string): Promise<Team>;
     /**
@@ -1202,6 +1226,8 @@ export interface ApiClient {
          * another file or another conversation.
          */
         liveRef?: LiveRefInput;
+        /** "Citar": the passages quoted in `body`, in order, each with its message or file. Stored as `meta.quotes`. */
+        quotes?: { text: string; messageId?: string; artifactId?: string }[];
       },
     ): Promise<Message>;
     reactions(orgId: string, messageId: string): Promise<ReactionCount[]>;
@@ -1329,9 +1355,15 @@ export interface ApiClient {
      * The server's owner: this server's page that sends the manifest to GitHub, to open. `handover`: it opens in a
      * browser without this session (the desktop app, the phone), so it carries a one-time sign-in.
      */
-    startManifest(returnTo: string, handover?: boolean): Promise<string>;
+    startManifest(returnTo: string, handover?: boolean, owner?: { org?: string; name?: string }): Promise<string>;
+    /** This server's page that sends the person to GitHub to link their GitHub account through the app. */
+    startLink(returnTo: string, handover?: boolean): Promise<string>;
+    /** "This wasn't me" from the "linked" email, by its token; works signed out. */
+    undoLink(token: string): Promise<{ unlinked: boolean; login: string }>;
     /** The server's owner: removes the app made from Settings. */
     removeSettings(): Promise<GitHubAppSetup>;
+    /** The server's owner: this server's callback URL was added in the app's settings on GitHub. */
+    addCallback(): Promise<GitHubAppSetup>;
     /** Repositories the organization's GitHub reaches, by account. */
     repositories(orgId: string): Promise<GitHubRepositories>;
     /** The organizations the GitHub connection reaches now, and GitHub's page to grant more (admins). */
@@ -1520,6 +1552,8 @@ export interface ApiClient {
     moveAccountInOrder(orgId: string, accountId: string, index: number): Promise<AccountOrderGroup>;
     /** Its owner names it (1 to 40 characters). */
     renameAccount(orgId: string, machineId: string, accountId: string, label: string): Promise<MachineAccount>;
+    /** Whoever manages it lifts its provider's hold (`MachineAccount.hold`): the next turn tries it again. */
+    retryAccount(orgId: string, machineId: string, accountId: string): Promise<MachineAccount>;
     /** Its owner (or whoever connected the computer) disconnects it; the computer signs it out and deletes it. */
     removeAccount(orgId: string, machineId: string, accountId: string): Promise<void>;
     /**
@@ -2354,8 +2388,8 @@ export interface ApiClient {
   reads?: {
     mute(orgId: string, channelId: string, muted: boolean): Promise<void>;
     markThreadRead(orgId: string, threadId: string): Promise<void>;
-    /** How many threads I follow have a reply I haven't read (at most 100). */
-    unreadThreads(orgId: string): Promise<number>;
+    /** How many threads I follow have a reply I haven't read, and how many wait on me (at most 100 each). */
+    unreadThreads(orgId: string): Promise<UnreadThreads>;
     /** "Marcar tudo como lido" on Threads: every thread that count counts, read now; how many it read. */
     markAllThreadsRead?(orgId: string): Promise<number>;
     /** The tasks whose conversation has a reply I haven't read, with the ones that mention me (ADR 0145). */
@@ -2411,7 +2445,7 @@ export interface ApiClient {
     agent(orgId: string, agentId: string): Promise<AgentMailbox[]>;
     setAgent(orgId: string, agentId: string, accountId: string, input: AgentMailboxInput): Promise<AgentMailbox>;
   };
-  /** The workspace's WhatsApp accounts for agents (ADR 0274): who manages connectors links each by a QR. */
+  /** The workspace's WhatsApp accounts for agents (ADR 0900): who manages connectors links each by a QR. */
   whatsapp: {
     status(orgId: string): Promise<WhatsAppStatus>;
     /** Adds an account by its name and starts linking its phone (the QR follows on the next reads). */

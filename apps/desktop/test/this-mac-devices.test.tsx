@@ -61,8 +61,8 @@ function OneWorkspace() {
 }
 
 const rowOf = (el: HTMLElement, title: string) =>
-  [...el.querySelectorAll<HTMLElement>(".dk-crow")].find(
-    (r) => r.querySelector(".dk-crow__title")?.textContent === title,
+  [...el.querySelectorAll<HTMLElement>(".ac-setrow")].find(
+    (r) => r.querySelector(".ac-setrow__title")?.textContent === title,
   );
 const button = (root: ParentNode | undefined, text: string) =>
   [...(root?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((b) => b.textContent === text);
@@ -86,7 +86,7 @@ describe("Settings › This Mac: who uses it, and its phones", () => {
       await until(() => rowOf(el, "Pixel 8"));
       expect(rowOf(el, "Acme")?.querySelector('[role="switch"]')?.getAttribute("aria-checked")).toBe("true");
       // The phones' help is one line in their card.
-      expect(rowOf(el, "Pixel 8")?.closest(".dk-card")?.textContent).toContain(
+      expect(rowOf(el, "Pixel 8")?.closest(".ac-section")?.textContent).toContain(
         "Plug a phone into this Mac to add it. Android steps · iPhone steps",
       );
       await openWho(el, "Acme");
@@ -96,14 +96,16 @@ describe("Settings › This Mac: who uses it, and its phones", () => {
       await until(() => !dialog());
 
       const pixel = rowOf(el, "Pixel 8");
-      // Each phone's state in words on its title's line, never a pill.
+      // Each phone's state in words first on its line, never a pill.
       expect(pixel?.querySelector(".ac-chip")).toBeNull();
       expect(pixel?.querySelector(".dk-sx__state")?.textContent).toBe("In use by Ada");
-      expect(pixel?.querySelector("small")?.textContent).toMatch(/^for Rui since .+ · Everyone can use it$/);
+      expect(pixel?.querySelector("small")?.textContent).toMatch(
+        /^In use by Ada · for Rui since .+ · Everyone can use it$/,
+      );
       const iphone = rowOf(el, "Sam's iPhone 16");
       expect(iphone?.querySelector(".dk-sx__state")?.textContent).toBe("Needs you");
       expect(iphone?.querySelector(".dk-sx__state")?.getAttribute("data-tone")).toBe("warn");
-      expect(iphone?.querySelector("small")?.textContent).toBe("Developer Mode is off");
+      expect(iphone?.querySelector("small")?.textContent).toBe("Needs you · Developer Mode is off");
 
       // Stop: the web's own stop, on this computer's server; the phone is free once the list comes back.
       await act(async () => button(pixel, "Stop")?.click());

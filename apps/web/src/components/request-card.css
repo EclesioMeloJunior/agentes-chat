@@ -31,9 +31,13 @@
   display: contents;
 }
 /* As tall as the card's corner radius: a shorter band scales its rounded corners down (CSS shrinks radii that don't
-   fit their box), and their tighter curve showed outside the card's. */
+   fit their box), and their tighter curve showed outside the card's. In the flow from the card's own edges, so what
+   comes first starts under it, never in its last pixels; hidden (in a bubble, in the inbox), it takes no room. */
 .rq > .ac-approval__sky {
+  position: relative;
+  display: block;
   height: 16px;
+  margin: calc(-1 * var(--space-3)) calc(-1 * var(--space-4)) var(--space-1);
   opacity: 0.7;
 }
 .rq__head {
@@ -72,6 +76,46 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* The message's name, when the card is its bubble (`rq--alone`): in its color, a step toward the ink as a bubble's
+   name line (chat/looks.css). */
+.rq__name {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.ac-msg[data-look="bubbles"] .rq__name {
+  color: color-mix(in oklab, var(--msg-name, var(--ink)) 70%, black);
+}
+[data-theme="dark"] .ac-msg[data-look="bubbles"] .rq__name {
+  color: color-mix(in oklab, var(--msg-name-dark, var(--ink)) 85%, white);
+}
+/* A message that is only this request, decided with a time of its own: its name line's time leaves (one time). */
+.ac-msg:not([data-look="bubbles"]):has(.rq.rq--alone.rq--dated) .ac-msg__head .ac-msg__time {
+  display: none;
+}
+/* When it was asked, ending the top line: the message's time while it waits. */
+.rq__asked {
+  flex: none;
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--faint);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+/* After who else it waits for, both at the line's end. */
+.rq__state + .rq__asked {
+  margin-left: 0;
+}
+/* Someone else decides: who, in the decision's place, at the card's left. */
+.rq__waits {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--muted);
+}
 .rq__lead {
   margin: 6px 0 0;
   font-size: 15px;
@@ -82,54 +126,67 @@
   white-space: pre-line;
 }
 /*
- * An approval (ADR 0273) reads by what matters to decide: what it will do (the service's mark on its tile, the action
- * with its object, where it acts), the agent's why under it (three lines at most), the one warning when there is one,
- * then what will change, edge to edge, before the footer.
+ * An approval (ADR 0273) reads by what matters to decide: what it will do (the action with its object as the title,
+ * then where it acts), the agent's why under it (three lines at most), the one warning when there is one, then what
+ * will change, edge to edge, and the decision right under it, with no hairline over it.
  */
-/* Its mark loose at 22px on the title's first line (`.ac-iconline`): a plate beside two or three lines would own a
-   column while the words are squeezed. */
 .rq__heading {
-  gap: 10px;
-  margin-top: 8px;
-  /* The title's own line, so the mark centres on its first line. */
-  font-size: 16px;
-  line-height: 22px;
-}
-.rq__heading-tile {
-  width: 22px;
-  height: 22px;
-  display: grid;
-  place-items: center;
-  color: var(--ink);
-}
-.rq__heading-tile .ap-conn-mark,
-.rq__heading-tile .ap-conn-mark .ap-conn__own {
-  background: none;
-  box-shadow: none;
-}
-/* Over the approvals page's own size for the mark, whichever sheet loads first. */
-.rq__heading-tile .ap-conn-mark :is(.connector-icon, .ap-conn__own) {
-  width: 22px;
-  height: 22px;
-}
-.rq__heading-words {
-  min-width: 0;
   display: flex;
   flex-direction: column;
+  gap: 2px;
+  margin-top: 6px;
+  min-width: 0;
+}
+/* The title with when it was asked at its line's end (nothing else on a top line). */
+.rq__title-row {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+.rq__title-row > b {
+  flex: 1;
+  min-width: 0;
 }
 /* A word breaks only when it can't fit a line of its own (a long address), never to squeeze the box. */
-.rq__heading-words b {
+.rq__heading > b,
+.rq__title-row > b {
   font-size: 16px;
   line-height: 22px;
   font-weight: 600;
   color: var(--ink);
   overflow-wrap: break-word;
 }
-.rq__heading-words span {
+/* Where it acts: the service's mark at the text's size on the words' first line (`.ac-iconline`), never a tile. */
+.rq__where {
+  gap: 6px;
   font-size: 13px;
   line-height: 18px;
   color: var(--muted);
   overflow-wrap: break-word;
+}
+.rq__where > span {
+  min-width: 0;
+}
+.rq__where-mark {
+  display: inline-flex;
+}
+.rq__where-mark .ap-conn-mark,
+.rq__where-mark .ap-conn-mark .ap-conn__own {
+  background: none;
+  box-shadow: none;
+}
+/* Over the approvals page's own size for the mark, whichever sheet loads first; the mark alone, with no plate. */
+.rq__where-mark .ap-conn-mark :is(.connector-icon, .ap-conn__own),
+.rq__where-mark .brw-site-icon {
+  width: 14px;
+  height: 14px;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+.rq__where-mark :is(.connector-icon__mark, .connector-icon__img) {
+  width: 100%;
+  height: 100%;
 }
 .rq__why {
   margin: 12px 0 0;
@@ -202,8 +259,9 @@
   margin-top: 6px;
 }
 
-/* A card with no header (one of a summary's): what comes first opens it, with no room or hairline over it. */
-.rq > .ac-approval__sky + :is(.rq__lead, .rq__well, .rq__preview) {
+/* A card with no header (one of a summary's, an approval with no top line): what comes first opens it, with no room
+   or hairline over it. */
+.rq > .ac-approval__sky + :is(.rq__lead, .rq__well, .rq__preview, .rq__heading) {
   margin-top: 0;
   border-top: 0;
 }
@@ -478,6 +536,17 @@ html:not([data-pointer]) .rq__more:focus-visible {
 .rq__foot > .ac-btn {
   height: 32px;
 }
+/* Under a heading (an approval, a secret) the decision stands right under what it decides: no hairline over it. */
+.rq--headed .rq__foot:not(.rq__answer) {
+  min-height: 0;
+  margin-top: 12px;
+  padding-top: 0;
+  border-top: 0;
+}
+.rq--headed > .rq__more + .ac-locked > .rq__foot,
+.rq--headed > .rq__more + .rq__form > .ac-locked > .rq__foot {
+  margin-top: 8px;
+}
 /* A ghost that leads the footer shows only its words: they start on the card's words' edge, its plate reaching out
    by `--ghost-plate` (as `.ac-acts` places a ghost at a row's end), so it stays 8 from the card's edge. */
 .rq__foot > .ac-btn--ghost:first-child {
@@ -495,11 +564,9 @@ html:not([data-pointer]) .rq__more:focus-visible {
     inset: calc((var(--control-h-sm) - var(--touch-target)) / 2) 0;
   }
 }
-/* A quiet link under the decision, on a line of its own at the words' edge: the footer's padding is its room. */
-.rq__under {
+/* A request's ⋯ (`ApprovalMore`): its trigger alone in the row, as tall as the buttons beside it. */
+.ap-more {
   display: flex;
-  flex: 1 1 100%;
-  align-items: center;
 }
 /* Its buttons 8 apart, a ghost too: it keeps its own padding instead of reaching into the gap. */
 .rq__foot,
@@ -642,6 +709,65 @@ html:not([data-pointer]) .rq__choice:focus-visible {
   width: 5px;
   height: 5px;
   background: var(--ok);
+}
+/*
+ * A card with a heading, decided: one line of how it ended, who did it and when, in that state's color (the pixel mark
+ * first: green when it went through, red when a person refused it, quiet otherwise), in the buttons' place: under its
+ * title, or under what it did (its preview, "Ver …") as far as the buttons stood from them.
+ */
+.rq__result {
+  margin-top: 4px;
+}
+.rq > :is(.rq__preview, .rq__details, .rq__well) + .rq__result {
+  margin-top: 12px;
+}
+.rq > .rq__more + .rq__result {
+  margin-top: 8px;
+}
+.rq__result-line {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--icon-gap);
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.rq__result-line > .rq-done__mark {
+  flex: none;
+}
+.rq__result[data-tone="ok"] > .rq__result-line {
+  color: var(--ok);
+}
+.rq__result[data-tone="danger"] > .rq__result-line {
+  color: var(--danger);
+}
+.rq__result[data-tone="danger"] .rq-done__mark > span {
+  background: var(--danger);
+}
+.rq__result-time {
+  font-variant-numeric: tabular-nums;
+}
+/* What it says under that line and what can still be done about it, on the words' edge (past the mark). */
+.rq__result-note,
+.rq__result-acts {
+  padding-inline-start: calc(14px + var(--icon-gap));
+}
+.rq__result-note {
+  font-size: 12.5px;
+  line-height: 18px;
+  color: var(--faint);
+}
+.rq__result-note > p {
+  margin: 0;
+}
+.rq__result-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: 6px;
 }
 /* When it runs or ran, under the pill on its words' edge (past the mark), quiet. */
 .rq-done__note {
@@ -842,6 +968,17 @@ html:not([data-pointer]) .rq__choice:focus-visible {
 /* A run's requests, unfolded under its line: each a row of its own, indented on the words' column. */
 .rq__run > .rq__items {
   margin: 10px -16px calc(-1 * var(--row-py)) 16px;
+}
+/* An approval's requests carry no mark beside them (where each acts holds its service's, at the text's size): their
+   words, their buttons and the card's decision for all start on the card's edge. */
+.rq[data-ask-kind="approval"] .rq__item > :is(.rq__item-acts, .rq__item-outcome) {
+  margin-inline-start: 0;
+}
+.rq[data-ask-kind="approval"] .rq__items ~ .rq__foot {
+  padding-inline-start: var(--space-4);
+}
+.rq[data-ask-kind="approval"] .rq__item > .rq__more {
+  margin-inline-start: -8px;
 }
 /* An approval's values read whole across the card, never cut mid-sentence (the line's other kinds keep one line). */
 .rq[data-ask-kind="approval"] .rq__wt small {
@@ -1189,9 +1326,6 @@ html:not([data-pointer]) .rh-intro__preset:focus-visible {
   flex-direction: column;
   gap: 10px;
   font-size: 13px;
-}
-.rqp__next {
-  display: flex;
 }
 /* The decision, held at the pane's foot while the request scrolls under it. */
 .rqp__dock {

@@ -103,14 +103,17 @@ export function productHelp(query: string, locale: AppLocale, edition: Edition, 
 export const productHelpGuidance = (openPage: boolean) =>
   `- Asked about agentes.chat itself (where a setting is, what a feature does, whether something is possible): answer from \`product_help\` and link its page${openPage ? ", or open the screen with `offer_open_page`" : ""}. If it isn't there, say you're not sure rather than guess. A computer, a server or a VPS is connected under Settings › Devices.`;
 
-/** `product_help` (context:read): how agentes.chat itself works, from the help pages the server ships with. */
+/**
+ * `product_help`: how agentes.chat itself works, from the help pages the server ships with. No scope, like the web
+ * tools: the pages are public, and every agent, on every brain, should answer questions about the app it works in.
+ */
 export function createProductHelpToolSource(edition: Edition): ToolSource {
   const tools: ToolDefinition[] = [
     {
       name: "product_help",
       description:
         "Look up how agentes.chat itself works in its help pages: where a setting is, what a feature does, whether something is possible. Returns the best 2 or 3 sections with their public links. Query with the words a person would use, in their language or in English.",
-      scope: "context:read",
+      scope: "",
       inputSchema: {
         type: "object",
         properties: {

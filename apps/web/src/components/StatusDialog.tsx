@@ -12,6 +12,7 @@ import {
 import {
   Avatar,
   Button,
+  CloseButton,
   Dialog,
   DialogBody,
   DialogFooter,
@@ -69,7 +70,7 @@ export function SetStatusDialog({ open, onClose }: { open: boolean; onClose: () 
       onOpenChange={(o) => !o && onClose()}
       title={t("presence.title")}
       closeLabel={t("common.close")}
-      width={460}
+      size="sm"
     >
       {/* Mounted while open, once your row is in: each opening starts from the status as it is (never from nothing,
           which would save over it). */}
@@ -186,12 +187,8 @@ function StatusForm({
               }}
             />
             {draft.text && (
-              <Button
-                variant="ghost"
-                size="sm"
-                iconOnly
-                icon="close"
-                aria-label={t("presence.wipe")}
+              <CloseButton
+                label={t("presence.wipe")}
                 onClick={() => {
                   set({ text: "", emoji: null, until: "never" });
                   field.current?.focus();

@@ -24,6 +24,7 @@ import {
   AffixInput,
   Button,
   Checkbox,
+  CloseButton,
   DialogBody,
   DialogFooter,
   Field,
@@ -312,12 +313,8 @@ export function EndpointForm({
                   <div key={m.id} className="endpoint-model">
                     <Checkbox id={`${ids}-m-${m.id}`} checked={m.on} onCheckedChange={(on) => setModel(m.id, { on })} />
                     <label htmlFor={`${ids}-m-${m.id}`}>{m.id}</label>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      iconOnly
-                      icon="close"
-                      aria-label={t("common.removeName", { name: m.id })}
+                    <CloseButton
+                      label={t("common.removeName", { name: m.id })}
                       onClick={() => {
                         setDraft((d) => withoutModel(d, m.id));
                         typedBox.current?.focus();

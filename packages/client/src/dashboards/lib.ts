@@ -417,6 +417,16 @@ export const WIDGET_STILL_MS = 45_000;
  * The building card's step line, in the chat's own words for a call ("Consultando o Stripe", "Pesquisando na web"),
  * never a tool's name; "Pensando" between calls, and its own words for the call that hands the data in.
  */
+/**
+ * What a widget's agent is doing now, to follow its name in the card's foot ("reading GitHub", "Atlas reading
+ * GitHub"); null between calls (it is thinking) and for its last call (the card says it is updating).
+ */
+export function widgetStepActivity(t: TFunction, step: WidgetStep | null | undefined): string | null {
+  if (!step?.tool) return null;
+  if (step.tool === "update_widget" && !step.connector) return null;
+  return activityVerb(t, toolActivity(step.tool, step.connector, null, { service: step.service }));
+}
+
 export function widgetStepWords(t: TFunction, step: WidgetStep | null | undefined, locale?: string): string {
   if (!step?.tool) return t("dashboards.newWidget.thinking");
   if (step.tool === "update_widget" && !step.connector) return t("dashboards.newWidget.finishing");

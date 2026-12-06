@@ -3,8 +3,7 @@
  * list (grouped by stage, with the org's custom columns inside fixed stages, by
  * assignee or by priority; cards drag between and inside groups, issue-drag.ts),
  * and the details (the shared details dialog, or the task's own page). Pixel
- * pieces: CriteriaPixels and WorkSweep from @agenteschat/ui (their holders are
- * `position: relative`).
+ * pieces: CriteriaPixels from @agenteschat/ui (its holder is `position: relative`).
  */
 .issues {
   max-width: none;
@@ -428,8 +427,8 @@ html:not([data-pointer]) .issue-card:focus-visible {
   box-shadow: var(--chosen-shadow);
   transform: var(--chosen-lift);
 }
-/* Over the sky an agent waiting on a person paints at the top: every part sits above it, the sweep along the bottom. */
-.issue-card > :not(.ac-approval__sky, .ac-work-sweep) {
+/* Over the sky an agent waiting on a person paints at the top: every part sits above it. */
+.issue-card > :not(.ac-approval__sky) {
   position: relative;
 }
 .issue-card > .ac-approval__sky {
@@ -496,7 +495,7 @@ html:not([data-pointer]) .issue-card:focus-visible {
 /*
  * Several people and agents: their faces alone, overlapping, then "+N". One box in the line of words, on the capitals
  * as a single face is (layout containment gives it no baseline of its own, so its bottom edge is what the offset
- * moves), with the state after it on the same line. Nothing here clips: the rings and a working face's motion show
+ * moves), with the state after it on the same line. Nothing here clips: the ring and a working face's motion show
  * whole.
  */
 .issue-faces {
@@ -803,8 +802,9 @@ html:not([data-pointer]) .issue-list__row:focus-visible {
     padding-inline-end: 8px;
     white-space: nowrap;
   }
-  /* One line, ending in "…". No width of its own (`width: 0`), so a long title never widens its column; it fills the
-     column through its least width. */
+  /* One line, ending in "…": the table is columns a person sizes, and its title column wrapped a long link a few
+     letters a line; the list and board views say it whole. No width of its own (`width: 0`), so a long title never
+     widens its column; it fills the column through its least width. */
   .issue-table .issue-list__title {
     grid-area: auto;
     grid-column: title;
@@ -1507,7 +1507,7 @@ html:not([data-pointer]) .issues-dest:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 12px 12px 16px;
+  padding: 12px;
   border-radius: 16px;
   background: var(--sunken);
   overflow: hidden;
@@ -1515,7 +1515,6 @@ html:not([data-pointer]) .issues-dest:focus-visible {
 .issue-work.is-stalled {
   background: transparent;
   box-shadow: inset 0 0 0 1.5px var(--line2);
-  padding-bottom: 12px;
 }
 /* The face and Stop on the title's first line (`.ac-iconline`), when the title wraps too. */
 .issue-work__head {
@@ -1874,10 +1873,13 @@ html:not([data-pointer]) .issue-ask__other:focus-visible {
   background: var(--sunken);
   box-shadow: var(--e1), var(--top);
 }
+/* A fixed 4:3 box: a picture never pushes the dialog's foot down as it decodes. */
 .issue-new__image img {
   display: block;
+  width: 160px;
   max-width: 100%;
-  max-height: 240px;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
 }
 .issue-new__image[data-status="uploading"] img {
   opacity: 0.5;
@@ -2067,9 +2069,7 @@ html:not([data-pointer]) .issue-file__main:focus-visible {
 .issue-file__name {
   font-size: 13.5px;
   font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 .issue-file__meta {
   font-size: 12.5px;
@@ -2312,9 +2312,7 @@ html:not([data-pointer]) .task-talk__summary:focus-visible {
 .issue-subl__tx {
   flex: 1;
   min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 .issue-subl__who {
   display: inline-flex;

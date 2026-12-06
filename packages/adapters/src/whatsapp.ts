@@ -1,7 +1,7 @@
 /**
- * WhatsApp for agents (ADR 0274) behind one interface: the core asks a service of its own (deploy/whatsapp, on
+ * WhatsApp for agents (ADR 0900) behind one interface: the core asks a service of its own (deploy/whatsapp, on
  * zapo-js) about a session, its QR, a send (to a number or a group), its groups, what a group said lately and a logout. A session
- * is one linked phone, named by its account's id (`whatsapp_accounts`, ADR 0274's addendum on several accounts): a
+ * is one linked phone, named by its account's id (`whatsapp_accounts`, ADR 0900's addendum on several accounts): a
  * workspace may have several. Off unless `WHATSAPP_URL` is set.
  */
 
@@ -47,7 +47,7 @@ export interface WhatsAppGroupRead {
   since: string;
 }
 
-/** A picture to send (ADR 0274, pictures): the service takes a JPEG or PNG up to `WHATSAPP_PICTURE_MAX`. */
+/** A picture to send (ADR 0900, pictures): the service takes a JPEG or PNG up to `WHATSAPP_PICTURE_MAX`. */
 export interface WhatsAppPicture {
   bytes: Uint8Array;
   contentType: "image/jpeg" | "image/png";
@@ -56,7 +56,7 @@ export interface WhatsAppPicture {
 export const WHATSAPP_PICTURE_MAX = 5 * 1024 * 1024;
 
 /**
- * A send the service took (ADR 0274, addendum on pacing): gone, with WhatsApp's id, or still in the service's queue,
+ * A send the service took (ADR 0900, addendum on pacing): gone, with WhatsApp's id, or still in the service's queue,
  * where it leaves on its own around `sendAfter`; `held` when the number's sends are held for asking too fast.
  */
 export interface WhatsAppSent {

@@ -283,6 +283,7 @@ export function LiveFilePage({
   useEffect(() => setAsked(null), [selected]);
   const about = previewing ? null : asked ? asked.selection : selection && selected !== dropped ? selection : null;
   const [prefill, setPrefill] = useState<{ text: string; key: number } | null>(null);
+  const [quoted, setQuoted] = useState<{ text: string; key: number } | null>(null);
   const [reveal, setReveal] = useState<LiveReveal | null>(null);
   // A message's line elsewhere opened this file at part of it.
   useEffect(() => {
@@ -303,6 +304,17 @@ export function LiveFilePage({
       showTalk();
     },
     [dir.agentById, fileAgent, showTalk],
+  );
+
+  /** "Citar" (a document's words): a quote in the conversation's composer, which says it, so the selection's bar goes. */
+  const quote = useCallback(
+    (text: string) => {
+      setQuoted({ text, key: Date.now() });
+      setAsked(null);
+      setDropped(selected);
+      showTalk();
+    },
+    [selected, showTalk],
   );
 
   /** Pedir para editar (ADR 0202): the conversation opens with the words for who made the file, mine to send. */
@@ -329,10 +341,12 @@ export function LiveFilePage({
             },
             prefill,
             tookPrefill: () => setPrefill(null),
+            quoted,
+            tookQuote: () => setQuoted(null),
             reveal: (part) => setReveal({ selection: part, key: Date.now() }),
           }
         : null,
-    [artifact, kind, at?.rootId, about, selected, prefill],
+    [artifact, kind, at?.rootId, about, selected, prefill, quoted],
   );
 
   const notFound =
@@ -486,6 +500,7 @@ export function LiveFilePage({
                       onStopFollowing={stopFollowing}
                       onSelection={onSelection}
                       onAsk={previewing ? undefined : ask}
+                      onQuote={previewing ? undefined : quote}
                       reveal={previewing ? null : reveal}
                       onVersions={() => setVersionsOpen((o) => !o)}
                     />
@@ -697,7 +712,7 @@ function ShortcutsDialog({ open, kind, onClose }: { open: boolean; kind: LiveKin
       onOpenChange={(o) => !o && onClose()}
       title={t("live.shell.shortcuts.title")}
       closeLabel={t("common.close")}
-      width={440}
+      size="sm"
     >
       {/* The dialog's body: its padding, and the one part that scrolls when the list is taller than the window. */}
       <DialogBody className="lf-keys">

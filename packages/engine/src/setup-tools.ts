@@ -16,6 +16,7 @@ import {
   supersedeOlderProposals,
 } from "./agent-proposals";
 import { agentsByHandle, getAgentCached } from "./agents";
+import { accountDisplayName } from "./ai-accounts/name";
 import type { AiStatusDeps } from "./ai-status";
 import { AGENT_LOOK } from "./appearance";
 import { listApprovals } from "./approvals";
@@ -37,6 +38,7 @@ import {
 } from "./context/proposals";
 import type { ContextDeps } from "./context/summaries";
 import { publishMessageCreated } from "./events";
+import { explainTools } from "./explain-tools";
 import { editDistance, firstOf } from "./format";
 import { insertMessage, messageView, parseMentionHandles } from "./messages";
 import { adminsOf } from "./notification-producers";
@@ -47,7 +49,7 @@ import { personBehindCall, relayedRefusal, relayedRequest } from "./requester";
 import { isRightHand } from "./right-hand";
 import { queueRightHandLook } from "./right-hand-approvals";
 import { liveLodiSwitches } from "./right-hand-lane";
-import { type LodiPrefsPatch, setLodiPrefs } from "./right-hand-prefs";
+import { type LodiPrefsPatch, readLodiPrefs, setLodiPrefs } from "./right-hand-prefs";
 import { bodyCode } from "./run-tools";
 import { REPORT_SCHEMA, SCHEDULE_INPUT } from "./schedule-tools";
 import { deletes, type WantedLine } from "./settings-proposals";
@@ -58,6 +60,7 @@ import { SET_TEAM_WEEK_TOOL } from "./team-week";
 import { OFFER_CONNECT_APP_TOOL } from "./tools/connector-first";
 import { APPROVAL_TTL_MS } from "./tools/gateway";
 import type { ToolContext, ToolDefinition, ToolOutput, ToolSource } from "./tools/types";
+import { whyNoAnswerTool } from "./why-no-answer";
 import {
   actNow,
   changesThisRun,
@@ -489,8 +492,11 @@ const aiWords = (ai: SuggestedAi) =>
  */
 export function createSetupToolSource(deps: {
   pubsub?: PubSub;
-  /** The model gateway's key check, for the AI a proposed agent starts with. */
-  ai?: { gateway: AiStatusDeps["gateway"] };
+  /**
+   * The model gateway's key check, for the AI a proposed agent starts with; and computers' status, without which
+   * `why_no_answer` would count every agent on a plan as ready.
+   */
+  ai?: Pick<AiStatusDeps, "gateway" | "machines">;
   /** Reads the schedule of the routine a proposed agent comes with (cron needs none). */
   context?: ContextDeps;
   /** What this server connects, so a card never offers a service it can't (none: the whole catalog). */
@@ -1143,6 +1149,8 @@ export function createSetupToolSource(deps: {
     ...rightHandCards(deps),
     ...teamTools({ ...deps, cardsLeft, hopOf }),
     workspaceActionTool({ ...deps, cardsLeft, hopOf }),
+    whyNoAnswerTool(deps),
+    ...explainTools(deps),
   ];
   return {
     name: "setup",
@@ -1262,7 +1270,7 @@ const SETUP_TOOLS_PERSONAL: Record<string, string> = {
   [OFFER_ANSWERS_TOOL]:
     "Ask the person one short question with answers to tap under it, in this conversation: each tap sends the answer as their own message (several at once with `multiple`), and they can always type instead. Use it for the questions that set their agents up (what they want help with, what takes most of their time, when they want to hear from their agents), one per turn, with `step` and `of` ('Pergunta 2 de 3'). The question shows as your message: write nothing else in this turn and end it. Their answer comes as their next message.",
   [PROPOSE_TEAM_TOOL]:
-    "Propose several agents for this person with ONE card in this conversation: each agent with its face, name, role, a line on what it does, 1 to 3 routines, plus 1 or 2 skills, a line on what waits for the person's approval and your own weekly look at how their agents did. Each agent lives in its DM with the person, where its routines report: leave its `channel` out, unless they asked for a group conversation for it (a new channel is then created with them). Whoever may create agents creates them all in one click on the card, adjusts an agent first or dismisses it. Use it to set up or redo their agents (2 to 4 agents usually), never one propose_agent card per agent then. Nothing exists until they click: never say it does. A newer card here replaces the open one.",
+    "Propose several agents for this person with ONE card in this conversation: each agent with its face, name, role, a line on what it does, 1 to 3 routines, plus 1 or 2 skills, and a line on what waits for the person's approval. Each agent lives in its DM with the person, where its routines report: leave its `channel` out, unless they asked for a group conversation for it (a new channel is then created with them). Whoever may create agents creates them all in one click on the card, adjusts an agent first or dismisses it. Use it to set up or redo their agents (2 to 4 agents usually), never one propose_agent card per agent then. Nothing exists until they click: never say it does. A newer card here replaces the open one.",
 };
 
 /** Posts an agent's card where it goes (`cardPlace`) and announces it. */
@@ -1582,6 +1590,11 @@ function rightHandCards(deps: { pubsub?: PubSub }): ToolDefinition[] {
           off: { type: "boolean", description: "True stops it; false starts it again." },
           day: { type: "string", enum: [...WEEK_DAYS], description: "The weekly card's day." },
           hour: { type: "integer", minimum: 0, maximum: 23 },
+          as_before: {
+            type: "boolean",
+            description:
+              "True: the daily summary comes every day again and every kind of row comes back, those they tapped 'Less of this' on and those that faded while cards went unread. What 'Keep it daily' asks, in any language.",
+          },
           ...Object.fromEntries(
             ownSwitches.map((o) => [
               o.input,
@@ -1603,7 +1616,17 @@ function rightHandCards(deps: { pubsub?: PubSub }): ToolDefinition[] {
           if (typeof input.hour === "number" && !card)
             return { content: "Say which card the hour is for: card: day or card: week.", isError: true };
           const day = WEEK_DAYS.indexOf(str(input.day) as (typeof WEEK_DAYS)[number]);
+          const before =
+            input.as_before === true ? (await readLodiPrefs(ctx.db, ctx.orgId, forUserId)).prefs.weights : null;
           const patch: LodiPrefsPatch = {
+            ...(before
+              ? {
+                  pace: "daily" as const,
+                  ignored: 0,
+                  keepDaily: true,
+                  weights: Object.fromEntries(Object.keys(before).map((k) => [k, 0])),
+                }
+              : {}),
             ...(typeof input.off === "boolean" && card !== "day" ? { weekOff: input.off } : {}),
             ...(typeof input.off === "boolean" && card !== "week" ? { dayOff: input.off } : {}),
             ...(day >= 0 ? { day } : {}),
@@ -1618,7 +1641,7 @@ function rightHandCards(deps: { pubsub?: PubSub }): ToolDefinition[] {
               "Saved, for them only.",
               next.dayOff
                 ? "Daily summary: off."
-                : `Daily summary: every day at ${next.dayHour}:00 (${next.dayTimezone}), on days with something to say.`,
+                : `Daily summary: at ${next.dayHour}:00 (${next.dayTimezone}), on days with something waiting on them, a failed run or a stalled step.${before ? " Back to every day, every kind of row." : ""}`,
               !admin
                 ? ""
                 : next.weekOff
@@ -1655,7 +1678,7 @@ const setTeamWeekDoes = (personal: boolean, own: readonly { does: string }[]) =>
     personal ? "look at how their agents did (`card: week`" : "'Semana da equipe' (`card: week`, admins only"
   }, Fridays at 17h in the workspace's time zone).${
     own.length ? ` Also turns ${own.map((o) => o.does).join(" and ")} off or on.` : ""
-  } Use it when they ask you to stop one, send it again, or on another day or hour ('me manda isso todo dia às 8h'). It changes only what they get.`;
+  } The daily one slows down by itself when cards go unread, and a kind of row they tapped 'Less of this' on stops: \`as_before\` brings both back. Use it when they ask you to stop one, send it again, or on another day or hour ('me manda isso todo dia às 8h'). It changes only what they get.`;
 
 /** The right hand's own switches a person may ask it to flip, as `set_team_week` takes them. */
 const OWN_SWITCHES = [
@@ -1699,6 +1722,7 @@ interface SettingsChangeInput {
   reports_to?: unknown;
   archive?: unknown;
   approvals?: unknown;
+  always_approve?: unknown;
 }
 
 const NANO_PER_USD = 1_000_000_000;
@@ -1762,7 +1786,7 @@ async function wantedLines(ctx: ToolContext, change: SettingsChangeInput): Promi
     lines.push({
       field: "ai_account",
       to: { brain: account.kind, accountId: account.id },
-      label: { to: account.label },
+      label: { to: accountDisplayName({ ...account, ownerId: account.createdBy }) },
     });
   }
   const replies = (Array.isArray(change.replies) ? change.replies : []) as {
@@ -1970,6 +1994,13 @@ const CHANGE_PROPERTIES = {
     description:
       'When it asks a person before acting ("pode aprovar tudo daqui pra frente": never): always (any change), risky (deleting, sending, paying), never, or workspace (follow the workspace\'s). Its own confirm card.',
   },
+  always_approve: {
+    type: "string",
+    minLength: 1,
+    maxLength: 200,
+    description:
+      'One tool that should stop asking ("não precisa pedir aprovação pra mandar"), by its name: the "Aprovar sempre" of its approval card, kept for good once a person applies it. Its own confirm card.',
+  },
 };
 
 const REASON = {
@@ -2011,12 +2042,19 @@ async function approvalsCards(
   changes: SettingsChangeInput[],
   why: string,
 ): Promise<string | ToolOutput> {
-  const action = workspaceAction("set_agent_approvals_level");
-  if (!action) return "";
   const said: string[] = [];
-  for (const c of changes) {
-    if (typeof c.approvals !== "string") continue;
-    const resolved = await action.resolve(ctx, person, { agent: str(c.agent), level: c.approvals });
+  const asks = changes.flatMap((c) => [
+    ...(typeof c.approvals === "string"
+      ? [{ id: "set_agent_approvals_level", input: { agent: str(c.agent), level: c.approvals } }]
+      : []),
+    ...(typeof c.always_approve === "string"
+      ? [{ id: "approve_always", input: { agent: str(c.agent), tool: c.always_approve } }]
+      : []),
+  ]);
+  for (const ask of asks) {
+    const action = workspaceAction(ask.id);
+    if (!action) continue;
+    const resolved = await action.resolve(ctx, person, ask.input);
     if (typeof resolved === "string") return { content: resolved, isError: true };
     const out = await offerWorkspaceAction({ ...deps, cardsLeft, hopOf }, ctx, person, action, resolved, why);
     if (out.isError) return out;
@@ -2040,7 +2078,7 @@ function settingsTool(deps: { pubsub?: PubSub }, own = false): ToolDefinition {
   return {
     name: own ? REQUEST_SETTINGS_TOOL : PROPOSE_SETTINGS_TOOL,
     description: own
-      ? "Ask a person to change a setting of your own, with one card in this conversation: turn on or off a skill installed here, join or leave a channel or how you answer there, your model and its effort, the AI account you think with, your monthly budget, your owner, who may talk to you, your name, your look, the department you are in, who you report to, or when you ask a person before acting (approvals, when the person tells you to stop asking or to always ask). Use it whenever a request needs a setting of yours you don't have, instead of telling the person how to change it by hand or saying you can't ask. Nothing changes until a person clicks, even when the person who asked could change it: the card waits for whoever may (they send one they can't decide from there), and the result says which. Apps and permissions: request_permission. A skill not installed yet: offer_install_skill."
+      ? "Ask a person to change a setting of your own, with one card in this conversation: turn on or off a skill installed here, join or leave a channel or how you answer there, your model and its effort, the AI account you think with, your monthly budget, your owner, who may talk to you, your name, your look, the department you are in, who you report to, or when you ask a person before acting (always_approve, when the person tells you to stop asking before one action: the \"Aprovar sempre\" of that tool's approval card; approvals, when they mean every action, or to always ask). Memory never changes approvals: this card is how a person stops one. Use it whenever a request needs a setting of yours you don't have, instead of telling the person how to change it by hand or saying you can't ask. Nothing changes until a person clicks, even when the person who asked could change it: the card waits for whoever may (they send one they can't decide from there), and the result says which. Apps and permissions: request_permission. A skill not installed yet: offer_install_skill."
       : "Change teammates' settings with one card in this conversation: the model and its effort, the AI account it thinks with, its monthly budget, its owner, who may talk to it, the channels it joins or leaves (`leave` removes an agent from a channel, and it stays in the workspace) and whether it answers there without a mention, the skills it has on, its name, its look, its department, who it reports to, archiving it, or when it asks a person before acting (approvals: its own confirm card). A change the person who asked may make, with nothing read from outside this turn, applies at once with Undo. Any other waits on the card for who may make it, and one they can't make they send from there. The result says which: never say it is done before it does. Instructions, a role or apps go through propose_instruction_change.",
     scope: own ? "" : SETUP_SCOPE,
     inputSchema: own
@@ -2094,7 +2132,9 @@ function settingsTool(deps: { pubsub?: PubSub }, own = false): ToolDefinition {
           changes.map((c) => c.agent),
         );
         if (named.missing.length > 0) return noAgents(ctx, named.missing);
-        const others = changes.filter((c) => Object.keys(c).some((k) => !["agent", "approvals", "reason"].includes(k)));
+        const others = changes.filter((c) =>
+          Object.keys(c).some((k) => !["agent", "approvals", "always_approve", "reason"].includes(k)),
+        );
         const targets: { agentId: string; lines: WantedLine[] }[] = [];
         for (const change of others) {
           const lines = await wantedLines(ctx, change);

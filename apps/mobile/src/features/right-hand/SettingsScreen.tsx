@@ -286,7 +286,7 @@ export function RightHandMine({ agent }: { agent: Agent }) {
         <GroupedRow
           icon="bolt"
           label={t("rightHand.settings.connectMine")}
-          sub={t("rightHand.settings.mineNobody")}
+          status={t("rightHand.settings.mineNobody")}
           hint={hint}
           chevron
           onPress={connect}
@@ -655,7 +655,7 @@ function OwnRows({ name }: { name: string }) {
               key={r.id}
               icon={r.icon}
               label={label}
-              sub={t("rightHand.settings.groupWorkspace")}
+              status={t("rightHand.settings.groupWorkspace")}
               hint={about(label, t(`rightHand.settings.own.${r.words}Help`, g))}
               toggle={on}
               onPress={() => flipSetting(r.id, !on)}

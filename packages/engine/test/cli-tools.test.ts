@@ -1,5 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { CLI_OUTPUT_MAX, changedLines, cliToolShown, cliToolStep, cliToolSummary, workingPath } from "../src/cli-tools";
+import {
+  CLI_OUTPUT_MAX,
+  changedLines,
+  cliPlanOf,
+  cliToolShown,
+  cliToolStep,
+  cliToolSummary,
+  workingPath,
+} from "../src/cli-tools";
 
 /**
  * A computer brain's own tool calls in a code session (ADR 0215), one line each as its terminal shows them: the verb,
@@ -209,5 +217,25 @@ describe("its paths", () => {
     expect(changedLines("a\nb\nc", "a\nB\nc")).toEqual({ added: 1, removed: 1 });
     expect(changedLines("", "a\nb\n")).toEqual({ added: 2, removed: 0 });
     expect(changedLines("a\nb", "a")).toEqual({ added: 0, removed: 1 });
+  });
+});
+
+describe("its own plan (ADR 0215 §14)", () => {
+  test("TodoWrite's whole list in the mission plan's words; a cancelled item leaves it", () => {
+    const todos = [
+      { content: "Read the router", status: "completed", activeForm: "Reading the router" },
+      { content: "Run the tests", status: "in_progress", activeForm: "Running the tests" },
+      { content: "Open the PR", status: "pending", activeForm: "Opening the PR" },
+      { content: "Old idea", status: "cancelled" },
+      { content: "  ", status: "pending" },
+    ];
+    expect(cliPlanOf("TodoWrite", { todos })).toEqual([
+      { title: "Read the router", status: "done" },
+      { title: "Run the tests", status: "doing" },
+      { title: "Open the PR", status: "todo" },
+    ]);
+    expect(cliPlanOf("todo_write", { todos: [] })).toEqual([]);
+    expect(cliPlanOf("Bash", { todos })).toBeNull();
+    expect(cliPlanOf("TodoWrite", { todos: "nope" })).toBeNull();
   });
 });

@@ -1,6 +1,7 @@
 import { and, type Database, eq, inArray, schema, sql } from "@agenteschat/db";
 import {
   agentNotebook,
+  agentPerformance,
   announceMessageMemories,
   askProposal,
   type ContextItem,
@@ -29,7 +30,9 @@ import {
   NotFoundError,
   ownerDecides,
   ownsAgent,
+  ownsOrManagesAgent,
   type Proposal as ProposalRow,
+  QUALITY_MEASURES,
   requirePermission,
   resolveNotifications,
   revertMemoryChange,
@@ -243,7 +246,11 @@ const Proposal = z
       .openapi({ description: "The agent whose review applied it or left it out (ADR 0219); null when a person did." }),
     review: z.string().nullable().openapi({
       description:
-        "The review's line, in the language of the text it changes: why it was applied or left out. Null when a person decided it.",
+        "The review's line: why it was applied or left out, in `reviewLocale` (rows from before it: in English, or in the language of the text it changes). Null when a person decided it.",
+    }),
+    reviewLocale: z.string().nullable().openapi({
+      description:
+        "The app language the review wrote `review` in for people (ADR 0219): who asked for the change, else who looks after the agent. Null on rows from before, written for the agent: the apps show their line only on a text change.",
     }),
     reviewed: z.boolean().openapi({
       description:
@@ -559,6 +566,7 @@ async function proposalViews(
         ? { agentId: r.decidedByAgentId, name: agentById.get(r.decidedByAgentId)?.name ?? "" }
         : null,
       review: r.review,
+      reviewLocale: r.review ? r.reviewLocale : null,
       reviewed: !r.decidedByUserId && !!r.decidedAt,
       undoable: r.undoable,
       applicable: r.applicable,
@@ -632,6 +640,72 @@ export function memoryRoutes(deps: AppDeps) {
       if (!can(membership, "review_memory") && !ownsAgent(agent, userId, membership.roleIds))
         throw new ForbiddenError("Only the agent's owner or who reviews memory sees this");
       return c.json(await memoryScorecard(db, orgId, agentId, c.req.valid("query").days ?? 7), 200);
+    },
+  );
+
+  const QualityNumbers = z.object({
+    runs: z.number(),
+    failed: z.number(),
+    replySeconds: z.number().nullable(),
+    approvalsAsked: z.number(),
+    approvalsRefused: z.number(),
+    setbacks: z.number(),
+    redoAsks: z.number(),
+    costNanoUsd: z.number(),
+    tasksClosed: z.number(),
+  });
+  const Measure = z.enum(QUALITY_MEASURES);
+  app.openapi(
+    createRoute({
+      method: "get",
+      path: "/organizations/{orgId}/agents/{agentId}/performance",
+      tags,
+      security,
+      summary:
+        "One agent's last seven days against its usual of the four weeks before, with no model call: runs, failures, reply time, approvals, setbacks, redo asks and cost per closed task (the agent's owner or an admin)",
+      request: { params: OrgParams.extend({ agentId: z.uuid() }) },
+      responses: {
+        200: json(
+          z.object({
+            week: QualityNumbers,
+            /** Each measure's value in those seven days; null with nothing to measure it by. */
+            now: z.record(Measure, z.number().nullable()),
+            /** Each measure's usual; null with fewer than two weeks of work to tell. */
+            usual: z.record(Measure, z.number().nullable()),
+            flag: z
+              .object({
+                measure: Measure,
+                now: z.number(),
+                usual: z.number(),
+                fix: z.enum(["instructions", "settings"]),
+              })
+              .nullable(),
+          }),
+        ),
+        ...errors,
+      },
+    }),
+    async (c) => {
+      const { orgId, agentId } = c.req.valid("param");
+      const userId = c.get("user").id;
+      const membership = await requirePermission(db, userId, orgId, "read");
+      const agent = await getAgent(db, orgId, agentId);
+      if (!agent) throw new NotFoundError("Agent not found");
+      // Who sees its runs on its page: its owner, or who manages it (the web's and the phone's own gate).
+      if (!can(membership, "administrator") && !ownsOrManagesAgent(agent, userId, membership))
+        throw new ForbiddenError("Only the agent's owner or who manages it sees this");
+      const perf = await agentPerformance(db, orgId, agentId);
+      // Money is for who may see usage: the rest get its numbers without what it cost.
+      if (can(membership, "view_usage")) return c.json(perf, 200);
+      return c.json(
+        {
+          week: { ...perf.week, costNanoUsd: 0 },
+          now: { ...perf.now, cost: null },
+          usual: { ...perf.usual, cost: null },
+          flag: perf.flag?.measure === "cost" ? null : perf.flag,
+        },
+        200,
+      );
     },
   );
 

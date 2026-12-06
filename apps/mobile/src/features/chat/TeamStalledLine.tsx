@@ -7,17 +7,20 @@ import Animated, { FadeInDown, FadeOut } from "react-native-reanimated";
 import { useOrg } from "@/providers/org";
 import { Button, Icon, LineIcon, Text, useReducedMotion } from "@/ui";
 import { BUTTON_SIZES } from "@/ui/Button";
+import { linePlate, useFieldGlass } from "@/ui/Composer";
 import { router } from "@/ui/navigation";
 import { useColors, useDirectory } from "../shared/hooks";
 
 /**
- * Above #general's box, as on the web: the agents whose work waits on their monthly budget, with Aumentar orçamento for
- * who manages agents (the agent's page, or Uso for several). Shaped as the no-AI line above the box.
+ * Above #general's box, as on the web: the agents whose work waits on their monthly budget, with "Raise budget" for
+ * who manages agents (the agent's page, or "Usage" for several). Shaped as the no-AI line above the box, and as it with
+ * no plate of its own on iOS 26's glass (`linePlate`).
  */
 export function TeamStalledLine() {
   const { t } = useTranslation();
   const dir = useDirectory();
   const c = useColors();
+  const glass = useFieldGlass();
   const reduced = useReducedMotion();
   const { orgId, org } = useOrg();
   const paused = budgetPausedIds(useAgentStatuses(orgId).data).flatMap((id) => dir.agentById.get(id) ?? []);
@@ -30,7 +33,7 @@ export function TeamStalledLine() {
       entering={reduced ? undefined : FadeInDown.duration(220)}
       exiting={reduced ? undefined : FadeOut.duration(160)}
       accessibilityLiveRegion="polite"
-      style={[styles.line, { backgroundColor: c.sunken }]}
+      style={[styles.line, linePlate(c, glass)]}
     >
       {acts ? (
         <View style={styles.atButton}>

@@ -11,6 +11,7 @@ import type { Judge } from "./judge";
 import type { MachineHub } from "./machine-hub";
 import { notifyAgentHold, notifyOrgStanding, resolveAgentHold } from "./notification-producers";
 import { enqueue } from "./outbox";
+import { productEvent, productEventsOn } from "./product-events";
 import { RIGHT_HAND } from "./right-hand";
 import { unlinkAllFor } from "./surfaces/links";
 import { isAgentesCloud } from "./telemetry";
@@ -416,6 +417,16 @@ export async function setBillingHold(
   // A first plan is a start, not a return: the person paying just saw it, and nobody else is in yet to tell.
   const firstPlan = hold === null && done.before.reason === "payment";
   await standingWritten(deps, orgId, done.written, { notify: !firstPlan });
+  // Product analytics: the workspace's first plan, under the owner who made it (the billing service is who lifts it).
+  if (firstPlan && productEventsOn()) {
+    const [owner] = await deps.db
+      .select({ userId: schema.organizationMembers.userId })
+      .from(schema.organizationMembers)
+      .where(and(eq(schema.organizationMembers.orgId, orgId), eq(schema.organizationMembers.role, "owner")))
+      .orderBy(schema.organizationMembers.createdAt)
+      .limit(1);
+    await productEvent(deps.db, { orgId, userId: owner?.userId, event: "plan_started", once: orgId });
+  }
   return { applied: true, standing: done.written.after };
 }
 

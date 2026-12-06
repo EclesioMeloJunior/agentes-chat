@@ -6,7 +6,9 @@ import { useTranslation } from "react-i18next";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { appVersionText, onReportsStarted, reportError, reportsOn } from "@/lib/error-reports";
+import { PERF_BENCH } from "@/lib/perf-bench";
 import { Button, EmptyState, IconButton, Text } from "@/ui";
+import { noteError } from "../preview/tour";
 import { useColors } from "./hooks";
 import { copyText, MONO } from "./parts";
 
@@ -17,6 +19,10 @@ import { copyText, MONO } from "./parts";
  * drawing (a tap's handler) still end the app.
  */
 export function ScreenError({ error, retry }: ErrorBoundaryProps) {
+  // A measuring build keeps what broke beside its pictures.
+  useEffect(() => {
+    if (PERF_BENCH) noteError(error);
+  }, [error]);
   const { t } = useTranslation();
   const c = useColors();
   const insets = useSafeAreaInsets();

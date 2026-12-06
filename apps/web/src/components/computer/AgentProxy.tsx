@@ -7,7 +7,7 @@ import {
 } from "@agenteschat/client";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { can } from "@agenteschat/client/lib/permissions";
-import { Button, Card, CardHeader, Field, Input, SettingNote } from "@agenteschat/ui";
+import { Button, Card, CardHeader, Disclosure, Field, Input, SettingNote } from "@agenteschat/ui";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useOrg } from "../org-context";
@@ -51,9 +51,8 @@ export function AgentProxyCard({ machineId, canChange }: { machineId: string | n
     );
   };
   const heading = machineId === null ? "sec-proxy-workspace" : `sec-proxy-${machineId}`;
-  return (
-    <Card aria-labelledby={heading}>
-      <CardHeader id={heading} icon="globe" title={t("agentProxy.title")} />
+  const body = (
+    <>
       <p className="small">
         {now
           ? t(now.from === "computer" || machineId === null ? "agentProxy.uses" : "agentProxy.usesWorkspace", {
@@ -111,6 +110,19 @@ export function AgentProxyCard({ machineId, canChange }: { machineId: string | n
           {proxyTestLine(t, test, i18n.language)}
         </SettingNote>
       )}
+    </>
+  );
+  // While none is set at this level it is one closed line: most never set one.
+  if (may && !own)
+    return (
+      <Card aria-label={t("agentProxy.title")}>
+        <Disclosure summary={t("agentProxy.title")}>{body}</Disclosure>
+      </Card>
+    );
+  return (
+    <Card aria-labelledby={heading}>
+      <CardHeader id={heading} title={t("agentProxy.title")} />
+      {body}
     </Card>
   );
 }

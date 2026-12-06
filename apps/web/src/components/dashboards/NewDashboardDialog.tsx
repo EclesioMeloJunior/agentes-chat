@@ -23,7 +23,6 @@ export function NewDashboardDialog({ open, onClose }: { open: boolean; onClose: 
       title={t("dashboards.create.title")}
       description={t("dashboards.create.subtitle")}
       closeLabel={t("common.close")}
-      width={620}
       className="db-dialog"
       initialFocus={nameRef}
     >

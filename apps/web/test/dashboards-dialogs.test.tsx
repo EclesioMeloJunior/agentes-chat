@@ -396,7 +396,8 @@ describe("New widget (ADR 0135 §3)", () => {
   test("Test builds the card in place with real data; Create widget puts it on the board as titled", async () => {
     const { state, fake, dialog } = await start();
     await click(within(dialog).getByRole("button", { name: "PRs esperando revisão" }));
-    await pick(combo(dialog, "Formato"), /^Número/);
+    // "Número", not "Números lado a lado".
+    await pick(combo(dialog, "Formato"), /^Número(?!s)/);
     await pick(combo(dialog, "Atualiza"), "Todo dia às 8h");
     await pick(combo(dialog, "Tamanho"), /^Grande/);
     await settle(3);
@@ -739,7 +740,8 @@ describe("New widget (ADR 0135 §3)", () => {
     expect(within(waiting).queryByRole("button", { name: "Tentar de novo" })).toBeNull();
     expect((button(dialog, "Criar widget") as HTMLButtonElement).disabled).toBe(true);
     await click(within(waiting).getByRole("button", { name: "Conectar" }));
-    expect(screen().getByRole("dialog", { name: /Conectar uma IA/ })).toBeTruthy();
+    // Connect an AI shows once the reads that decide what it opens on are in.
+    expect(await screen().findByRole("dialog", { name: /Conectar uma IA/ })).toBeTruthy();
     // Connected, there or anywhere else: once the AI status says so, the ask is tested again by itself, once.
     fake.agentsWithoutAi.clear();
     aiOf(state, "ready");

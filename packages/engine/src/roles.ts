@@ -44,6 +44,7 @@ import {
   type RolePermission,
   roleGrants,
 } from "./permissions";
+import { isPersonalWorkspace } from "./workspace-mode";
 
 /**
  * A workspace's roles (ADR 0085): a person holds any number and may do what any allows; `everyone`
@@ -135,6 +136,8 @@ function mayEdit(actor: Membership, role: { kind: string; position: number }) {
   return role.kind === "everyone" || outranks(actor, role.position);
 }
 
+const notDm = (k: string) => k !== "dm_agents";
+
 /**
  * The workspace's roles, top first and `everyone` last, with how many hold each, and the areas the apps draw the
  * permissions in. Every member may read them: what a role may do is no secret inside the workspace.
@@ -167,7 +170,12 @@ export async function listRoles(db: Database, actorId: string, orgId: string) {
     givable: r.kind === "custom" && outranks(actor, r.position) && holdsAll(actor, r.permissions),
     ...reach(r),
   }));
-  return { roles, areas: PERMISSION_AREAS, colors: ROLE_COLORS, icons: ROLE_ICONS };
+  // A personal workspace has nobody to keep in the channels, so its roles screen leaves "DMs with agents" out (ADR
+  // 0159); the key still holds as everywhere.
+  const areas = (await isPersonalWorkspace(db, orgId))
+    ? PERMISSION_AREAS.map((a) => ({ ...a, use: a.use.filter(notDm), keys: a.keys.filter(notDm) }))
+    : PERMISSION_AREAS;
+  return { roles, areas, colors: ROLE_COLORS, icons: ROLE_ICONS };
 }
 
 /**

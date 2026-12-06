@@ -4,7 +4,7 @@ import { runAuthority } from "./authority";
 import { threadIsConfidential } from "./confidential";
 import { getChannelCached } from "./context";
 import { inAgentOnlyDm } from "./dms";
-import { publishChannelEvent, publishMessageCreated } from "./events";
+import { publishMessageCreated } from "./events";
 import { plainWords } from "./format";
 import { insertMessage, messageView } from "./messages";
 import { missionOfThread } from "./missions";
@@ -17,9 +17,8 @@ import { runStretchOf } from "./stretch";
 import { maskCredentials, scrubSignIns } from "./tool-detail";
 import { listsEveryTool } from "./tools/directory";
 import type { ToolContext, ToolDefinition, ToolOutput, ToolSource } from "./tools/types";
-import { openTurnThread } from "./turn-thread";
 import { withWikiLinks } from "./wiki-links";
-import { movableRun, workTopic } from "./works";
+import { movableRun } from "./works";
 
 const { agentRuns, agentRunSteps, messages } = schema;
 
@@ -122,9 +121,9 @@ export async function linesSaid(
   db: Executor,
   run: LinesRun,
   limit = 20,
-): Promise<{ text: string; took: string[]; at: Date; progress: boolean }[]> {
+): Promise<{ id: string; text: string; took: string[]; at: Date; progress: boolean }[]> {
   const rows = await db
-    .select({ body: messages.body, meta: messages.meta, createdAt: messages.createdAt })
+    .select({ id: messages.id, body: messages.body, meta: messages.meta, createdAt: messages.createdAt })
     .from(messages)
     .where(
       and(
@@ -142,6 +141,7 @@ export async function linesSaid(
     const line = r.meta.sayNow as { took?: unknown; progress?: unknown } | undefined;
     const took = line?.took;
     return {
+      id: r.id,
       text: r.body,
       took: Array.isArray(took) ? took.filter((id): id is string => typeof id === "string") : [],
       at: r.createdAt,
@@ -268,9 +268,7 @@ export function createSayNowToolSource(deps: { pubsub?: PubSub }): ToolSource {
           .update(agentRuns)
           .set({ transcript: sql`coalesce(${agentRuns.transcript}, '{}'::jsonb) || '{"answerOwed":true}'::jsonb` })
           .where(eq(agentRuns.id, locked.id));
-        // Said in a channel's main timeline: the work it announces answers in this line's thread (ADR 0261).
-        const opened = threadId === null && (await openTurnThread(tx, locked.id, message.id));
-        return { kind: "posted", message, opened } as const;
+        return { kind: "posted", message } as const;
       });
       if (outcome.kind === "ended") return refused(REFUSED.ended);
       if (outcome.kind === "wroteAgain") return refused(REFUSED.wroteAgain, false);
@@ -280,18 +278,6 @@ export function createSayNowToolSource(deps: { pubsub?: PubSub }): ToolSource {
         };
       const [view] = await withWikiLinks(ctx.db, run.orgId, [messageView(outcome.message)]);
       if (view && deps.pubsub) await publishMessageCreated(deps.pubsub, view);
-      if (outcome.opened) {
-        ctx.threadRootId = outcome.message.id;
-        ctx.replyInThread = true;
-        if (deps.pubsub) {
-          // Live rows keep the place they started in: this one ends in the main timeline and starts over in the thread.
-          const at = { channelId: run.channelId, agentId: run.agentId, runId: run.id };
-          await publishChannelEvent(deps.pubsub, { type: "agent.idle", ...at, threadId: null });
-          await publishChannelEvent(deps.pubsub, { type: "agent.thinking", ...at, threadId: outcome.message.id });
-          // The executor holding the run, on this replica or another, answers there from now on (`adoptWork`).
-          await deps.pubsub.publish(workTopic(run.id), { type: "run.moved", runId: run.id }).catch(() => {});
-        }
-      }
       return {
         content: "Posted. Do the work now; your final message brings the result, without repeating this line.",
         data: { saidNow: { text, messageId: outcome.message.id } },

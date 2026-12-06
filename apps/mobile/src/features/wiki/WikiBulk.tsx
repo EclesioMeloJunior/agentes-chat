@@ -3,7 +3,7 @@ import { relativeTime } from "@agenteschat/client/lib/format";
 import { can } from "@agenteschat/client/lib/permissions";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Alert, RefreshControl, StyleSheet, View } from "react-native";
+import { Alert, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useOrg } from "@/providers/org";
 import {
@@ -18,6 +18,7 @@ import {
   ListRow,
   Locked,
   padPastFold,
+  RefreshControl,
   SCREEN_X,
   SkeletonList,
   Text,

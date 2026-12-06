@@ -2,8 +2,17 @@ import { type SheetDetent, TrueSheet } from "@lodev09/react-native-true-sheet";
 import { useNavigation } from "expo-router";
 import { type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { Keyboard, ScrollView, type ScrollViewInstance, StyleSheet, View, type ViewStyle } from "react-native";
+import {
+  Keyboard,
+  Platform,
+  ScrollView,
+  type ScrollViewInstance,
+  StyleSheet,
+  View,
+  type ViewStyle,
+} from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
+import { SheetLists } from "./Grouped";
 import { hintBack } from "./hints";
 import { sheetColors } from "./palette";
 import { SHEET_GAP, SHEET_X } from "./rhythm";
@@ -11,6 +20,31 @@ import { ThemeColorsOverride, useTheme } from "./theme";
 
 /** A sheet's own height: its content's, up to the screen's. */
 const AUTO: SheetDetent[] = ["auto"];
+
+/**
+ * The edges of the list a sheet scrolls (TrueSheet's scrollable, iOS 26 on) left as UIKit has them, the system's
+ * scroll edge effect: TrueSheet hides both on the list it is handed and never gives them back. React Native keeps a
+ * list that leaves the screen to mount it again elsewhere, so after a sheet was closed the next screen to mount a list
+ * could take the sheet's, its top edge still hidden: iOS then drew nothing under that screen's bar (You, an agent's
+ * page), and the page passed sharp under the clear bar and the status bar.
+ */
+export const SHEET_LIST_EDGES = { topScrollEdgeEffect: "automatic", bottomScrollEdgeEffect: "automatic" } as const;
+
+/**
+ * Android's sheet is Material 3's modal bottom sheet: its top corners 28 (SheetBottomTokens' CornerExtraLargeTop), the
+ * screen behind it dimmed to black at 32% (ScrimTokens), raised 1 (Level1), and its drag handle 32 × 4 with 22 above
+ * and below it (SheetDefaults' DragHandleVerticalPadding), so what the sheet holds starts under that band. iOS keeps
+ * the system's own sheet and grabber.
+ */
+export const ANDROID_SHEET = {
+  corner: 28,
+  scrim: 0.32,
+  elevation: 1,
+  handle: { width: 32, height: 4, space: 22 },
+} as const;
+
+/** Where a sheet's content starts: under Android's handle band (48), under iOS's grabber the 24 it always had. */
+export const SHEET_TOP = Platform.OS === "android" ? ANDROID_SHEET.handle.space * 2 + ANDROID_SHEET.handle.height : 24;
 
 export interface SheetProps {
   open: boolean;
@@ -40,13 +74,13 @@ export interface SheetProps {
  * Material bottom sheet), on the sheet's solid gray. The system draws it, its grabber and corners, dims the screen,
  * drags it, and lifts it over the keyboard; by default it takes its content's height, up to the screen's. A sheet
  * presented while another is up stacks over it, as the system's sheets do. Its content is on the sheet's colors
- * (`sheetColors`) and scrolls.
+ * (`sheetColors`) and scrolls; on Android the lists in it lie flat on the sheet from edge to edge (`SheetLists`).
  */
 export function Sheet({ open, onClose, children, onGone, header, detents }: SheetProps) {
   const ref = useRef<TrueSheet>(null);
   const scroll = useRef<ScrollViewInstance>(null);
   // Under a header the content starts right away; alone, it leaves the grabber its room.
-  const body = useSheetBody(header ? 8 : 24);
+  const body = useSheetBody(header ? 8 : SHEET_TOP);
   const props = useSheetProps({ open, onClose, onGone, ref, ...(detents ? { detents } : {}) });
   const fill = !props.detents.includes("auto");
   return (
@@ -75,7 +109,7 @@ export function Sheet({ open, onClose, children, onGone, header, detents }: Shee
           showsVerticalScrollIndicator={false}
           contentContainerStyle={body}
         >
-          {children}
+          <SheetLists inset={SHEET_X}>{children}</SheetLists>
         </ScrollView>
       </SheetContent>
     </TrueSheet>
@@ -85,7 +119,9 @@ export function Sheet({ open, onClose, children, onGone, header, detents }: Shee
 /**
  * The look every sheet of the app shares, the ones a screen opens and the ones that are routes: the system's grabber
  * (named for screen readers) and corners, on the sheet's own solid gray (`sheetColors`), never see-through: iOS 26
- * would draw Liquid Glass without a color, and a pinned bar on the sheet's gray read as a band over the glass.
+ * would draw Liquid Glass without a color, and a pinned bar on the sheet's gray read as a band over the glass; the list
+ * it scrolls keeps UIKit's own edges (`SHEET_LIST_EDGES`). On Android, Material 3's (`ANDROID_SHEET`): the handle in
+ * the muted ink, exactly that color rather than the library's black or white at 40%.
  */
 function useSheetLook() {
   const { colors, scheme } = useTheme();
@@ -96,6 +132,20 @@ function useSheetLook() {
       grabber: true,
       backgroundColor: inside.grouped,
       accessibilityOptions: { grabberLabel: t("mobile.a11y.grabber") },
+      ...(Platform.OS === "android"
+        ? {
+            cornerRadius: ANDROID_SHEET.corner,
+            dimOpacity: ANDROID_SHEET.scrim,
+            elevation: ANDROID_SHEET.elevation,
+            grabberOptions: {
+              width: ANDROID_SHEET.handle.width,
+              height: ANDROID_SHEET.handle.height,
+              topMargin: ANDROID_SHEET.handle.space,
+              color: inside.muted,
+              adaptive: false,
+            },
+          }
+        : { scrollableOptions: SHEET_LIST_EDGES }),
     }),
     [inside, t],
   );
@@ -246,11 +296,11 @@ function OnSheet({ children }: { children: ReactNode }) {
 
 /**
  * The body of every sheet's content (a screen's sheets, their steps, the sheets that are routes): `SHEET_X` at the
- * sides, `top` (room for the grabber), 24 over the bottom edge, and `SHEET_GAP` between its blocks. The home indicator's
- * room is TrueSheet's own (`insetAdjustment` and `contentInsetAdjustment`, both automatic): added here as well, every
- * sheet ended on an empty band twice that tall.
+ * sides, `top` (room for the grabber: `SHEET_TOP`, Android's handle band), 24 over the bottom edge, and `SHEET_GAP`
+ * between its blocks. The home indicator's room is TrueSheet's own (`insetAdjustment` and `contentInsetAdjustment`,
+ * both automatic): added here as well, every sheet ended on an empty band twice that tall.
  */
-export function useSheetBody(top = 24): ViewStyle {
+export function useSheetBody(top = SHEET_TOP): ViewStyle {
   return {
     paddingHorizontal: SHEET_X,
     paddingTop: top,

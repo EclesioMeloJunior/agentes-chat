@@ -240,7 +240,7 @@ describe("The room a bubble's last line keeps for its time", () => {
 });
 
 describe("a row with no bubble in a DM", () => {
-  test("keeps its name ahead of its time, as in a channel: a time alone beside a face reads as a broken line", async () => {
+  test("a request alone is its bubble: no line over it, its time at its title's end (a DM names nobody)", async () => {
     const state = seedState();
     const channelId = seedDm(state, { type: "agent", id: ADA_ID }, { body: "x" });
     state.messages = [
@@ -255,9 +255,14 @@ describe("a row with no bubble in a DM", () => {
     const card = row("c1");
     expect(card.dataset.look).toBe("bubbles");
     expect(card.dataset.names).toBeUndefined();
-    const head = card.querySelector(".ac-msg__head") as HTMLElement;
-    expect(head.querySelector(".ac-msg__author")?.textContent).toContain("Ada");
-    expect(head.querySelector(".ac-msg__time")?.textContent).toContain(":");
+    // The card is the bubble and says when (ADR 0273, addendum of 2026-12-03): no line over it, where a time alone
+    // beside a face would read as a broken line, and no top line of its own to hold only a time: it ends the title's
+    // line. The row's name stays for screen readers.
+    expect(card.querySelector(".ac-msg__head")).toBeNull();
+    const request = card.querySelector(".rq.rq--alone") as HTMLElement;
+    expect(request.querySelector(".rq__head")).toBeNull();
+    expect(request.querySelector(".rq__title-row .rq__asked")?.textContent).toMatch(/\d{2}:\d{2}/);
+    expect(card.querySelector(".ac-visually-hidden .ac-msg__author")?.textContent).toContain("Ada");
   });
 });
 
@@ -459,12 +464,26 @@ describe("opening at the last read message", () => {
 });
 
 test("in bubbles, the cards under someone else's words are bubbles of that message", () => {
-  const looks = readFileSync(new URL("../src/chat/looks.css", import.meta.url), "utf8");
+  // Unlayered, as the cards' own sheets are: in the app's layer (chat/looks.css) their face and corners won.
+  const looks = readFileSync(new URL("../src/over-pages.css", import.meta.url), "utf8");
   expect(looks).toMatch(
-    /\.ac-msg\[data-look="bubbles"\]:not\(\.ac-msg--own\)\s*\.ac-msg__body\s*:is\(\.ag-rc:not\(\.ag-rc--talk\), \.ag-rcg, \.rq\) \{\s*background: var\(--msg-bubble\);\s*box-shadow: none;\s*border-radius: 6px 18px 18px 6px;/,
+    /\.ac-msg\[data-look="bubbles"\]:not\(\.ac-msg--own\)\s*\.ac-msg__body\s*:is\(\.ag-rc, \.ag-rcg, \.rq\) \{\s*background: var\(--msg-bubble\);\s*box-shadow: none;\s*border-radius: 6px 18px 18px 6px;/,
   );
   expect(looks).toContain('.ac-msg[data-look="bubbles"]:not(.ac-msg--own) .rq > .ac-approval__sky {\n  display: none;');
   expect(looks).toMatch(/\.ac-msg__body > \.ac-msg__text ~ :is\(\.ag-rcs, \.rq\) \{\s*margin-top: 3px;/);
+  // A request alone is its message's bubble: a bubble's corners in its run.
+  expect(looks).toMatch(/:not\(\.ac-msg--own\) \.ac-msg__body \.rq\.rq--alone \{\s*border-radius: 18px;/);
+  const base = readFileSync(new URL("../src/chat/looks.css", import.meta.url), "utf8");
+  expect(base).not.toContain(".ag-rcg, .rq) {");
   // A handed work's line is no card: a quiet line on the bubble's text, so it never runs past the bubble's edge.
-  expect(looks).not.toContain(".ac-workline.handed-line");
+  expect(base).not.toContain(".ac-workline.handed-line");
+});
+
+test("the style picker: two rows when four don't fit, by the column's width; its samples wrap, never cut", () => {
+  const looks = readFileSync(new URL("../src/chat/looks.css", import.meta.url), "utf8");
+  expect(looks).toContain("grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));");
+  const mini = [...looks.matchAll(/\.chat-look__mini[^{]*\{([^}]*)\}/g)].map((m) => m[1]).join("\n");
+  expect(mini).not.toContain("nowrap");
+  // No window-width query decides the columns.
+  expect(looks).not.toMatch(/@media \(max-width: 760px\) \{\s*\.chat-look__cards--styles/);
 });

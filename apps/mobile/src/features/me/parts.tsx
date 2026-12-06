@@ -3,13 +3,16 @@ import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import * as ImagePicker from "expo-image-picker";
 import { type ReactNode, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
-import { RefreshControl, StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 import { KeyboardAwareScrollView, KeyboardStickyView } from "react-native-keyboard-controller";
 import { LayoutAnimationConfig } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useOrg } from "@/providers/org";
-import { Locked, useToast } from "@/ui";
+import { Locked, RefreshControl, useToast } from "@/ui";
 import { DRAG_DISMISS } from "@/ui/auth/AuthScaffold";
+import { NavBarScrim, useScrolledBar } from "@/ui/navigation";
+import { usePane } from "@/ui/pane";
+import { ToastAnchorInView } from "@/ui/Toast";
 import { chooseAction } from "../settings/parts";
 import { useColors, useDirectory, useMeId, usePullRefresh } from "../shared/hooks";
 import { type HeaderWordAction, PushedHeader, successHaptic } from "../shared/parts";
@@ -19,15 +22,17 @@ const NOTHING_TO_READ = () => Promise.resolve();
 
 /** Between the footer's button and what is under it: the keyboard, or the screen's foot with no home indicator. */
 const FOOTER_GAP = 12;
+const ANDROID = Platform.OS === "android";
 
 /**
  * One screen of Você's (Conta, Membros, Notificações…), pushed with the platform's push: the native bar (its back
- * button and edge swipe, the title, a word that saves on the right) over the grouped gray, which scrolls under it.
+ * button and edge swipe, the title, a word that saves on the right) over the grouped gray, which scrolls under it
+ * (on Android the bar takes the bars' tone once it does, as `SettingsPage`'s).
  * A focused field scrolls clear of the keyboard on both systems (with the keyboard library's provider on, Android no
  * longer resizes the window by itself), and a drag down the page takes the keyboard with it. `footer`: a button that
  * stays at the bottom and rides the keyboard (as `SettingsPage`'s docked action), the page scrolling above it; the home
  * indicator's room under it drops behind the keyboard, so it sits as close over the keyboard as over the screen's
- * foot. `onRefresh`: a list read from the server is read again on a pull.
+ * foot (on Android the snackbar keeps over it). `onRefresh`: a list read from the server is read again on a pull.
  */
 export function Page({
   title,
@@ -49,8 +54,11 @@ export function Page({
   const c = useColors();
   const insets = useSafeAreaInsets();
   const pull = usePullRefresh(onRefresh ?? NOTHING_TO_READ);
-  // The footer's room under its button: the home indicator's, or 12 where there is none.
-  const footerBottom = Math.max(insets.bottom, FOOTER_GAP);
+  // In a pane (ADR 0212) the bar is the pane's: no navigator's bar to tone.
+  const onScroll = useScrolledBar(usePane() === null);
+  // The footer's room under its button: the home indicator's, or 12 where there is none. Android's is Material 3's
+  // docked bar, 12 under its button over the navigation bar's inset (it reaches behind the navigation bar).
+  const footerBottom = ANDROID ? insets.bottom + FOOTER_GAP : Math.max(insets.bottom, FOOTER_GAP);
   // With the keyboard up, what of it drops behind the keyboard: 12 stays between the button and the keyboard.
   const behind = footerBottom - FOOTER_GAP;
   // What the docked footer covers over the keyboard, kept clear of a focused field.
@@ -65,6 +73,7 @@ export function Page({
         contentInsetAdjustmentBehavior="automatic"
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode={DRAG_DISMISS}
+        {...(onScroll ? { onScroll } : {})}
         {...(onRefresh
           ? { refreshControl: <RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} /> }
           : {})}
@@ -77,10 +86,21 @@ export function Page({
       </KeyboardAwareScrollView>
       {footer ? (
         <KeyboardStickyView offset={{ opened: behind }} onLayout={(e) => setFooterHeight(e.nativeEvent.layout.height)}>
-          {/* On the page's gray: over the keyboard, the page scrolls under it. */}
-          <View style={[styles.footer, { paddingBottom: footerBottom, backgroundColor: c.grouped }]}>{footer}</View>
+          {/* On the page's gray (Android: the bars' tone, Material's docked bar): over the keyboard, the page scrolls
+              under it. */}
+          <View
+            style={[styles.footer, { paddingBottom: footerBottom, backgroundColor: ANDROID ? c.chrome : c.grouped }]}
+          >
+            {footer}
+          </View>
+          {/* Android: the snackbar keeps over the footer while the page is in view, and rides the keyboard with it. */}
+          {ANDROID ? <ToastAnchorInView height={footerHeight} ridesKeyboard keyboardLift={behind} /> : null}
         </KeyboardStickyView>
-      ) : null}
+      ) : (
+        // Android lays the page out under a clear navigation bar: rows scrolling under three-button navigation get the
+        // band the system would draw there, so its buttons stay readable (none with gesture navigation, nor on iOS).
+        <NavBarScrim color={c.grouped} />
+      )}
     </View>
   );
 }

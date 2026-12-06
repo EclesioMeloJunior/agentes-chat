@@ -367,6 +367,7 @@ export async function seed(t: TestServer, origin: string) {
     threadId: root.id,
     ninaId: nina,
     dmChannelId: dm.channelId,
+    pictureId: tall.id,
     cookie: b.cookie(),
   };
 }

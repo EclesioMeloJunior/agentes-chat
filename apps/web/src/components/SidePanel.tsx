@@ -17,6 +17,8 @@ const LANDING_MS = 1200;
  * step first. It slides in from the right and out again; a pane replacing another in the same commit just swaps.
  * `className` sizes it (`thread-panel--wide`, `tm-panel`, `dm-side--float`). `inAddress`: the URL holds it open (a
  * thread's `?thread=`, an agent's `?agent=`), so a history Back closes it by moving the URL (`useBackCloses`).
+ * `container`: what it floats over when that is not the window, a dialog it opens from (a file over the viewer): it
+ * hangs inside it, which keeps it in the dialog's focus and clicks, and its scrim dims only the dialog.
  */
 export function SidePanel({
   label,
@@ -24,6 +26,7 @@ export function SidePanel({
   className,
   panelRef,
   inAddress,
+  container,
   children,
 }: {
   label: string;
@@ -31,6 +34,7 @@ export function SidePanel({
   className?: string;
   panelRef?: RefObject<HTMLElement | null>;
   inAddress?: boolean;
+  container?: Element | undefined;
   children: ReactNode;
 }) {
   const { t } = useTranslation();
@@ -74,6 +78,6 @@ export function SidePanel({
         {children}
       </aside>
     </>,
-    document.body,
+    container ?? document.body,
   );
 }

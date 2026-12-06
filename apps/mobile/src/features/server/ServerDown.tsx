@@ -12,7 +12,7 @@ import { Modal, StyleSheet, View } from "react-native";
 import { signOut } from "@/features/account";
 import { useNow } from "@/features/shared/hooks";
 import { SERVER_GIVE_UP_MS, SERVER_STUCK_MS, serverDownOf } from "@/lib/org-choice";
-import { accountLabel, serverUrl, setServer, useServerToReturn } from "@/lib/server";
+import { accountLabel, followServerMove, serverUrl, setServer, useServerToReturn } from "@/lib/server";
 import { useOrgGate } from "@/providers/org";
 import { Fuse } from "@/sky/Fuse";
 import { AuthLink } from "@/ui/auth/AuthLink";
@@ -70,6 +70,7 @@ export function useServerDown(active: boolean): ServerDown | null {
     if (!asking) return;
     let alive = true;
     void checkServer(serverUrl()).then((c) => {
+      void followServerMove(c);
       if (alive) setCheck(c);
     });
     return () => {
@@ -83,6 +84,7 @@ export function useServerDown(active: boolean): ServerDown | null {
     setChecking(true);
     setNextRetryAt(Date.now() + RETRY_EVERY_MS);
     void Promise.all([checkServer(serverUrl()), orgRetry()]).then(([c]) => {
+      void followServerMove(c);
       setCheck(c);
       setChecking(false);
     });

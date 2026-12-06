@@ -6,6 +6,7 @@ import {
   type Level,
   type LevelState,
   levelOf,
+  levelWord,
   nextLevel,
   resourcesOf,
   saveLevels,
@@ -170,6 +171,7 @@ export function useSetLevels() {
  */
 export function LevelRow({
   icon,
+  area,
   name,
   meta,
   hint,
@@ -186,6 +188,8 @@ export function LevelRow({
   locked,
 }: {
   icon: ReactNode;
+  /** A built-in area, whose levels may go by words of their own (`levelWord`: running code's "Files only"). */
+  area?: string | null;
   name: string;
   /**
    * A short fact under the name, inside the row (the account, a server's host). A list passes it on every row, `null`
@@ -215,7 +219,7 @@ export function LevelRow({
 }) {
   const { t } = useTranslation();
   const options = [
-    ...levels.map((l) => ({ value: l as LevelState, label: t(`access.level.${l}`) })),
+    ...levels.map((l) => ({ value: l as LevelState, label: t(`access.level.${levelWord(area, l)}`) })),
     ...(value === "custom" ? [{ value: "custom" as LevelState, label: t("access.level.custom") }] : []),
   ];
   return (
@@ -249,7 +253,7 @@ export function LevelRow({
           />
         ) : (
           <Chip icon={value === "none" ? "dash" : value === "custom" ? "settings" : "check"}>
-            {t(`access.level.${value}`)}
+            {t(`access.level.${levelWord(area, value)}`)}
           </Chip>
         )}
       </span>
@@ -331,7 +335,7 @@ export function AccessMatrixSection() {
   const columns = first ? resourcesOf(first).filter((r) => r.kind === kind) : [];
   const table = first !== undefined && columns.length > 0 && !access.loading;
   const busyAgents = new Set(Object.keys(pending).map((k) => k.split("|")[0]));
-  const levelLabel = (l: LevelState) => t(`access.level.${l}`);
+  const levelLabel = (l: LevelState, area?: string | null) => t(`access.level.${levelWord(area, l)}`);
 
   const cycle = (agent: Agent, r: AccessResource, current: LevelState) => {
     if (busyAgents.has(agent.id)) return;
@@ -449,7 +453,7 @@ export function AccessMatrixSection() {
                       const label = t(asks ? "access.cellAsks" : "access.cell", {
                         agent: a.name,
                         resource: name,
-                        level: levelLabel(level),
+                        level: levelLabel(level, r.area),
                       });
                       return (
                         <td key={col.id}>
@@ -463,7 +467,7 @@ export function AccessMatrixSection() {
                             disabled={busyAgents.has(a.id)}
                             onClick={() => cycle(a, r, level)}
                           >
-                            {levelLabel(level)}
+                            {levelLabel(level, r.area)}
                             {asks && <Icon name="lock" />}
                           </button>
                         </td>

@@ -76,15 +76,23 @@ describe("lightbox geometry", () => {
     expect(half.y).toBeCloseTo((560 + 400) / 2);
   });
 
-  test("a video grows into its room between the bars, not the whole screen", () => {
-    const room = { x: 0, y: 100, width: 400, height: 550 };
+  test("a video grows out of its tile into the whole screen, under the bars, its frame whole", () => {
     const tile = { x: 50, y: 300, width: 160, height: 90 };
     const aspect = 16 / 9;
-    const at0 = windowOnScreen(frameAt(0, tile, room, aspect, AT_REST, 14), room, aspect);
+    const at0 = windowOnScreen(frameAt(0, tile, screen, aspect, AT_REST, 14), screen, aspect);
     expect(at0.x).toBeCloseTo(130);
     expect(at0.y).toBeCloseTo(345);
     expect(at0.width).toBeCloseTo(160);
     expect(at0.height).toBeCloseTo(90);
+    // Open: as wide as the screen, in its middle (contain, never cropped).
+    const at1 = windowOnScreen(frameAt(1, tile, screen, aspect, AT_REST, 14), screen, aspect);
+    expect(at1.width).toBeCloseTo(400);
+    expect(at1.height).toBeCloseTo(225);
+    expect(at1.y).toBeCloseTo(400);
+    // Every page's room is the screen: a video's no longer stops at the bars.
+    const lightbox = src("features/lightbox/Lightbox.tsx");
+    expect(lightbox).toContain("area={full}");
+    expect(lightbox).not.toContain("between");
   });
 
   test("closing from a pull lands from where the pull left it", () => {
@@ -166,7 +174,7 @@ describe("lightbox and the screens pushed from it", () => {
     expect(lightbox).toContain('else if (key === openedOn.current) setReturning(move === "appear");');
     expect(lightbox).toContain("const hidden = aside && !returning;");
     expect(lightbox).toContain("() => (openProgress.value > 0 && shown.value >= 1 ? index : -1),");
-    const stack = src("../app/(app)/(main)/_layout.tsx");
+    const stack = src("../app/(app)/(main,sheet)/_layout.tsx");
     expect(stack).toContain('noteScreenMove(route.key, e.data?.closing ? "disappear" : "appear");');
     expect(stack).toContain('gestureCancel: () => noteScreenMove(route.key, "cancel"),');
     // The conversation itself opens once at a time, wherever it is asked for.

@@ -266,3 +266,10 @@ its reasoning summaries, and OpenAI's reasoning models were never asked for thei
 - **Not the line rejected in §Alternatives.** Nothing is written by the server in the agent's voice (ADR 0131
   addendum of 2026-11-19): the notes are the model's own words, shown as its narration, and the progress line is a
   line the agent itself chose to post.
+
+## Addendum 2026-12-02: a line in a channel no longer opens a thread by itself
+
+In a channel's main timeline the line stays there with its run (ADR 0261, addendum of 2026-12-02): the run moves into
+the line's thread only when it posts again, says a second line on long work (which then goes in that thread), or is
+still at work 30 seconds after the line. The tool's result carries `saidNow.main` for a line in the main timeline, so
+the executor treats it as the turn's first line.

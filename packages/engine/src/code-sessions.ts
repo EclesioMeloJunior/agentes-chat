@@ -412,6 +412,8 @@ export interface CodeSessionView {
   local: boolean;
   pr: { number: number; url: string | null } | null;
   stat: { files: number; added: number; removed: number; at: string | null };
+  /** The plan its CLI keeps, pinned on top of the session (§14); null until it keeps one. */
+  plan: schema.CodeSessionPlan | null;
   /** What it is doing now, for the list: preparing, failed, working (a live run), waiting (on this person), idle. */
   work: "preparing" | "failed" | "working" | "waiting" | "idle";
   createdBy: string | null;
@@ -459,6 +461,7 @@ function viewOf(
     local: isLocalSession(row),
     pr: row.prNumber ? { number: row.prNumber, url: row.prUrl } : null,
     stat: { files: row.files, added: row.added, removed: row.removed, at: row.statAt?.toISOString() ?? null },
+    plan: row.plan ?? null,
     work,
     createdBy: row.createdBy,
     createdAt: row.createdAt.toISOString(),
@@ -1341,6 +1344,21 @@ export async function codeSessionOnBranch(
     )
     .limit(1);
   return row ?? null;
+}
+
+/**
+ * Keeps the plan its CLI wrote in the session whose conversation is `channelId` (§14): the whole list each time, as
+ * the CLI sends it. The same list again changes nothing.
+ */
+export async function recordCodeSessionPlan(
+  deps: Pick<CodeSessionDeps, "db" | "pubsub">,
+  orgId: string,
+  channelId: string,
+  items: schema.CodeSessionPlanItem[],
+) {
+  const row = await codeSessionOfChannel(deps.db, orgId, channelId);
+  if (!row || row.archivedAt || JSON.stringify(row.plan?.items ?? null) === JSON.stringify(items)) return row;
+  return setSession(deps, row, { plan: { items, at: new Date().toISOString() } });
 }
 
 /** Records the pull request opened from the session's branch (the agent's `open_pull_request`, or GitHub's event). */

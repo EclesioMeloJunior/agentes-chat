@@ -6,8 +6,10 @@ import {
   BROWSER_INPUT_BATCH,
   BROWSER_UNWATCH_DELAY_MS,
   type BrowserInputEvent,
+  browserCardAt,
   browserFps,
   browserHandoffOf,
+  browserShownAt,
   browserSiteUrl,
   browserSteps,
   clickEvents,
@@ -599,6 +601,36 @@ describe("agent browser requests (ADR 0040)", () => {
         },
       ]).map((s) => s.tool),
     ).toEqual(["browser_open"]);
+  });
+
+  test("the card stays where it showed: what people send while it browses goes under it", () => {
+    const at = (iso: string) => Date.parse(iso);
+    const step = (since?: number) => ({
+      kind: "call" as const,
+      id: "c1",
+      tool: "browser_open",
+      connector: null,
+      detail: null,
+      code: null,
+      output: [],
+      running: true,
+      ...(since === undefined ? {} : { since }),
+    });
+    const rows = [
+      { id: "ask", createdAt: "2026-12-04T10:00:00.000Z" },
+      { id: "also", createdAt: "2026-12-04T10:00:30.000Z" },
+      { id: "more", createdAt: "2026-12-04T10:00:40.000Z" },
+    ];
+    const run = { shownAt: browserShownAt([step(at("2026-12-04T10:00:10.000Z"))]), triggerMessageId: "ask" };
+    expect(browserCardAt(rows, run, (r) => r)).toBe(1);
+    // Nothing since it showed, or no step says when: at the end, as it always was.
+    expect(browserCardAt(rows.slice(0, 1), run, (r) => r)).toBe(1);
+    expect(browserCardAt(rows, { shownAt: browserShownAt([step()]), triggerMessageId: "ask" }, (r) => r)).toBe(3);
+    // A device clock behind the server's never puts it above the message that started it.
+    const behind = { shownAt: at("2026-12-04T09:59:00.000Z"), triggerMessageId: "ask" };
+    expect(browserCardAt(rows, behind, (r) => r)).toBe(1);
+    // Rows that aren't messages (a day's line) are passed over.
+    expect(browserCardAt([null, ...rows], run, (r) => r)).toBe(2);
   });
 });
 

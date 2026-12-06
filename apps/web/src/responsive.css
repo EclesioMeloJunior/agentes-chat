@@ -85,8 +85,27 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* The menu button and its count of what waits for me behind it (NavToggle): red, as the sidebar's count of what
+     calls on me, on the rail's 16px count (`.channel__icon-count`'s type), ringed in the bar's colour. */
   .nav-toggle {
+    position: relative;
+    display: inline-flex;
     flex: none;
+  }
+  .nav-toggle > .ac-count {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 var(--space-1);
+    font-size: 10px;
+    font-weight: 700;
+    font-variant-numeric: normal;
+    background: var(--danger);
+    color: var(--raised);
+    box-shadow: 0 0 0 2px var(--surface);
+    pointer-events: none;
   }
 
   /* The drawer: same sidebar, off-canvas. Hidden (and out of the tab order) while closed.
@@ -195,6 +214,11 @@
     --msg-inline: 12px;
     column-gap: 10px;
   }
+  /* A mention of me: its plate stands 6 off the screen's edges, as on the phone; its words stay 12 in. */
+  .channel__messages > .ac-msg--mentions-me:not([data-look="bubbles"]) {
+    margin-inline: 6px;
+    --msg-inline: 6px;
+  }
   /* The working row keeps the rows' edges and gap. */
   .channel__messages .working-tail {
     padding-inline: 12px;
@@ -251,9 +275,6 @@
     font-size: 24px;
     line-height: 30px;
   }
-  .page__header-text {
-    min-width: min(220px, 100%);
-  }
   .settings {
     padding-bottom: 28px;
   }
@@ -272,7 +293,6 @@
 /* ── Touch: 40px targets, 16px fields ── */
 @media (pointer: coarse) {
   .sidebar__item,
-  .sidebar__jump,
   .settings__link {
     height: auto;
     min-height: var(--control-h-md);
@@ -284,7 +304,6 @@
   }
   /* No keyboard hints on a touch screen or at phone width (the kit's own: components.css). A hint whose words only
      follow its keys goes with them. */
-  .sidebar__jump .ac-kbd,
   .sidebar__goto-keys,
   .wiki-suggest .ac-kbd,
   .newag__hint:has(> .ac-kbd) {
@@ -346,9 +365,6 @@
   }
 }
 @media (max-width: 640px) {
-  .agp-cells {
-    grid-template-columns: minmax(0, 1fr);
-  }
   .agp-cell + .agp-cell::before {
     top: -1px;
     right: 12px;
@@ -441,9 +457,6 @@
   }
 }
 @container agp-side (max-width: 640px) {
-  .agp-cells {
-    grid-template-columns: minmax(0, 1fr);
-  }
   .agp-cell + .agp-cell::before {
     top: -1px;
     right: 12px;

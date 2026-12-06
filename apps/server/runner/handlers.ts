@@ -8,6 +8,7 @@ import {
   browserSetupOf,
   type FileEntry,
   inRange,
+  isProviderFailureCause,
   isStreamId,
   isTerminalKeep,
   isTerminalSize,
@@ -26,7 +27,7 @@ import {
 import { redactSecrets } from "@agenteschat/adapters/secret-box";
 import { realFoldersFor } from "./access";
 import type { AccountBrains } from "./account-brains";
-import type { AccountFolders, AccountGrant, AccountManager } from "./accounts";
+import type { AccountFolders, AccountGrant, AccountManager, RefusalSeen } from "./accounts";
 import type { AppControl } from "./apps";
 import { type BrainManager, brainKey } from "./brain";
 import { type AntigravityBrainTurnRequest, handleAntigravityBrainTurn } from "./brain-antigravity";
@@ -171,6 +172,8 @@ export const NEW_WORK_OPS: ReadonlySet<string> = new Set([
   "browser.batch",
   "browser.capture",
   "browser.warm",
+  "browser.layout",
+  "browser.snapshot",
   "browser.stream.start",
   "desktop.session.start",
   "desktop.look",
@@ -230,6 +233,9 @@ export const OP_ROUTES: Readonly<Record<MachineOp, "machine" | "agent">> = {
   "browser.batch": "agent",
   "browser.capture": "agent",
   "browser.warm": "agent",
+  // The agent's own Chrome, which in system mode runs as the agent's user in its worker (ADR 0276).
+  "browser.layout": "agent",
+  "browser.snapshot": "agent",
   // Root answers it, and refuses it (and every op with `profile`) in system mode until profiles have their own users.
   "browser.profile.delete": "machine",
   // Root's: a stream's data socket needs the machine token, which no worker holds, and a desktop's password file
@@ -939,6 +945,8 @@ async function routeRequest(ctx: HandlerContext, req: MachineRequest, scope: Req
     req.op === "browser.batch" ||
     req.op === "browser.capture" ||
     req.op === "browser.warm" ||
+    req.op === "browser.layout" ||
+    req.op === "browser.snapshot" ||
     req.op === "browser.stop" ||
     req.op === "browser.stream.start" ||
     req.op === "browser.stream.stop" ||
@@ -968,10 +976,11 @@ async function routeRequest(ctx: HandlerContext, req: MachineRequest, scope: Req
       if (req.kind !== "claude_code" || !ctx.brains || !req.agent) return { open: false, started: false };
       requireTool(ctx, "claude");
       const chat = req.permissions?.mode === "chat";
+      const shell = !chat && req.permissions?.mode !== "files";
       return ctx.brains.prewarm(req, {
         agent: req.agent,
         folder: ctx.workspaceReal,
-        secrets: secrets && !chat ? { env: secrets.env, redact: secrets.redact, hold: secrets.hold } : null,
+        secrets: secrets && shell ? { env: secrets.env, redact: secrets.redact, hold: secrets.hold } : null,
         emit: () => {},
         ...(ctx.grants && !chat ? { grants: ctx.grants } : {}),
         ...(ctx.grant ? { grant: ctx.grant } : {}),
@@ -1200,7 +1209,8 @@ const onDesktop = (ctx: HandlerContext, req: { desktop?: unknown }) => req.deskt
 
 /**
  * Protocol 12: the agent's browser (ADR 0040); `browser.batch` and
- * `browser.capture` from protocol 17 (ADR 0054), `browser.warm` from 27.
+ * `browser.capture` from protocol 17 (ADR 0054), `browser.warm` from 27,
+ * `browser.layout` and `browser.snapshot` from 106 (ADR 0276).
  * Needs the machine's browser switch on; stopping (the browser, its live view)
  * always goes, so Stop works even after the switch went off.
  */
@@ -1214,6 +1224,8 @@ async function handleBrowser(
         | "browser.batch"
         | "browser.capture"
         | "browser.warm"
+        | "browser.layout"
+        | "browser.snapshot"
         | "browser.stop"
         | "browser.stream.start"
         | "browser.stream.stop"
@@ -1254,6 +1266,18 @@ async function handleBrowser(
     case "browser.warm":
       requireTool(ctx, "browser");
       return browser.warm(req.agent, ctx.workspaceReal, onDesktop(ctx, req));
+    case "browser.layout":
+      requireTool(ctx, "browser");
+      // The markup is the server's and the page reaches no network: nothing of the agent's to redact.
+      return browser.layout(req.agent, ctx.workspaceReal, req.request, onDesktop(ctx, req), scope.signal);
+    case "browser.snapshot":
+      requireTool(ctx, "browser");
+      // The tab's markup and address, redacted like any answer (ADR 0144).
+      return redacted(
+        ctx,
+        req.agent,
+        await browser.snapshot(req.agent, ctx.workspaceReal, req.allowedDomains, scope.signal),
+      );
     case "browser.stream.start":
       requireTool(ctx, "browser");
       return browser.streamStart(req.agent, req.mode);
@@ -1359,6 +1383,15 @@ async function handleProfileBrowser(ctx: HandlerContext, req: MachineRequest, sc
     case "browser.warm":
       requireTool(ctx, "browser");
       return browser.warm(agent, folder, false);
+    case "browser.snapshot":
+      requireTool(ctx, "browser");
+      // The profile's tab, captured like an agent's (ADR 0276 §4) and redacted like the session's other answers.
+      return profileRedacted(
+        ctx,
+        actor,
+        agent,
+        await browser.snapshot(agent, folder, req.allowedDomains, scope.signal),
+      );
     case "browser.stream.start":
       requireTool(ctx, "browser");
       return browser.streamStart(agent, req.mode);
@@ -1447,10 +1480,15 @@ async function handleAccess(ctx: HandlerContext, req: AccessRequestOp | AccessRe
  */
 async function doBrainTurn(
   ctx: HandlerContext,
-  req: Extract<MachineRequest, { op: "brain.turn" }>,
+  asked: Extract<MachineRequest, { op: "brain.turn" }>,
   scope: RequestScope,
   secrets: Secrets,
 ): Promise<MachineReplies["brain.turn"]> {
+  // Only Claude Code has a `files` profile: any other CLI would read it as `work`, so it gets the locked turn.
+  const req =
+    asked.kind !== "claude_code" && asked.permissions?.mode === "files"
+      ? { ...asked, permissions: { ...asked.permissions, mode: "chat" as const } }
+      : asked;
   const cli =
     req.kind === "codex" ||
     req.kind === "cursor" ||
@@ -1466,14 +1504,15 @@ async function doBrainTurn(
   // Its CLI where the person's own is too old or missing: the runner's copy, fetched now if it must be (ADR 0228 §6).
   await ctx.cliEnsure?.(req.kind);
   // A locked-down turn (protocol 41) gets neither the agent's secrets nor its folders, and stops at the first tool
-  // that isn't our bridge's.
+  // that isn't our bridge's. A `files` one (protocol 102) keeps its folders, never its secrets: it has no shell.
   const chat = req.permissions?.mode === "chat";
+  const shell = !chat && req.permissions?.mode !== "files";
   if (cli) return doCodexTurn(ctx, req, scope, runId, chat);
   if (!ctx.brains) throw new RunnerError("bad_request", "This runner runs no brain turns");
   const final = await ctx.brains.turn(req, {
     agent: req.agent,
     folder: ctx.workspaceReal,
-    secrets: secrets && !chat ? { env: secrets.env, redact: secrets.redact, hold: secrets.hold } : null,
+    secrets: secrets && shell ? { env: secrets.env, redact: secrets.redact, hold: secrets.hold } : null,
     signal: scope.signal,
     emit: (event) => scope.emit?.({ type: "brain.event", runId, event }),
     ...(ctx.grants && !chat ? { grants: ctx.grants } : {}),
@@ -1558,8 +1597,8 @@ function doBrainSteer(
  */
 function signedOut(
   ctx: HandlerContext,
-  req: { kind?: unknown; account?: unknown },
-  final: { type: string; code?: string } | undefined,
+  req: { op?: unknown; kind?: unknown; account?: unknown },
+  final: { type: string; code?: string; message?: string; cause?: string; httpStatus?: number } | undefined,
 ) {
   const accounts = ctx.accounts;
   if (!accounts || typeof req.account !== "string" || !req.account || final?.type !== "error") return;
@@ -1573,7 +1612,13 @@ function signedOut(
     req.kind === "devin"
       ? req.kind
       : "claude_code";
-  void (final.code === "not_logged_in" ? accounts.refused(kind, req.account) : Promise.resolve())
+  const seen: RefusalSeen = {
+    by: req.op === "task.start" ? "task" : "turn",
+    ...(final.message ? { message: final.message } : {}),
+    ...(isProviderFailureCause(final.cause) ? { cause: final.cause } : {}),
+    ...(final.httpStatus ? { httpStatus: final.httpStatus } : {}),
+  };
+  void (final.code === "not_logged_in" ? accounts.refused(kind, req.account, seen) : Promise.resolve())
     .catch(() => undefined)
     .then(() => {
       accounts.invalidate();
@@ -1715,6 +1760,7 @@ async function doCodexTurn(
           ...(ctx.grants && !chat ? { grants: ctx.grants } : {}),
           ...(ctx.accounts || codex.accounts ? { accounts: ctx.accounts ?? codex.accounts } : {}),
           ...(codex.spawn ? { spawn: codex.spawn } : {}),
+          ...(ctx.grant ? { grant: ctx.grant } : {}),
         },
         req as unknown as OpencodeBrainTurnRequest,
         { signal: scope.signal, emit },
@@ -1864,6 +1910,11 @@ function describeOp(req: MachineRequest): string {
     }
     case "browser.warm":
       return `browser.warm${req.desktop === true ? " (desktop)" : ""}`;
+    case "browser.layout": {
+      // Its size only: never the markup.
+      const html: unknown = req.request?.html;
+      return `browser.layout ${String(req.request?.width ?? "?")}px, ${typeof html === "string" ? html.length : 0} chars`;
+    }
     case "browser.stream.start":
       return `browser.stream.start (${String(req.mode ?? "")})`;
     case "browser.input":
@@ -2214,7 +2265,7 @@ export class RequestRunner {
         });
       });
     }
-    const locked = req.op === "brain.turn" && req.permissions?.mode === "chat";
+    const locked = req.op === "brain.turn" && (req.permissions?.mode === "chat" || req.permissions?.mode === "files");
     const person = req.op === "brain.turn" && req.personWaiting === true;
     // A paused computer says so (the handler refuses new work), never that it is full.
     if (req.op === "brain.turn" && !this.ctx.paused?.() && !this.admit(locked, person)) {
@@ -2342,6 +2393,8 @@ export class RequestRunner {
       req.op === "browser.batch" ||
       req.op === "browser.capture" ||
       req.op === "browser.warm" ||
+      req.op === "browser.layout" ||
+      req.op === "browser.snapshot" ||
       req.op === "browser.input" ||
       req.op === "desktop.look" ||
       req.op === "desktop.act" ||

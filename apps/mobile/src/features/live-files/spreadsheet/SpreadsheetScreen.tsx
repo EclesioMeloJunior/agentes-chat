@@ -398,10 +398,13 @@ function LiveSheet({
     if (!range) return;
     const clip = copyRange(doc, range, engine, locale);
     copied = { tsv: clip.tsv, cells: clip.cells, source: { sheet: range.sheet, r1: range.r1, c1: range.c1 } };
-    void copyText(clip.tsv).then((ok) => {
-      if (ok) successHaptic();
-      toast(ok ? { title: t("mobile.live.sheet.copied"), icon: "copy" } : { title: t("mobile.app.failed"), icon: "x" });
-    });
+    // The copy's word is copyText's to say (Android 13 and later say it themselves); a refusal is said everywhere.
+    void copyText(clip.tsv, { confirm: () => toast({ title: t("mobile.live.sheet.copied"), icon: "copy" }) }).then(
+      (ok) => {
+        if (ok) successHaptic();
+        else toast({ title: t("mobile.app.failed"), icon: "x" });
+      },
+    );
   };
   const paste = async () => {
     if (!sheetId) return;

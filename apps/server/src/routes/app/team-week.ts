@@ -70,6 +70,9 @@ const TeamWeekAct = z
           description:
             "Puts this one suggestion away and leaves the card: `retire` and `model` are refused for every administrator, `unanswered` is muted for me.",
         }),
+        less: z.literal(true).optional().openapi({
+          description: '"Less of this": rows of this kind stop coming on my cards until I ask Lodi for them back.',
+        }),
       })
       .strict(),
     z.object({ dismiss: z.literal(true) }).strict(),

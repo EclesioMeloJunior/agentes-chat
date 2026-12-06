@@ -87,6 +87,14 @@ test("a card under a message stands the card gap off it, in its row or in one of
     );
   expect(gapped(".ac-msg__text,.ac-msg-media)~:is(.rq,", "margin-top", "var(--msg-card-gap)")).toBe(true);
   expect(gapped(".ac-msg--grouped:not(:has(.ac-msg__text)):has(.rq,", "--row-gap", "var(--msg-card-gap)")).toBe(true);
+  // The agent's own long work under its "Vou cuidar disso" is one of them.
+  expect(
+    gapped(
+      ".ac-msg__text,.ac-msg-media)~:is(.rq,.mi-card,.iw-card,.brw-ac,.work-slot)",
+      "margin-top",
+      "var(--msg-card-gap)",
+    ),
+  ).toBe(true);
 });
 
 test("the list spends the two gaps: no flex gap, and a row gives its plate's room back", () => {
@@ -238,32 +246,8 @@ test("a card that also stands alone keeps its own margin only outside a message"
   }
 });
 
-test("the agents' line is the conversation's width, the pair on its middle, and takes the list's gap", () => {
-  expect(last(".consult-pair", "display")).toBe("grid");
-  expect(last(".consult-pair", "grid-template-columns")).toBe("minmax(16px,1fr) minmax(0,auto) minmax(16px,1fr)");
-  expect(last(".consult-pair", "margin")).toBeUndefined();
-  // The hidden chevron keeps no room on one side only.
-  expect(last(".consult-pair__chev", "position")).toBe("absolute");
-  expect(last(".consult-pair__row", "padding")).toBe("var(--space-1) 20px");
-  // Inside a message it leaves the row's body for the same width.
-  expect(last(".ag-rc--talk", "margin-left")).toBe("calc(-1 * var(--msg-lead))");
-  // And comes short of the list's by what a look's rows stand in from it: the two lines end on the same point.
-  expect(last(".ag-rcs .ag-rc--talk > .consult-pair", "padding-inline")).toBe("calc(16px - var(--msg-inline))");
-  expect(last(".consult-pair", "padding-inline")).toBe("16px");
-  expect(last('.ac-msg[data-look="compact"]', "--msg-inline")).toBe("12px");
-  // Between turns there too: the turn's gap on both sides, the body's part gap and the line's own room.
-  expect(last(".ag-rcs .ag-rc--talk", "padding-block")).toBe("calc(var(--msg-turn-gap) - var(--msg-part-gap))");
-  // A message that ends on it: what follows takes the part gap, which the line's room makes a turn's.
-  const after = rules(css).find((r) =>
-    r.selectors.some((s) => s.includes(".ag-rc--talk:last-child") && s.endsWith("+*")),
-  );
-  expect(after?.declarations).toContainEqual(["--row-gap", "var(--msg-part-gap)"]);
-  // Two in a row stack at the part gap: the room under the first, the stack's 6px and this margin add up to it.
-  expect(last(".ag-rcs--stack", "gap")).toBe("6px");
-  const next = rules(css).find((r) => r.selectors.some((s) => s.endsWith(".ag-rc--talk+.ag-rc--talk")));
-  expect(next?.declarations).toContainEqual(["padding-top", "0"]);
-  expect(next?.declarations).toContainEqual([
-    "margin-top",
-    "calc(2 * var(--msg-part-gap) - var(--msg-turn-gap) - 6px)",
-  ]);
+test("the agents' line is the kit's centred line: no grid of hairlines, no room of its own to undo", () => {
+  expect(last(".consult-pair", "display")).toBeUndefined();
+  expect(css).not.toContain("ag-rc--talk");
+  expect(last(".ac-eventpill", "align-items")).toBe("center");
 });

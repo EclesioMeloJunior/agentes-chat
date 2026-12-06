@@ -59,16 +59,36 @@ describe("Rotinas: a GitHub or Sentry event's webhook", () => {
     ]);
   });
 
-  test("Revisar PRs novos waits on a new PR and shows GitHub's steps, the individual events named", async () => {
+  test("Revisar PRs novos asks which pull requests, with no webhook to set up first", async () => {
     const state = seedState();
-    const { form } = await newRoutineForm(createFakeApi(state));
+    const api = createFakeApi(state);
+    const { form } = await newRoutineForm(api);
     await pick(within(form).getByRole("combobox", { name: "Começar de um modelo" }), /Revisar PRs novos/);
     expect(within(form).getByRole("combobox", { name: "Evento" }).textContent).toContain("PR aberto no GitHub");
-    expect(state.calls.some((c) => c.method === "routines.ensureWebhook" && c.args[0] === "github")).toBe(true);
-    expect(form.textContent).toContain("Webhook do GitHub");
-    expect(form.textContent).toMatch(/https:\/\/app\.agentes\.test\/api\/webhooks\/github\/\S+/);
-    // GitHub's form starts on "Just the push event": the step names the choice that reaches pull requests.
-    expect(form.textContent).toContain("Em Which events, escolha Let me select individual events.");
+    // The app or the GitHub connection brings a pull request's events: the webhook waits for the routine's page.
+    expect(state.calls.some((c) => c.method === "routines.ensureWebhook" && c.args[0] === "github")).toBe(false);
+    expect(form.textContent).toContain("Quais pull requests");
+    const repos = within(form).getByLabelText("Repositórios");
+    await type(repos, "not a repo");
+    await act(async () => fireEvent.keyDown(repos, { key: "Enter" }));
+    expect(form.textContent).toContain("Escreva cada repositório como dono/nome");
+    await type(repos, "octo-org/app");
+    await act(async () => fireEvent.keyDown(repos, { key: "Enter" }));
+    await click(within(form).getByRole("checkbox", { name: "Pular pull requests de forks" }));
+    await type(within(form).getByLabelText("Execuções por pull request por dia"), "0");
+    expect(form.textContent).toContain("Escolha um número inteiro de 1 a 50.");
+    await type(within(form).getByLabelText("Execuções por pull request por dia"), "3");
+    await type(within(form).getByLabelText("O que fazer"), "Revise o PR e diga o que olhar primeiro.");
+    await click(within(form).getByRole("button", { name: "Criar rotina" }));
+    await settle(4);
+    const created = (await api.routines.list(ORG_ID)).find(
+      (r) => r.trigger.type === "event" && r.trigger.github?.repos.includes("octo-org/app"),
+    );
+    expect(created?.trigger).toMatchObject({
+      type: "event",
+      event: "github.pr_opened",
+      github: { repos: ["octo-org/app"], sameRepoOnly: false, maxRunsPerPr: 3 },
+    });
   });
 
   test("Testar waits for the first call and turns green once it comes", async () => {

@@ -23,6 +23,7 @@ import { useOrg } from "@/components/org-context";
 import { useFirstRunPowers } from "@/components/Standing";
 import { useAgentThinks } from "@/hooks/useAgentThinks";
 import { useDirectory } from "@/hooks/useDirectory";
+import { analytics } from "@/lib/analytics";
 import { welcomeSeenKey } from "@/lib/arrival";
 import { type FirstDelivery, useFirstDelivery } from "@/lib/first-delivery";
 import { usePaidPlan } from "@/lib/paid-return";
@@ -65,7 +66,9 @@ export function WelcomeWizard({ onDone }: { onDone: (handOff: boolean) => void }
   const navigate = useNavigate();
   // Once it is on screen, never again for this person here: a reload or the same address asks for nothing.
   useEffect(() => {
-    if (!dir.loading) storage.set(welcomeSeenKey(me.user.id, org.id), "1");
+    if (dir.loading) return;
+    storage.set(welcomeSeenKey(me.user.id, org.id), "1");
+    analytics.track("welcome_tour_started");
   }, [dir.loading, me.user.id, org.id]);
   // Its pictures are the workspace's own agents: nothing until they are known.
   if (dir.loading) return null;
@@ -124,7 +127,6 @@ export function WelcomeWizard({ onDone }: { onDone: (handOff: boolean) => void }
       onOpenChange={(open) => !open && onDone(true)}
       title={title}
       closeLabel={t("common.close")}
-      width={600}
       bare
       // Enter goes on: the dialog starts on its main button, which stays the same one from step to step.
       initialFocus={go}

@@ -19,6 +19,7 @@ import {
   ROUTER_QUIET_MS,
   ROUTER_SLICE,
   RouterOutputError,
+  RouterSkip,
   type RouterStrategy,
   type RoutingCandidate,
   type RoutingInput,
@@ -1532,6 +1533,52 @@ describe("named agents, a lone agent's follow-ups and system lines", () => {
     await leadIs(ada.id);
     const again = await byAgent(ada.id, "dev, e os de abril, você revisa?", 0);
     expect((await route(step.strategy, again.id)).skipped).toBe("lead_spoke");
+  });
+
+  test("with no step to read the room (AI plans only), what is said to it goes to the responsible agent", async () => {
+    f = await setup();
+    const ada = await withAda();
+    const bia = await addMember(f.db, f.org.id, "member", "Bia");
+    await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: f.general.id, userId: bia.id });
+    const none: RouterStrategy = {
+      name: "none",
+      decide: async () => {
+        throw new RouterSkip();
+      },
+    };
+    const before = await say("alguém sabe quando vence o certificado do site?", 50);
+    expect(await route(none, before.id)).toMatchObject({ selected: [], reason: "mention_needed" });
+    await leadIs(ada.id);
+    const room = await say("e o domínio, alguém sabe quando vence?", 40);
+    expect((await route(none, room.id)).selected).toEqual([ada.id]);
+    expect(await reasonOf(room.id)).toBe("lead; default");
+    await f.db.update(schema.agentRuns).set({ status: "done" }).where(eq(schema.agentRuns.status, "queued"));
+    // An ok, or what names another agent, still needs an @.
+    const thanks = await say("valeu", 30);
+    expect(await route(none, thanks.id)).toMatchObject({ selected: [], reason: "mention_needed" });
+    const toDev = await say("dev, quando foi o último deploy?", 20);
+    expect(await route(none, toDev.id)).toMatchObject({ selected: [], reason: "mention_needed" });
+  });
+
+  test("with no step to read the room, the responsible agent's picks stop at the hour's cap, and the decision says so", async () => {
+    f = await setup();
+    const ada = await withAda();
+    const bia = await addMember(f.db, f.org.id, "member", "Bia");
+    await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: f.general.id, userId: bia.id });
+    const none: RouterStrategy = {
+      name: "none",
+      decide: async () => {
+        throw new RouterSkip();
+      },
+    };
+    await leadIs(ada.id);
+    for (let i = 0; i < DEFAULT_PICKS_PER_HOUR; i++) {
+      const asked = await say(`alguém pode ver o item ${i} da lista?`, 60 - i);
+      expect((await route(none, asked.id)).selected).toEqual([ada.id]);
+    }
+    const capped = await say("e o último item, alguém pode ver?", 0);
+    expect(await route(none, capped.id)).toMatchObject({ selected: [], reason: "mention_needed" });
+    expect(await reasonOf(capped.id)).toBe("default cap");
   });
 
   test("a default pick goes to the responsible agent, but not while it is at work here", async () => {

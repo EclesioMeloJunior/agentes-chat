@@ -8,6 +8,7 @@ import {
   lastSeenKey,
   type Place,
   placeCorrection,
+  readFromTop,
   type ScrollRow,
   unseenBelow,
 } from "../../src/features/chat/scroll";
@@ -213,5 +214,33 @@ describe("what rises in at the bottom", () => {
   test("a row with no date (who is working) or one that doesn't read keeps rising in", () => {
     expect(arrivesNow(undefined, opened)).toBe(true);
     expect(arrivesNow("not a date", opened)).toBe(true);
+  });
+});
+
+describe("which message is read from its top", () => {
+  const opened = Date.parse("2026-12-05T15:00:00.000Z");
+  const reply = (key: string, at: string, more: Partial<ScrollRow> = {}): ScrollRow => ({
+    key,
+    kind: "message",
+    id: key,
+    at,
+    ...more,
+  });
+  const now = "2026-12-05T15:00:30.000Z";
+  test("someone else's reply arriving while the screen is open waits to be read from its top", () => {
+    expect(readFromTop([reply("m1", now)], new Set(), opened)).toBe("m1");
+  });
+  test("a reply written while the person was away, brought in by the fresh answer on opening, never moves it", () => {
+    // A page kept from an earlier visit, then the server's: the conversation opens at its end, not at that reply's top.
+    expect(readFromTop([reply("m1", "2026-12-05T14:20:00.000Z")], new Set(), opened)).toBeNull();
+    // An earlier one waiting gives way to it too: what came last decides.
+    expect(readFromTop([reply("m1", now), reply("m2", "2026-12-05T14:59:00.000Z")], new Set(), opened)).toBeNull();
+  });
+  test("my own message, one already landed, and rows that aren't messages", () => {
+    expect(readFromTop([reply("m1", now), reply("m2", now, { mine: true })], new Set(), opened)).toBeNull();
+    expect(readFromTop([reply("m1", now)], new Set(["m1"]), opened)).toBeNull();
+    // Only the working line came in: what waits stays as it was.
+    expect(readFromTop([{ key: "work", kind: "other" }], new Set(), opened)).toBeUndefined();
+    expect(readFromTop([reply("m1", now), { key: "work", kind: "other" }], new Set(), opened)).toBe("m1");
   });
 });

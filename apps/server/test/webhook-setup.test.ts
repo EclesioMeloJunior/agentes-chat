@@ -162,7 +162,7 @@ test("one click: our GitHub App adds the webhook to the repository, or says no a
   expect(made[0]?.body).toMatchObject({
     name: "web",
     active: true,
-    events: ["pull_request", "deployment_status"],
+    events: ["pull_request", "issue_comment", "pull_request_review_comment", "deployment_status"],
     config: { url: setup.url, content_type: "json", secret: setup.secret },
   });
 

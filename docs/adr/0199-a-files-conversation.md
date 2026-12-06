@@ -161,3 +161,27 @@ the live screens, `chat/ChatScreen.tsx` and `MessageRow.tsx`, `links/logic.ts`.
   the file rules (`FILE_CONVERSATION_DEPTH`).
 - Consultations' hand-offs and the canceling of a consulted run stay a DM's and a task's (`answersHandOffs`,
   `cancel.ts`): the right hand hands work only to those.
+
+## Addendum (2026-12-02): several quoted passages in one message ("Citar")
+
+A person may quote several passages, from messages or from a document, and comment on each before sending them as one
+message. The draft is the plain composer: "Citar" (by the selection, the Q key outside a field, the selection's right
+click on the web; "Selecionar texto" in a message's menu, then "Citar", on the phone) puts the passage at the caret as
+Markdown quote lines (`> …`, a blank line before them after other words) with the caret on the line under them
+(`packages/client/src/lib/quotes.ts`). The body stays plain Markdown, so the message reads right anywhere (push,
+email, an older app); the draft shows the `>` until it is sent, when it reads as quotes. A rich composer holding quote
+blocks between lines of text is a later step.
+
+- Where each passage came from waits beside the draft (`rememberQuote`, per draft, while the app runs) and goes with
+  the message only while its lines are still in the words: the post's `quotes` ({ text, messageId | artifactId }), at
+  most 20, 1,000 characters each (the apps say so past 20 instead of failing on send).
+- The server checks each source and writes `meta.quotes` ({ text, source: { kind: "message", messageId, threadId,
+  author, authorName } | { kind: "file", artifactId, title } }): a message one may quote here (as `replyTo`) whose
+  words hold the passage (marks and links read as the apps show them), or this conversation's own file. A source that
+  doesn't check out is left out, never refused: the passage stays in the words, with no source.
+- The agent and the router read one line before the text: each passage's start and where it came from, in order
+  (`quotesLine`). A message quoting only one agent's words is for that agent, as a quote reply is.
+- In a document, "Citar" sits beside "Ask the agent" over the selection and goes into the file's conversation's
+  composer, and the selection's bar over that composer ("Sobre …") goes, since the quote says it.
+- Not yet: the sent message's quotes don't show their source line or open the original, a voice message doesn't carry
+  `quotes`, the phone's live documents have no "Citar", and a passage of a file isn't checked against the file's words.

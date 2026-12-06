@@ -57,7 +57,7 @@ export function AddPasswordDialog({ open, onClose }: { open: boolean; onClose: (
       title={t(replaces ? "shell.newPassword" : "shell.addPassword")}
       description={replaces ? t("shell.newPasswordHint") : undefined}
       closeLabel={t("common.close")}
-      width={440}
+      size="sm"
     >
       <form
         style={{ display: "contents" }}

@@ -99,6 +99,10 @@
     "search": "搜索",
     "withCount": "{{label}}，{{count}}"
   },
+  "dock": {
+    "goTo": "前往",
+    "goToWaiting": "{{label}}，{{waiting}}"
+  },
   "home": {
     "greeting": {
       "morning": "早上好，{{name}}",
@@ -587,7 +591,7 @@
       "tonight": "今晚",
       "tomorrowMorning": "明天早上"
     },
-    "custom": "选择时间…",
+    "custom": "选择时间",
     "tomorrow": "明天",
     "todayAt": "今天 {{time}}",
     "tomorrowAt": "明天 {{time}}",
@@ -955,8 +959,9 @@
     "title": "搜索",
     "short": "搜索",
     "recent": "最近",
-    "placeholder": "搜索聊天、智能体、消息",
+    "placeholder": "搜索成员、智能体、消息",
     "actions": "操作",
+    "people": "成员",
     "agents": "智能体",
     "conversations": "聊天",
     "messages": "消息",
@@ -1008,6 +1013,7 @@
       "notifications": "提醒, 推送, 角标",
       "approvals": "批准, 委派",
       "start": "打开, 首页, 首屏",
+      "homeLayout": "首页, 分区, 隐藏, 顺序, 小组件, 收藏",
       "activity": "工具, 智能体做了什么",
       "chatLook": "气泡, 消息, 对话",
       "wallpaper": "背景, 壁纸, 照片",
@@ -1034,6 +1040,21 @@
       "import": "导出, 导入, 迁移",
       "audit": "日志, 历史"
     }
+  },
+  "homeLayout": {
+    "title": "自定义聊天",
+    "top": "顶部",
+    "field": "{{name}} 的输入栏",
+    "fieldHint": "在标题下方直接和 {{name}} 对话",
+    "parts": "显示的内容",
+    "widgetsHint": "你的智能体的小组件",
+    "always": "始终显示",
+    "hint": "按住拖动手柄即可调整顺序。聊天列表始终显示。仅对这台手机生效。",
+    "reset": "恢复默认",
+    "move": "移动 {{name}}",
+    "hide": "在聊天中隐藏",
+    "hidden": "已从聊天中隐藏 {{name}}",
+    "options": "{{name}} 选项"
   },
   "me": {
     "title": "我",
@@ -1229,7 +1250,11 @@
       "unmute": "取消静音",
       "fullscreen": "全屏",
       "open": "打开",
-      "cantPlay": "此视频无法在这部手机上播放。"
+      "cantPlay": "此视频无法在这部手机上播放。",
+      "at": "{{time}} / {{length}}",
+      "playing": "正在播放",
+      "paused": "已暂停",
+      "ended": "已播完"
     },
     "talk": {
       "hint": {
@@ -1262,7 +1287,7 @@
       "canceled": "已取消"
     },
     "columnEmpty": "这里暂时没有内容。",
-    "commentHere": "评论…",
+    "commentHere": "评论",
     "state": {
       "running": "工作中",
       "waiting": "等你处理",
@@ -1431,7 +1456,7 @@
     "create": "创建",
     "when": {
       "custom": "自定义",
-      "write": "用自己的话写…",
+      "write": "用自己的话写",
       "day": "日",
       "monthDay": "{{day}} 日",
       "lastDay": "最后一天"
@@ -1641,7 +1666,6 @@
       "forgotten": "已忘记"
     },
     "thinks": "使用的模型",
-    "asksApproval": "请求你审批",
     "uses": {
       "title": "他可以使用的内容",
       "title_female": "她可以使用的内容",
@@ -2766,6 +2790,28 @@
       "titlePlaceholder": "小组件的简短名称",
       "titleSaved": "标题已保存"
     },
+    "example": {
+      "stats1": "访客",
+      "stats2": "浏览",
+      "stats3": "会话",
+      "rank1": "直接",
+      "rank2": "搜索",
+      "rank3": "社交",
+      "rank4": "邮件",
+      "rank5": "广告",
+      "status1": "网站",
+      "status2": "登录",
+      "status3": "支付",
+      "statusSlow": "已慢 10 分钟",
+      "funnel1": "访问",
+      "funnel2": "注册",
+      "funnel3": "试用",
+      "funnel4": "付费",
+      "share1": "团队",
+      "share2": "个人",
+      "share3": "企业",
+      "share4": "免费"
+    },
     "formatAuto": "{{name}} 会选最合适的",
     "newWidget": {
       "realData": "真实数据",
@@ -3163,6 +3209,7 @@
     "keyFallbackHint": "最后一个账号之后,智能体改用工作区的 API 密钥继续,按用量计费。任务永远不会换到密钥。",
     "keyFallbackLocked": "只有管理员可以更改。",
     "limits": "限额",
+    "usage": "按智能体查看用量",
     "permissions": "权限",
     "manage": "管理",
     "manageSub": "重命名、重新登录、移除",
@@ -3178,8 +3225,8 @@
       "ownerOf": "仅 {{name}}",
       "admins": "你和管理员",
       "adminsOf": "{{name}} 和管理员",
-      "roles": "角色…",
-      "people": "成员…",
+      "roles": "角色",
+      "people": "成员",
       "everyone": "所有人",
       "agentOwner": "仅智能体的所有者",
       "rolesCount_other": "{{count}} 个角色",

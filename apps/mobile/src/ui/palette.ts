@@ -8,12 +8,14 @@ import {
 } from "@agenteschat/tokens";
 import { accentPalette, accentSky, isAccentHex } from "@agenteschat/tokens/accent";
 import { setSkyColors } from "@agenteschat/ui/agent/engine";
+import type { OS } from "./type-scale";
 
 /**
  * The phone app's colors (pure: no React Native import, so it is unit-tested). The design system's tokens,
  * with the light theme made native like iOS: white lists and
  * chat, the grouped gray only where iOS groups (profile, Atividade, sheets) with white cards on it, lighter
- * fills, darker secondary text and lighter hairlines. The dark theme stays the tokens'.
+ * fills, darker secondary text and lighter hairlines. The dark theme stays the tokens'. On Android, Material 3's roles
+ * where iOS's system colors and edges would be (`appColors`, `appShadows` with the `os`).
  */
 export type Scheme = "light" | "dark";
 
@@ -28,20 +30,33 @@ export interface AppColors extends ThemeColors {
   amberInk: string;
   /** A small tag's fill (chips, states). */
   chip: string;
-  /** Unread: the row's dot, the same red as the tab bar's badge (the system red). */
+  /**
+   * Unread: the row's dot, the same red as the tab bar's badge (the system red; on Android the theme's danger,
+   * Material 3's Error).
+   */
   badge: string;
   /** A sheet's grabber where we draw it (Android; iOS draws its own), the system's tone for it. */
   grabber: string;
   /** The hairline between a list's rows, the system's own (`separator`): a step darker than `line2`. */
   separator: string;
-  /** The system's secondary words (`secondaryLabel`): a row's value, beside the label. */
+  /**
+   * The system's secondary words (`secondaryLabel`): a row's value, beside the label. On Android the muted ink
+   * (Material 3's OnSurfaceVariant), which keeps 4.5:1.
+   */
   label2: string;
-  /** The system's tertiary marks (`tertiaryLabel`): a row's chevron and its menu's up-down mark. */
+  /** The system's tertiary marks (`tertiaryLabel`): a row's chevron and its menu's up-down mark (muted on Android). */
   label3: string;
   /** A list row under the finger, the system's own (`systemGray4`). */
   rowLit: string;
   /** A tonal fill a finger presses: a secondary button's, a segmented control's track (the system's gray, stronger in dark). */
   tonal: string;
+  /**
+   * Android's bars, one tone a step off the page (Material 3's SurfaceContainer): the navigation bar, the top bar
+   * once content scrolls under it, docked action bars.
+   */
+  chrome: string;
+  /** Android's press (Material 3's state layer, which the system draws as a ripple at about half this strength). */
+  ripple: string;
 }
 
 /** Light, native: what changes from the tokens. */
@@ -69,7 +84,18 @@ const NATIVE_LIGHT: Partial<ThemeColors> = {
   success: "#000000",
 };
 
-export function appColors(scheme: Scheme): AppColors {
+/**
+ * The app's colors in `scheme` on `os`. On Android, Material 3's roles where iOS's system colors stood
+ * (ColorLightTokens, ColorDarkTokens): secondary words and a row's marks in the muted ink (OnSurfaceVariant; iOS's
+ * secondary label is 3.4:1 on white, under the 4.5:1 small words need), and a badge in the theme's danger (Error) for
+ * the system red.
+ */
+export function appColors(scheme: Scheme, os: OS = "ios"): AppColors {
+  const colors = systemColors(scheme);
+  return os === "android" ? { ...colors, label2: colors.muted, label3: colors.muted, badge: colors.danger } : colors;
+}
+
+function systemColors(scheme: Scheme): AppColors {
   if (scheme === "dark") {
     return {
       ...darkTokens,
@@ -86,6 +112,8 @@ export function appColors(scheme: Scheme): AppColors {
       label3: "rgba(235, 235, 245, 0.3)",
       rowLit: "#3a3a3c",
       tonal: "rgba(127, 127, 127, 0.24)",
+      chrome: darkTokens.raised,
+      ripple: "rgba(239, 239, 236, 0.2)",
     };
   }
   const base = { ...lightTokens, ...NATIVE_LIGHT };
@@ -104,6 +132,8 @@ export function appColors(scheme: Scheme): AppColors {
     label3: "rgba(60, 60, 67, 0.3)",
     rowLit: "#d1d1d6",
     tonal: "rgba(120, 120, 128, 0.14)",
+    chrome: "#f2f2f5",
+    ripple: "rgba(0, 0, 0, 0.2)",
   };
 }
 
@@ -158,8 +188,19 @@ const NATIVE_LIGHT_SHADOWS: Partial<Record<ShadowName, ShadowLayer[]>> = {
   ],
 };
 
-export function appShadows(scheme: Scheme): Record<ShadowName, ShadowLayer[]> {
-  return scheme === "dark" ? tokenShadows.dark : { ...tokenShadows.light, ...NATIVE_LIGHT_SHADOWS };
+/** A layer that only spreads, with no blur: a ring, the hairline edge iOS draws around a raised surface. */
+const isRing = (layer: ShadowLayer) => layer.blur === 0 && layer.spread > 0;
+
+/**
+ * The elevations in `scheme` on `os`. Android's are Material 3's (ElevationTokens): the shadows alone, without the
+ * ring around them or the inset highlight along their top (`top`, none there), which are iOS's; Material 3 marks an
+ * edge with a 1 dp outline where a component needs one.
+ */
+export function appShadows(scheme: Scheme, os: OS = "ios"): Record<ShadowName, ShadowLayer[]> {
+  const shadows = scheme === "dark" ? tokenShadows.dark : { ...tokenShadows.light, ...NATIVE_LIGHT_SHADOWS };
+  if (os !== "android") return shadows;
+  const flat = (layers: ShadowLayer[]) => layers.filter((layer) => !isRing(layer));
+  return { e1: flat(shadows.e1), e2: flat(shadows.e2), e3: flat(shadows.e3), top: [] };
 }
 
 /** An outline drawn outside a view (React Native's `outline*`), so nothing inside it moves. */
@@ -174,9 +215,11 @@ const cardEdges = new Map<Scheme, Edge | null>();
 
 /**
  * The cards' light edge: the ring of their `e1` shadow (its layer with no blur), as an outline. A grouped list carries
- * it too, so lists and cards read as one family, and so does a bubble over a background.
+ * it too, so lists and cards read as one family, and so does a bubble over a background. None on Android, whose
+ * elevations have no ring (`appShadows`).
  */
-export function cardEdge(scheme: Scheme): Edge | null {
+export function cardEdge(scheme: Scheme, os: OS = "ios"): Edge | null {
+  if (os === "android") return null;
   let edge = cardEdges.get(scheme);
   if (edge === undefined) {
     const ring = appShadows(scheme).e1.find((l) => l.blur === 0 && l.spread > 0);

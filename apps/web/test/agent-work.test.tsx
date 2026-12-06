@@ -97,8 +97,8 @@ describe("the sidebar's agents", () => {
     expect(atlas.querySelector(".work-line")?.getAttribute("data-tone")).toBe("working");
     // Its role gives the slot up: the row keeps its height.
     expect(atlas.querySelector(".sidebar__item-role.ac-tag")).toBeNull();
-    // Its face wears the orbit, which says it works: no pixels beside its name, no "working" badge on its face.
-    expect(atlas.querySelector(".ac-orbit > .ac-avatar--agent")).toBeTruthy();
+    // Its face wears its aura, which says it works: no pixels beside its name, no "working" badge on its face.
+    expect(atlas.querySelector(".ac-avatar--agent > .ac-aura")).toBeTruthy();
     expect(atlas.querySelector(".ac-pixspin")).toBeNull();
     expect(atlas.querySelector(".ac-presence")).toBeNull();
     // Whom it helps and where: the row's title, after its status.
@@ -202,7 +202,7 @@ describe("two blues on small faces", () => {
     ];
     await renderApp(`/org/${ORG_ID}/c/${GENERAL_ID}`, { api: createFakeApi(state) });
     await settle(8);
-    expect(agentRow(ATLAS_ID).querySelector(".ac-orbit > .ac-avatar--agent")).toBeTruthy();
+    expect(agentRow(ATLAS_ID).querySelector(".ac-avatar--agent > .ac-aura")).toBeTruthy();
     expect(agentRow(ADA_ID).querySelector(".ac-presence")?.getAttribute("data-presence")).toBe("out");
     // Out of office keeps its own line: why, and when it is back.
     expect(agentRow(ADA_ID).querySelector(".sidebar__preview")?.textContent).toContain("Sem limite");
@@ -223,7 +223,7 @@ describe("the members column", () => {
       (r) => r.querySelector(".members-side__label")?.textContent === "Atlas",
     );
     expect(atlas?.querySelector(".work-line")?.textContent).toBe("trabalhando 5 min");
-    expect(atlas?.querySelector(".ac-orbit > .ac-avatar--agent")).toBeTruthy();
+    expect(atlas?.querySelector(".ac-avatar--agent > .ac-aura")).toBeTruthy();
     expect(atlas?.querySelector(".members-side__inner")?.getAttribute("title")).toContain("trabalhando · aqui · 5 min");
   });
 });
@@ -313,7 +313,9 @@ describe("a thread's chip", () => {
     const state = chip().querySelector(".thread-line__state") as HTMLElement;
     expect(state.textContent).toBe("Trabalhando");
     expect(state.classList.contains("thread-line__state--working")).toBe(true);
-    expect(state.querySelector(".ac-pixspin")).toBeTruthy();
+    // Its agent's face at work, in the stack or as the state's mark: no loader (ADR 0084 §26).
+    expect(state.querySelector(".ac-pixspin")).toBeNull();
+    expect(chip().querySelectorAll(".ac-avatar--running")).toHaveLength(1);
     expect(chip().querySelector(".thread-line__held")?.textContent).toBe("22 min");
     expect(chip().querySelector("time")).toBeNull();
   });

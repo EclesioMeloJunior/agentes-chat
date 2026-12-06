@@ -4,10 +4,11 @@ let leaving: (() => void) | null = null;
 let leftFrom: readonly Element[] = [];
 
 /**
- * Plays an element's exit after React removed it: a lifeless copy (inert, no handlers) takes its place in `<body>` with
- * `data-leaving`, keeping where its lists were scrolled, until the exit ends. Its CSS decides the exit: no
- * `[data-leaving]` animation (reduced motion, a test's DOM with no styles) and the copy goes at once. Call it from a
- * layout effect's cleanup, while the element is still in the page.
+ * Plays an element's exit after React removed it: a lifeless copy (inert, no handlers) takes its place where it was
+ * (`<body>` for a side pane, the dialog for one hanging inside it) with `data-leaving`, keeping where its lists were
+ * scrolled, until the exit ends. Its CSS decides the exit: no `[data-leaving]` animation (reduced motion, a test's DOM
+ * with no styles) and the copy goes at once. Call it from a layout effect's cleanup, while the element is still in the
+ * page.
  */
 export function leaveAnimated(nodes: (Element | null | undefined)[]) {
   const live = nodes.filter((n): n is HTMLElement => n instanceof HTMLElement && n.isConnected);
@@ -26,7 +27,7 @@ export function leaveAnimated(nodes: (Element | null | undefined)[]) {
       el.removeAttribute("id");
       el.removeAttribute("data-dirty");
     }
-    document.body.append(copy);
+    (node.parentElement ?? document.body).append(copy);
     const inside = copy.querySelectorAll("*");
     for (const [i, top] of scrolled) inside[i]?.scrollTo({ top });
     return copy;

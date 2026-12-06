@@ -1,4 +1,4 @@
-import { Button, cx } from "@agenteschat/ui";
+import { CloseButton, cx } from "@agenteschat/ui";
 import { type ReactNode, useRef } from "react";
 import { WelcomeSky } from "@/components/Sky";
 import "./welcome.css";
@@ -54,18 +54,7 @@ export function WelcomeCard({
           {actions}
         </div>
       )}
-      {onClose && (
-        <Button
-          ref={shut}
-          variant="ghost"
-          size="sm"
-          iconOnly
-          icon="close"
-          className="welcome-card__close"
-          aria-label={closeLabel}
-          onClick={onClose}
-        />
-      )}
+      {onClose && <CloseButton label={closeLabel} ref={shut} className="welcome-card__close" onClick={onClose} />}
     </section>
   );
 }

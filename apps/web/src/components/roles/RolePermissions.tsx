@@ -30,10 +30,11 @@ import {
   fold,
   Icon,
   type IconName,
-  InfoHint,
   SavedNote,
   SearchField,
   Select,
+  SettingRow,
+  SettingRows,
   Switch,
   Tip,
   Toolbar,
@@ -264,7 +265,7 @@ export function RolePermissions({ role, data, people }: { role: OrgRole; data: O
   const adminCard = !base && (
     <Card aria-label={t("settings.advanced")} className="roles-perms">
       <CardHeader icon="shield" title={t("settings.advanced")} />
-      <div className="settings-rows">
+      <SettingRows>
         <PermRow
           id={`role-${role.id}-admin`}
           title={adminLabel}
@@ -278,7 +279,7 @@ export function RolePermissions({ role, data, people }: { role: OrgRole; data: O
             />
           }
         />
-      </div>
+      </SettingRows>
     </Card>
   );
 
@@ -322,9 +323,9 @@ export function RolePermissions({ role, data, people }: { role: OrgRole; data: O
                 g.rows.length > 0 && (
                   <Card key={g.area.id} aria-label={g.label} className="roles-perms">
                     <CardHeader icon={AREA_ICONS[g.area.id] ?? "settings"} title={g.label} />
-                    <div className="settings-rows">
+                    <SettingRows>
                       {g.rows.map((row) => (row === COMPUTERS_ROW ? computersRow() : keyRow(row)))}
-                    </div>
+                    </SettingRows>
                   </Card>
                 ),
             )
@@ -343,7 +344,7 @@ export function RolePermissions({ role, data, people }: { role: OrgRole; data: O
         title={t("rolesPage.adminAsk.title", { name })}
         description={t("rolesPage.adminAsk.text", { name, count: holdersCount })}
         closeLabel={t("common.close")}
-        width={440}
+        size="sm"
       >
         <DialogFooter>
           <Button onClick={() => setAskAdmin(false)}>{t("common.cancel")}</Button>
@@ -402,33 +403,16 @@ function PermRow({
   chip?: ReactNode;
   control: ReactNode;
 }) {
-  const { t } = useTranslation();
-  const toggle = (control as { type?: unknown } | null)?.type === Switch;
   return (
-    <div
-      className={
-        toggle ? "settings-row ac-actrow settings-row--toggle roles-perm" : "settings-row ac-actrow roles-perm"
-      }
+    <SettingRow
+      className="roles-perm"
+      title={title}
+      htmlFor={(control as { type?: unknown } | null)?.type === Switch ? undefined : id}
+      hint={hint}
+      status={status}
     >
-      <span className="settings-row__text ac-actrow__text">
-        <span className="ac-hintline">
-          {toggle ? (
-            <label htmlFor={id} className="settings-row__label settings-row__hit">
-              {title}
-            </label>
-          ) : (
-            <label htmlFor={id} className="settings-row__label">
-              {title}
-            </label>
-          )}
-          <InfoHint name={t("common.about", { label: title })}>{hint}</InfoHint>
-        </span>
-        {status && <span className="settings-row__status">{status}</span>}
-      </span>
-      <span className="settings-row__end roles-perm__end">
-        {chip}
-        {control}
-      </span>
-    </div>
+      {chip}
+      {control}
+    </SettingRow>
   );
 }

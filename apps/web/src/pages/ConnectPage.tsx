@@ -16,6 +16,7 @@ import {
   Input,
   Locked,
   Select,
+  SettingRow,
   Switch,
 } from "@agenteschat/ui";
 import { Link } from "@tanstack/react-router";
@@ -25,7 +26,6 @@ import { CenteredLayout } from "@/components/AuthLayout";
 import { useDevices, useUpdateComputer } from "@/components/devices/queries";
 import { LoadingLine } from "@/components/Loading";
 import { osOf } from "@/components/machine-bits";
-import { PrefRow } from "@/components/NoticePrefs";
 
 /** A code the server no longer knows: expired, used, denied or never made. */
 export const isGoneCode = (error: unknown) =>
@@ -296,21 +296,17 @@ export function ConnectPage({ code }: { code: string }) {
               >
                 <Input value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />
               </Field>
-              <PrefRow
-                id="connect-spill"
-                icon="bolt"
-                label={t("devices.spillOwn")}
-                hint={t("devices.spillOwnHint")}
-                control={<Switch checked={help} onCheckedChange={setHelp} />}
-              />
+              <SettingRow id="connect-spill" title={t("devices.spillOwn")} hint={t("devices.spillOwnHint")}>
+                <Switch checked={help} onCheckedChange={setHelp} />
+              </SettingRow>
               {lends && (
-                <PrefRow
+                <SettingRow
                   id="connect-internet"
-                  icon="globe"
-                  label={t("devices.shareInternet")}
+                  title={t("devices.shareInternet")}
                   hint={shareInternetHint(t, auth.data)}
-                  control={<Switch checked={lend} onCheckedChange={setLend} />}
-                />
+                >
+                  <Switch checked={lend} onCheckedChange={setLend} />
+                </SettingRow>
               )}
             </Locked>
           )}

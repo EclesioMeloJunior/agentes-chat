@@ -4,7 +4,7 @@ import { managesAgent } from "@agenteschat/client/lib/audience";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { rightHandOf } from "@agenteschat/client/lib/right-hand";
 import { mayReportTo, mayUndoLines, reportsOf, supervisorOf } from "@agenteschat/client/lib/team-views";
-import { Field, Icon, MenuRadioGroup, Select } from "@agenteschat/ui";
+import { Field, Icon, MenuRadioGroup, MenuSub, Select } from "@agenteschat/ui";
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
@@ -151,8 +151,8 @@ export function ReportsList({ agentId, name }: { agentId: string; name: string }
   );
 }
 
-/** Equipe › Lista's row menu: "Responde a" as a choice of agents, applied at once with Desfazer (the keyboard's way). */
-export function ReportsToMenu({
+/** Equipe › Lista's row menu: Responde a ▸, a choice of agents applied at once with Desfazer (the keyboard's way). */
+export function ReportsToSub({
   agent,
   team,
   lodiId,
@@ -165,16 +165,18 @@ export function ReportsToMenu({
   const setReportsTo = useSetReportsTo();
   const current = agent.reportsToAgentId ?? NOBODY;
   return (
-    <MenuRadioGroup
-      label={t("team.reportsTo.label")}
-      value={current}
-      onValueChange={(v) => {
-        if (v !== current) setReportsTo([{ agentId: agent.id, reportsToAgentId: v || null }]);
-      }}
-      options={[
-        { value: NOBODY, label: t("team.reportsTo.none") },
-        ...supervisorChoices(agent, team, lodiId).map((a) => ({ value: a.id, label: a.name })),
-      ]}
-    />
+    <MenuSub icon="diagram" label={t("team.reportsTo.label")}>
+      <MenuRadioGroup
+        label={t("team.reportsTo.label")}
+        value={current}
+        onValueChange={(v) => {
+          if (v !== current) setReportsTo([{ agentId: agent.id, reportsToAgentId: v || null }]);
+        }}
+        options={[
+          { value: NOBODY, label: t("team.reportsTo.none") },
+          ...supervisorChoices(agent, team, lodiId).map((a) => ({ value: a.id, label: a.name })),
+        ]}
+      />
+    </MenuSub>
   );
 }

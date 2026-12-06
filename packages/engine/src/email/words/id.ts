@@ -624,6 +624,21 @@ export const words: EmailWords = {
       },
     },
   },
+  githubLinked: {
+    subject: "Sebuah akun GitHub ditautkan ke akun agentes.chat kamu",
+    preheader: "Kalau bukan kamu, kamu bisa melepas tautannya selama 7 hari.",
+    headline: "Sebuah akun GitHub ditautkan",
+    body: (login, day, time) => [
+      "Akun GitHub ",
+      { b: login },
+      ` ditautkan ke akunmu pada ${day} pukul ${time}. Komentarnya di GitHub sekarang membangunkan agen atas namamu.`,
+    ],
+    notYou:
+      "Bukan kamu? Tekan tombolnya dalam 7 hari. Tautan akun GitHub itu dilepas dan semua sesi akunmu dikeluarkan.",
+    button: "Ini bukan saya",
+    small: "Kalau ini kamu, tidak perlu melakukan apa-apa.",
+    why: "Kamu menerima email ini karena sebuah akun GitHub ditautkan ke akun agentes.chat kamu.",
+  },
   surface: {
     linked: {
       subject: (surface) => `${surface} ditautkan ke akun agentes.chat kamu`,

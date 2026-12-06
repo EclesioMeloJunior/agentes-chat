@@ -55,7 +55,7 @@ describe("the thread in the URL", () => {
     await click(within(bar).getByRole("button", { name: "Responder" }));
     await settle(6);
     expect(searchOf(r)).toMatchObject({ thread: "m-1", reply: true });
-    await click(within(panel()).getByRole("button", { name: "Fechar a thread" }));
+    await click(within(panel()).getByRole("button", { name: "Fechar painel" }));
     await settle(6);
     expect(searchOf(r).thread).toBeUndefined();
     expect(screen().queryByRole("complementary", { name: "Thread" })).toBeNull();

@@ -9,10 +9,12 @@ import {
   resamplePeaks,
 } from "./voice-bars";
 
-/** Where `clientX` falls on a wave drawn with its handle: its middle there, 0 flush left, 1 flush right. */
+/** Where `clientX` falls on a wave drawn with its handle: along the bars' span, 0 at the first bar, 1 after the last. */
 export function waveAt(canvas: HTMLElement, clientX: number) {
   const r = canvas.getBoundingClientRect();
-  return (clientX - r.left - HANDLE) / (r.width - 2 * HANDLE);
+  const { count, start } = playedBars(r.width);
+  const span = count * (BAR + GAP) - GAP;
+  return Math.min(1, Math.max(0, (clientX - r.left - start) / span));
 }
 
 /**
@@ -48,9 +50,10 @@ export function drawVoiceWave(
   const span = data.length * (BAR + GAP) - GAP;
   // Live: the newest bar at the right edge. Otherwise centred on whole pixels, the same room at both ends.
   const x0 = live ? w - span : Math.round((w - span) / 2);
-  // Where the audio is: the handle's middle, or the bars' own span without one. A bar is played once its middle is
-  // behind it.
-  const at = handle ? HANDLE + progress * (w - 2 * HANDLE) : x0 + progress * span;
+  // Where the audio is along the bars' span: a bar is played once its middle is behind it. The handle's middle is
+  // there too, kept a radius in from each end so it is never cut.
+  const at = x0 + progress * span;
+  const knob = Math.min(w - HANDLE, Math.max(HANDLE, at));
   if (live) {
     g.fillStyle = off;
     for (let px = x0 - (BAR + GAP); px > -BAR; px -= BAR + GAP) {
@@ -71,7 +74,7 @@ export function drawVoiceWave(
   if (handle) {
     g.fillStyle = on;
     g.beginPath();
-    g.arc(at, h / 2, HANDLE, 0, 7);
+    g.arc(knob, h / 2, HANDLE, 0, 7);
     g.fill();
   }
 }

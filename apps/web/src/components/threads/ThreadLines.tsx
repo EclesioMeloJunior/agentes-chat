@@ -15,7 +15,7 @@ import { AvatarStack, Button, CountBadge, Icon, Popover } from "@agenteschat/ui"
 import { Link, useNavigate } from "@tanstack/react-router";
 import { createContext, type ReactNode, useContext, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ActorAvatar, AgentSpinner } from "@/components/AgentAvatar";
+import { ActorAvatar, WorkingFace } from "@/components/AgentAvatar";
 import { actorKey, useActors } from "@/components/actors";
 import { useChannelActions } from "@/components/channel-actions";
 import { useNow } from "@/components/missions/MissionBits";
@@ -116,7 +116,7 @@ function OpenThread({
 export function ThreadReplyLine({ thread, count }: { thread: ThreadInfo; count: number }) {
   const { t } = useTranslation();
   const openId = useContext(OpenThreadContext);
-  // A run in the thread right now (the list's `working` lags until it refetches): its agent's orbit.
+  // A run in the thread right now (the list's `working` lags until it refetches): its agent's face at work.
   const liveAgent = useStreams(
     (s) => runsInChannel(s, thread.channelId).find((r) => r.threadId === thread.id && r.status !== "failed")?.agentId,
   );
@@ -173,6 +173,7 @@ export function ThreadReplyingLine({ messageId, channelId }: { messageId: string
     <OpenThread threadId={messageId} channelId={channelId} className="thread-line" pressed={openId === messageId}>
       <ThreadLineBody
         people={people}
+        replying
         label={t("threads.line.replying", {
           count: people.length,
           names: joinNames(
@@ -185,7 +186,7 @@ export function ThreadReplyingLine({ messageId, channelId }: { messageId: string
   );
 }
 
-/** What a thread's work shows in its line: its state, since when, whose orbit while it works, a return's time. */
+/** What a thread's work shows in its line: its state, since when, whose face is at work, a return's time. */
 export interface ThreadLineWork {
   state: ThreadWorkState;
   since?: string | null;
@@ -202,23 +203,32 @@ export function ThreadLineBody({
   label,
   work,
   at,
+  replying = false,
 }: {
   people: Actor[];
   label: string;
   work?: ThreadLineWork | null;
   at?: string | null;
+  /** Every agent in it is replying now: each face wears its own aura. */
+  replying?: boolean;
 }) {
   const { t, i18n } = useTranslation();
   const actors = useActors();
   // While a state shows, how long it has held takes the place of the last reply's time: never two clocks.
   const now = useNow(Boolean(work?.since || work?.laterAt), WORK_TICK_MS);
   const held = work ? workTime(i18n.language, work.since, now) : null;
+  const shown = people.slice(0, 3);
+  // The agent at work wears its aura on its face here (ADR 0084 §26); its face not among the three, its small face at
+  // work is the state's mark.
+  const worker = work?.state === "working" ? (work.agentId ?? null) : null;
+  const atWork = (p: Actor) => p.type === "agent" && (replying || p.id === worker);
+  const workerShown = shown.some(atWork);
   return (
     <>
       <span className="thread-line__who" aria-hidden="true">
         <AvatarStack>
-          {people.slice(0, 3).map((p) => (
-            <ActorAvatar key={actorKey(p)} actor={p} name={actors.name(p)} size="xs" framed />
+          {shown.map((p) => (
+            <ActorAvatar key={actorKey(p)} actor={p} name={actors.name(p)} size="xs" framed running={atWork(p)} />
           ))}
         </AvatarStack>
       </span>
@@ -228,7 +238,7 @@ export function ThreadLineBody({
           {work.state === "needsYou" ? (
             <WaitMark still />
           ) : work.state === "working" ? (
-            <AgentSpinner agentId={work.agentId} size={14} />
+            !workerShown && <WorkingFace agentId={worker} />
           ) : (
             <Icon name="clock" size={14} className="thread-line__clock" />
           )}
@@ -320,11 +330,17 @@ export function ThreadStartLine({
   );
 }
 
-/** A closed thread is one compact line in its channel: "Thread fechada · título · N mensagens". */
-export function ClosedThreadLine({ thread }: { thread: ThreadInfo }) {
+/**
+ * A closed thread is one compact line in its channel: "Thread fechada · título · N mensagens". `under`: under its
+ * root, which stays (a thread that closed by itself), in place of its replies' line.
+ */
+export function ClosedThreadLine({ thread, under }: { thread: ThreadInfo; under?: boolean }) {
   const { t } = useTranslation();
   return (
-    <div className="thread-closed" data-message-id={thread.id}>
+    <div
+      className={under ? "thread-closed thread-closed--under" : "thread-closed"}
+      {...(under ? {} : { "data-message-id": thread.id })}
+    >
       <span className="thread-closed__text ac-iconline">
         <Icon name="check" size={16} />
         <span>{t("threads.line.closed", { title: threadTitle(thread), count: threadMessageCount(thread) })}</span>
@@ -426,7 +442,7 @@ export function ChannelThreadsButton({ channelId, channelName }: { channelId: st
               <b>{threadTitle(thread)}</b>
             </span>
             <span className="ac-mediarow__end">
-              <ThreadStatusChip thread={thread} />
+              <ThreadStatusChip thread={thread} face />
             </span>
             <small className="ac-mediarow__body thread-pop__sub">
               {t("threads.messages", { count: threadMessageCount(thread) })} ·{" "}

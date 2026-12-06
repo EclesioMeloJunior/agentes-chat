@@ -96,6 +96,8 @@ html:not([data-pointer]) .drive-row:has(.drive-hit:focus-visible) {
   padding: 10px 6px 4px;
   min-width: 0;
 }
+/* A tile's name under its picture keeps one line, as a file grid's does (a narrow column would wrap it a few letters
+   a line); its row in the list view (`.drive-row__title`) says it whole. */
 .drive-card__title {
   display: block;
   width: 100%;
@@ -243,13 +245,12 @@ html:not([data-pointer]) .drive-row:has(.drive-hit:focus-visible) {
   display: flex;
   flex-direction: column;
 }
+/* A row's name is meaning: it wraps whole. */
 .drive-row__title {
   font-weight: 600;
   font-size: 14px;
   letter-spacing: -0.01em;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 .drive-row__sub {
   display: flex;
@@ -402,9 +403,8 @@ html:not([data-pointer]) .drive-row:has(.drive-hit:focus-visible) {
   font-size: 13px;
 }
 .drive-uploads__name {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .drive-uploads__status {
   font-size: 12px;

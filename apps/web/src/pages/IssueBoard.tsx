@@ -11,11 +11,11 @@ import {
   InlineName,
   Input,
   Locked,
-  Menu,
   MenuHeading,
   MenuItem,
   MenuNote,
   MenuSeparator,
+  MoreMenu,
   OptionList,
   useDragScroll,
 } from "@agenteschat/ui";
@@ -474,19 +474,7 @@ function ColumnHead({
           )}
           {col.stage === "canceled" && fold}
           {col.stage !== "canceled" && (
-            <Menu
-              align="end"
-              label={t("issues.columns.options", { name })}
-              trigger={
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  iconOnly
-                  icon="more"
-                  aria-label={t("issues.columns.options", { name })}
-                />
-              }
-            >
+            <MoreMenu label={t("issues.columns.options", { name })}>
               <MenuHeading>{col.name ? `${name} · ${stageName(col.stage)}` : stageName(col.stage)}</MenuHeading>
               {index === 0 && <MenuNote>{t(`issues.columns.entry.${col.stage}`)}</MenuNote>}
               <MenuItem icon="edit" onSelect={onRename}>
@@ -517,7 +505,7 @@ function ColumnHead({
                 {t("issues.columns.delete")}
               </MenuItem>
               {only && <MenuNote>{t("issues.columns.onlyOne")}</MenuNote>}
-            </Menu>
+            </MoreMenu>
           )}
         </>
       )}
@@ -597,7 +585,7 @@ export function AddColumnDialog({
       title={t("issues.columns.newTitle")}
       description={where}
       closeLabel={t("common.close")}
-      width={480}
+      size="sm"
     >
       <form
         style={{ display: "contents" }}
@@ -735,7 +723,7 @@ function DeleteColumnDialog({
       title={t("issues.columns.deleteTitle", { name })}
       description={n > 0 ? t("issues.columns.deleteBody", { count: n }) : t("issues.columns.deleteEmpty")}
       closeLabel={t("common.close")}
-      width={480}
+      size="sm"
     >
       {n > 0 && (
         <Locked when={action.isPending}>

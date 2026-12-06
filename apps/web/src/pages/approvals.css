@@ -1,8 +1,8 @@
 /*
  * Aprovações: the agents waiting on you, one card per
  * request (exact action, why, risk chips; nothing counts down, ADR 0273), the
- * history, and a request's details (the centered DetailsDialog). Pixel pieces: WorkSweep and
- * CriteriaPixels from @agenteschat/ui (their holders are `position: relative`).
+ * history, and a request's details (the centered DetailsDialog). Pixel pieces: CriteriaPixels from @agenteschat/ui
+ * (its holder is `position: relative`).
  */
 .ap {
   display: grid;
@@ -273,18 +273,8 @@ html:not([data-pointer]) .ap-conn-mark:focus-visible {
   max-height: none;
   overflow-y: visible;
 }
-.ap-exact__tech summary {
-  width: fit-content;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--muted);
-  cursor: pointer;
-}
-.ap-exact__tech summary:hover {
-  color: var(--ink2);
-}
 .ap-exact__tech pre {
-  margin: 8px 0 0;
+  margin: 0;
   padding: 10px 12px;
   border-radius: 10px;
   background: var(--sunken);
@@ -921,15 +911,7 @@ html:not([data-pointer]) .ap-li:focus-visible {
   flex: 0 1 auto;
   min-width: 0;
 }
-/* "Mudar quando perguntar" at the bar's start, its buttons at the end (alone, the same room on every side of them).
-   On a narrow bar the buttons come first and the link goes under them, as on the card in the conversation: the lines
-   stack from the bottom (`wrap-reverse`), and the buttons start at the link's edge (`.ac-tailrow`). */
-.ap-bar--acts.ac-tailrow {
-  flex-wrap: wrap-reverse;
-}
-.ap-bar--acts > .ap-bar__acts {
-  justify-content: flex-start;
-}
+/* The buttons alone at the bar's end, the same room on every side of them. */
 .ap-bar--acts.ap-bar--float {
   padding: 10px;
 }

@@ -158,6 +158,8 @@ describe("the author's own plan", () => {
       account: accountId,
     });
     expect(route?.system).toContain("This is a quick classification.");
+    // Routing never closes an agent's warm process: a busy sign-in is skipped.
+    expect(route).not.toHaveProperty("yieldIdle");
     expect(route?.prompt).toContain("alguém sabe se o deploy de ontem saiu?");
 
     const decision = await decisionOf(m.id);

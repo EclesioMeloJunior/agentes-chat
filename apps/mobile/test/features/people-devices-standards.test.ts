@@ -107,6 +107,22 @@ describe("every button does something the person sees", () => {
     }
   });
 
+  test("a copy's word is copyText's to say (Android 13 and later say it themselves), after its sheet has gone", () => {
+    // From a sheet: the confirmation only marks that the word is ours to say; it is said once the sheet is closed.
+    for (const file of ["members/InvitesScreen.tsx", "members/InviteSheets.tsx"]) {
+      const code = read(file);
+      expect(code).toContain("let said = false;");
+      expect(code).toMatch(/confirm: \(\) => \{\s*said = true;\s*\}/);
+      expect(code).toMatch(
+        /sheet\.close\(\);\s*(\/\/[^\n]*\n\s*)?if \(!ok\) return toast\(\{ title: t\("mobile\.app\.failed"\), icon: "x" \}\);\s*successHaptic\(\);\s*if \(said\) toast\(/,
+      );
+    }
+    // The workspace's link from the page itself: the word is the confirmation.
+    expect(read("members/InvitesScreen.tsx")).toContain(
+      'const ok = await copyText(link.url, { confirm: () => toast({ title: t("common.copied") }) });',
+    );
+  });
+
   test("Try now and Stop waiting say what they did: a device still away changes nothing on the card", () => {
     const wait = read("devices/DeviceWait.tsx");
     expect(wait).toContain('t(action === "retry" ? "mobile.devices.wait.tried" : "mobile.devices.wait.stopped", {');

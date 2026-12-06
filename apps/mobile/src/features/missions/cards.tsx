@@ -25,7 +25,6 @@ import {
   Icon,
   LineIcon,
   MESSAGE_CARD_X,
-  PixelOrbit,
   PlanTrack,
   Text,
   useTheme,
@@ -93,9 +92,10 @@ export function MissionCardView({ mission: m, pinned = false }: { mission: Missi
         <View style={styles.grow} />
         {/* The chip shrinks only inside something that can: a long agent's name ran past the card's edge. */}
         <View style={styles.chip}>
+          {/* At work, its agent's face in its aura leads the words (ADR 0084 §26), not a spinner in its colour. */}
           <Chip
             {...(working
-              ? { leading: <PixelOrbit color={color} size={11} /> }
+              ? { leading: <AgentFace agentId={m.agentId} size={14} mode="run" live={false} /> }
               : m.status === "done"
                 ? { icon: "checkc" as const }
                 : m.status === "paused"
@@ -153,7 +153,6 @@ export function SetupFailedCard({
   const ownTop = useCardTop(8);
   const { t } = useTranslation();
   const orgId = useOrgId();
-  const dir = useDirectory();
   const c = useColors();
   const { colors, fonts } = useTheme();
   const frame = useMessageCardFrame();
@@ -192,7 +191,7 @@ export function SetupFailedCard({
       ) : null}
       {state === "preparing" ? (
         <View style={styles.row}>
-          <PixelOrbit color={agentLook(dir.agentById.get(m?.agentId ?? "")).color} size={11} />
+          <AgentFace agentId={m?.agentId} size={14} mode="run" live={false} />
           <Text variant="small" tone="muted">
             {t("mobile.mission.setup.preparing")}
           </Text>

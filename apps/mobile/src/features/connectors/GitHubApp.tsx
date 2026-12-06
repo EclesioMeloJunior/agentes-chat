@@ -1,7 +1,9 @@
 import {
   APP_OAUTH_RETURN,
+  ApiError,
   type ConnectorDef,
   type GitHubAppInstallation,
+  useAddGitHubAppCallback,
   useCompleteGitHubApp,
   useConnections,
   useGitHubApp,
@@ -9,16 +11,20 @@ import {
   useRemoveGitHubApp,
   useRemoveGitHubAppSettings,
   useStartGitHubAppManifest,
+  useStartGitHubLink,
 } from "@agenteschat/client";
 import { GITHUB_APP_AUTH } from "@agenteschat/client/lib/connected";
 import { knownErrorText, oauthReturnText } from "@agenteschat/client/lib/errors";
 import {
+  githubAppName,
   githubAppPanel,
+  githubMeText,
   installationReach,
   missingEventsText,
   removedText,
   removeInstallationText,
   serverAppNeedText,
+  serverAppSteps,
   serverAppToSetUp,
 } from "@agenteschat/client/lib/github-app";
 import { can } from "@agenteschat/client/lib/permissions";
@@ -29,7 +35,7 @@ import { GroupedFooter, GroupedHeader, GroupedList, GroupedRow, useToast } from 
 import { openPage } from "../ai/parts";
 import { type ActionChoice, chooseAction, confirmAction } from "../settings/parts";
 import { useOrgId } from "../shared/hooks";
-import { errorHaptic, successHaptic } from "../shared/parts";
+import { copyText, errorHaptic, successHaptic } from "../shared/parts";
 import { ConnectorIcon } from "./ConnectorIcon";
 import { APP_RETURN_URL, authAnswerOf, doneFinishing, markFinishing, stateOf } from "./logic";
 
@@ -78,15 +84,92 @@ export function useInstallGitHubAppHere() {
  */
 function useCreateServerAppHere() {
   const { t } = useTranslation();
+  const { org } = useOrg();
   const orgId = useOrgId();
   const toast = useToast();
   const start = useStartGitHubAppManifest();
   const run = () =>
     start.mutate(
-      { returnTo: `/org/${orgId}/settings/connectors`, handover: true },
+      {
+        returnTo: `/org/${orgId}/settings/connectors?service=on:github-app`,
+        handover: true,
+        name: githubAppName(t, org?.name ?? ""),
+      },
       {
         onSuccess: openPage,
         onError: (error) => {
+          errorHaptic();
+          toast({ title: knownErrorText(t, error) ?? t("mobile.app.failed"), icon: "x" });
+        },
+      },
+    );
+  return { run, busy: start.isPending };
+}
+
+/**
+ * The app lacks this server's callback URL on GitHub (its address moved), so GitHub wouldn't send anyone back here:
+ * the address to copy, and for the server's owner its settings there and Done, try again (`retry`: the link again).
+ * Anyone else asks the owner, then tries again.
+ */
+function useCallbackFix() {
+  const { t } = useTranslation();
+  const orgId = useOrgId();
+  const toast = useToast();
+  const setup = useGitHubApp(orgId).data?.setup;
+  const add = useAddGitHubAppCallback();
+  return (url: string, retry?: () => void) => {
+    const settingsUrl = setup?.settingsUrl;
+    const done = () =>
+      add.mutate(undefined, {
+        onSuccess: () => retry?.(),
+        onError: (error) => {
+          errorHaptic();
+          toast({ title: knownErrorText(t, error) ?? t("mobile.app.failed"), icon: "x" });
+        },
+      });
+    chooseAction(
+      `${t(setup ? "githubApp.callback.text" : "githubApp.callback.askOwner")}\n${url}`,
+      [
+        {
+          icon: "copy",
+          label: t("githubApp.callback.copy"),
+          onPress: () => void copyText(url, { confirm: () => toast({ title: t("common.copied") }) }),
+        },
+        ...(settingsUrl
+          ? [{ icon: "out" as const, label: t("githubApp.callback.open"), onPress: () => openPage(settingsUrl) }]
+          : []),
+        ...(setup
+          ? [{ icon: "check" as const, label: t("githubApp.callback.done"), onPress: done }]
+          : retry
+            ? [{ icon: "replay" as const, label: t("common.retry"), onPress: retry }]
+            : []),
+      ],
+      t("common.cancel"),
+    );
+  };
+}
+
+/**
+ * Linking the person's GitHub account through the server's GitHub App (so their comments on GitHub wake agents):
+ * GitHub's page in the system browser, with a one-time sign-in of the app's; it finishes on the web. Refused because
+ * GitHub lacks this server's callback URL: what to add there, instead of a page GitHub would refuse.
+ */
+export function useLinkGitHubHere(page: "connectors" | "account" = "connectors") {
+  const { t } = useTranslation();
+  const orgId = useOrgId();
+  const toast = useToast();
+  const start = useStartGitHubLink();
+  const fix = useCallbackFix();
+  const run = () =>
+    start.mutate(
+      { returnTo: `/org/${orgId}/settings/${page}`, handover: true },
+      {
+        onSuccess: openPage,
+        onError: (error) => {
+          const url = error instanceof ApiError ? error.params?.url : undefined;
+          if (error instanceof ApiError && error.code === "github_app.callback_missing" && typeof url === "string") {
+            return fix(url, run);
+          }
           errorHaptic();
           toast({ title: knownErrorText(t, error) ?? t("mobile.app.failed"), icon: "x" });
         },
@@ -108,6 +191,7 @@ export function ServerAppStep({ def }: { def: ConnectorDef | null }) {
   const create = useCreateServerAppHere();
   const installer = useInstallGitHubAppHere();
   const remove = useRemoveGitHubAppSettings();
+  const fix = useCallbackFix();
   const setup = info.data?.setup;
   if (!setup || !serverAppToSetUp(info.data)) return null;
   const name = t("githubApp.server.title");
@@ -139,7 +223,11 @@ export function ServerAppStep({ def }: { def: ConnectorDef | null }) {
     });
   const eventsUrl = setup.events?.url;
   const htmlUrl = setup.htmlUrl;
+  const callback = setup.callback;
   const actions: ActionChoice[] = [
+    ...(callback
+      ? [{ icon: "link" as const, label: t("githubApp.callback.title"), onPress: () => fix(callback.url) }]
+      : []),
     ...(info.data?.installable && !info.data.installations.length
       ? [{ icon: "plus" as const, label: t("githubApp.install"), onPress: () => void install() }]
       : []),
@@ -176,7 +264,7 @@ export function ServerAppStep({ def }: { def: ConnectorDef | null }) {
           />
         ) : null}
       </GroupedList>
-      {setup.canCreate ? <GroupedFooter>{t("githubApp.server.lead")}</GroupedFooter> : null}
+      {setup.canCreate ? <GroupedFooter>{t("githubApp.server.permissions")}</GroupedFooter> : null}
     </>
   );
 }
@@ -198,10 +286,16 @@ export function GitHubAppGroup({ onConnectAccount }: { onConnectAccount: () => v
   const remove = useRemoveGitHubApp(orgId);
   const installer = useInstallGitHubAppHere();
   const createApp = useCreateServerAppHere();
+  const link = useLinkGitHubHere();
+  const fix = useCallbackFix();
   const github = connections.data?.find((c) => c.connector === "github" && !c.revokedAt);
   const panel = githubAppPanel(info.data, admin, github);
   const setup = info.data?.setup;
+  const steps = serverAppSteps(info.data);
   if (!panel && !setup) return null;
+  const me = info.data?.me;
+  const meText = panel?.installations.length ? githubMeText(t, me) : null;
+  const canLink = Boolean(meText && me?.linked === false && info.data?.installable);
 
   const install = async () => {
     const { error } = await installer.run();
@@ -291,14 +385,25 @@ export function GitHubAppGroup({ onConnectAccount }: { onConnectAccount: () => v
               {panel.connectAccount ? (
                 <GroupedRow icon="plus" label={t("githubApp.connectAccount")} onPress={onConnectAccount} />
               ) : null}
+              {canLink ? (
+                <GroupedRow
+                  icon="globe"
+                  label={t("githubApp.me.link")}
+                  labelLines={0}
+                  disabled={link.busy}
+                  onPress={link.run}
+                />
+              ) : null}
             </GroupedList>
           ) : null}
           {/* Nothing installed: who agents are today, or who makes the app, in place of what it does. */}
           <GroupedFooter>
             {panel.installations.length > 0
-              ? [t("githubApp.text", { org: org?.name ?? "" }), ...(panel.polled ? [t("githubApp.polled")] : [])].join(
-                  "\n\n",
-                )
+              ? [
+                  t("githubApp.text", { org: org?.name ?? "" }),
+                  ...(panel.polled ? [t("githubApp.polled")] : []),
+                  ...(meText ? [meText] : []),
+                ].join("\n\n")
               : panel.ownerHint
                 ? t("githubApp.ownerHint")
                 : panel.usingAccount
@@ -325,8 +430,48 @@ export function GitHubAppGroup({ onConnectAccount }: { onConnectAccount: () => v
                 onPress={createApp.run}
               />
             ) : null}
+            {setup.callback ? (
+              <GroupedRow
+                icon="link"
+                label={t("githubApp.callback.title")}
+                sub={t("githubApp.callback.need")}
+                subTone="amber"
+                subLines={0}
+                onPress={() => fix(setup.callback?.url ?? "")}
+              />
+            ) : null}
             {eventsUrl ? (
               <GroupedRow icon="globe" label={t("githubApp.server.events")} onPress={() => openPage(eventsUrl)} />
+            ) : null}
+            {/* What the app still asks on GitHub: a logo of its own, moving a person's app to its organization. */}
+            {steps ? (
+              <GroupedRow
+                icon="globe"
+                label={t("githubApp.face.title")}
+                sub={t("githubApp.face.text", { owner: steps.owner })}
+                subLines={0}
+                onPress={() => openPage(steps.settingsUrl)}
+              />
+            ) : null}
+            {steps?.transfer ? (
+              <GroupedRow
+                icon="globe"
+                label={t("githubApp.transfer.title", { org: steps.transfer.org })}
+                sub={t("githubApp.transfer.text", { owner: steps.owner })}
+                subLines={0}
+                onPress={() => openPage(steps.transfer?.url ?? "")}
+              />
+            ) : null}
+            {steps?.isYou ? (
+              <GroupedRow
+                icon="person"
+                label={t("githubApp.me.isYou", { owner: steps.owner })}
+                sub={t("githubApp.me.isYouText")}
+                subLines={0}
+                value={t("githubApp.me.thisIsMe")}
+                disabled={link.busy}
+                onPress={link.run}
+              />
             ) : null}
           </GroupedList>
           {serverNote ? <GroupedFooter>{serverNote}</GroupedFooter> : null}

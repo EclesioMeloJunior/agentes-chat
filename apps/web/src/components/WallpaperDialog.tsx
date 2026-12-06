@@ -137,7 +137,7 @@ export function WallpaperDialog({
         conversation ? t("settings.account.chat.wallpaper.onlyHere", { name: conversation.name }) : undefined
       }
       closeLabel={t("common.close")}
-      width={820}
+      size="lg"
       className="wallpaper-dialog"
     >
       <WallpaperPicker conversation={conversation} onDone={() => onOpenChange(false)} />

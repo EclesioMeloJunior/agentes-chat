@@ -6,7 +6,7 @@ setupDom();
 import type { Message, RunConsultation, WorkView } from "@agenteschat/client";
 import { act, cleanup, fireEvent } from "@testing-library/react";
 import { ADA_ID, ATLAS_ID, createFakeApi, ENG_ID, ORG_ID, seedDm, seedState } from "./fake-api";
-import { renderApp, settle } from "./render";
+import { renderApp, settle, talkWords } from "./render";
 
 afterEach(() => cleanup());
 
@@ -88,20 +88,18 @@ const open = async (state: ReturnType<typeof seedState>) => {
   await settle(3);
   return r;
 };
-const row = () => document.querySelector(".consult-pair__row") as HTMLElement | null;
+const row = () => document.querySelector(".talk-line") as HTMLElement | null;
+const words = () => talkWords(row());
 
 describe("another agent's request in my DM with the agent it went to", () => {
-  test("one quiet row: who asked whom for me, what and where, then how long it took; a click opens the exchange", async () => {
+  test("one quiet line: 'Atlas ⇄ Ada', no subject, place, 'por você' or time; a click opens the exchange", async () => {
     await open(withHandOff("answered"));
-    expect(row()?.textContent).toContain("Atlas");
-    expect(row()?.querySelector(".consult-pair__asked")?.textContent).toBe("pediu à");
-    expect(row()?.querySelector(".consult-pair__for")?.textContent).toBe("por você");
-    expect(row()?.querySelector(".consult-pair__where")?.textContent).toContain("em #eng");
-    expect(row()?.textContent).toContain("Relatório de vendas de outubro");
-    expect(row()?.textContent).toContain("levou 3 min");
-    // Keeps its subject on a phone-wide line, where other pair rows drop theirs (layout.css).
-    expect(row()?.className).toContain("consult-pair__row--handed");
-    await act(async () => fireEvent.click(row() as HTMLElement));
+    expect(words()).toBe("Atlas ⇄ Ada");
+    expect(row()?.textContent).not.toContain("por você");
+    expect(row()?.textContent).not.toContain("#eng");
+    expect(row()?.textContent).not.toContain("Relatório de vendas de outubro");
+    expect(row()?.textContent).not.toContain("levou");
+    await act(async () => fireEvent.click(row()?.querySelector(".talk-line__open") as HTMLElement));
     await settle(3);
     const dialog = document.querySelector(".ac-dialog.consult-dialog");
     expect(dialog?.textContent).toContain("Atlas");
@@ -109,25 +107,45 @@ describe("another agent's request in my DM with the agent it went to", () => {
     (globalThis as { geometrySnapshot?: () => void }).geometrySnapshot?.();
   });
 
-  test("while it is out, the row says nothing about its state", async () => {
+  test("while it is out, the line says nothing about its state (its working line does)", async () => {
     await open(withHandOff("open"));
-    expect(row()?.textContent).toContain("Relatório de vendas de outubro");
-    expect(row()?.textContent).not.toContain("trabalhando");
-    expect(row()?.querySelector(".consult-pair__time")).toBeNull();
-    expect(row()?.className).not.toContain("consult-pair__row--live");
+    expect(words()).toBe("Atlas ⇄ Ada");
+    expect(row()?.querySelector(".ac-eventpill__state")).toBeNull();
   });
 
-  test("one that couldn't finish says so", async () => {
+  test("one that couldn't finish says so, in red", async () => {
     await open(withHandOff("failed"));
-    expect(row()?.textContent).toContain("não terminou");
+    expect(row()?.querySelector(".ac-eventpill__state--failed")?.textContent).toBe("não terminou");
   });
 
-  test("a long request: its subject, as every pair row names one (the whole request opens with the exchange)", async () => {
+  test("a long request never reaches the line: the exchange holds it", async () => {
     const long = `${"Consolidar as vendas de todas as regiões ".repeat(4)}fim`;
     await open(withHandOff("answered", long));
-    expect(row()?.textContent).toContain("Consolidar as vendas de todas as regiões");
-    expect(row()?.textContent).toContain("levou 3 min");
+    expect(row()?.textContent).not.toContain("Consolidar");
     (globalThis as { geometrySnapshot?: () => void }).geometrySnapshot?.();
+  });
+
+  test("several requests in a row, from Atlas and Iris: one line, 'Atlas e Iris ⇄ Ada'", async () => {
+    const state = withHandOff("answered");
+    const atlas = state.agents.find((a) => a.id === ATLAS_ID);
+    if (atlas) state.agents.push({ ...atlas, id: "agent-iris", name: "Iris", handle: "iris" });
+    const first = state.messages.find((m) => m.id === "m-handed") as Message;
+    const notice = (first.meta as { notice: { refs: Record<string, string> } }).notice;
+    state.messages.push({
+      ...first,
+      id: "m-handed-2",
+      createdAt: ago(230),
+      meta: {
+        notice: {
+          ...notice,
+          from: "@iris",
+          refs: { ...notice.refs, consultationId: "c-handed-2", askerAgentId: "agent-iris" },
+        },
+      },
+    });
+    await open(state);
+    expect(document.querySelectorAll(".talk-line")).toHaveLength(1);
+    expect(words()).toBe("Atlas e Iris ⇄ Ada");
   });
 
   test("beside a handed line in the same DM: each hand-off drawn once, neither hiding the other", async () => {
@@ -177,9 +195,8 @@ describe("another agent's request in my DM with the agent it went to", () => {
       createdAt: ago(40),
     } as Message);
     await open(state);
-    const rows = [...document.querySelectorAll(".consult-pair__row")];
-    expect(rows).toHaveLength(1);
-    expect(rows[0]?.querySelector(".consult-pair__asked")).not.toBeNull();
-    expect(document.querySelectorAll(".handed-line")).toHaveLength(1);
+    // The request to Ada, then the work Ada handed Atlas under her reply: two talk lines, each drawn once.
+    const lines = [...document.querySelectorAll(".talk-line")].map(talkWords);
+    expect(lines).toEqual(["Atlas ⇄ Ada", "Ada ⇄ Atlas"]);
   });
 });

@@ -303,11 +303,11 @@ describe("in the chat and the sidebar", () => {
     seedDm(state, { type: "agent", id: ATLAS_ID });
     await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
     await settle(8);
-    // The detailed list (the default): the wait in place of the last message, and no orbit.
+    // The detailed list (the default): the wait in place of the last message, and no aura.
     const lines = [ADA_ID, ATLAS_ID].map((id) => document.querySelector(`[data-agent-row="${id}"] .sidebar__preview`));
     expect(lines[0]?.textContent).toBe("Esperando o MacBook Air");
     expect(lines[1]?.textContent).toStartWith("Esperando o ");
-    expect(document.querySelector(`[data-agent-row="${ADA_ID}"] .ac-orbit`)).toBeNull();
+    expect(document.querySelector(`[data-agent-row="${ADA_ID}"] .ac-aura`)).toBeNull();
   });
 
   test("in the compact list the row's title says what it waits for, and nothing marks the row's end", async () => {

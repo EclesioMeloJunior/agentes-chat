@@ -59,6 +59,83 @@ describe("the working row while an agent is in its browser", () => {
     expect(within(card()).getByRole("button", { name: "Assumir" })).toBeTruthy();
   });
 
+  test("a message sent while it browses goes under its card, not above it", async () => {
+    const state = seedState();
+    const r = await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
+    await settle(5);
+    const socket = r.sockets.last();
+    await act(async () => socket.open());
+    const ev = (event: Record<string, unknown>) =>
+      act(async () => socket.push({ type: "event", channelId: ENG_ID, event: { channelId: ENG_ID, ...event } }));
+    const run = { threadId: null, runId: "r-browser-3", agentId: ADA_ID };
+    await ev({ type: "agent.thinking", ...run });
+    await ev({ type: "agent.tool", ...run, tool: "browser_open" });
+    await settle();
+    const message = {
+      id: "m-also",
+      channelId: ENG_ID,
+      threadId: null,
+      author: { type: "person", id: "u-walter" },
+      body: "Olha o preço do frete também",
+      mentionedAgentIds: [],
+      createdAt: new Date(Date.now() + 1000).toISOString(),
+    };
+    await ev({ type: "message.created", messageId: message.id, message });
+    await settle(3);
+    const card = document.querySelector(".brw-ac") as HTMLElement;
+    const sent = document.querySelector('[data-message-id="m-also"]') as HTMLElement;
+    expect(card.compareDocumentPosition(sent) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    // It answers while it browses (its fast reply), under the message it answers, the card still above.
+    await ev({
+      type: "message.created",
+      messageId: "m-noted",
+      message: {
+        id: "m-noted",
+        channelId: ENG_ID,
+        threadId: null,
+        author: { type: "agent", id: ADA_ID },
+        body: "Anotado, vejo o frete depois desta página.",
+        mentionedAgentIds: [],
+        meta: { talker: { runId: run.runId, inReplyTo: "m-also" } },
+        createdAt: new Date(Date.now() + 2000).toISOString(),
+      },
+    });
+    await settle(3);
+    const noted = document.querySelector('[data-message-id="m-noted"]') as HTMLElement;
+    expect(sent.compareDocumentPosition(noted) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(document.querySelectorAll(".brw-ac")).toHaveLength(1);
+    expect(
+      (document.querySelector(".brw-ac") as HTMLElement).compareDocumentPosition(sent) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    // Its reply is posted after it: at the end, under the message, once.
+    await ev({
+      type: "message.created",
+      messageId: "m-reply",
+      message: {
+        id: "m-reply",
+        channelId: ENG_ID,
+        threadId: null,
+        author: { type: "agent", id: ADA_ID },
+        body: "Frete grátis acima de R$ 200",
+        mentionedAgentIds: [],
+        agentRunId: run.runId,
+        meta: {},
+        createdAt: new Date(Date.now() + 5000).toISOString(),
+      },
+    });
+    await ev({ type: "agent.run", ...run, status: "done" });
+    await ev({ type: "agent.idle", ...run });
+    await ev({ type: "run.finished", ...run, status: "done" });
+    await settle(4);
+    const replies = [...document.querySelectorAll('[data-message-id="m-reply"]')];
+    expect(replies).toHaveLength(1);
+    const also = document.querySelector('[data-message-id="m-also"]') as HTMLElement;
+    expect(also.compareDocumentPosition(replies[0] as Node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   test("the server's reasons are said in the person's language, never its own words", async () => {
     // Watching it: the card streams while on screen.
     offScreen = onScreen(".brw-ac");

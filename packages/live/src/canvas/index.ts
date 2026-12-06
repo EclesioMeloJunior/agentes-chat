@@ -38,6 +38,7 @@ export {
   resizeShape,
   setCanvasBackground,
   setParent,
+  setScreen,
   shapesById,
   shapeTextFragment,
   ungroupShapes,

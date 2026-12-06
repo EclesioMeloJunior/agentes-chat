@@ -1,3 +1,4 @@
+import { writesDm } from "@agenteschat/client/lib/audience";
 import { markTerms } from "@agenteschat/client/lib/search-filters";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
@@ -33,9 +34,16 @@ export function ChatTargets({
   const meId = useMeId();
   const { org } = useOrg();
   const typed = q.trim();
+  // Only the agents my roles write to in DMs (ADR 0085 addendum of 2026-12-02).
   const found = useMemo(
-    () => chatMatches(q, dir.agents, dir.memberById.values(), meId),
-    [q, dir.agents, dir.memberById, meId],
+    () =>
+      chatMatches(
+        q,
+        dir.agents.filter((a) => writesDm(org, a)),
+        dir.memberById.values(),
+        meId,
+      ),
+    [q, dir.agents, dir.memberById, meId, org],
   );
   return (
     <>

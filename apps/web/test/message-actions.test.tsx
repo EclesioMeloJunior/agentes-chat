@@ -143,7 +143,7 @@ describe("message action bars", () => {
     // The thread beside the channel: João's message on top. Ada answered in the channel, so her
     // reply stays there and is not repeated in the new thread.
     const panel = screen().getByRole("complementary", { name: "Thread" });
-    expect(within(panel).getByRole("button", { name: "Fechar a thread" })).toBeTruthy();
+    expect(within(panel).getByRole("button", { name: "Fechar painel" })).toBeTruthy();
     expect(panel.textContent).toContain("o login está devolvendo 401");
     expect(panel.textContent).not.toContain("Achei a causa");
     const box = within(panel).getByRole("combobox", { name: "Responder na thread" });
@@ -419,7 +419,7 @@ describe("message action bars", () => {
     const panel = screen().getByRole("complementary", { name: "Thread" });
     expect(panel.textContent).toContain("vou olhar o refresh");
     expect(line.getAttribute("aria-pressed")).toBe("true");
-    await click(within(panel).getByRole("button", { name: "Fechar a thread" }));
+    await click(within(panel).getByRole("button", { name: "Fechar painel" }));
     expect(screen().queryByRole("complementary", { name: "Thread" })).toBeNull();
   });
 });

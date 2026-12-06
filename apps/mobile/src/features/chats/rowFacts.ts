@@ -10,12 +10,10 @@ import { agentListTag } from "@agenteschat/client/lib/audience";
 import { previewBody } from "@agenteschat/client/lib/message-body";
 import { agentFaceWord } from "@agenteschat/client/lib/presence";
 import { modeKey } from "@agenteschat/client/lib/workspace-mode";
-import type { AgentColorName } from "@agenteschat/ui/agent/engine";
 import type { TFunction } from "i18next";
 import { workTitle } from "../agents/work";
 import { agentIntro } from "../chat/intent";
 import type { Directory } from "../shared/hooks";
-import { agentLook } from "../shared/logic";
 import type { PresenceOf } from "../status/hooks";
 import { type ConversationRow, type LastLine, rowBadge, threadRowLines } from "./logic";
 import type { AgentRowState } from "./now";
@@ -36,6 +34,8 @@ export interface RowContext {
   presence: PresenceOf;
   /** A channel's name by id, for an agent's work in it. */
   channelName: (id: string) => string | undefined;
+  /** The agents at work in a conversation (its threads' work too), from the list of who works now. */
+  workingIn?: (channelId: string) => readonly string[];
   /** A role's name by id: a teammate's private agent a role answers for says whose it is ("de Engenharia"). */
   roleName?: (id: string) => string | undefined;
   /** The workspace, for the words that read its mode (ADR 0159). */
@@ -44,8 +44,11 @@ export interface RowContext {
   short: (iso: string) => string;
 }
 
-/** The mark before the second line's words: the orbit at work, the amber square for what waits on you, a clock. */
-export type RowMark = "orbit" | "wait" | "clock" | null;
+/**
+ * The mark before the second line's words: the amber square for what waits on you, a clock. Work has none: the face
+ * of who works wears its aura (ADR 0084 §26).
+ */
+export type RowMark = "wait" | "clock" | null;
 
 /** The second line, by what it says. */
 export type RowLine =
@@ -63,7 +66,7 @@ export type RowLine =
     }
   /** Waiting for its offline computer: a clock and the words. */
   | { kind: "away"; text: string }
-  /** What an agent is on, after the orbit. */
+  /** What an agent is on. */
   | { kind: "doing"; text: string }
   /** The last message, with who said it (`lead`, empty in a DM's own words). */
   | { kind: "last"; lead: string; text: string };
@@ -71,8 +74,12 @@ export type RowLine =
 export interface RowFacts {
   /** An agent's face: dozing while it waits for its computer, at work, or idle. */
   face: "idle" | "run" | "rest";
-  /** The orbit's tones: the DM's or the mission's agent, or who works longest in a thread. */
-  orbit: AgentColorName;
+  /**
+   * The agents at work whose faces wear their aura on the row (ADR 0084 §26), where `face` doesn't say it: a thread's
+   * longest worker, whose face leads its row while it works, or a channel's agents at work in it, each in its group's
+   * face. Empty for a DM and a mission (their face is the agent's).
+   */
+  working: readonly string[];
   /** The faint line over the name ("Missão · #canal"). */
   place: string | null;
   /** An agent's role (its Função, "Redator"), or whose it is ("de João") when it doesn't answer me: a tag by its name. */
@@ -119,9 +126,8 @@ export function rowFacts(r: ConversationRow, agent: AgentRowState | undefined, c
   const away = agentState?.kind === "computer";
   const working =
     r.kind === "channel" || away ? false : r.working || agentState?.kind === "working" || work?.tone === "working";
-  // Whose orbit: the DM's agent, or the mission's.
-  const orbitAgent = r.kind === "dm" ? r.with.id : r.kind === "mission" ? r.mission?.agentId : null;
-  let orbit = agentLook(orbitAgent ? dir.agentById.get(orbitAgent) : undefined).color;
+  // Who works in a thread (its longest worker) or a channel (each agent at work in it), by their faces.
+  let atWork: readonly string[] = r.kind === "channel" ? (ctx.workingIn?.(r.channelId) ?? []) : [];
   const lines = r.kind === "thread" || r.kind === "mission" ? threadRowLines(r, dir.nameOf) : null;
   // The faint line of a thread or mission: what it is and where ("Missão · #canal").
   const place = lines
@@ -162,10 +168,10 @@ export function rowFacts(r: ConversationRow, agent: AgentRowState | undefined, c
     // A return says when it comes, never for how long.
     const held = threadState === "later" ? null : workTime(locale, r.since, now);
     label = [word, held].filter(Boolean).join(" · ");
-    orbit = agentLook(dir.agentById.get(r.worker ?? "")).color;
+    if (tone === "working" && r.worker) atWork = [r.worker];
     line = {
       kind: "state",
-      mark: tone === "working" ? "orbit" : tone === "you" ? "wait" : "clock",
+      mark: tone === "working" ? null : tone === "you" ? "wait" : "clock",
       word,
       strong: tone === "working",
       em: true,
@@ -175,12 +181,13 @@ export function rowFacts(r: ConversationRow, agent: AgentRowState | undefined, c
   } else if (lines?.state && lines.progress) {
     const progress = t("mobile.chats.missionProgress", lines.progress);
     const state = t(`mobile.chats.missionState.${lines.state}`);
-    // The state is words in the state's color: the orbit for work, amber for what waits on you; no icon.
+    // The state is words in the state's color (amber for what waits on you), no icon: at work, its agent's face wears
+    // its aura.
     const lead = lines.state === "working" || lines.state === "waiting";
     label = `${state} · ${progress}`;
     line = {
       kind: "state",
-      mark: lines.state === "working" ? "orbit" : null,
+      mark: null,
       word: state,
       strong: lead,
       em: lead,
@@ -222,6 +229,7 @@ export function rowFacts(r: ConversationRow, agent: AgentRowState | undefined, c
     line = { kind: "doing", text: agentLine.text };
   } else if (working && r.kind !== "mission") {
     const doing = agentState?.kind === "working" ? workTitle(t, agentState.work) : "";
+    if (r.kind === "thread" && r.worker) atWork = [r.worker];
     label = doing ? t("mobile.homeNow.doingLabel", { what: doing }) : t("mobile.chats.working");
     line = { kind: "doing", text: doing || t("mobile.chats.working") };
   } else {
@@ -240,7 +248,7 @@ export function rowFacts(r: ConversationRow, agent: AgentRowState | undefined, c
   const dmAgent = agentDm ? dir.agentById.get(r.with.id) : undefined;
   return {
     face: away ? "rest" : working ? "run" : "idle",
-    orbit,
+    working: atWork,
     place,
     role: dmAgent
       ? agentListTag(t, dmAgent, {
@@ -260,11 +268,10 @@ export function rowFacts(r: ConversationRow, agent: AgentRowState | undefined, c
 
 /**
  * The mark a face on the pinned strip carries before its name, standing for its row's second line (the strip has no
- * room for the words): the orbit at work, the amber square while it waits on you, a clock for a wait elsewhere (its
- * offline computer, a return); none over a last message.
+ * room for the words): the amber square while it waits on you, a clock for a wait elsewhere (its offline computer, a
+ * return); none at work (the face wears its aura) or over a last message.
  */
 export function faceMark(line: RowLine): RowMark {
-  if (line.kind === "doing") return "orbit";
   if (line.kind === "away") return "clock";
   if (line.kind === "state") return line.amber ? "wait" : line.mark;
   return null;

@@ -8,6 +8,12 @@ export type CodeWorktreeState = "preparing" | "ready" | "failed" | "removed";
 /** What a session is doing now, for the list: preparing, failed, a live run, waiting on me, or idle. */
 export type CodeSessionWork = "preparing" | "failed" | "working" | "waiting" | "idle";
 
+/** A code session's plan: the items its CLI keeps (`TodoWrite`), in the mission plan's words. */
+export interface CodeSessionPlan {
+  items: { title: string; status: "todo" | "doing" | "done" }[];
+  at: string;
+}
+
 export interface CodeSession {
   id: string;
   /** Its conversation: post there with the chat's routes, with `rootId` as the thread. */
@@ -26,6 +32,8 @@ export interface CodeSession {
   pr: { number: number; url: string | null } | null;
   /** The last known size of the change against the base (`at` null: never read). */
   stat: { files: number; added: number; removed: number; at: string | null };
+  /** The plan its CLI keeps, pinned on top of the session (the mission's boxes); null until it keeps one. */
+  plan: CodeSessionPlan | null;
   work: CodeSessionWork;
   createdBy: string | null;
   createdAt: string;

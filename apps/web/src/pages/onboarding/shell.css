@@ -213,7 +213,6 @@ html:not([data-pointer]) .onbw__me:focus-visible {
  * buttons stay in view. A window too short for a useful box (480px) lets the page scroll instead.
  */
 .onbx {
-  --dialog-pad: 28px;
   width: 100%;
   min-width: 0;
   max-height: max(480px, calc(100dvh - var(--onb-bar, 56px) - var(--onb-top) - var(--onb-bottom, 32px)));
@@ -270,7 +269,6 @@ html:not([data-pointer]) .onbw__me:focus-visible {
 .onbx .ac-dialog__body.onbx__body {
   flex: 0 1 auto;
   min-height: 0;
-  padding-top: 20px;
   /* Room under the last line of what scrolls: a link there ("See all plans" on a phone) clears the edge. */
   padding-bottom: 16px;
   overflow-y: auto;
@@ -289,9 +287,6 @@ html:not([data-pointer]) .onbw__me:focus-visible {
     opacity: 0;
     transform: translateY(8px);
   }
-}
-.onbx .ac-dialog__foot {
-  padding-top: 24px;
 }
 /* A footer with only a note keeps a button's height: every step's footer has the same shape. */
 .onbx .ac-dialog__foot:not(:has(.ac-btn)) > .ac-dialog__foot-note {
@@ -343,6 +338,28 @@ html:not([data-pointer]) .onbx__back:focus-visible {
 .onbx__note .ac-icon {
   flex: none;
   color: var(--faint);
+}
+/* Product analytics' line where the onboarding starts: faint as the box's other help lines, its link muted until
+   hovered; in a footer, a note of the same color (over the note's own, whatever order the sheets load in). */
+.onb-usage,
+.onbx__note.onb-usage {
+  min-width: 0;
+  margin: 0;
+  color: var(--faint);
+  font-size: 13px;
+  line-height: 18px;
+}
+p.onb-usage {
+  padding: 0 var(--space-1);
+}
+.onb-usage .ac-link:where(:not(:disabled)) {
+  color: var(--muted);
+}
+.onb-usage .ac-link:hover:not(:disabled) {
+  color: var(--ink);
+}
+.onb-usage .ac-link:disabled {
+  cursor: default;
 }
 /* ---------- a choice: quiet rows, a hairline between them, the round choice at the end ---------- */
 .onb-pick {
@@ -614,9 +631,6 @@ html:not([data-pointer]) .onbx__back:focus-visible {
   .onbw__say {
     max-width: 210px;
     font-size: 13px;
-  }
-  .onbx {
-    --dialog-pad: 20px;
   }
   .onbx__lede {
     padding-top: 24px;

@@ -112,6 +112,15 @@ export const featureKeysEn = {
     search: "Search",
     withCount: "{{label}}, {{count}}",
   },
+  /** The iPhone's bottom toolbar (iOS 26 on): the button whose menu opens the places, each in a sheet. */
+  dock: {
+    goTo: "Go to",
+    /**
+     * The button's name for VoiceOver with what waits on you ("Go to, 3 waiting for you"): `label` is goTo, `waiting`
+     * the count in words (mission.waitingYou). The separator is the language's own, as in tabs.withCount.
+     */
+    goToWaiting: "{{label}}, {{waiting}}",
+  },
   home: {
     greeting: {
       morning: "Good morning, {{name}}",
@@ -310,7 +319,7 @@ export const featureKeysEn = {
   },
   new: {
     title: "New",
-    chat: "Chat with…",
+    chat: "Chat with",
     name: "Name",
     channelFine: "For a team or a topic.",
     /** A personal workspace's (ADR 0159): the New sheet's row and the line under the name. */
@@ -661,7 +670,7 @@ export const featureKeysEn = {
       tonight: "Tonight",
       tomorrowMorning: "Tomorrow morning",
     },
-    custom: "Pick a time…",
+    custom: "Pick a time",
     tomorrow: "Tomorrow",
     todayAt: "Today, {{time}}",
     tomorrowAt: "Tomorrow, {{time}}",
@@ -1121,8 +1130,10 @@ export const featureKeysEn = {
     title: "Search",
     short: "Search",
     recent: "Recent",
-    placeholder: "Search chats, agents, messages",
+    placeholder: "Search people, agents, messages",
     actions: "Actions",
+    /** The workspace's people whose name or handle has the words; a tap opens the DM with them. */
+    people: "People",
     agents: "Agents",
     conversations: "Chats",
     messages: "Messages",
@@ -1179,6 +1190,7 @@ export const featureKeysEn = {
       notifications: "alerts, push, badges",
       approvals: "approve, delegate",
       start: "open, home, first screen",
+      homeLayout: "home, sections, hide, order, widgets, favorites",
       activity: "tools, what agents did",
       chatLook: "bubbles, messages, conversation",
       wallpaper: "background, wallpaper, photo",
@@ -1205,6 +1217,25 @@ export const featureKeysEn = {
       import: "export, import, migrate",
       audit: "log, history",
     },
+  },
+  /** Você › Personalizar Conversas: which of Conversas' parts show and in what order (`HomeLayoutPage`). */
+  homeLayout: {
+    title: "Customize Chats",
+    top: "At the top",
+    field: "{{name}}'s field",
+    fieldHint: "To talk to {{name}} under the title",
+    parts: "What shows",
+    widgetsHint: "Your agents' widgets",
+    always: "Always",
+    hint: "Hold the handle and drag to change the order. The list of chats always shows. Applies to this phone.",
+    reset: "Back to default",
+    /** What VoiceOver says a row's handle does. */
+    move: "Move {{name}}",
+    /** A part's header, held: the menu's first action, and the toast after it (with Undo). */
+    hide: "Hide from Chats",
+    hidden: "{{name}} is off Chats",
+    /** What a screen reader says the hold on a part's header does. */
+    options: "{{name}} options",
   },
   me: {
     title: "You",
@@ -1436,6 +1467,12 @@ export const featureKeysEn = {
       open: "Open",
       /** A video this phone can't play, in the viewer: it can still be sent, shared or opened in the Drive. */
       cantPlay: "This video can't play on this phone.",
+      /** The timeline's value for the screen reader: where the video is, of its length ("0:42 of 1:30"). */
+      at: "{{time}} of {{length}}",
+      /** Said by the screen reader as the video starts, pauses or ends. */
+      playing: "Playing",
+      paused: "Paused",
+      ended: "Ended",
     },
     /**
      * A file's conversation (ADR 0208): what a touch held on a PDF's page does (the screen reader's hint), a PDF's
@@ -1474,7 +1511,7 @@ export const featureKeysEn = {
       canceled: "Canceled",
     },
     columnEmpty: "Nothing here for now.",
-    commentHere: "Comment…",
+    commentHere: "Comment",
     state: {
       running: "Working",
       waiting: "Waiting for you",
@@ -1661,7 +1698,7 @@ export const featureKeysEn = {
       /** Repetição's value for a rule only the written phrase says (every 2 weeks, several times a day…). */
       custom: "Your own way",
       /** The last choice under Repetição: the phrase field opens for anything the rows don't hold. */
-      write: "Write it your way…",
+      write: "Write it your way",
       day: "Day",
       /** A month's day in the Dia list ("Day 5"). */
       monthDay: "Day {{day}}",
@@ -1930,8 +1967,6 @@ export const featureKeysEn = {
       forgotten: "Forgotten",
     },
     thinks: "Thinks with",
-    /** The kind line of the request card on the profile: the agent's name is right above it. */
-    asksApproval: "Asks your approval",
     uses: {
       title: "What he can use",
       title_female: "What she can use",
@@ -3170,6 +3205,29 @@ export const featureKeysEn = {
       titlePlaceholder: "A short name for the widget",
       titleSaved: "Title saved",
     },
+    /** New widget's preview of the newer kinds: example names, never real data. */
+    example: {
+      stats1: "Visitors",
+      stats2: "Views",
+      stats3: "Sessions",
+      rank1: "Direct",
+      rank2: "Search",
+      rank3: "Social",
+      rank4: "Email",
+      rank5: "Ads",
+      status1: "Website",
+      status2: "Login",
+      status3: "Payments",
+      statusSlow: "slow for 10 min",
+      funnel1: "Visited",
+      funnel2: "Signed up",
+      funnel3: "Tried it",
+      funnel4: "Paid",
+      share1: "Team",
+      share2: "Personal",
+      share3: "Company",
+      share4: "Free",
+    },
     /** The second line of "Automatic" in New widget's Format menu. */
     formatAuto: "{{name}} picks the best one",
     /** New widget's card, which is the form. */
@@ -3606,6 +3664,8 @@ export const featureKeysEn = {
     /** Only admins turn it on or off. */
     keyFallbackLocked: "Only an admin changes this.",
     limits: "Limits",
+    /** The account's row to its agents' parts of its windows (the usage account screen). */
+    usage: "Usage by agent",
     permissions: "Permissions",
     manage: "Manage",
     manageSub: "Rename, sign in again, remove",
@@ -3623,8 +3683,8 @@ export const featureKeysEn = {
       ownerOf: "Only {{name}}",
       admins: "You and admins",
       adminsOf: "{{name}} and admins",
-      roles: "Roles…",
-      people: "People…",
+      roles: "Roles",
+      people: "People",
       everyone: "Everyone",
       /** Atender todos's narrowest: only the owner of each agent on the account. */
       agentOwner: "Only the agent's owner",

@@ -54,7 +54,7 @@ import { resumeRunsWaitingForMachine } from "./run-resume";
 import { type RunToolTokenCheck, verifyRunToolToken } from "./run-tool-tokens";
 import { bridgeToolsFor, invokeToolForRun } from "./run-tools";
 import { addRunStep } from "./runs";
-import { SANDBOX_SCOPE } from "./sandbox";
+import { SANDBOX_FILES_SCOPE, SANDBOX_SCOPE } from "./sandbox";
 import { agentSearchChannels, searchVisible } from "./search";
 import { standingRefusal } from "./standing";
 import { maskSecrets } from "./tool-detail";
@@ -294,12 +294,16 @@ export function createMissionRunToolSource(deps: Omit<MissionDeps, "db">): ToolS
             const granted = await grantedScopeKeys(c.db, c.orgId, c.agentId).catch(() => new Set<string>());
             const asksFirst = (await approvalsLevelOf(c.db, c.orgId, c.agentId)) === "always";
             const canRun = granted.has(grantKey(null, SANDBOX_SCOPE));
-            // A tool of the owner's own MCP servers: a card per the agent's approvals level, waited on.
-            const local = canRun
-              ? await localToolPrompt({ db: c.db, pubsub: deps.pubsub }, c, masked(input) as Record<string, unknown>)
-              : null;
+            // A tool of the owner's own MCP servers: a card per the agent's approvals level, waited on. They follow
+            // their own setting, not Run code: a turn loads them only when it is on (ADR 0252 addendum 2026-12-03).
+            const local = await localToolPrompt(
+              { db: c.db, pubsub: deps.pubsub },
+              c,
+              masked(input) as Record<string, unknown>,
+            );
             if (local) return { content: local };
-            return { content: runPermissionPrompt(input, { canRun, asksFirst }) };
+            const filesOnly = !canRun && granted.has(grantKey(null, SANDBOX_FILES_SCOPE));
+            return { content: runPermissionPrompt(input, { canRun, asksFirst, filesOnly }) };
           }
           if (!live) return refused("mission.not_allowed", "This conversation has no open mission.");
           // Like its other tools: only a run its owner or a decider is behind, or one it woke, makes the mission act.

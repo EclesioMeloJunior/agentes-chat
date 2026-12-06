@@ -11,7 +11,7 @@ import {
 import { managesAgent } from "@agenteschat/client/lib/audience";
 import { type NoComputer, setupView } from "@agenteschat/client/lib/computer";
 import { errorText } from "@agenteschat/client/lib/errors";
-import { computerState, machineTitle } from "@agenteschat/client/lib/machines";
+import { computerStateText, machineTitle } from "@agenteschat/client/lib/machines";
 import { can } from "@agenteschat/client/lib/permissions";
 import { helpUrl } from "@agenteschat/client/lib/server";
 import { modeKey } from "@agenteschat/client/lib/workspace-mode";
@@ -249,7 +249,7 @@ export function AgentComputerScreen({ agentId }: { agentId: string }) {
             key={m.id}
             icon={computerIcon(m.os)}
             label={machineTitle(m, t("machines.host.label"))}
-            sub={t(`computers.agents.state.${computerState(m)}`)}
+            sub={computerStateText(t, m)}
             checked={pick.value === m.id}
             disabled={setTarget.isPending}
             onPress={() => choose(m.id)}

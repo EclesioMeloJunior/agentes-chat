@@ -1,6 +1,21 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { eq, schema } from "@agenteschat/db";
-import { createProductHelpToolSource, insertMessage, productHelp, productHelpGuidance, type ToolContext } from "../src";
+import { and, eq, schema } from "@agenteschat/db";
+import { type ModelRequest, systemText } from "@agenteschat/providers";
+import {
+  type Brain,
+  type BrainTurn,
+  createJobHandlers,
+  createProductHelpToolSource,
+  drainOutbox,
+  insertMessage,
+  openPersonAgentDm,
+  PRODUCT_TOUR,
+  postPersonMessage,
+  productHelp,
+  productHelpGuidance,
+  RIGHT_HAND,
+  type ToolContext,
+} from "../src";
 import { type Fixture, setup } from "./fixtures";
 
 let f: Fixture | undefined;
@@ -96,5 +111,75 @@ describe("product_help: the help pages for agents", () => {
     expect(productHelpGuidance(true)).toContain("`offer_open_page`");
     expect(productHelpGuidance(false)).not.toContain("offer_open_page");
     expect(productHelpGuidance(false)).toContain("a server or a VPS is connected under Settings › Devices");
+  });
+
+  test("the overview page answers where a screen or a setting is, in the person's language", () => {
+    expect(links(productHelp("where are the Vault passwords", "en", "cloud"))).toContain(
+      "https://agentes.chat/docs/overview#settings",
+    );
+    expect(links(productHelp("onde vejo as rotinas", "pt-BR", "selfhost"))).toContain(
+      "https://agentes.chat/pt/docs/overview#where",
+    );
+  });
+});
+
+describe("every agent knows the app it works in", () => {
+  /** Asks for the help pages once, then answers. */
+  const lookUp = (req: ModelRequest) =>
+    JSON.stringify(req.messages.at(-1)?.content).includes("tool_result")
+      ? { chunks: ["In Settings › Vault."] }
+      : { chunks: [], toolUses: [{ name: "product_help", input: { query: "Vault passwords" } }] };
+
+  const ask = (fx: Fixture, channelId: string, body: string) =>
+    postPersonMessage({ db: fx.db, pubsub: fx.pubsub }, fx.owner.id, fx.org.id, channelId, { body });
+
+  test("an API agent and the right hand: the product in the prompt, the help pages as a tool even with no scopes", async () => {
+    const fx = await setup({ rightHand: true, reply: lookUp, toolSources: [createProductHelpToolSource("cloud")] });
+    f = fx;
+    // No scope at all: the help pages are public, so taking every scope away keeps them.
+    await fx.db.delete(schema.agentScopes).where(eq(schema.agentScopes.orgId, fx.org.id));
+    const [lodi] = await fx.db
+      .select()
+      .from(schema.agents)
+      .where(and(eq(schema.agents.orgId, fx.org.id), eq(schema.agents.builtin, RIGHT_HAND)));
+    if (!lodi) throw new Error("no right hand");
+    await ask(fx, fx.general.id, "@dev where do I keep the passwords?");
+    await ask(fx, (await openPersonAgentDm(fx.db, fx.org.id, fx.owner.id, lodi.id)).id, "where do I keep passwords?");
+    await drainOutbox(fx.db, fx.handlers);
+    const firsts = fx.provider.calls.filter((c) => !JSON.stringify(c.request.messages).includes("tool_result"));
+    const answers = fx.provider.calls.filter((c) =>
+      JSON.stringify(c.request.messages.at(-1)?.content).includes("tool_result"),
+    );
+    expect(firsts).toHaveLength(2);
+    expect(answers).toHaveLength(2);
+    for (const call of firsts) {
+      expect(systemText(call.request.system)).toContain(
+        `on agentes.chat, a workspace where people and AI agents work together. ${PRODUCT_TOUR}`,
+      );
+      expect(systemText(call.request.system)).toContain("answer from `product_help`");
+      expect(call.request.tools?.map((t) => t.name)).toContain("product_help");
+    }
+    for (const call of answers)
+      expect(JSON.stringify(call.request.messages.at(-1)?.content)).toContain(
+        "https://agentes.chat/docs/overview#settings",
+      );
+  });
+
+  test("a computer brain: the same product in its system text, and the help pages among its tools", async () => {
+    const fx = await setup({ toolSources: [createProductHelpToolSource("selfhost")] });
+    f = fx;
+    await fx.db.delete(schema.agentScopes).where(eq(schema.agentScopes.orgId, fx.org.id));
+    const seen: { system: string; tools: string[] }[] = [];
+    const brain: Brain = {
+      kind: "claude_code",
+      async *run(turn: BrainTurn) {
+        seen.push({ system: turn.system, tools: turn.tools.map((t) => t.name) });
+        yield { type: "done", text: "Settings › Vault." };
+      },
+    };
+    await ask(fx, fx.general.id, "@dev where do I keep the passwords?");
+    await drainOutbox(fx.db, createJobHandlers({ ...fx.jobDeps, brains: { model: () => brain } }));
+    expect(seen[0]?.system).toContain(PRODUCT_TOUR);
+    expect(seen[0]?.tools).toContain("product_help");
   });
 });

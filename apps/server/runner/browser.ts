@@ -39,6 +39,7 @@ import {
   type BrowserViewport,
   browserViewportOf,
   CHROME_FAILURES,
+  CHROME_FOR_TESTING_VERSION,
   CHROMIUM_LINUX,
   chromeExitCause,
   chromeExitText,
@@ -54,11 +55,14 @@ import {
   usesChromium,
   type VaultTypeRefusal,
 } from "@agenteschat/adapters/machine-protocol";
+import type { PageLayoutRequest } from "@agenteschat/adapters/page-layout";
 import type { ControlBrowser, ControlBrowserDoing } from "@agenteschat/adapters/runner-control";
 import { CODE_VALUE, SECRET_NAME } from "@agenteschat/adapters/secret-box";
 import { vaultRuleLabel, vaultRuleMatches } from "@agenteschat/adapters/vault/site";
+import { layoutPage, layoutRequestProblem, snapshotPage } from "./browser-layout";
 import type { BrowserPorts } from "./browser-ports";
 import { type CrashedPage, countChromeTraffic, emulationCommands, type TrafficCounter } from "./browser-traffic";
+import { ChromeForTesting, isChromeForTesting } from "./chrome-for-testing";
 import { BROWSER_WM_CLASS } from "./desktop-look";
 import type { DesktopSessions } from "./desktop-session";
 import { egressProxyChromeArgs } from "./egress-relay";
@@ -131,6 +135,9 @@ import {
  *   app for it, "agentes was prevented from modifying apps"), nor clones its
  *   own app at start (`MacAppCodeSignClone`, see `CHROME_ARGS`). A new version on
  *   disk restarts an agent's Chrome on the same page once it is idle (`sweep`).
+ *   A computer with no browser of its own (outside system mode) gets the pinned
+ *   Chrome for Testing in the runner's home instead (`ChromeForTesting`, ADR 0133
+ *   addendum 2026-12-03), and keeps using the person's Chrome once there is one.
  *   A Chrome that is missing or won't start is told to the agent in plain words
  *   (`CHROME_FAILURES`), and the server reports it. A runner outside system mode
  *   gets `agent-browser` as it starts, once the browser is on (`prepareInBackground`).
@@ -595,9 +602,13 @@ export function findChrome(
   return chromeCandidates(home, platform, env, arch).find((exe) => existsSync(exe)) ?? null;
 }
 
-/** What people call the browser at `exe`: "Chromium" for one of `CHROMIUM_LINUX`, else "Google Chrome". */
+/** What people call the browser at `exe`: the runner's Chrome for Testing, "Chromium" (`CHROMIUM_LINUX`), else "Google Chrome". */
 export const chromeName = (exe: string) =>
-  (CHROMIUM_LINUX as readonly string[]).includes(exe) ? "Chromium" : "Google Chrome";
+  isChromeForTesting(exe)
+    ? "Chrome for Testing"
+    : (CHROMIUM_LINUX as readonly string[]).includes(exe)
+      ? "Chromium"
+      : "Google Chrome";
 
 /**
  * Whether the browser at `exe` is a snap (Ubuntu's Chromium), which reads no hidden folder at the top of the home
@@ -656,6 +667,13 @@ export function chromeVersion(exe: string, platform: string = process.platform):
  * which `forgetTabs` removes before each start. No sound ever plays: a
  * headless Chrome plays a page's audio (a video, a voice message) through the
  * computer's own speakers, where the person who lent it hears what agents do.
+ * Most agents' computers have no
+ * GPU (virtual machines, servers), and Chrome no longer falls back to its
+ * software renderer (SwiftShader) for WebGL by itself: without
+ * `--enable-unsafe-swiftshader` pages get no WebGL there, and sites that draw
+ * with it fail (a photo editor's filter previews stay blank, then the site shows
+ * its generic error). With a usable GPU Chrome keeps using it, so the flag
+ * changes nothing there.
  */
 export const CHROME_ARGS = [
   "--mute-audio",
@@ -668,6 +686,7 @@ export const CHROME_ARGS = [
   "--force-prefers-reduced-motion",
   "--disable-features=SigninPromoOnAvatarPill,MacAppCodeSignClone",
   "--restore-last-session",
+  "--enable-unsafe-swiftshader",
 ];
 /** `--screen-info`: without it a headless page's `screen` is 800x600, smaller than its own window. */
 const HEADLESS_ARGS = ["--headless=new", "--window-size=1280,800", "--screen-info={1280x800}"];
@@ -679,6 +698,8 @@ const HEADLESS_ARGS = ["--headless=new", "--window-size=1280,800", "--screen-inf
  * them there.
  */
 const HEADED_ARGS = ["--start-maximized", "--test-type", "--ozone-platform=x11", `--class=${BROWSER_WM_CLASS}`];
+/** Chrome for Testing's `--test-type`: this value also hides its own bar saying it is only for automated testing. */
+const CFT_TEST_TYPE = "--test-type=gpu";
 
 /**
  * A normal Chrome user agent for this Chrome's version, as Chrome itself
@@ -819,10 +840,13 @@ const OLD_START_PAGE_ID = "mbgkclemiokgppkieijlfaoehgdjlhbl";
  *   check and its address and card autofill are off (ADR 0144): passwords
  *   reach an agent's pages only through the runner's typing, which checks
  *   where it types, and nothing an agent typed is saved in its profile.
+ * - Downloads go to `downloads` (the agent's `downloads` folder) without
+ *   asking where: the runner attaches to this Chrome, so agent-browser's own
+ *   `--download-path` doesn't reach it, and Chrome's default is the home's.
  * A Preferences file that isn't JSON is Chrome's to deal with, and neither is
  * worth failing a start for.
  */
-export function prepareProfile(profile: string) {
+export function prepareProfile(profile: string, downloads?: string) {
   const file = path.join(profile, "Default", "Preferences");
   try {
     const prefs = existsSync(file) ? readJson<unknown>(file) : {};
@@ -842,6 +866,10 @@ export function prepareProfile(profile: string) {
       profile: { ...profilePrefs, password_manager_enabled: false, password_manager_leak_detection: false },
       autofill: { ...autofill, profile_enabled: false, credit_card_enabled: false },
     };
+    if (downloads) {
+      const download = isRecord(prefs.download) ? prefs.download : {};
+      next.download = { ...download, default_directory: downloads, prompt_for_download: false };
+    }
     const extensions = isRecord(prefs.extensions) ? prefs.extensions : null;
     const overrides = isRecord(extensions?.chrome_url_overrides) ? extensions.chrome_url_overrides : null;
     if (extensions && overrides && Array.isArray(overrides.newtab)) {
@@ -1750,6 +1778,13 @@ export interface BrowserManagerOptions {
   userHome?: string;
   /** System mode: root installed Chrome, so a missing one is the installer's to fix, not the person's. */
   installedByRoot?: boolean;
+  /**
+   * The Chrome for Testing fetched when the computer has no browser of its own (default: one in `home`, except with
+   * `installedByRoot` or a test's `chrome`); false: none (system mode's root, whose agents' workers serve the browser).
+   */
+  chromeForTesting?: ChromeForTesting | false;
+  /** What `info` says changed since it was last read (a Chrome installed or removed, Chrome for Testing fetched). */
+  infoChanged?: (info: RunnerBrowserInfo) => void;
   /** Tests: the shared install's folder (default `SYSTEM_BROWSER_DIR`). */
   sharedDir?: string;
   maxSessions?: number;
@@ -2146,6 +2181,10 @@ export class BrowserManager {
   /** Each agent's session while it opens: commands that come meanwhile get the same one (one queue, one Chrome). */
   private readonly opening = new Map<string, Promise<Session>>();
   private failure: { reason: string; code: string; at: number } | null = null;
+  private readonly cft: ChromeForTesting | null;
+  /** The browser `info` last said it runs (`browserShape`), for `noticeInfo`. */
+  private toldShape: string | null = null;
+  private infoTimer: ReturnType<typeof setInterval> | null = null;
   private closed = false;
   /** Every `closeAll` still running; a new session starts only after them. */
   private closing: Promise<void> = Promise.resolve();
@@ -2157,6 +2196,13 @@ export class BrowserManager {
   private readonly pidFile: string;
   /** What each running Chrome sends and receives (protocol 23). */
   private readonly counters = new Map<OwnChrome, TrafficCounter>();
+  /**
+   * The browser contexts and pages of layouts under way (ADR 0276): never the agent's tabs, so its traffic counter
+   * doesn't attach to them and its tab list leaves them out (a hidden page isn't listed anyway, but a Chrome that
+   * ignores `hidden` would list it).
+   */
+  private readonly layoutContexts = new Set<string>();
+  private readonly layoutPages = new Set<string>();
   /** What the counters of Chromes that are gone counted, not taken yet. */
   private trafficLeft = { up: 0, down: 0 };
   /** Writes to the pid file, one at a time. */
@@ -2172,6 +2218,11 @@ export class BrowserManager {
     this.namespace = `agentes-${createHash("sha256").update(opts.home).digest("hex").slice(0, 8)}`;
     this.configFile = path.join(opts.home, "browser", "config.json");
     this.pidFile = path.join(opts.home, "browser", "chromes.json");
+    this.cft =
+      opts.chromeForTesting === false
+        ? null
+        : (opts.chromeForTesting ??
+          (opts.installedByRoot || opts.chrome ? null : new ChromeForTesting({ home: opts.home, log: opts.log })));
   }
 
   // ── Readiness ──────────────────────────────────────────────────────────────
@@ -2188,9 +2239,18 @@ export class BrowserManager {
       };
     }
     const exe = this.chrome();
+    this.watchInfo();
+    this.toldShape = this.browserShape(exe);
+    // Chrome for Testing on its way (fetched as the runner starts, or by the first command) is the browser already.
+    const coming = !exe && this.cft?.possible && !this.cft.lastFailure();
     const chrome = exe
-      ? { chrome: version ? `${chromeName(exe)} ${version}` : chromeName(exe) }
-      : { chromeMissing: true as const };
+      ? {
+          chrome: version ? `${chromeName(exe)} ${version}` : chromeName(exe),
+          ...(isChromeForTesting(exe) ? { chromeForTesting: true as const } : {}),
+        }
+      : coming
+        ? { chrome: `Chrome for Testing ${CHROME_FOR_TESTING_VERSION}`, chromeForTesting: true as const }
+        : { chromeMissing: true as const };
     if (recent)
       return { available: false, version: AGENT_BROWSER_VERSION, reason: recent.reason, code: recent.code, ...chrome };
     return { available: true, version: AGENT_BROWSER_VERSION, ...chrome };
@@ -2216,15 +2276,48 @@ export class BrowserManager {
     return ownedSafely(file) && lstatSync(file).isFile() ? file : null;
   }
 
-  /** The computer's Google Chrome (tests: `opts.chrome`). */
+  /** The computer's Google Chrome (tests: `opts.chrome`), else the runner's Chrome for Testing when it is here. */
   private chrome(): string | null {
-    return this.opts.chrome ? this.opts.chrome() : findChrome(this.userHome);
+    return (this.opts.chrome ? this.opts.chrome() : findChrome(this.userHome)) ?? this.cft?.file() ?? null;
+  }
+
+  /** What `info` says of the browser, without its version (read at most every few minutes). */
+  private browserShape(exe: string | null = this.chrome()) {
+    return JSON.stringify([exe, this.cft?.lastFailure() ?? null]);
+  }
+
+  /**
+   * Tells `infoChanged` when the browser `info` said changed: a Chrome installed (`findChrome` reads the disk each
+   * time) or removed, Chrome for Testing fetched or failing. Cheap: a few paths looked at.
+   */
+  noticeInfo() {
+    if (this.toldShape === null || this.toldShape === this.browserShape()) return;
+    const info = this.info();
+    try {
+      this.opts.infoChanged?.(info);
+    } catch {}
+  }
+
+  /** Once `info` was read (the `hello`), the browser is looked at every minute (`noticeInfo`). */
+  private watchInfo() {
+    if (this.infoTimer || !this.opts.infoChanged) return;
+    this.infoTimer = setInterval(() => this.noticeInfo(), SWEEP_MS);
+    (this.infoTimer as { unref?: () => void }).unref?.();
+  }
+
+  /** No browser of the computer's own: Chrome for Testing fetched now, unless that failed a moment ago. */
+  private async fetchChrome(): Promise<string | null> {
+    if (!this.cft || (this.opts.chrome ? this.opts.chrome() : findChrome(this.userHome))) return null;
+    const exe = await this.cft.ensure();
+    this.noticeInfo();
+    return exe;
   }
 
   /** The version of Chrome on disk, read again after `VERSION_CHECK_MS` or when `fresh`; null without a Chrome. */
   private diskVersion(fresh = false): string | null {
     const exe = this.chrome();
     if (!exe) return null;
+    if (isChromeForTesting(exe)) return CHROME_FOR_TESTING_VERSION;
     const known = this.onDisk;
     if (!fresh && known?.exe === exe && this.now() - known.at < VERSION_CHECK_MS) return known.version;
     const version = (this.opts.chromeVersion ?? chromeVersion)(exe);
@@ -2320,12 +2413,15 @@ export class BrowserManager {
    * command to try again at once. Never rejects.
    */
   prepareInBackground(): Promise<void> {
-    return this.ensureReady().then(
-      () => undefined,
-      () => {
-        this.failure = null;
-      },
-    );
+    return this.ensureReady()
+      .then(
+        () => undefined,
+        () => {
+          this.failure = null;
+        },
+      )
+      .then(() => this.fetchChrome())
+      .then(() => undefined);
   }
 
   /** `code`: the reason as the apps word it (`machines.reasons.<code>`); `reason` is its English. */
@@ -2758,6 +2854,120 @@ export class BrowserManager {
         await rm(file, { force: true }).catch(() => undefined);
       }
     });
+  }
+
+  /**
+   * `browser.layout` (protocol 106, ADR 0276): a screen's markup laid out in a browser context of its own on the
+   * agent's Chrome (`layoutPage`: no network, no cookies, never one of its tabs), within `PAGE_LAYOUT_LIMITS.seconds`.
+   * It runs beside the session's queue, not in it: it never goes through `agent-browser` or touches a tab, so it
+   * doesn't wait behind the agent's long commands, nor they behind it. It waits only for a Chrome that is starting,
+   * and starts one through the queue (as `warm` does, `desktop` alike) when none runs. Only the agent's own Chrome:
+   * a browser profile's, which turns of other agents use, is refused it (`handleProfileBrowser`).
+   */
+  async layout(
+    agent: AgentScope,
+    folder: string,
+    request: unknown,
+    desktop: boolean,
+    signal?: AbortSignal,
+  ): Promise<MachineReplies["browser.layout"]> {
+    const problem = layoutRequestProblem(request);
+    if (problem) throw new RunnerError("bad_request", problem);
+    const session = await this.session(agent, folder);
+    let chrome = session.chrome ?? (await session.chromeStarting?.catch(() => undefined));
+    if (!chrome) chrome = await this.enqueue(session, () => this.ensureOwnChrome(agent, session, desktop, [], false));
+    session.lastUsed = this.now();
+    const layout = await layoutPage({
+      wsUrl: await this.browserEndpoint(chrome, signal),
+      connect: this.opts.connectDevtools ?? ((url) => new WebSocket(url) as unknown as StreamSocket),
+      request: request as PageLayoutRequest,
+      contexts: this.layoutContexts,
+      pages: this.layoutPages,
+      ...(signal ? { signal } : {}),
+    });
+    return { layout };
+  }
+
+  /**
+   * `browser.snapshot` (protocol 106, ADR 0276 §3): the agent's tab as markup, read on that tab's own DevTools socket
+   * (`snapshotPage`), not through `agent-browser`, whose `eval` answers cut long results. Refused like `capture`:
+   * while a person drives the browser, when it isn't open, and when the page left the allowed sites.
+   */
+  async snapshot(
+    agent: AgentScope,
+    folder: string,
+    allowedDomains?: unknown,
+    signal?: AbortSignal,
+  ): Promise<MachineReplies["browser.snapshot"]> {
+    const allowed = allowedDomainsOf(allowedDomains);
+    const driven = this.sessions.get(String(agent.id ?? ""));
+    if (driven && this.driving(driven)) throw new RunnerError("bad_request", PERSON_DRIVING.error ?? "");
+    const session = await this.session(agent, folder);
+    return this.enqueue(session, async () => {
+      if (this.driving(session)) throw new RunnerError("bad_request", PERSON_DRIVING.error ?? "");
+      if (!(await this.browserOpen(session, signal))) {
+        throw new RunnerError("bad_request", "The browser isn't open: open a page first");
+      }
+      if (allowed.length > 0) {
+        const left = await this.leftAllowedSites(session, allowed, signal);
+        if (left) throw new RunnerError("not_allowed", left);
+      }
+      const chrome = session.chrome;
+      const targetId = chrome ? await this.activeTab(session, chrome, signal) : null;
+      if (!chrome || !targetId) throw new RunnerError("bad_request", "The browser has no page open");
+      const snapshot = await snapshotPage({
+        pageUrl: `ws://127.0.0.1:${chrome.port}/devtools/page/${targetId}`,
+        connect: this.opts.connectPage ?? ((url) => new WebSocket(url) as unknown as StreamSocket),
+        ...(signal ? { signal } : {}),
+      });
+      return { snapshot };
+    });
+  }
+
+  /** The Chrome's browser endpoint: the one it printed when it started, or the one it lists now. */
+  private async browserEndpoint(chrome: OwnChrome, signal?: AbortSignal): Promise<string> {
+    if (chrome.wsPath) return `ws://127.0.0.1:${chrome.port}${chrome.wsPath}`;
+    const timeout = AbortSignal.timeout(QUICK_TIMEOUT_MS);
+    const listed = await (this.opts.fetch ?? fetch)(`http://127.0.0.1:${chrome.port}/json/version`, {
+      redirect: "error",
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    })
+      .then((r) => r.json() as Promise<unknown>)
+      .catch(() => null);
+    const url = isRecord(listed) && typeof listed.webSocketDebuggerUrl === "string" ? listed.webSocketDebuggerUrl : "";
+    const prefix = `ws://127.0.0.1:${chrome.port}/devtools/browser/`;
+    if (!url.startsWith(prefix)) throw new RunnerError("browser_unavailable", "The browser can't be reached");
+    return url;
+  }
+
+  /**
+   * The tab the agent's commands act on: among Chrome's pages (most recently active first, layouts' left out), the
+   * one its live view follows when it shows the page `agent-browser` is on, else the first on that page, else the
+   * most recently active.
+   */
+  private async activeTab(session: Session, chrome: OwnChrome, signal?: AbortSignal): Promise<string | null> {
+    const timeout = AbortSignal.timeout(QUICK_TIMEOUT_MS);
+    const listed = await (this.opts.fetch ?? fetch)(`http://127.0.0.1:${chrome.port}/json/list`, {
+      redirect: "error",
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    })
+      .then((r) => r.json() as Promise<unknown>)
+      .catch(() => null);
+    if (!Array.isArray(listed)) return null;
+    const pages = listed.filter(
+      (t): t is { id: string; url: string } =>
+        isRecord(t) &&
+        t.type === "page" &&
+        typeof t.id === "string" &&
+        TARGET_ID.test(t.id) &&
+        typeof t.url === "string" &&
+        !this.layoutPages.has(t.id),
+    );
+    if (pages.length <= 1) return pages[0]?.id ?? null;
+    const current = await this.pageUrl(session, signal, true);
+    const followed = pages.find((p) => p.id === session.stream?.targetId);
+    if (followed && followed.url === current) return followed.id;
+    return (pages.find((p) => p.url === current) ?? pages[0])?.id ?? null;
   }
 
   /** One command checked before it runs: known, no flag the runner sets, paths in the folder, URLs allowed. */
@@ -3445,15 +3655,16 @@ export class BrowserManager {
     }
     const profile = path.join(session.folder, AGENT_BROWSER_PROFILE);
     const starting = (async () => {
-      const exe = this.chrome();
+      const exe = this.chrome() ?? (await this.fetchChrome());
       if (!exe) {
+        const why = this.cft?.lastFailure();
         throw new RunnerError(
           "browser_unavailable",
-          this.opts.installedByRoot
+          (this.opts.installedByRoot
             ? CHROME_FAILURES.missingServer
             : usesChromium()
               ? CHROME_FAILURES.missingChromium
-              : CHROME_FAILURES.missing,
+              : CHROME_FAILURES.missing) + (why ? ` (Chrome for Testing couldn't be fetched instead: ${why}.)` : ""),
         );
       }
       const version = this.diskVersion(true);
@@ -3469,7 +3680,7 @@ export class BrowserManager {
       // A Chrome that only restarts or moves to or from the desktop keeps to its one page.
       const reopened = running || profileSession ? null : this.reopenedTabs(profile, allowed);
       const launch = async (on: ChromeDisplay | null) => {
-        prepareProfile(profile);
+        prepareProfile(profile, path.join(session.folder, "downloads"));
         const startPage = this.opts.startPageDirectory
           ? path.join(this.opts.startPageDirectory, START_FILE)
           : prepareStartPage(this.startDir(agent, session.folder, exe), agent, this.opts.startPageData?.(agent));
@@ -3485,7 +3696,7 @@ export class BrowserManager {
           startPage,
           this.opts.privateNetwork?.(),
           egressProxyChromeArgs(),
-        );
+        ).map((a) => (a === "--test-type" && isChromeForTesting(exe) ? CFT_TEST_TYPE : a));
         try {
           const display = on && confinedChrome(exe) ? readableDisplay(on, session.folder) : on;
           const env = display ? chromeEnv(display) : undefined;
@@ -3603,6 +3814,7 @@ export class BrowserManager {
         session.keptTabs.add(targetId);
       },
       (targetId) => this.followTab(session, targetId, false),
+      (contextId) => this.layoutContexts.has(contextId),
     );
     this.counters.set(chrome, counter);
     if (session.viewport) counter.emulate(emulationCommands(session.viewport, session.version ?? null));
@@ -4170,7 +4382,11 @@ export class BrowserManager {
     // Chrome lists its targets most recently active first.
     const pages = listed.filter(
       (t): t is { id: string; url: string; title?: unknown } =>
-        isRecord(t) && t.type === "page" && typeof t.id === "string" && typeof t.url === "string",
+        isRecord(t) &&
+        t.type === "page" &&
+        typeof t.id === "string" &&
+        typeof t.url === "string" &&
+        !this.layoutPages.has(t.id),
     );
     const current = pages.length > 1 ? await this.pageUrl(session, undefined, true) : (pages[0]?.url ?? null);
     const shown = this.watched(session) ? pages[0]?.id : undefined;
@@ -4898,6 +5114,8 @@ export class BrowserManager {
     this.closed = true;
     if (this.sweepTimer) clearInterval(this.sweepTimer);
     this.sweepTimer = null;
+    if (this.infoTimer) clearInterval(this.infoTimer);
+    this.infoTimer = null;
     await this.closeAll();
   }
 

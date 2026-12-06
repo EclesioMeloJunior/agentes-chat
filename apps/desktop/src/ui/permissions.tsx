@@ -1,4 +1,3 @@
-import { Button, Chip, Icon } from "@agenteschat/ui";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useHost } from "../app";
@@ -8,7 +7,6 @@ import {
   askedIn,
   type Grants,
   MAC_ASKED_PREF,
-  MAC_PERMISSIONS,
   type MacPermission,
   readGrants,
   viaSettings,
@@ -16,7 +14,6 @@ import {
 } from "../control/permissions";
 import { readPref, usePending, writePref } from "../hooks";
 import type { Host } from "../host/types";
-import { hintFor, PrefCard, PrefRow } from "./settings";
 import { useToast } from "./Toast";
 
 /** This Mac's permissions now, nothing asked. */
@@ -85,86 +82,4 @@ export function useMacGrants(beforeQuit?: () => Promise<void>): MacGrants {
       await refresh();
     });
   return { grants, pending, ask };
-}
-
-/**
- * The permissions as rows: what each lets agents do, its state, one button. No picture before them: their words run to
- * three lines or more, which a picture's column would squeeze. Under them, once Screen Recording or Full Disk Access
- * was asked and is still off, what to do when macOS asks to quit and reopen the app; `resumed`: it just did, so the
- * line says it took effect. `hinted` (Preferences): what each lets agents do goes behind its ⓘ, only the Full Disk
- * Access fix stays in sight.
- */
-export function MacPermissionCard({
-  mac,
-  resumed = false,
-  hinted = false,
-}: {
-  mac: MacGrants;
-  resumed?: boolean;
-  hinted?: boolean;
-}) {
-  const { t } = useTranslation();
-  const { grants, pending, ask } = mac;
-  // Opened again by macOS: Preferences starts at its top, so the card the person left comes back into view.
-  const seen = useCallback(
-    (el: HTMLElement | null) => {
-      if (resumed) el?.scrollIntoView?.({ block: "nearest" });
-    },
-    [resumed],
-  );
-  const reopen = grants?.screen === "off" || grants?.disk === "off";
-  const line =
-    grants && resumed && !reopen ? (
-      <p ref={seen} className="dk-under-card dk-help ac-iconline" aria-live="polite">
-        <Icon name="check" size={14} />
-        <span>{t("desktop.prepare.tookEffect")}</span>
-      </p>
-    ) : reopen ? (
-      <p ref={seen} className="dk-under-card dk-help">
-        {t("desktop.prepare.reopen")}
-      </p>
-    ) : null;
-  return (
-    <>
-      <PrefCard>
-        {MAC_PERMISSIONS.map((p) => {
-          const grant = grants?.[p];
-          const title = t(`desktop.prepare.${p}`);
-          const desc = t(`desktop.prepare.${p}Desc`);
-          const more = p === "screen" ? t("desktop.prepare.screenAgain") : null;
-          const fix = p === "disk" && grant !== "on" ? t("desktop.prepare.diskHow") : null;
-          const under = hinted ? fix : p === "screen" ? more : fix;
-          const hint = hinted
-            ? hintFor(t, title, more ? t("common.joinSentences", { a: desc, b: more }) : desc)
-            : undefined;
-          return (
-            <PrefRow
-              key={p}
-              title={title}
-              hint={hint}
-              desc={hinted ? undefined : desc}
-              under={under && <span className="dk-help">{under}</span>}
-              end={
-                grant === "on" ? (
-                  <Chip icon="check" tone="done">
-                    {t("desktop.prepare.on")}
-                  </Chip>
-                ) : grant ? (
-                  <Button
-                    size="sm"
-                    loading={pending === p}
-                    disabled={pending !== null && pending !== p}
-                    onClick={() => void ask(p)}
-                  >
-                    {t(viaSettings(p, grant) ? "desktop.prepare.openSettings" : "desktop.pair.allow")}
-                  </Button>
-                ) : null
-              }
-            />
-          );
-        })}
-      </PrefCard>
-      {line}
-    </>
-  );
 }

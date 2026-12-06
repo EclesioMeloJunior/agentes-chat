@@ -140,7 +140,7 @@ describe("a thread opening in the panel", () => {
     await click(within(bar).getByRole("button", { name: "Responder" }));
     await settle(2);
     const panel = screen().getByRole("complementary", { name: "Thread" });
-    expect(within(panel).getByRole("button", { name: "Fechar a thread" })).toBeTruthy();
+    expect(within(panel).getByRole("button", { name: "Fechar painel" })).toBeTruthy();
     expect(panel.querySelector('article[data-message-id="m-1"]')?.textContent).toContain("o login está devolvendo 401");
     const composer = within(panel).getByRole("combobox", { name: "Responder na thread" });
     expect(within(panel).queryByRole("status", { name: "Carregando mensagens" })).toBeNull();

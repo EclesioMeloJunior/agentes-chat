@@ -4,6 +4,7 @@ import type {
   GifProvider,
   MailAdapters,
   Presence,
+  ProductAnalyticsSender,
   PushSender,
   SearchIndexResolver,
   SearchKind,
@@ -12,6 +13,7 @@ import type {
 import { and, count, eq, inArray, isNull, ne, queryTrace, schema, sql } from "@agenteschat/db";
 import { ACCOUNT_CONTACT_JOB, saveAccountContact } from "./account-contacts";
 import { AGENT_MEDIA_JOB, enqueueAgentMedia, maybeSendAgentMedia } from "./agent-media";
+import { AGENT_QUALITY_JOB, measureAgentQuality } from "./agent-quality";
 import { ACCOUNT_OPENED_JOB } from "./ai-accounts/serves";
 import { aiConnectIntent, type ConnectIntent } from "./ai-intent";
 import { orgHasAi } from "./ai-status";
@@ -42,6 +44,7 @@ import { SETTLE_JOB, type SettleOrigin } from "./context/proposals";
 import { REFLECT_DEFAULTS, reflectThread } from "./context/reflect";
 import { judgeOf, summaryModelReady } from "./context/summaries";
 import { reportDroppedMentions, tellWakeSkipped } from "./continuation";
+import type { DatabaseDeps } from "./databases/connections";
 import { DEVICE_WAIT_EXPIRED_JOB, expireDeviceWait } from "./device-waits";
 import {
   deferMentionReport,
@@ -82,8 +85,9 @@ import { FOLLOW_UP_JOB, wakeFollowUp } from "./follow-through";
 import { cutText } from "./format";
 import type { GitHubAppAccess } from "./git/github-call";
 import { GITHUB_EVENT_JOB, type GitHubAppEvent, handleGitHubAppEvent } from "./git/github-events";
+import { GITHUB_ROUTINE_JOB, type GitHubPrEvent, handleGitHubRoutineEvent } from "./git/github-routines";
 import { FILE_JOIN_REQUEST_JOB, fileJoinRequest } from "./invite-requests";
-import { announceTaskConversation } from "./issues";
+import { announceTaskConversation, startWaitingTasks, TASK_AFTER_JOB } from "./issues";
 import type { JevKey, JevKeySource } from "./jev-key";
 import { DEEP_MENTION_THRESHOLD, DEEP_WAKE_HOP, MENTION_WAKE_THRESHOLD, mentionNeedsNothing } from "./judge";
 import { platformCapReached, platformCapRouter } from "./limits";
@@ -116,6 +120,7 @@ import { enqueue, type JobHandlers, type OutboxJob, PermanentJobError } from "./
 import { checkParkedRun, EARLY_CHECK_JOB, scheduleParkedChecks } from "./parked-asks";
 import { PARTNER_WAITLIST_CONTACT_JOB, savePartnerWaitlistContact } from "./partner-waitlist";
 import { notifyPersonLimit, PERSON_LIMIT_JOB } from "./person-usage";
+import { PRODUCT_EVENT_JOB, type ProductEventPayload, sendProductEvents } from "./product-events";
 import { deliverPush } from "./push";
 import { reachOf, settleReach } from "./reach";
 import { routineCreatorOf } from "./requester";
@@ -146,7 +151,14 @@ import { postStretchCard, STRETCH_JOB, type StretchHold } from "./stretch";
 import { forgetReplyWords } from "./support-requests";
 import { fallBack, queueSurfaceDelivery, SURFACE_FALLBACK_JOB } from "./surfaces/deliveries";
 import { sayTeamHello } from "./team-templates";
-import { postTeamWeek, TEAM_DAY_JOB, TEAM_WEEK_JOB } from "./team-week";
+import {
+  postTeamWeek,
+  TEAM_DAY_JOB,
+  TEAM_WEEK_JOB,
+  tellWeeklyCheckStopped,
+  WEEKLY_CHECK_STOPPED_JOB,
+} from "./team-week";
+import { createWeekLeadWriter } from "./team-week-lead";
 import { isAgentesCloud } from "./telemetry";
 import { assessThread } from "./thread-assess";
 import { runVaultSync, VAULT_SYNC_JOB, type VaultDeps } from "./vault";
@@ -195,6 +207,8 @@ export interface JobDeps extends RunExecutorDeps {
   emailArt?: EmailArt;
   /** Push to the phone app (job `push.send`); absent = push off. */
   push?: PushSender | null;
+  /** Product analytics' collector (job `product_analytics.track`, ADR 0274); absent = none. */
+  productAnalytics?: ProductAnalyticsSender | null;
   /** Web Push to browsers (job `push.send`, ADR 0071); absent = off. */
   webPush?: WebPushSender | null;
   /** This server sends email: a deleted account is told (job `account.delete`). */
@@ -228,6 +242,8 @@ export interface JobDeps extends RunExecutorDeps {
   };
   /** Drive (routines' reports, polls). */
   artifacts?: ArtifactDeps;
+  /** People's databases (ADR 0039): the right hand's cards read the numbers people named there. Absent: not read. */
+  databases?: Omit<DatabaseDeps, "db">;
   /** Live files this process hosts (ADR 0196): the image job places pictures on canvases through them (ADR 0197). */
   live?: LiveDocs;
   /** Agents' computers: the hub and public URL missions use. */
@@ -336,6 +352,12 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
   // Listening from now on, so typing sent while a run reads its context (before its first model call) counts.
   if (deps.quietMs) typingLogFor(deps.pubsub);
   const routing = messageRouter(deps);
+  // The week's card's lead, by the workspace's small model (the router's, also when routing is off).
+  const weekLead = createWeekLeadWriter({
+    gateway: deps.gateway,
+    resolveModel: (orgId) =>
+      smallModelFor(deps, orgId, deps.router ? { anthropic: deps.router.model, ...deps.router.cheapModels } : {}),
+  });
 
   // An agent's @mention is credit or a reference: it wakes the other agent only when it plainly asks it something.
   const mentionThreshold = deps.router?.mentionThreshold ?? MENTION_WAKE_THRESHOLD;
@@ -1174,6 +1196,13 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
       if (!deps.email) throw new PermanentJobError("no email sender configured");
       await savePartnerWaitlistContact(deps.db, deps.email, String(job.payload.entryId));
     },
+    // Product analytics (`product-events.ts`, ADR 0274): sent only while the person allows it.
+    [PRODUCT_EVENT_JOB]: async (job) => {
+      await sendProductEvents(
+        { db: deps.db, sender: deps.productAnalytics },
+        job.payload as unknown as ProductEventPayload,
+      );
+    },
     [ACCOUNT_CONTACT_JOB]: async (job) => {
       if (!deps.email) throw new PermanentJobError("no email sender configured");
       await saveAccountContact(deps.db, deps.email, {
@@ -1268,10 +1297,21 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
     },
     // The right hand's cards: the week's, and the day's under its own kind (`TEAM_DAY_JOB`).
     [TEAM_WEEK_JOB]: async (job) => {
-      await postTeamWeek({ db: deps.db, pubsub: deps.pubsub }, orgOf(job), job.payload);
+      await postTeamWeek(
+        { db: deps.db, pubsub: deps.pubsub, writeLead: weekLead, databases: deps.databases },
+        orgOf(job),
+        job.payload,
+      );
+    },
+    [WEEKLY_CHECK_STOPPED_JOB]: async (job) => {
+      await tellWeeklyCheckStopped({ db: deps.db, pubsub: deps.pubsub }, orgOf(job), job.payload);
     },
     [TEAM_DAY_JOB]: async (job) => {
-      await postTeamWeek({ db: deps.db, pubsub: deps.pubsub }, orgOf(job), job.payload);
+      await postTeamWeek({ db: deps.db, pubsub: deps.pubsub, databases: deps.databases }, orgOf(job), job.payload);
+    },
+    // Each agent's week against its usual, for its owner's next card.
+    [AGENT_QUALITY_JOB]: async (job) => {
+      await measureAgentQuality(deps.db, orgOf(job), job.payload);
     },
     // What else the right hand does by itself: each lane's own jobs (`right-hand-lane.ts`).
     ...lodiLaneHandlers(deps),
@@ -1361,9 +1401,21 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
     [AUTONOMY_REPORT_JOB]: async (job) => {
       await queueAutonomyEmail(deps.db, job.payload, { router: deps.router?.enabled ?? false });
     },
+    // A task done or its pull request merged: the tasks waiting on it start ("Depois de").
+    [TASK_AFTER_JOB]: async (job) => {
+      await startWaitingTasks({ db: deps.db, pubsub: deps.pubsub }, orgOf(job), String(job.payload.issueId));
+    },
     // What happened on GitHub to an item an agent worked on, or naming the app (ADR 0156).
     [GITHUB_EVENT_JOB]: async (job) => {
       await handleGitHubAppEvent({ db: deps.db, pubsub: deps.pubsub }, orgOf(job), job.payload.event as GitHubAppEvent);
+    },
+    // A pull request event for the workspace's GitHub routines, from a webhook or the poller.
+    [GITHUB_ROUTINE_JOB]: async (job) => {
+      await handleGitHubRoutineEvent(
+        { db: deps.db, github: deps.githubApp, connectors: deps.connectors },
+        orgOf(job),
+        job.payload.event as GitHubPrEvent,
+      );
     },
   };
   // A waiting run whose ask may have just been handled here checks early (`parked-asks.ts`). After the routing, not

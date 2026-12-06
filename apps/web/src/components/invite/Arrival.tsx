@@ -1,6 +1,6 @@
 import type { Channel } from "@agenteschat/client";
 import { useChannels, useSidebarView } from "@agenteschat/client";
-import { canTalk, listsAgent } from "@agenteschat/client/lib/audience";
+import { canTalk, listsAgent, writesDm } from "@agenteschat/client/lib/audience";
 import { heldWhole, namesText } from "@agenteschat/client/lib/format";
 import { Avatar, Button } from "@agenteschat/ui";
 import { useNavigate } from "@tanstack/react-router";
@@ -72,7 +72,7 @@ export function ArrivalCard({
     .sort((x, y) => pinned(x.a.id) - pinned(y.a.id) || x.i - y.i)
     .map(({ a }) => a)
     .slice(0, AGENTS_SHOWN);
-  const host = agents.find((a) => canTalk(a));
+  const host = agents.find((a) => canTalk(a) && writesDm(org, a));
   const lead = t("members.arrival.lead", { channel: channel.name });
   return (
     <WelcomeCard

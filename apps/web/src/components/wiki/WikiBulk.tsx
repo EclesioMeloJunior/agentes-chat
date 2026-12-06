@@ -67,7 +67,7 @@ export function WikiBulkDeleteDialog({
       title={title}
       description={t("wiki.bulk.deleteText")}
       closeLabel={t("common.close")}
-      width={460}
+      size="sm"
     >
       <DialogFooter>
         <Button disabled={bulk.isPending} onClick={onClose}>
@@ -124,7 +124,7 @@ export function WikiBulkAgentsDialog({
       title={t("wiki.bulk.agentsTitle", { count: ids.length })}
       description={t("wiki.bulk.agentsText")}
       closeLabel={t("common.close")}
-      width={460}
+      size="sm"
     >
       <DialogBody>
         <div className="wiki-bulk-agents">
@@ -324,7 +324,7 @@ export function WikiTrash() {
           title={t("wiki.trash.emptyTitle", { count: purging === "all" ? pages.length : purging.length })}
           description={t("wiki.trash.emptyText")}
           closeLabel={t("common.close")}
-          width={440}
+          size="sm"
         >
           <DialogFooter>
             <Button disabled={busy} onClick={() => setPurging(null)}>

@@ -196,7 +196,7 @@ export function ImageCropDialog({
       title={title}
       description={help}
       closeLabel={t("common.close")}
-      width={420}
+      size="sm"
     >
       <Locked when={busy}>
         <DialogBody>

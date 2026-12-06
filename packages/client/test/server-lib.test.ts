@@ -7,7 +7,9 @@ import {
   connectLink,
   helpUrl,
   isLoopback,
+  isPortMove,
   isTailnet,
+  movedServer,
   normalizeServer,
   pairLink,
   parseConnectLink,
@@ -260,6 +262,33 @@ describe("checking a server", () => {
     // A server that calls itself by an http address keeps the one typed.
     const local = fakeFetch({ [typed]: { status: 200, body: instance({ url: "http://localhost:3000" }) } });
     expect(await checkServer(typed, local)).toMatchObject({ ok: true, server: typed });
+  });
+
+  test("a server that moved to another port of its name is used there (one step, never further)", async () => {
+    const saved = "https://box.tail1234.ts.net:8443";
+    const now = "https://box.tail1234.ts.net";
+    const moved = { status: 421, body: { code: "server.moved", url: now } };
+    const both = fakeFetch({ [saved]: moved, [now]: { status: 200, body: instance() } });
+    expect(await checkServer(saved, both)).toMatchObject({ ok: true, server: now });
+    // Moved again from there: not followed in a loop.
+    const loop = fakeFetch({ [saved]: moved, [now]: { status: 421, body: { code: "server.moved", url: saved } } });
+    expect(await checkServer(saved, loop)).toEqual({ ok: false, server: now, problem: "not-agentes" });
+  });
+
+  test("only an https address of the same name counts as moved", () => {
+    const saved = "https://box.tail1234.ts.net:8443";
+    const moved = (url: unknown) => movedServer(saved, { code: "server.moved", url });
+    expect(moved("https://box.tail1234.ts.net")).toBe("https://box.tail1234.ts.net");
+    expect(moved("https://box.tail1234.ts.net:8443")).toBeNull();
+    expect(moved("https://evil.example")).toBeNull();
+    expect(moved("http://box.tail1234.ts.net")).toBeNull();
+    expect(moved(42)).toBeNull();
+    expect(movedServer(saved, { code: "other", url: "https://box.tail1234.ts.net" })).toBeNull();
+    expect(movedServer(saved, null)).toBeNull();
+    expect(isPortMove("https://box.example.com", "https://box.example.com:8443")).toBe(true);
+    expect(isPortMove("https://box.example.com", "https://box.example.com")).toBe(false);
+    expect(isPortMove("https://box.example.com", "not a url")).toBe(false);
+    expect(isPortMove("http://127.0.0.1:3000", "https://127.0.0.1")).toBe(false);
   });
 
   test("a server on this computer is used at its own name for it (it accepts sign-ins only from there)", async () => {

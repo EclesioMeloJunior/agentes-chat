@@ -166,6 +166,11 @@ const UA_DECLS = new Map<string, RawDeclarations>(
 
 export interface HtmlElement extends MatchTarget {
   tag: string;
+  /**
+   * Its place in the markup's element order (`elementOrder`, ADR 0276 §2), what its pieces name as `src`. -1 for the
+   * wrapper `markupRoot` puts around the markup and for anonymous holders; generated content takes its host's.
+   */
+  index: number;
   attrs: Map<string, string>;
   parent: HtmlElement | null;
   children: (HtmlElement | string)[];
@@ -220,6 +225,61 @@ function svgSource(el: XmlElement): string {
 }
 
 /**
+ * The markup as the parser reads it: a whole page taken as a fragment (its doctype and XML declaration say nothing
+ * here), inside a wrapper `<div data-agentes-root="">`, which this returns. `parseHtml` reads this, and a screen's
+ * edits are written back into it (ADR 0276 §2, §5), so both see the same elements. Throws when it can't be read.
+ */
+export function markupRoot(html: string): XmlElement {
+  let doc: ReturnType<DOMParser["parseFromString"]>;
+  const body = html.replace(/<!doctype[^>]{0,200}>/gi, "").replace(/<\?xml[^>]{0,200}\?>/gi, "");
+  try {
+    doc = new DOMParser({ onError: () => {} }).parseFromString(`<div data-agentes-root="">${body}</div>`, "text/html");
+  } catch {
+    throw new ValidationError("The HTML couldn't be read", "live.html_invalid");
+  }
+  const top = doc.documentElement as XmlElement | null;
+  // In HTML mode the parser may wrap our root in html/body: find it.
+  const find = (node: XmlNode | null): XmlElement | null => {
+    for (let n = node; n; n = n.nextSibling) {
+      if (n.nodeType === 1) {
+        const e = n as XmlElement;
+        if (e.getAttribute?.("data-agentes-root") !== null && e.hasAttribute?.("data-agentes-root")) return e;
+        const inner = find(e.firstChild);
+        if (inner) return inner;
+      }
+    }
+    return null;
+  };
+  const root = top ? find(top) : null;
+  if (!root) throw new ValidationError("The HTML couldn't be read", "live.html_invalid");
+  return root;
+}
+
+/**
+ * Every element under the wrapper `markupRoot` returns, in document order, to its place (ADR 0276 §2): 0 for the first
+ * element inside the wrapper, counting every element (style sheets, heads, scripts and what the layout skips, the
+ * insides of an SVG) and never the wrapper. A piece's `src` is a place here, so an edit finds its element again in
+ * the same markup. Walked without recursion: the markup's depth is not bounded here.
+ */
+export function elementOrder(root: XmlElement): Map<XmlElement, number> {
+  const order = new Map<XmlElement, number>();
+  let node: XmlNode | null = root.firstChild;
+  while (node && node !== root) {
+    if (node.nodeType === 1) {
+      order.set(node as XmlElement, order.size);
+      if (node.firstChild) {
+        node = node.firstChild;
+        continue;
+      }
+    }
+    while (node && node !== root && !node.nextSibling) node = node.parentNode;
+    if (!node || node === root) break;
+    node = node.nextSibling;
+  }
+  return order;
+}
+
+/**
  * Reads the markup: elements with their classes, ids and inline styles, the text between them, the `<style>` rules,
  * and the pictures (`<img>`, inline `<svg>`). Refuses what is too big; skips scripts, forms and media.
  */
@@ -233,16 +293,10 @@ export function parseHtml(html: string): ParsedHtml {
   const notes: string[] = [];
   const styles: string[] = [];
   const pictures: PictureRequest[] = [];
-  let doc: ReturnType<DOMParser["parseFromString"]>;
-  // A whole page is taken as a fragment: its doctype and XML declaration say nothing here.
-  const body = html.replace(/<!doctype[^>]{0,200}>/gi, "").replace(/<\?xml[^>]{0,200}\?>/gi, "");
-  try {
-    doc = new DOMParser({ onError: () => {} }).parseFromString(`<div data-agentes-root="">${body}</div>`, "text/html");
-  } catch {
-    throw new ValidationError("The HTML couldn't be read", "live.html_invalid");
-  }
+  const rootNode = markupRoot(html);
+  const order = elementOrder(rootNode);
   // Style sheets wherever they are (a page keeps them in its head, which draws nothing).
-  const sheets = doc.getElementsByTagName("style");
+  const sheets = (rootNode.ownerDocument ?? rootNode).getElementsByTagName("style");
   for (let i = 0; i < sheets.length; i++) styles.push(sheets.item(i)?.textContent ?? "");
   let count = 0;
   const skipped = new Set<string>();
@@ -265,6 +319,7 @@ export function parseHtml(html: string): ParsedHtml {
     }
     const el: HtmlElement = {
       tag,
+      index: order.get(node) ?? -1,
       id: attrs.get("id") ?? null,
       classes: (attrs.get("class") ?? "").split(/\s+/).filter(Boolean),
       hasAttr: (name) => attrs.has(name),
@@ -303,21 +358,6 @@ export function parseHtml(html: string): ParsedHtml {
     if (lastEl) lastEl.last = true;
     return el;
   };
-  const top = doc.documentElement as XmlElement | null;
-  // In HTML mode the parser may wrap our root in html/body: find it.
-  const find = (node: XmlNode | null): XmlElement | null => {
-    for (let n = node; n; n = n.nextSibling) {
-      if (n.nodeType === 1) {
-        const e = n as XmlElement;
-        if (e.getAttribute?.("data-agentes-root") !== null && e.hasAttribute?.("data-agentes-root")) return e;
-        const inner = find(e.firstChild);
-        if (inner) return inner;
-      }
-    }
-    return null;
-  };
-  const rootNode = top ? find(top) : null;
-  if (!rootNode) throw new ValidationError("The HTML couldn't be read", "live.html_invalid");
   const root = convert(rootNode, null, 0);
   if (!root) throw new ValidationError("The HTML couldn't be read", "live.html_invalid");
   root.first = true;
@@ -361,6 +401,8 @@ function addGeneratedContent(root: HtmlElement, rules: readonly Rule[]): void {
       if (text === null) continue;
       const generated: HtmlElement = {
         tag: "x-generated",
+        // Its pieces are its host's (ADR 0276 §2): the markup has no element of its own for it.
+        index: el.index,
         id: null,
         classes: [],
         hasAttr: () => false,
@@ -382,6 +424,9 @@ function addGeneratedContent(root: HtmlElement, rules: readonly Rule[]): void {
 // ── Cascade ────────────────────────────────────────────────────────────────────────────────────────────────────
 
 type LenOrAuto = Length | "auto" | null;
+
+/** The `overflow` values that cut what lies past the box (ADR 0276 §7). */
+const CLIPPING = new Set(["hidden", "clip", "auto", "scroll", "overlay"]);
 
 interface Computed {
   display: "block" | "flex" | "grid" | "inline" | "inline-block" | "none" | "list-item" | "table";
@@ -425,6 +470,12 @@ interface Computed {
   aspectRatio: number | null;
   /** How a picture fills its box (`object-fit`). */
   fit: "contain" | "cover";
+  /** `overflow` other than visible on either axis: what it holds is cut at its padding box (ADR 0276 §7). */
+  clips: boolean;
+  /** `text-overflow: ellipsis`: a line it can't hold ends in "…" (with `white-space: nowrap` and clipping). */
+  ellipsis: boolean;
+  /** `-webkit-line-clamp` / `line-clamp`: the lines its text keeps, the last ending in "…"; 0 for all of them. */
+  lineClamp: number;
   // Inherited.
   color: string | null;
   font: FontRef | undefined;
@@ -585,7 +636,9 @@ class Cascade {
       if (v === "inline-flex" || v === "inline-grid") return "inline-block";
       if (v === "inline-block" || v === "inline-table") return "inline-block";
       if (v === "inline") return "inline";
-      if (v === "block" || v === "flow-root") return "block";
+      // The old flexbox is written today only to clamp lines (`-webkit-line-clamp`): a block, as it draws then.
+      if (v === "-webkit-inline-box") return "inline-block";
+      if (v === "block" || v === "flow-root" || v === "-webkit-box") return "block";
       if (v === "list-item" || el.tag === "li") return "list-item";
       if (v === "table" || el.tag === "table") return "table";
       if (el.picture) return "inline";
@@ -730,6 +783,13 @@ class Cascade {
       opacity: Number.isFinite(opacity) ? Math.max(0, Math.min(1, opacity)) : 1,
       aspectRatio: aspect && aspect > 0 ? aspect : null,
       fit: /contain|scale-down/.test(d.get("object-fit") ?? "") ? "contain" : "cover",
+      // One axis that clips makes the other clip too, as CSS turns its `visible` into `auto`.
+      clips: [d.get("overflow-x"), d.get("overflow-y")].some((v) => !!v && CLIPPING.has(v.trim().toLowerCase())),
+      ellipsis: /^ellipsis\b/.test((d.get("text-overflow") ?? "").trim().toLowerCase()),
+      lineClamp: (() => {
+        const n = Number.parseInt(d.get("line-clamp") ?? "", 10);
+        return Number.isFinite(n) && n > 0 ? Math.min(n, 1000) : 0;
+      })(),
       color: (() => {
         const c = parseColor(d.get("color"));
         return c && c !== "none" ? opaque(c) : (parent?.color ?? this.opts.base.color ?? null);
@@ -767,6 +827,8 @@ interface Paragraph {
 interface LNode {
   yoga: YogaNode;
   el: HtmlElement | null;
+  /** A text's: the element whose text it is, what its piece names as `src` (ADR 0276 §2). */
+  owner?: HtmlElement;
   style: Computed;
   kind: "box" | "text" | "picture" | "line" | "table";
   paragraphs?: Paragraph[];
@@ -774,6 +836,63 @@ interface LNode {
   rows?: string[][];
   header?: boolean;
   children: LNode[];
+}
+
+/** A place in a paragraph's text: a run, and an offset in its text. */
+interface Place {
+  run: number;
+  at: number;
+}
+
+/** A laid-out line: its width (the list indent included), its height, and the text it holds (`start` to `end`). */
+interface Line {
+  width: number;
+  height: number;
+  start: Place;
+  end: Place;
+}
+
+const START: Place = { run: 0, at: 0 };
+/** Past the last run: `sliceRuns` to here keeps the rest. */
+const END: Place = { run: Number.MAX_SAFE_INTEGER, at: 0 };
+
+const ELLIPSIS = "\u2026";
+
+/** A paragraph's runs from one place to another, each keeping its marks. */
+function sliceRuns(runs: readonly RichRun[], from: Place, to: Place): RichRun[] {
+  const out: RichRun[] = [];
+  for (let r = from.run; r <= Math.min(to.run, runs.length - 1); r++) {
+    const run = runs[r];
+    if (!run) continue;
+    const a = r === from.run ? from.at : 0;
+    const b = r === to.run ? to.at : run.text.length;
+    if (b > a) out.push({ ...run, text: run.text.slice(a, b) });
+  }
+  return out;
+}
+
+/** Neighbouring runs with the same marks as one run (a cut leaves pieces of one run side by side). */
+function mergeRuns(runs: readonly RichRun[]): RichRun[] {
+  const marks = (r: RichRun) =>
+    JSON.stringify(
+      Object.entries(r)
+        .filter(([k]) => k !== "text")
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+    );
+  const out: RichRun[] = [];
+  for (const run of runs) {
+    const last = out[out.length - 1];
+    if (last && marks(last) === marks(run)) last.text += run.text;
+    else out.push({ ...run });
+  }
+  return out;
+}
+
+const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+/** A text's graphemes: a cut never splits a letter from its accent, an emoji or a surrogate pair. */
+function graphemes(text: string): string[] {
+  return Array.from(GRAPHEMES.segment(text), (x) => x.segment);
 }
 
 function hasLook(s: Computed): boolean {
@@ -928,13 +1047,20 @@ class Builder {
     if (merged) {
       // Native bullets draw their own indent: the list's own padding is theirs.
       if (merged.some((p) => p.list)) yoga.setPadding(Edge.Left, 0);
-      this.addChild(node, this.textNode(merged, s));
+      const text = this.textNode(merged, s, el);
+      if (s.clips) text.yoga.setFlexShrink(0);
+      this.addChild(node, text);
       return node;
     }
     if (s.display === "flex" || s.flexInner) {
       for (const part of this.flexItems(el, s)) this.addChild(node, part);
     } else {
-      for (const part of this.blockItems(el, s)) this.addChild(node, part);
+      for (const part of this.blockItems(el, s)) {
+        // In a box that clips, what it holds keeps its height and runs past it to be cut there (ADR 0276 §7), as
+        // blocks do in CSS; elsewhere a block's content still gives way to a height it doesn't fit, as before.
+        if (s.clips) part.yoga.setFlexShrink(0);
+        this.addChild(node, part);
+      }
     }
     return node;
   }
@@ -1126,6 +1252,8 @@ class Builder {
     if (hasLook(s) || s.width || s.height || s.position === "absolute" || el.id || el.attrs.has("data-name"))
       return false;
     if (s.padding.some((p) => p > 0)) return false;
+    // What it cuts (a line clamp, an ellipsis) is its own text's, never its neighbours' (ADR 0276 §7).
+    if (s.clips || s.lineClamp > 0) return false;
     return this.inlineOnly(el);
   }
 
@@ -1190,14 +1318,17 @@ class Builder {
     return trimRuns(runs);
   }
 
-  private textNode(paragraphs: Paragraph[], s: Computed): LNode {
+  /** A text laid out in its block's look; `owner` is the element whose text it is. */
+  private textNode(paragraphs: Paragraph[], s: Computed, owner: HtmlElement): LNode {
     const yoga = Yoga.Node.create();
-    const node: LNode = { yoga, el: null, style: s, kind: "text", paragraphs, children: [] };
+    const node: LNode = { yoga, el: null, owner, style: s, kind: "text", paragraphs, children: [] };
     const nowrap = s.whiteSpace === "nowrap" || s.whiteSpace === "pre";
+    // A clamped text is as tall as the lines it keeps (ADR 0276 §7).
+    const limit = s.lineClamp || Number.POSITIVE_INFINITY;
     yoga.setFlexShrink(1);
     yoga.setMeasureFunc((width, widthMode) => {
       const max = widthMode === MeasureMode.Undefined || nowrap ? Number.POSITIVE_INFINITY : width;
-      const m = this.measure(paragraphs, max);
+      const m = this.measure(paragraphs, max, limit);
       return {
         width:
           widthMode === MeasureMode.Exactly
@@ -1209,53 +1340,84 @@ class Builder {
     return node;
   }
 
-  /** Lays out paragraphs in `max` width: the widest line and the total height. */
-  measure(paragraphs: Paragraph[], max: number): { width: number; height: number } {
+  /** Lays out paragraphs in `max` width: the widest line and the total height (of the first `limit` lines). */
+  measure(paragraphs: Paragraph[], max: number, limit = Number.POSITIVE_INFINITY): { width: number; height: number } {
     let width = 0;
     let height = 0;
-    paragraphs.forEach((p, i) => {
-      const lines = this.lines(p, max);
-      for (const line of lines) {
+    let count = 0;
+    for (const [i, p] of paragraphs.entries()) {
+      for (const line of this.lines(p, max)) {
+        if (count >= limit) return { width, height };
         width = Math.max(width, line.width);
         height += line.height;
+        count++;
       }
-      if (i < paragraphs.length - 1) height += p.spaceAfter ?? 0;
-    });
+      if (i < paragraphs.length - 1 && count < limit) height += p.spaceAfter ?? 0;
+    }
     return { width, height };
   }
 
-  private lines(p: Paragraph, max: number): { width: number; height: number }[] {
+  /** The face a run is drawn in, its marks over its paragraph's look. */
+  private runFace(run: RichRun, s: Computed): Face {
+    return {
+      ref: run.font ?? s.font ?? "source-sans-3",
+      weight: run.weight ?? (run.bold ? 700 : s.weight),
+      italic: run.italic ?? s.italic,
+    };
+  }
+
+  /** A paragraph's lines in `max` width: each one's width (its indent included), height and where its words are. */
+  private lines(p: Paragraph, max: number): Line[] {
     const lh = this.lineHeightOf(p.style);
     const indent = p.list ? p.style.size * 1.2 : 0;
-    type Token = { text: string; width: number; space: number; size: number; brk?: boolean };
+    /** A word (or the spaces between words) and where it is: its run and its offsets in the run's text. */
+    type Token = {
+      text: string;
+      width: number;
+      space: number;
+      size: number;
+      brk?: boolean;
+      run: number;
+      start: number;
+      end: number;
+    };
     const tokens: Token[] = [];
-    for (const run of p.runs) {
+    p.runs.forEach((run, r) => {
       const size = run.size ?? p.style.size;
-      const face: Face = {
-        ref: run.font ?? p.style.font ?? "source-sans-3",
-        weight: run.weight ?? (run.bold ? 700 : p.style.weight),
-        italic: run.italic ?? p.style.italic,
-      };
+      const face = this.runFace(run, p.style);
       const tracking = run.tracking ?? p.style.tracking;
       const caps = run.caps ?? p.style.caps;
-      const parts = run.text.split("\n");
-      parts.forEach((part, k) => {
-        if (k > 0) tokens.push({ text: "", width: 0, space: 0, size, brk: true });
+      let at = 0;
+      run.text.split("\n").forEach((part, k) => {
+        if (k > 0) tokens.push({ text: "", width: 0, space: 0, size, brk: true, run: r, start: at - 1, end: at - 1 });
+        // The words and the spaces between them cover the part end to end, so the offsets add up.
         for (const word of part.match(/[^\s]+\s*|\s+/g) ?? []) {
           const body = word.trimEnd();
           const shown = caps ? body.toUpperCase() : body;
           const space = word.length > body.length ? this.opts.measurer.width(" ", face, size, tracking) : 0;
-          tokens.push({ text: body, width: this.opts.measurer.width(shown, face, size, tracking), space, size });
+          tokens.push({
+            text: body,
+            width: this.opts.measurer.width(shown, face, size, tracking),
+            space,
+            size,
+            run: r,
+            start: at,
+            end: at + body.length,
+          });
+          at += word.length;
         }
+        at += 1;
       });
-    }
-    const lines: { width: number; height: number }[] = [];
+    });
+    const lines: Line[] = [];
     let w = indent;
     let biggest = p.style.size;
     let pendingSpace = 0;
     let empty = true;
+    let start: Place = { run: 0, at: 0 };
+    let end: Place = start;
     const flush = () => {
-      lines.push({ width: w, height: biggest * lh });
+      lines.push({ width: w, height: biggest * lh, start, end });
       w = indent;
       biggest = p.style.size;
       pendingSpace = 0;
@@ -1263,7 +1425,9 @@ class Builder {
     };
     for (const t of tokens) {
       if (t.brk) {
+        if (empty) start = end = { run: t.run, at: t.start };
         flush();
+        start = end = { run: t.run, at: t.start + 1 };
         continue;
       }
       if (!t.text) {
@@ -1271,6 +1435,8 @@ class Builder {
         continue;
       }
       if (!empty && w + pendingSpace + t.width > max + 0.5) flush();
+      if (empty) start = { run: t.run, at: t.start };
+      end = { run: t.run, at: t.end };
       w += (empty ? 0 : pendingSpace) + t.width;
       pendingSpace = t.space;
       biggest = Math.max(biggest, t.size);
@@ -1280,12 +1446,106 @@ class Builder {
     return lines;
   }
 
+  /**
+   * What a text shows at the width it was laid out at (ADR 0276 §7): under a line clamp its first lines, the last
+   * ending in "…" when more was cut; where `text-overflow: ellipsis` cuts a line that doesn't wrap (`white-space:
+   * nowrap` in a box that clips), the part that fits and "…". Otherwise all of it.
+   */
+  visibleText(paragraphs: Paragraph[], s: Computed, width: number): Paragraph[] {
+    const nowrap = s.whiteSpace === "nowrap" || s.whiteSpace === "pre";
+    const max = nowrap ? Number.POSITIVE_INFINITY : width;
+    if (s.lineClamp > 0) {
+      const out: Paragraph[] = [];
+      let left = s.lineClamp;
+      for (const [i, p] of paragraphs.entries()) {
+        const lines = this.lines(p, max);
+        const line = lines[left - 1];
+        const cut = lines.length > left || (lines.length === left && i < paragraphs.length - 1);
+        if (!cut || !line) {
+          out.push(p);
+          left -= lines.length;
+          continue;
+        }
+        const indent = p.list ? p.style.size * 1.2 : 0;
+        const last = this.ellipsize(sliceRuns(p.runs, line.start, line.end), p.style, width - indent, true);
+        const { spaceAfter: _, ...rest } = p;
+        out.push({ ...rest, runs: mergeRuns([...sliceRuns(p.runs, START, line.start), ...last]) });
+        return out;
+      }
+      return out;
+    }
+    if (!(nowrap && s.clips && s.ellipsis)) return paragraphs;
+    return paragraphs.map((p) => {
+      const indent = p.list ? p.style.size * 1.2 : 0;
+      const lines = this.lines(p, Number.POSITIVE_INFINITY);
+      if (lines.every((l) => l.width <= width + 0.5)) return p;
+      const runs: RichRun[] = [];
+      let from = START;
+      for (const line of lines) {
+        if (line.width <= width + 0.5) continue;
+        runs.push(...sliceRuns(p.runs, from, line.start));
+        runs.push(...this.ellipsize(sliceRuns(p.runs, line.start, line.end), p.style, width - indent, false));
+        from = line.end;
+      }
+      runs.push(...sliceRuns(p.runs, from, END));
+      return { ...p, runs: mergeRuns(runs) };
+    });
+  }
+
+  /**
+   * One line's runs ending in "…" where they don't fit in `max` (always, with `force`): as many graphemes as fit with
+   * the "…" after them, measured with the fonts' real widths. The "…" takes the paragraph's own look, as a browser
+   * draws it in its block's.
+   */
+  private ellipsize(runs: readonly RichRun[], s: Computed, max: number, force: boolean): RichRun[] {
+    const measured = runs.map((run) => {
+      const face = this.runFace(run, s);
+      const size = run.size ?? s.size;
+      const tracking = run.tracking ?? s.tracking;
+      const caps = run.caps ?? s.caps;
+      return {
+        run,
+        parts: graphemes(run.text).map((g) => ({
+          g,
+          w: this.opts.measurer.width(caps ? g.toUpperCase() : g, face, size, tracking),
+        })),
+      };
+    });
+    const total = measured.reduce((t, m) => t + m.parts.reduce((u, x) => u + x.w, 0), 0);
+    if (!force && total <= max + 0.5) return runs.map((r) => ({ ...r }));
+    let room = max - this.opts.measurer.width(ELLIPSIS, this.face(s), s.size, s.tracking);
+    const out: RichRun[] = [];
+    let full = false;
+    for (const { run, parts } of measured) {
+      let text = "";
+      for (const { g, w } of parts) {
+        if (w > room + 0.5) {
+          full = true;
+          break;
+        }
+        room -= w;
+        text += g;
+      }
+      if (text) out.push({ ...run, text });
+      if (full) break;
+    }
+    // No space before the "…": the cut ends on a word or a letter.
+    while (out.length) {
+      const last = out[out.length - 1] as RichRun;
+      last.text = last.text.trimEnd();
+      if (last.text) break;
+      out.pop();
+    }
+    out.push({ text: ELLIPSIS });
+    return mergeRuns(out);
+  }
+
   /** The children of a block: blocks as they are, runs of inline content as text (or as a row when it holds boxes). */
   private blockItems(el: HtmlElement, s: Computed): LNode[] {
     const out: LNode[] = [];
     let inline: (HtmlElement | string)[] = [];
     const flushInline = () => {
-      if (inline.some((c) => typeof c !== "string" || c.trim())) out.push(...this.inlineContent(inline, s));
+      if (inline.some((c) => typeof c !== "string" || c.trim())) out.push(...this.inlineContent(inline, s, el));
       inline = [];
     };
     for (const c of el.children) {
@@ -1321,6 +1581,7 @@ class Builder {
             this.textNode(
               [{ runs: trimRuns([{ text: c.replace(/\s+/g, " "), ...marksOf(s, s, undefined) }]), style: s }],
               s,
+              el,
             ),
           );
         continue;
@@ -1342,12 +1603,26 @@ class Builder {
   }
 
   /**
-   * Inline content: one text when it is only text; a wrapping row of texts and boxes when it holds boxes (an icon
-   * before a title, a badge after it), a space's width between items where the markup had one.
+   * The element whose text a text is (ADR 0276 §2): the block that lays its lines out; at the markup's top, where that
+   * block is only the wrapper, the one element that holds all of it, if one does (else the wrapper: no element).
    */
-  private inlineContent(items: (HtmlElement | string)[], s: Computed): LNode[] {
+  private ownerOf(block: HtmlElement, items: readonly (HtmlElement | string)[]): HtmlElement {
+    if (block.index >= 0) return block;
+    const elements = items.filter((c): c is HtmlElement => typeof c !== "string");
+    const loose = items.some((c) => typeof c === "string" && c.trim());
+    return (elements.length === 1 && !loose ? elements[0] : undefined) ?? block;
+  }
+
+  /**
+   * Inline content of `block`: one text when it is only text; a row of texts and boxes when it holds boxes (an icon
+   * before a title, a badge after it), a space's width between items where the markup had one. The row wraps, unless
+   * the text doesn't (`white-space: nowrap`): then its boxes keep their size and its texts take what is left, where an
+   * ellipsis cuts them (ADR 0276 §7).
+   */
+  private inlineContent(items: (HtmlElement | string)[], s: Computed, block: HtmlElement): LNode[] {
     const holder: HtmlElement = {
       tag: "span",
+      index: -1,
       id: null,
       classes: [],
       hasAttr: () => false,
@@ -1363,11 +1638,14 @@ class Builder {
       // Reuse the parent's computed look for the anonymous holder.
       this.computed.set(holder, s);
       const runs = this.runsOf(holder, s);
-      return runs.some((r) => r.text.trim()) ? [this.textNode([{ runs, style: s }], s)] : [];
+      return runs.some((r) => r.text.trim())
+        ? [this.textNode([{ runs, style: s }], s, this.ownerOf(block, items))]
+        : [];
     }
+    const nowrap = s.whiteSpace === "nowrap" || s.whiteSpace === "pre";
     const row = Yoga.Node.create();
     row.setFlexDirection(FlexDirection.Row);
-    row.setFlexWrap(Wrap.Wrap);
+    row.setFlexWrap(nowrap ? Wrap.NoWrap : Wrap.Wrap);
     row.setAlignItems(Align.Center);
     const rowNode: LNode = { yoga: row, el: null, style: s, kind: "box", children: [] };
     let text: (HtmlElement | string)[] = [];
@@ -1379,7 +1657,7 @@ class Builder {
       this.computed.set(part, s);
       const runs = this.runsOf(part, s);
       if (runs.some((r) => r.text.trim())) {
-        const n = this.textNode([{ runs, style: s }], s);
+        const n = this.textNode([{ runs, style: s }], s, this.ownerOf(block, text));
         n.yoga.setFlexShrink(1);
         if (gapBefore && rowNode.children.length) n.yoga.setMargin(Edge.Left, space);
         this.addChild(rowNode, n);
@@ -1402,6 +1680,7 @@ class Builder {
       flushText();
       const n = this.build(c);
       if (!n) continue;
+      if (nowrap) n.yoga.setFlexShrink(0);
       if ((gapBefore || leadingSpace) && rowNode.children.length)
         n.yoga.setMargin(Edge.Left, marginPx(cs.margin[3]) + space);
       gapBefore = false;
@@ -1524,6 +1803,69 @@ function groupName(el: HtmlElement, fallbackText: string): string | undefined {
   return text ? text.slice(0, 60) : undefined;
 }
 
+/** The element a piece came from, as its `src` (ADR 0276 §2); none for what no element of the markup holds. */
+function srcOf(el: HtmlElement | null | undefined): { src?: number } {
+  return el && el.index >= 0 ? { src: el.index } : {};
+}
+
+/** Where two clipping boxes overlap (`a` null: nothing clips yet). */
+function intersect(a: PieceBox | null, b: PieceBox): PieceBox {
+  if (!a) return b;
+  const x = Math.max(a.x, b.x);
+  const y = Math.max(a.y, b.y);
+  return {
+    x,
+    y,
+    w: Math.max(0, Math.min(a.x + a.w, b.x + b.w) - x),
+    h: Math.max(0, Math.min(a.y + a.h, b.y + b.h) - y),
+  };
+}
+
+/**
+ * A piece as a box that clips (`overflow` other than visible) shows it (ADR 0276 §7), or null when it hides it whole.
+ * Boxes, pictures, lines and tables are cut to what lies inside (a picture cut fills what is left, as its visible
+ * part does); a text stays whole while its first line (`firstLine` tall) starts inside, and goes when it doesn't.
+ */
+function clipPiece(piece: Piece, clip: PieceBox, firstLine: number): Piece | null {
+  const b = piece.box;
+  const right = clip.x + clip.w;
+  const bottom = clip.y + clip.h;
+  if (piece.kind === "text") {
+    const middle = b.y + Math.min(firstLine || b.h, b.h || firstLine) / 2;
+    const outside = middle < clip.y || middle > bottom || b.x >= right - 0.5 || b.x + b.w <= clip.x + 0.5;
+    return outside ? null : piece;
+  }
+  if (piece.kind === "line") {
+    // A rule is a segment along one axis: cut along it, gone when it lies past the other one.
+    if (b.h === 0) {
+      if (b.y < clip.y - 0.5 || b.y > bottom + 0.5) return null;
+      const x0 = Math.max(Math.min(b.x, b.x + b.w), clip.x);
+      const x1 = Math.min(Math.max(b.x, b.x + b.w), right);
+      if (x1 - x0 < 0.5) return null;
+      return { ...piece, box: { x: round(x0), y: b.y, w: round(x1 - x0), h: 0 } };
+    }
+    if (b.w === 0) {
+      if (b.x < clip.x - 0.5 || b.x > right + 0.5) return null;
+      const y0 = Math.max(Math.min(b.y, b.y + b.h), clip.y);
+      const y1 = Math.min(Math.max(b.y, b.y + b.h), bottom);
+      if (y1 - y0 < 0.5) return null;
+      return { ...piece, box: { x: b.x, y: round(y0), w: 0, h: round(y1 - y0) } };
+    }
+  }
+  const x0 = Math.max(b.x, clip.x);
+  const y0 = Math.max(b.y, clip.y);
+  const x1 = Math.min(b.x + b.w, right);
+  const y1 = Math.min(b.y + b.h, bottom);
+  if (x1 - x0 < 0.5 || y1 - y0 < 0.5) return null;
+  if (x0 <= b.x + 0.5 && y0 <= b.y + 0.5 && x1 >= b.x + b.w - 0.5 && y1 >= b.y + b.h - 0.5) return piece;
+  if (piece.kind === "line") return piece;
+  const cut: PieceBox = { x: round(x0), y: round(y0), w: round(x1 - x0), h: round(y1 - y0) };
+  const radius =
+    "radius" in piece && piece.radius ? { radius: Math.min(piece.radius, Math.min(cut.w, cut.h) / 2) } : {};
+  if (piece.kind === "image") return { ...piece, box: cut, fit: "cover", ...radius };
+  return { ...piece, box: cut, ...radius };
+}
+
 /**
  * Lays the parsed HTML out at `opts.width` and returns its pieces at positions from the layout's top-left corner,
  * with the groups the markup's containers make (a card: its box, icon, title and text hold together).
@@ -1543,13 +1885,18 @@ export function layoutHtml(parsed: ParsedHtml, opts: LayoutOptions): LayoutResul
   /** Walks the layout: each node's pieces, and the group it makes. Returns how many pieces it made. */
   /** The pieces each element made, its own and its children's: where an arrow to it lands. */
   const made = new Map<HtmlElement, { start: number; end: number }>();
-  const walk = (node: LNode, ox: number, oy: number, group: string | undefined): number => {
+  const walk = (node: LNode, ox: number, oy: number, group: string | undefined, clip: PieceBox | null): number => {
     const l = node.yoga.getComputedLayout();
     const x = ox + l.left;
     const y = oy + l.top;
     const box: PieceBox = { x: round(x), y: round(y), w: round(l.width), h: round(l.height) };
     const s = node.style;
     const start = pieces.length;
+    /** A piece as the boxes around it that clip leave it (ADR 0276 §7); one they hide whole is left out. */
+    const put = (piece: Piece, firstLine = 0) => {
+      const shown = clip ? clipPiece(piece, clip, firstLine) : piece;
+      if (shown) pieces.push(shown);
+    };
     // An element that draws a box, or that the markup names, groups what it holds (a card, a column).
     const el = node.el;
     const named = !!el && (el.attrs.has("data-name") || !!el.id);
@@ -1567,6 +1914,7 @@ export function layoutHtml(parsed: ParsedHtml, opts: LayoutOptions): LayoutResul
         ...(s.shadow ? { shadow: s.shadow } : {}),
         ...(s.opacity < 1 ? { opacity: s.opacity } : {}),
         ...(inner ? { group: inner } : {}),
+        ...srcOf(el),
       };
       const bw = Math.max(...s.border);
       if (bw > 0) {
@@ -1601,7 +1949,7 @@ export function layoutHtml(parsed: ParsedHtml, opts: LayoutOptions): LayoutResul
         const below = contentBottom - (tl.top + tl.height);
         const valign = Math.abs(above - below) <= 2 && above > 1 ? "middle" : below < above ? "bottom" : "top";
         const lh = builder.lineHeightOf(only.style);
-        piece.text = richOf(only.paragraphs, builder, only.style);
+        piece.text = richOf(builder.visibleText(only.paragraphs, only.style, tl.width), builder, only.style);
         piece.textStyle = textStyleOf(only.style, lh, valign);
         // Where the text sits across the box says its alignment (a number centered in a circle by flex).
         const left = tl.left - (s.border[3] + pads[3]);
@@ -1612,14 +1960,16 @@ export function layoutHtml(parsed: ParsedHtml, opts: LayoutOptions): LayoutResul
         piece.padding = Math.round(Math.min(...pads) + Math.min(...s.border));
         if (group) piece.group = group;
         else delete piece.group;
-        pieces.push(piece);
+        put(piece);
         return pieces.length - start;
       }
-      pieces.push(piece);
+      put(piece);
     }
 
     if (node.kind === "text" && node.paragraphs) {
       const lh = builder.lineHeightOf(s);
+      const shown = builder.visibleText(node.paragraphs, s, l.width);
+      const first = shown[0];
       const textBox = { ...box };
       // Room for the apps' own text widths: a line laid out here must never wrap there.
       const slack = Math.min(24, Math.max(2, textBox.w * 0.03));
@@ -1633,11 +1983,12 @@ export function layoutHtml(parsed: ParsedHtml, opts: LayoutOptions): LayoutResul
       const piece: TextPiece = {
         kind: "text",
         box: textBox,
-        text: richOf(node.paragraphs, builder, s),
+        text: richOf(shown, builder, s),
         style: textStyleOf(s, lh, "top"),
         ...(inner ? { group: inner } : {}),
+        ...srcOf(node.owner),
       };
-      pieces.push(piece);
+      put(piece, first ? builder.lineHeightOf(first.style) * first.style.size : box.h);
     } else if (node.kind === "picture" && node.picture) {
       const piece: ImagePiece = {
         kind: "image",
@@ -1649,31 +2000,44 @@ export function layoutHtml(parsed: ParsedHtml, opts: LayoutOptions): LayoutResul
         ...(s.shadow ? { shadow: s.shadow } : {}),
         ...(s.opacity < 1 ? { opacity: s.opacity } : {}),
         ...(inner ? { group: inner } : {}),
+        ...srcOf(el),
       };
-      pieces.push(piece);
+      put(piece);
     } else if (node.kind === "line") {
       const width = Math.max(1, ...s.border.filter((b) => b > 0));
       const color = s.borderColor.find((c) => c && c !== "none") ?? s.color ?? "#808080";
-      pieces.push({
+      put({
         kind: "line",
         box: { x: box.x, y: box.y, w: box.w, h: 0 },
         stroke: color,
         width,
         ...(s.borderStyle === "dashed" || s.borderStyle === "dotted" ? { dash: s.borderStyle } : {}),
         ...(inner ? { group: inner } : {}),
+        ...srcOf(el),
       });
     } else if (node.kind === "table" && node.rows) {
-      pieces.push({
+      put({
         kind: "table",
         box,
         rows: node.rows,
         header: node.header === true,
         ...(inner ? { group: inner } : {}),
+        ...srcOf(el),
       });
     }
 
+    // A box that clips cuts what it holds at its padding box, inside whatever already cuts it (ADR 0276 §7).
+    const inside =
+      el && node.kind === "box" && s.clips
+        ? intersect(clip, {
+            x: x + s.border[3],
+            y: y + s.border[0],
+            w: Math.max(0, l.width - s.border[1] - s.border[3]),
+            h: Math.max(0, l.height - s.border[0] - s.border[2]),
+          })
+        : clip;
     let count = pieces.length - start;
-    for (const child of node.children) count += walk(child, x, y, inner);
+    for (const child of node.children) count += walk(child, x, y, inner, inside);
     if (el) made.set(el, { start, end: pieces.length });
     if (groupId) {
       if (count >= 2) {
@@ -1698,7 +2062,7 @@ export function layoutHtml(parsed: ParsedHtml, opts: LayoutOptions): LayoutResul
   };
 
   const rootGroup = newId();
-  const total = walk(root, 0, 0, rootGroup);
+  const total = walk(root, 0, 0, rootGroup, null);
   const layout = root.yoga.getComputedLayout();
   root.yoga.freeRecursive();
   const direct = pieces.filter((p) => p.group === rootGroup).length;

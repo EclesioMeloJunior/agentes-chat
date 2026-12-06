@@ -278,6 +278,7 @@ function toWidgetView(
   lastCostNano: number | null,
   wait: WidgetWaitView | null,
   lastFailureCode: string | null = null,
+  step: WidgetStepView | null = null,
 ): WidgetView {
   const schedule: WidgetSchedule = isWidgetSchedule(row.schedule) ? row.schedule : "manual";
   const status: WidgetStatus = isStatus(row.status) ? row.status : "building";
@@ -316,6 +317,7 @@ function toWidgetView(
         : null,
     draft: row.draft,
     lastCostUsd: lastCostNano && lastCostNano > 0 ? lastCostNano / 1e9 : null,
+    step: status === "building" || status === "updating" ? step : null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -389,6 +391,13 @@ export async function widgetViews(
     r.routineId && (r.status === "building" || r.status === "updating") ? [r.routineId] : [],
   );
   const waits = await widgetRunWaits(db, busy);
+  // The call each one being redone is in, as its card's foot says it (one query per such widget: a few at a time).
+  const steps = new Map<string, WidgetStepView | null>();
+  await Promise.all(
+    rows
+      .filter((r) => r.routineId && (r.status === "building" || r.status === "updating"))
+      .map(async (r) => steps.set(r.id, await widgetStep(db, r.orgId, r, viewer?.userId ?? null))),
+  );
   const who = viewer?.membership ? { userId: viewer.userId, membership: viewer.membership } : null;
   return Promise.all(
     rows.map(async (r) => {
@@ -413,6 +422,7 @@ export async function widgetViews(
         cost.get(r.id) ?? null,
         wait,
         lastFailure.get(r.id) ?? null,
+        steps.get(r.id) ?? null,
       );
     }),
   );
@@ -1390,17 +1400,15 @@ export async function getWidget(
   widgetId: string,
 ): Promise<WidgetDetailView> {
   const { widget, board, viewer } = await requireWidget(deps.db, actorId, orgId, widgetId, "see");
-  const [view, history, step] = await Promise.all([
+  const [view, history] = await Promise.all([
     widgetView(deps.db, widget, viewer),
     widgetHistory(deps.db, orgId, widget.id),
-    widget.status === "building" || widget.status === "updating" ? widgetStep(deps.db, orgId, widget, actorId) : null,
   ]);
   return {
     ...view,
     dashboard: { id: board.id, kind: board.kind === "home" ? "home" : "board", title: board.title },
     canEdit: dashboardRights(board, viewer).edit,
     history,
-    step,
   };
 }
 
@@ -1413,7 +1421,7 @@ async function widgetStep(
   db: Executor,
   orgId: string,
   widget: WidgetRow,
-  viewerId: string,
+  viewerId: string | null,
 ): Promise<WidgetStepView | null> {
   if (!widget.routineId) return null;
   const [step] = await db

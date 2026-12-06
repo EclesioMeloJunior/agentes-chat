@@ -157,10 +157,22 @@ export function useExpired(expiresAt: string | null | undefined) {
   return passed;
 }
 
+/**
+ * A message that is only this request (an approval, a question, a secret): its card dates the message, so the row
+ * draws no time of its own (ADR 0273, addendum of 2026-12-03). While it waits the card's top line ends with when it was
+ * asked; once it ends with a time of its own, that time says it instead, never both. In bubbles the card is the
+ * message's bubble and its name (`who`) leads that line. Null elsewhere: a request under words, a grouped row, Compact,
+ * a card away from its conversation.
+ */
+export type RequestHead = { who: ReactNode | null; time: ReactNode };
+export const RequestHeadContext = createContext<RequestHead | null>(null);
+
 /** How a request ended, where its fields and buttons were: the card keeps its box, its words and its object. */
 export type RequestAnswer = {
-  /** It went through. */
+  /** It went through: said in green on a card that folds (`heading`). */
   done: boolean;
+  /** A person refused it: said in red on a card that folds. Neither (canceled, expired): said quietly. */
+  refused?: boolean;
   /** How it ended and who did it ("Você respondeu: X", "Aprovado por Ana"). */
   text: ReactNode;
   /** When. */
@@ -173,13 +185,19 @@ export type RequestAnswer = {
 
 /**
  * One card for every request an agent makes in the conversation, so each reads the same way and its decision
- * sits in the same place: a quiet header (what kind of request, and who else it waits for), the agent's own
- * words, what will happen drawn edge to edge (its preview, as an attachment's cover), the object on a line of its own between
- * hairlines with "Ver …" under its words opening it whole, anything to fill in, and the footer strip with the decision on
- * the left and the time left ending its line, or under it from the same edge when there's no room. One surface: nothing inside has a background of its own.
+ * sits in the same place: a quiet top line (what kind of request; none when its title says it, `kindless`), the agent's
+ * own words, what will happen drawn edge to edge (its preview, as an attachment's cover), the object on a line of its own
+ * between hairlines with "Ver …" under its words opening it whole, anything to fill in, and the footer with the decision
+ * on the left. Someone else decides: who, in the decision's place. One surface: nothing inside has a background of its
+ * own.
  *
  * Decided (`answer`), it is the same card: the header, the words and the object stay where they were, and the footer
- * strip says how it ended, who did it and when, in the buttons' place.
+ * strip says how it ended, who did it and when, in the buttons' place. A card with a `heading` (an approval, a secret)
+ * keeps what it is about (its title, where it acts, its preview and "Ver …", so what was decided is still there to
+ * read) and drops what asked (the agent's why, the warning, the buttons): one line of how it ended, who did it and
+ * when, in that state's color, takes the buttons' place.
+ *
+ * A message that is only this request dates itself on it (`RequestHeadContext`): one time on the card at any moment.
  *
  * While it waits for the viewer it registers with its conversation (`AskRegistryProvider`), so the bar above the
  * composer can say it waits while it is out of view; `data-ask-id` lets "Ver" find it and bring it back.
@@ -200,6 +218,7 @@ export function RequestCard({
   warning,
   more,
   headless = false,
+  kindless = false,
   preview,
   object,
   details,
@@ -208,7 +227,6 @@ export function RequestCard({
   body,
   actions,
   end,
-  under,
   what,
   onSubmit,
   muted = false,
@@ -236,10 +254,11 @@ export function RequestCard({
   /** The agent's own words: what it asks. None on a card whose object says it all (one of a summary's). */
   lead?: ReactNode;
   /**
-   * What it will do, first under the header (an approval, ADR 0273): the service's mark on its tile, the action with
-   * its object, and where it acts. With it, `lead` reads as the why under it (three lines at most).
+   * What it will do, first under the top line (an approval, ADR 0273): the action with its object as the title, then
+   * where it acts, after the service's `mark` at the text's size (never a tile). With it, `lead` reads as the why under
+   * it (three lines at most); decided, the card folds to its title and how it ended.
    */
-  heading?: { logo: ReactNode; title: ReactNode; where?: ReactNode };
+  heading?: { title: ReactNode; where?: ReactNode; mark?: ReactNode };
   /** The one warning worth saying before deciding (production, leaving the company), on a line of its own. */
   warning?: { text: ReactNode; icon: IconName; tone: "warn" | "quiet" };
   /** "Ver …" right under the preview, with no object line: it opens `details` in the preview's place. */
@@ -247,12 +266,17 @@ export function RequestCard({
   /** One of several cards under a line that already says what they are: no header of its own. */
   headless?: boolean;
   /**
+   * No kind words on the top line: its title says what it asks (an approval). The line keeps who asks, where and when
+   * while it has any of them, and goes away when it would be empty.
+   */
+  kindless?: boolean;
+  /**
    * What will happen, drawn edge to edge between hairlines above the object's line (an email as it will go out, an
    * action's values): its start, fading at the foot. "Ver …" replaces it with the whole thing.
    */
   preview?: ReactNode;
   /** The thing it is about, in two lines with a logo; `more` labels the button that opens `details`. */
-  object?: { logo: ReactNode; title: ReactNode; detail?: ReactNode; more?: string };
+  object?: { logo?: ReactNode; title: ReactNode; detail?: ReactNode; more?: string };
   /** What "Ver …" opens: the whole action (an email as the email), the change, where it came from. */
   details?: ReactNode;
   /** Controlled "Ver …" (otherwise the card keeps it); with no `details`, what it opens lives outside the card. */
@@ -264,8 +288,6 @@ export function RequestCard({
   actions?: ReactNode;
   /** The footer's right end, after the decision (a question's Skip). Nothing counts down there (ADR 0273). */
   end?: ReactNode;
-  /** A quiet link on its own line under the footer's decision ("Mudar quando perguntar"). */
-  under?: ReactNode;
   /** The object's short title, for the bar ("Enviar e-mail"). */
   what: string;
   /** Its field and footer are a form (a secret): Enter sends it. */
@@ -276,14 +298,18 @@ export function RequestCard({
   locked?: boolean;
   /** Decided: the footer says how it ended in place of `actions` and `end`; `body` is then what stays to read. */
   answer?: RequestAnswer;
-  /** Decided with nothing to say in the footer (a card of several requests: each row says how it ended). */
-  ended?: boolean;
+  /**
+   * Decided with nothing to say in the footer (a card of several requests: each row says how it ended). `"dated"`:
+   * each says when too, so the time it was asked leaves the top line, as a card of one request's does once it ends.
+   */
+  ended?: boolean | "dated";
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const registry = useContext(AskRegistryContext);
+  const head = useContext(RequestHeadContext);
   const root = useRef<HTMLDivElement>(null);
   const agentId = agent?.id ?? "";
-  const ended = over || Boolean(answer);
+  const ended = Boolean(over) || Boolean(answer);
   // Nothing waits on the viewer once it is decided.
   const mine = waitsOnMe && !ended;
   // Answered, it glides from its last height to the new one as its waiting look fades out over it, also when the
@@ -306,6 +332,14 @@ export function RequestCard({
     if (openProp === undefined) setOpenSelf(next);
     onOpenChange?.(next);
   };
+  // Someone else decides. A card with a heading (an approval, a secret) says who where the buttons would be, at its
+  // left as the rest of its words (ADR 0273, addendum of 2026-12-03); the others at the top line's end.
+  const waitsOnOther = !mine && !ended && Boolean(waitingFor);
+  const waits =
+    waitsOnOther && heading && waitingFor ? (
+      <span className="rq__waits">{waitingFor.charAt(0).toLocaleUpperCase(i18n.language) + waitingFor.slice(1)}</span>
+    ) : null;
+  const waitsOnTop = waitsOnOther && !heading;
   const foot = answer ? (
     <div className="rq__foot rq__answer">
       <span className="rq-done__mark" data-done={answer.done || undefined} aria-hidden="true">
@@ -319,54 +353,86 @@ export function RequestCard({
       {answer.time && <time className="rq__answer-time">{answer.time}</time>}
     </div>
   ) : (
-    (actions || end) && (
+    (actions || end || waits) && (
       <div className="rq__foot ac-tailrow">
-        {actions}
+        {actions ?? waits}
         {end && <span className="rq__end ac-tail">{end}</span>}
-        {under && <span className="rq__under">{under}</span>}
       </div>
     )
   );
-  const waitsOnOther = !mine && !ended && Boolean(waitingFor);
-  const fill = (
+  // Decided, a card with a heading keeps what it is about and folds away what asked; how it ended takes the buttons'
+  // place.
+  const folded = Boolean(heading && answer);
+  const fill = folded ? null : (
     <Locked when={locked}>
       {body}
       {foot}
     </Locked>
   );
+  // The card's one time while the message has no other: when it was asked, until how it ended brings its own (each
+  // request's, on a card of several: `ended="dated"`). An ending with no time of its own keeps it, so a card always says
+  // when.
+  const dated = Boolean(head && ended && (answer?.time || over === "dated"));
+  const asked = head && !dated ? head.time : null;
+  const kindShown = !headless && !kindless;
+  // With nothing else to hold (a DM's bubbles name nobody), the time ends the title's line instead of a line of its own.
+  const askedOnTitle = Boolean(heading && asked && !head?.who && !kindShown && !who && !source);
+  const topLine =
+    waitsOnTop || (!headless && Boolean(kindShown || who || source || head?.who || (asked && !askedOnTitle)));
   const inner = (
     <>
       <CardSky color={colorOf(agent)} />
-      {(!headless || waitsOnOther) && (
+      {topLine && (
+        // Who asks and what, in one quiet line: the message's name in bubbles, the kind (none when the title says it),
+        // where it was asked, then at its end who else decides (on a card with no heading) and when it was asked.
         <div className="rq__head">
-          {!headless && (
+          {head?.who && <span className="rq__name">{head.who}</span>}
+          {!headless && (kindShown || who || source) && (
             <span className="rq__kind">
               {who && (
                 <>
                   <span className="rq__who">{who}</span>
-                  {" · "}
+                  {kindShown || source ? " · " : null}
                 </>
               )}
-              {asker && mine ? t("chat.request.asksYou", { name: asker }) : askKindWords(t, kind, Boolean(mine))}
-              {source && <span className="rq__source"> · {source}</span>}
+              {kindShown &&
+                (asker && mine ? t("chat.request.asksYou", { name: asker }) : askKindWords(t, kind, Boolean(mine)))}
+              {source && (
+                <span className="rq__source">
+                  {kindShown ? " · " : null}
+                  {source}
+                </span>
+              )}
             </span>
           )}
           {/* Who else it waits for; waiting for me needs no words (the buttons say it). */}
-          {waitsOnOther && <span className="rq__state rq__state--other">{waitingFor}</span>}
+          {waitsOnTop && <span className="rq__state rq__state--other">{waitingFor}</span>}
+          {asked && !askedOnTitle && <span className="rq__asked">{asked}</span>}
         </div>
       )}
       {heading && (
-        // The mark on the title's first line, however many lines the title and its place take (the kit's icon line).
-        <div className="rq__heading ac-iconline">
-          <span className="rq__heading-tile">{heading.logo}</span>
-          <span className="rq__heading-words">
+        <div className="rq__heading">
+          {askedOnTitle ? (
+            <span className="rq__title-row">
+              <b>{heading.title}</b>
+              <span className="rq__asked">{asked}</span>
+            </span>
+          ) : (
             <b>{heading.title}</b>
-            {heading.where && <span>{heading.where}</span>}
-          </span>
+          )}
+          {heading.where && (
+            // The service's mark at the text's size on the words' first line, also when they wrap (the kit's icon line).
+            <span className={cx("rq__where", heading.mark ? "ac-iconline" : undefined)}>
+              {heading.mark && <span className="rq__where-mark">{heading.mark}</span>}
+              <span>{heading.where}</span>
+            </span>
+          )}
         </div>
       )}
-      {lead != null && lead !== "" && <p className={heading ? "rq__why" : "rq__lead"}>{inlineWords(lead, "rq")}</p>}
-      {warning && (
+      {!folded && lead != null && lead !== "" && (
+        <p className={heading ? "rq__why" : "rq__lead"}>{inlineWords(lead, "rq")}</p>
+      )}
+      {!folded && warning && (
         <p className="rq__warning ac-iconline" data-tone={warning.tone}>
           <Icon name={warning.icon} size={14} />
           <span>{warning.text}</span>
@@ -380,7 +446,7 @@ export function RequestCard({
       )}
       {object && (
         <div className="rq__well">
-          <span className="rq__logo">{object.logo}</span>
+          {object.logo && <span className="rq__logo">{object.logo}</span>}
           {/* "Ver …" under the words, never a column beside them that would squeeze them. */}
           <span className="rq__wt">
             <b>{object.title}</b>
@@ -398,6 +464,7 @@ export function RequestCard({
           <Locked when={locked}>{details}</Locked>
         </div>
       )}
+      {answer && folded && <RequestResult answer={answer} />}
       {onSubmit ? (
         // Only what is filled in and sent is the form (laid out as if it weren't there).
         <form
@@ -418,7 +485,17 @@ export function RequestCard({
     // biome-ignore lint/a11y/useSemanticElements: a labelled group inside a message, not a fieldset
     <div
       ref={root}
-      className={cx("rq", muted && "rq--muted", ended && "rq--ended")}
+      className={cx(
+        "rq",
+        muted && "rq--muted",
+        ended && "rq--ended",
+        heading && "rq--headed",
+        folded && "rq--folded",
+        // The message's only part: in bubbles, its bubble.
+        head && "rq--alone",
+        // It ended with a time of its own: the message's leaves (in the other looks, its name line's).
+        dated && "rq--dated",
+      )}
       role="group"
       aria-label={label}
       data-ask-id={ended ? undefined : id}
@@ -439,6 +516,34 @@ export function RequestMore({ open, onClick, children }: { open: boolean; onClic
         <path d="m4.5 2.5 3.5 3.5-3.5 3.5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
       </svg>
     </button>
+  );
+}
+
+/**
+ * How a request ended on a card with a heading, in the buttons' place: the pixel mark and its words in that state's
+ * color (green when it went through, red when a person refused it, quiet when it was canceled or ran out), then when it
+ * ended; a quiet line under them (when one approved ahead runs, the reason), then what can still be done about it.
+ */
+function RequestResult({ answer }: { answer: RequestAnswer }) {
+  return (
+    <div className="rq__result" data-tone={answer.done ? "ok" : answer.refused ? "danger" : undefined}>
+      <p className="rq__result-line">
+        <span className="rq-done__mark" data-done={answer.done || undefined} aria-hidden="true">
+          <span />
+        </span>
+        <span>
+          {answer.text}
+          {answer.time && (
+            <>
+              {" · "}
+              <span className="rq__result-time">{answer.time}</span>
+            </>
+          )}
+        </span>
+      </p>
+      {answer.note && <div className="rq__result-note">{answer.note}</div>}
+      {answer.action && <div className="rq__result-acts">{answer.action}</div>}
+    </div>
   );
 }
 

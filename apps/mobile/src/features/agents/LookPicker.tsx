@@ -120,6 +120,8 @@ function Swatches({
             hitSlop={slop}
             // The pick's own tap is felt once, from the form (`set`).
             haptic={false}
+            // Android's press is a circle as wide as the round swatch, not the square around it.
+            ripple={{ borderless: true, radius: 15 }}
           >
             <LinearGradient colors={[top, bottom]} style={styles.swatch}>
               {on ? <Icon name="check" size={16} color="#fff" /> : null}
@@ -134,6 +136,7 @@ function Swatches({
         accessibilityState={{ selected: custom }}
         hitSlop={slop}
         haptic={false}
+        ripple={{ borderless: true, radius: 15 }}
       >
         <LinearGradient
           colors={custom ? gradientOf(look.color) : RAINBOW}

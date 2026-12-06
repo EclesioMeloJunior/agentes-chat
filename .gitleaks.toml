@@ -23,9 +23,9 @@ condition = "AND"
 paths = ['''(^|/)test/''']
 regexes = ['''^(abc123def456ghi789|9f8e7d6c5b4a3210|sk-ant-api03-abcdefghijklmnop)$''']
 
-# A Himetrica site key only names the site to the analytics tracker, which sends it from every page.
+# A website analytics tag's site key only names the site to its tracker, which sends it from every page.
 [[allowlists]]
-description = "Himetrica site keys (public by design)"
+description = "Analytics site keys (public by design)"
 regexes = ['''^hm_[0-9a-f]{48}$''']
 
 # A test's made-up key for a server row once had a restricted Stripe key's shape ("rk_test_" and ten letters), in one

@@ -437,7 +437,7 @@ export function BrowserSteps({ computer, machineId }: { computer: string; machin
       </p>
     </div>
   );
-  // The app's menu item on that computer names it by its kind: "This Mac settings…", "This PC settings…" (ADR 0265).
+  // The app's menu item on that computer names it by its kind: "This Mac settings", "This PC settings" (ADR 0265).
   const device = row ? { device: t(`machines.thisMac.device.${computerKind(row.os)}`) } : {};
   const bar = (hit?: boolean) => (
     <div className="brw-mbar">
@@ -671,7 +671,6 @@ function ComputerForm({ onClose }: { onClose: () => void }) {
       title={t("agentPage.work.computer.title", g)}
       description={t("agentPage.work.computer.sub", g)}
       closeLabel={t("common.close")}
-      width={640}
       className="agp-wdlg"
     >
       <Locked when={busy}>
@@ -860,7 +859,6 @@ function BrowserForm({ onClose }: { onClose: () => void }) {
       title={t("agentPage.work.browserDialog.title", g)}
       description={t("agentPage.work.browserDialog.sub")}
       closeLabel={t("common.close")}
-      width={720}
       className="agp-wdlg"
     >
       <Locked when={busy}>

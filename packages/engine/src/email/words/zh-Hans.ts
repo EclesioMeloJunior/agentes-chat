@@ -565,6 +565,20 @@ export const words: EmailWords = {
       },
     },
   },
+  githubLinked: {
+    subject: "一个 GitHub 账号已关联到你的 agentes.chat 账号",
+    preheader: "如果不是你本人操作，7 天内可以解除关联。",
+    headline: "一个 GitHub 账号已关联",
+    body: (login, day, time) => [
+      "GitHub 账号 ",
+      { b: login },
+      ` 已于 ${day} ${time} 关联到你的账号。它在 GitHub 上的评论现在会以你的身份唤醒智能体。`,
+    ],
+    notYou: "不是你本人？请在 7 天内点按钮。该 GitHub 账号会被解除关联，你账号的所有会话都会退出登录。",
+    button: "不是我",
+    small: "如果是你本人操作，无需任何处理。",
+    why: "你收到这封邮件，是因为有一个 GitHub 账号关联到了你的 agentes.chat 账号。",
+  },
   surface: {
     linked: {
       subject: (surface) => `${surface} 已关联到你的 agentes.chat 账号`,

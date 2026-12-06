@@ -9,7 +9,7 @@ import {
   type OAuthApps,
   syncGitHubAppConnection,
 } from "../connectors/connections";
-import { desktopReturnPath, isDesktopReturn, oauthReturnTo } from "../connectors/oauth-return";
+import { oauthReturnTo } from "../connectors/oauth-return";
 import { randomToken, sealSecret, sha256 } from "../crypto";
 import { ConflictError, ForbiddenError, MisconfiguredError, NotFoundError, ValidationError } from "../errors";
 import { requireChangePermission, requirePermission } from "../organizations";
@@ -64,7 +64,7 @@ export const githubAppInstallationView = (i: GitHubAppInstallation) => ({
   createdAt: i.createdAt.toISOString(),
 });
 
-const http = (deps: GitHubAppInstallDeps) => ({
+const http = (deps: Pick<GitHubAppInstallDeps, "http">) => ({
   fetch: deps.http?.fetch ?? fetch,
   apiUrl: deps.http?.apiUrl ?? "https://api.github.com",
   webUrl: deps.http?.webUrl ?? "https://github.com",
@@ -84,8 +84,8 @@ const notConfigured = () =>
 /**
  * Starts installing the GitHub App for an organization (admins). Returns GitHub's install URL; its `state` is random,
  * single use, 10 minutes, bound to this person and organization (only its hash is stored). `returnTo`: a path on our
- * site, or the phone app's `app:connectors` (the callback then hands the return to the app). The desktop app's window
- * finishes in the browser, as it always did.
+ * site, the phone app's `app:connectors` (the callback then hands the return to the app), or the desktop app's
+ * `desktop:` + a path (the callback finishes in the browser, then hands how it went to the app).
  */
 export async function startGitHubAppInstall(
   deps: GitHubAppInstallDeps,
@@ -96,8 +96,7 @@ export async function startGitHubAppInstall(
   await requirePermission(deps.db, actorId, orgId, "manage_connectors");
   const app = deps.app;
   if (!githubAppInstallable(app)) throw notConfigured();
-  const asked = oauthReturnTo(options.returnTo);
-  const returnTo = isDesktopReturn(asked) ? desktopReturnPath(asked) : asked;
+  const returnTo = oauthReturnTo(options.returnTo);
   const state = randomToken(32);
   const wrapper = deps.keyWrappers[0];
   if (!wrapper) throw new Error("no key wrapper");
@@ -169,6 +168,42 @@ async function ownsOrganization(h: ReturnType<typeof http>, token: string, login
   return membership === "active" && role === "admin";
 }
 
+/** The person's token for an authorization code of the app's own sign-in (installing, or linking their account). */
+export async function githubAppUserToken(
+  deps: Pick<GitHubAppInstallDeps, "http">,
+  app: { clientId: string; clientSecret: string },
+  code: string,
+): Promise<string> {
+  const h = http(deps);
+  const res = await h.fetch(`${h.webUrl}/login/oauth/access_token`, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
+    body: new URLSearchParams({ client_id: app.clientId, client_secret: app.clientSecret, code }).toString(),
+  });
+  const token = (await res.json().catch(() => ({}))) as { access_token?: string; error?: string };
+  if (clientRefused(token.error)) {
+    throw new MisconfiguredError(
+      `GitHub refused this server's GitHub App (a wrong client id or secret): ${token.error}`,
+      "github_app.misconfigured",
+    );
+  }
+  if (!res.ok || !token.access_token) {
+    throw new ValidationError(`GitHub refused the authorization: ${token.error ?? res.status}`);
+  }
+  return token.access_token;
+}
+
+/** The GitHub account behind a user token (`GET /user`): its id and login. */
+export async function githubUserOf(deps: Pick<GitHubAppInstallDeps, "http">, token: string) {
+  const h = http(deps);
+  const me = await h.fetch(`${h.apiUrl}/user`, { headers: userHeaders(token) });
+  if (!me.ok) throw new ValidationError(`GitHub didn't say who authorized (${me.status})`);
+  const { id, login } = (await me.json()) as { id?: unknown; login?: unknown };
+  if (typeof id !== "number" || typeof login !== "string")
+    throw new ValidationError("GitHub didn't say who authorized");
+  return { id, login };
+}
+
 /** GitHub's clock and ours may disagree by this much (and its `created_at` drops the milliseconds). */
 const CLOCK_SKEW_MS = 2 * 60_000;
 
@@ -212,45 +247,25 @@ export async function completeGitHubAppInstall(
   await requireChangePermission(deps.db, user.id, row.orgId, "manage_connectors");
 
   const h = http(deps);
-  const res = await h.fetch(`${h.webUrl}/login/oauth/access_token`, {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
-    body: new URLSearchParams({
-      client_id: app.clientId,
-      client_secret: app.clientSecret,
-      code: input.code,
-    }).toString(),
-  });
-  const token = (await res.json().catch(() => ({}))) as { access_token?: string; error?: string };
-  if (clientRefused(token.error)) {
-    throw new MisconfiguredError(
-      `GitHub refused this server's GitHub App (a wrong client id or secret): ${token.error}`,
-      "github_app.misconfigured",
-    );
-  }
-  if (!res.ok || !token.access_token) {
-    throw new ValidationError(`GitHub refused the authorization: ${token.error ?? res.status}`);
-  }
+  const accessToken = await githubAppUserToken(deps, app, input.code);
   const [bound] = await deps.db
     .select({ orgId: githubAppInstallations.orgId })
     .from(githubAppInstallations)
     .where(eq(githubAppInstallations.installationId, input.installationId));
   const boundHere = bound?.orgId === row.orgId;
-  const seen = (await userInstallations(h, token.access_token)).find((i) => i.id === input.installationId);
+  const seen = (await userInstallations(h, accessToken)).find((i) => i.id === input.installationId);
   const notVisible = () =>
     new ForbiddenError("This installation isn't visible to your GitHub account", "github_app.not_visible");
   if (!seen) throw notVisible();
   // A personal account's installation shows to collaborators on its repositories too: only that account may link it.
   if (seen.account?.type === "User") {
-    const me = await h.fetch(`${h.apiUrl}/user`, { headers: userHeaders(token.access_token) });
-    if (!me.ok) throw new ValidationError(`GitHub didn't say who authorized (${me.status})`);
-    const { id } = (await me.json()) as { id?: unknown };
-    if (typeof id !== "number" || id !== seen.account.id) throw notVisible();
+    const { id } = await githubUserOf(deps, accessToken);
+    if (id !== seen.account.id) throw notVisible();
   } else if (!boundHere) {
     // An organization's installation shows to everyone who reads one of its repositories: only its owners link it.
     const account = seen.account?.login;
     if (!account) throw notVisible();
-    const owns = await ownsOrganization(h, token.access_token, account);
+    const owns = await ownsOrganization(h, accessToken, account);
     if (owns === null) {
       throw new ForbiddenError(
         "GitHub didn't say who owns that organization: this server's GitHub App needs the organization permission Members (read)",

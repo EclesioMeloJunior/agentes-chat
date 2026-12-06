@@ -111,7 +111,7 @@ test("Settings › Lodi on someone else's OpenCode plan: its row names it, with 
   expect(
     within(body)
       .getByRole("button", { name: /^IA de quem não tem plano próprio/ })
-      .querySelector(".settings-row__status")?.textContent,
+      .querySelector(".ac-setrow__status")?.textContent,
   ).toBe("Plano Zen da Ana");
   // Who a plan serves is its owner's choice in IA e uso (ADR 0059 §3): no lending switch here.
   expect(within(body).queryByRole("switch", { name: /Emprestar/ })).toBeNull();

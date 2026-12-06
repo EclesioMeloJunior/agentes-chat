@@ -3,12 +3,11 @@ import { useAgents, useSettings, useUpdateAgent, useUpdateSettings } from "@agen
 import { managesAgent } from "@agenteschat/client/lib/audience";
 import { shownMediaSettings } from "@agenteschat/client/lib/media";
 import { can } from "@agenteschat/client/lib/permissions";
-import { Card, CardFooter, CardHeader, Segmented, Switch } from "@agenteschat/ui";
+import { Card, CardFooter, CardHeader, Segmented, SettingRow, SettingRows, Switch } from "@agenteschat/ui";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { GifKeyCard } from "@/components/GifKeyCard";
 import { ErrorState, LoadingList } from "@/components/Loading";
-import { PrefRow } from "@/components/NoticePrefs";
 import { useOrg } from "@/components/org-context";
 
 const RATINGS: GifRating[] = ["g", "pg"];
@@ -55,81 +54,65 @@ export function MediaSettingsSection() {
     <>
       {!editable && <p className="page__note">{t("settings.readOnly")}</p>}
       <Card aria-labelledby="media-chat">
-        <CardHeader id="media-chat" icon="sticker" title={t("settings.media.chatTitle")} />
-        <div className="settings-rows">
-          <PrefRow
+        <CardHeader id="media-chat" title={t("settings.media.chatTitle")} />
+        <SettingRows>
+          <SettingRow
             id="media-gifs"
-            icon="image"
-            label={t("settings.media.gifs")}
+            title={t("settings.media.gifs")}
             hint={shown.gifsAvailable ? t("settings.media.gifsHelp") : undefined}
             status={!shown.gifsAvailable && t("settings.media.gifsUnavailable")}
-            control={
-              <Switch
-                checked={gifsOn}
-                onCheckedChange={(on) => save({ gifs: on })}
-                disabled={!editable || !shown.gifsAvailable}
-                aria-label={t("settings.media.gifs")}
-              />
-            }
-          />
-          <PrefRow
-            id="media-rating"
-            icon="shield"
-            label={t("settings.media.rating")}
-            hint={t("settings.media.ratingHelp")}
-            control={
-              <Segmented
-                size="sm"
-                label={t("settings.media.rating")}
-                value={shown.gifRating}
-                onValueChange={(gifRating) => save({ gifRating })}
-                options={RATINGS.map((r) => ({ value: r, label: t(`settings.media.ratings.${r}`) }))}
-                disabled={!editable || !gifsOn}
-              />
-            }
-          />
-          <PrefRow
-            id="media-stickers"
-            icon="smile"
-            label={t("settings.media.stickers")}
-            hint={t("settings.media.stickersHelp")}
-            control={
-              <Switch
-                checked={shown.agentStickers}
-                onCheckedChange={(on) => save({ agentStickers: on })}
-                disabled={!editable}
-                aria-label={t("settings.media.stickers")}
-              />
-            }
-          />
-        </div>
+          >
+            <Switch
+              checked={gifsOn}
+              onCheckedChange={(on) => save({ gifs: on })}
+              disabled={!editable || !shown.gifsAvailable}
+              aria-label={t("settings.media.gifs")}
+            />
+          </SettingRow>
+          <SettingRow id="media-rating" title={t("settings.media.rating")} hint={t("settings.media.ratingHelp")}>
+            <Segmented
+              size="sm"
+              label={t("settings.media.rating")}
+              value={shown.gifRating}
+              onValueChange={(gifRating) => save({ gifRating })}
+              options={RATINGS.map((r) => ({ value: r, label: t(`settings.media.ratings.${r}`) }))}
+              disabled={!editable || !gifsOn}
+            />
+          </SettingRow>
+          <SettingRow id="media-stickers" title={t("settings.media.stickers")} hint={t("settings.media.stickersHelp")}>
+            <Switch
+              checked={shown.agentStickers}
+              onCheckedChange={(on) => save({ agentStickers: on })}
+              disabled={!editable}
+              aria-label={t("settings.media.stickers")}
+            />
+          </SettingRow>
+        </SettingRows>
       </Card>
       {/* The server's own GIPHY key, for its owner on a server that isn't agentes.chat's own (null to anyone else). */}
       <GifKeyCard jevMissing={!shown.agentMediaAvailable} />
       <Card aria-labelledby="media-agents">
-        <CardHeader id="media-agents" icon="agent" title={t("settings.media.agentsTitle")} />
-        <div className="settings-rows">
-          <PrefRow
+        <CardHeader id="media-agents" title={t("settings.media.agentsTitle")} />
+        <SettingRows>
+          <SettingRow
             id="media-level"
-            icon="routines"
-            label={t("settings.media.level")}
+            title={t("settings.media.level")}
             hint={shown.agentMediaAvailable ? t("settings.media.levelHelp") : undefined}
             status={!shown.agentMediaAvailable && t("settings.media.levelUnavailable")}
-            control={
-              <Segmented
-                size="sm"
-                label={t("settings.media.level")}
-                value={level}
-                onValueChange={(agentMedia) => save({ agentMedia })}
-                options={LEVELS.map((l) => ({ value: l, label: t(`settings.media.levels.${l}`) }))}
-                disabled={!editable || !shown.agentMediaAvailable}
-              />
-            }
-          />
+          >
+            <Segmented
+              size="sm"
+              label={t("settings.media.level")}
+              value={level}
+              onValueChange={(agentMedia) => save({ agentMedia })}
+              options={LEVELS.map((l) => ({ value: l, label: t(`settings.media.levels.${l}`) }))}
+              disabled={!editable || !shown.agentMediaAvailable}
+            />
+          </SettingRow>
           {team.map((agent) => (
             <AgentMediaRow key={agent.id} agent={agent} />
           ))}
-        </div>
+        </SettingRows>
         {agentsNote && <CardFooter>{agentsNote}</CardFooter>}
       </Card>
     </>
@@ -148,20 +131,19 @@ function AgentMediaRow({ agent }: { agent: Agent }) {
   const asked = update.isPending ? update.variables?.mediaReplies : undefined;
   const id = `media-agent-${agent.id}`;
   return (
-    <PrefRow
+    <SettingRow
       id={id}
       lead={<AgentAvatar agentId={agent.id} name={agent.name} size="sm" />}
-      label={agent.name}
+      title={agent.name}
       status={agent.role || undefined}
-      control={
-        <Switch
-          checked={asked ?? saved}
-          onCheckedChange={(next) => update.mutate({ mediaReplies: next })}
-          disabled={!managesAgent(agent)}
-          aria-label={t("settings.media.agentOn", { name: agent.name })}
-          aria-describedby={agent.role ? `${id}-help` : undefined}
-        />
-      }
-    />
+    >
+      <Switch
+        checked={asked ?? saved}
+        onCheckedChange={(next) => update.mutate({ mediaReplies: next })}
+        disabled={!managesAgent(agent)}
+        aria-label={t("settings.media.agentOn", { name: agent.name })}
+        aria-describedby={agent.role ? `${id}-help` : undefined}
+      />
+    </SettingRow>
   );
 }

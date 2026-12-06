@@ -75,12 +75,27 @@ describe("a haptic is felt once", () => {
     expect(played).toHaveLength(6);
   });
 
-  test("every kind checks before it plays, Android's included", () => {
+  test("every kind checks before it plays, Android's included; a plain tap, felt nowhere there, holds nothing back", () => {
     const source = src("src/ui/haptics.ts");
-    for (const kind of ["light", "firm", "medium", "selection", "success", "warning", "error"])
+    for (const kind of ["firm", "medium", "selection", "success", "warning", "error"])
       expect(source).toMatch(
         new RegExp(`  ${kind}: \\(\\) => \\{\\n    if \\(repeats\\("${kind}"\\)\\) return;\\n    if \\(ANDROID\\)`),
       );
+    expect(source).toMatch(
+      / {2}toggle: \(on: boolean\) => \{\n {4}if \(repeats\("toggle"\)\) return;\n {4}if \(ANDROID\)/,
+    );
+    // Android plays no plain tap, so it never counts as the touch a second one repeats.
+    expect(source).toMatch(/ {2}light: \(\) => \{\n {4}if \(ANDROID\) return;\n {4}if \(repeats\("light"\)\) return;/);
+  });
+
+  test("a switch is felt as iOS's selection tick, once with a choice told in the same moment", () => {
+    haptics.toggle(true);
+    haptics.toggle(false);
+    haptics.selection();
+    expect(played).toEqual(["selection"]);
+    at(1000);
+    haptics.toggle(false);
+    expect(played).toEqual(["selection", "selection"]);
   });
 });
 
@@ -101,9 +116,29 @@ describe("the system's conventions, kept in the kit", () => {
     expect(swipe).toContain("if (!felt) haptics.light();");
   });
 
+  test("on Android a swipe ticks once as it crosses the line that acts: the system's segment tick, never a plain tap", () => {
+    const swipe = src("src/ui/SwipeRow.tsx");
+    const behind = swipe.slice(swipe.indexOf("function Behind("), swipe.indexOf("/** The action's color under"));
+    expect(behind).toMatch(
+      /if \(pulled >= ACT_AT && !armed\.value\) \{\s*armed\.value = true;\s*scheduleOnRN\(haptics\.selection\);\s*\} else if \(pulled < ACT_AT\) armed\.value = false;/,
+    );
+    // A plain tap plays nothing on Android, so the line would pass unfelt.
+    expect(behind).not.toContain("haptics.light");
+  });
+
+  test("a switch's row is felt as the switch: where it lands on Android, the selection tick on iOS", () => {
+    const grouped = src("src/ui/Grouped.tsx");
+    expect(grouped).toMatch(
+      /if \(toggle !== undefined\) haptics\.toggle\(!toggle\);\s*else haptics\.selection\(\);\s*onPress\(\);/,
+    );
+    expect(src("src/ui/Toggle.tsx")).toMatch(/haptics\.toggle\(!value\);\s*onChange\(!value\);/);
+  });
+
   test("a choice ticks as it is made; the one already chosen gives nothing", () => {
-    expect(src("src/ui/Grouped.tsx")).toContain("(toggle !== undefined || checked === false) && onPress");
-    expect(src("src/ui/OptionTile.tsx")).toContain("if (!pressed) haptics.selection();");
+    // On iOS: Android's lists give a pick no vibration (Material's list items have none).
+    expect(src("src/ui/Grouped.tsx")).toContain("(toggle !== undefined || (checked === false && !ANDROID)) && onPress");
+    // Android's selectable cards play none (Material's), so the tile ticks on iOS alone.
+    expect(src("src/ui/OptionTile.tsx")).toContain("if (!pressed && !ANDROID) haptics.selection();");
     expect(src("src/features/auth/WhereSheet.tsx")).toContain("if (!on) haptics.selection();");
   });
 });
@@ -118,7 +153,7 @@ describe("a pushed screen's slide has the threads to itself", () => {
       "inPane || arrivesStill(navigation, key, route?.params) || (key !== undefined && hasArrived(key))",
     );
     // The main stack tells every screen's arrival, so a part mounted after it waits for nothing.
-    expect(src("app/(app)/(main)/_layout.tsx")).toContain("if (!e.data?.closing) noteTransitionEnd(route.key);");
+    expect(src("app/(app)/(main,sheet)/_layout.tsx")).toContain("if (!e.data?.closing) noteTransitionEnd(route.key);");
   });
 
   test("only what waited fades in, and not with reduced motion", () => {
@@ -163,7 +198,7 @@ describe("the finger landing asks for what a row opens", () => {
     expect(inbox).toMatch(/onTouchStart=\{\(\) => warm\(`\/approval\/\$\{a\.id\}`\)\}/);
     // An agent's row warms its page when the tap opens its page; a tap that opens its DM warms nothing here.
     expect(src("src/features/agents/AgentsScreen.tsx")).toContain(
-      "onTouchStart={opener || !opensDm(a) ? () => warm(`/agent/${a.id}`) : undefined}",
+      "onTouchStart={opener || !startsDm(org, a) ? () => warm(`/agent/${a.id}`) : undefined}",
     );
     expect(src("src/features/shared/parts.tsx")).toContain("onTouchStart={it.onWarm}");
     expect(src("src/features/search/SearchResults.tsx").match(/onWarm: \(\) => warm\(/g)).toHaveLength(5);

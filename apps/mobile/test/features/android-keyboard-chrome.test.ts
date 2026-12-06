@@ -55,12 +55,14 @@ describe("the agent's screen in control on Android", () => {
 test("the header pill's words stop growing where they still fit its fixed height, and its line box grows with them", () => {
   const pill = src("chat/HeaderPill.tsx");
   expect(pill).toContain("const PILL_MAX = 1.2;");
-  // The name and the line, and the copies that measure them, under the same cap.
-  expect(pill.match(/maxFontSizeMultiplier=\{PILL_MAX\}/g)).toHaveLength(4);
+  // The name and the line, the copies that measure them, and Android's name and line, under the same cap.
+  expect(pill.match(/maxFontSizeMultiplier=\{PILL_MAX\}/g)).toHaveLength(6);
   expect(pill).toContain("const height = Math.ceil(LINE * Math.min(useFontScale(), PILL_MAX));");
   expect(pill).toContain("<View style={[styles.lineBox, { height }]}>");
-  // The name's 20 and the line's 16, grown by the cap, fit in the 44-point pill.
+  // The name's 20 and the line's 16, grown by the cap, fit in the 44-point pill; Android's 28 and 16 in its 56-point
+  // bar.
   expect(20 * 1.2 + 16 * 1.2).toBeLessThanOrEqual(44);
+  expect(28 * 1.2 + 16 * 1.2).toBeLessThanOrEqual(56);
 });
 
 test("the agent's tasks button buzzes once: PressScale's own haptic", () => {

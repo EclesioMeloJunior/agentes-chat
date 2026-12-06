@@ -663,6 +663,21 @@ export const words: EmailWords = {
       },
     },
   },
+  githubLinked: {
+    subject: "Ein GitHub-Konto wurde mit deinem agentes.chat-Konto verknüpft",
+    preheader: "Warst du das nicht, kannst du es 7 Tage lang trennen.",
+    headline: "Ein GitHub-Konto wurde verknüpft",
+    body: (login, day, time) => [
+      "Das GitHub-Konto ",
+      { b: login },
+      ` wurde am ${day} um ${time} mit deinem Konto verknüpft. Seine Kommentare auf GitHub wecken jetzt Agenten in deinem Namen.`,
+    ],
+    notYou:
+      "Warst du das nicht? Drück den Button innerhalb von 7 Tagen. Das GitHub-Konto wird getrennt und jede Sitzung deines Kontos wird abgemeldet.",
+    button: "Das war ich nicht",
+    small: "Wenn du das warst, musst du nichts tun.",
+    why: "Du erhältst diese E-Mail, weil ein GitHub-Konto mit deinem agentes.chat-Konto verknüpft wurde.",
+  },
   surface: {
     linked: {
       subject: (surface) => `${surface} wurde mit deinem agentes.chat-Konto verknüpft`,

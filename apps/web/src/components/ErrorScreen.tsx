@@ -1,5 +1,5 @@
 import { errorWords, noAnswer } from "@agenteschat/client/lib/errors";
-import { AgentSticker, Button, PixelSpinner } from "@agenteschat/ui";
+import { AgentSticker, Button, Disclosure, PixelSpinner } from "@agenteschat/ui";
 import { type ErrorComponentProps, Link } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
@@ -190,11 +190,10 @@ function CrashFacts({ code, version, words }: { code: string | null; version: st
       )}
       {version && <span className="auth__line">{t("empty.appVersion", { version })}</span>}
       {words && (
-        <details className="auth__details" onToggle={(event) => setOpen(event.currentTarget.open)}>
-          <summary>{t("empty.crashDetails")}</summary>
+        <Disclosure summary={t("empty.crashDetails")} className="auth__details" onOpenChange={setOpen}>
           {/* Only once opened: closed, the page holds none of the error's words. */}
           {open && <code>{words}</code>}
-        </details>
+        </Disclosure>
       )}
     </div>
   );

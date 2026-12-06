@@ -45,7 +45,8 @@ describe("a take starts with its haptic and keeps the first words", () => {
     const t = take();
     expect(t).toContain("warming.current = voiceAudio(true)");
     // The native recorder itself is made there, on that first touch, never as the conversation opens.
-    expect(t).toContain(".then(() => recorderNow().prepareToRecordAsync())");
+    expect(t).toContain(".then(prepare)");
+    expect(t).toContain("const recorder = recorderNow();");
     expect(t).not.toContain("useAudioRecorder(");
     // Known allowed, nothing is awaited before the haptic, the start sound and the field.
     expect(t).toMatch(

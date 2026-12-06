@@ -24,14 +24,15 @@ import {
   DialogBody,
   DialogFooter,
   Field,
+  Icon,
   Input,
   Locked,
-  Menu,
   MenuItem,
+  MoreMenu,
   SettingNote,
 } from "@agenteschat/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { PlanHold, usePlanHold } from "@/components/ai/plan-hold";
 import { useOrg } from "@/components/org-context";
@@ -101,11 +102,7 @@ export function AccountMenu({
   if (!canManage && !again && !all && copies.length === 0) return null;
   return (
     <>
-      <Menu
-        align="end"
-        label={label}
-        trigger={<Button variant="ghost" size="sm" iconOnly icon="more" aria-label={label} disabled={busy} />}
-      >
+      <MoreMenu label={label} disabled={busy}>
         {canManage && (
           <MenuItem icon="edit" onSelect={() => setOpen("rename")}>
             {t("aiAccounts.page.rename")}
@@ -134,7 +131,7 @@ export function AccountMenu({
             {t("aiAccounts.page.disconnect")}
           </MenuItem>
         )}
-      </Menu>
+      </MoreMenu>
       {open === "all" && (
         <UseOnAgentsDialog
           initial={{ brain: a.kind, account: a.id, machineId: a.machineId, model: null }}
@@ -155,7 +152,6 @@ export function AccountMenu({
       {open === "again" && (
         <AgainDialog
           account={account}
-          local={ai.data?.computers.find((c) => c.machineId === a.machineId)?.mine}
           onClose={() => setOpen(null)}
           onDone={() => {
             setOpen(null);
@@ -187,7 +183,7 @@ export function AccountMenu({
               : []),
           ].join(" ")}
           closeLabel={t("common.close")}
-          width={440}
+          size="sm"
         >
           <DialogFooter>
             <Button disabled={busy} onClick={() => setOpen(null)}>
@@ -214,20 +210,30 @@ export function AccountMenu({
  * What an account's detail says before its limits: what its sign-in needs (signed out, or not checked), how many of its
  * logins are copies nobody thinks with, and what stands for it when there is no email (a key's end).
  */
-export function AccountNotes({ logins }: { logins: readonly AiHubAccount[] }) {
-  const { t } = useTranslation();
+export function AccountNotes({
+  logins,
+  title,
+  signIn,
+}: {
+  logins: readonly AiHubAccount[];
+  /** The detail's title: an identity line that says the same stays out. */
+  title: string;
+  /** Signed out: the way back in, as the note's own action, so the fix leads the detail. */
+  signIn?: ReactNode;
+}) {
+  const { t, i18n } = useTranslation();
   const { org } = useOrg();
   const machines = useMachines(org.id);
   const account = groupPlans(logins)[0];
   const a = account?.logins.find((l) => l.shared === true) ?? account?.logins[0];
   if (!account || !a) return null;
-  const note = signInNote(t, account, Boolean(planOf(a.provider)));
+  const note = signInNote(t, account, Boolean(planOf(a.provider)), i18n.language);
   const copies = a.mine ? unusedCopies(account) : [];
   // Its CLI being fetched on its computer (ADR 0228 §6), or why that failed.
   const computer = machines.data?.find((m) => m.id === a.machineId);
   const fetching = computer?.cliFetch?.[CLI_OF_BRAIN[a.kind] ?? ""];
   const fetchShown = Boolean(computer && fetching && fetching.state !== "ready");
-  const identity = a.email
+  const named = a.email
     ? a.email
     : a.keyHint
       ? t("aiAccounts.page.keyEnds", { hint: a.keyHint })
@@ -238,12 +244,22 @@ export function AccountNotes({ logins }: { logins: readonly AiHubAccount[] }) {
           )
         ? t("aiAccounts.page.identityUnknown")
         : null;
-  if (!note && copies.length === 0 && !identity && !fetchShown) return null;
+  const identity = named === title ? null : named;
+  const held = account.logins.find((l) => l.hold)?.hold ?? null;
+  if (!note && copies.length === 0 && !identity && !fetchShown && !held) return null;
   return (
     <div className="aa-notes">
+      {note && (
+        <SettingNote
+          icon={note.state === "out" ? "alert" : "info"}
+          {...(note.state === "out" && signIn ? { action: signIn } : {})}
+        >
+          {note.text}
+        </SettingNote>
+      )}
       {identity && <span className="small muted">{identity}</span>}
+      {held && <HeldNote account={a} appealUrl={held.appealUrl} />}
       {computer && fetchShown && <CliFetchLine machine={computer} cli={CLI_OF_BRAIN[a.kind]} />}
-      {note && <SettingNote icon={note.state === "out" ? "alert" : "info"}>{note.text}</SettingNote>}
       {copies.length > 0 && (
         <SettingNote icon="repeat">{t("aiAccounts.page.copies", { count: copies.length })}</SettingNote>
       )}
@@ -252,17 +268,67 @@ export function AccountNotes({ logins }: { logins: readonly AiHubAccount[] }) {
 }
 
 /**
+ * Its provider put the account on hold: the way out is its appeal link, and once the appeal went through, "Try again"
+ * (whoever manages it) lifts the hold so the next turn tries it. Its agents' owners choose another account on each
+ * agent's page.
+ */
+function HeldNote({ account, appealUrl }: { account: AiHubAccount; appealUrl: string | null }) {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  const api = useApi();
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const retry = async () => {
+    setBusy(true);
+    try {
+      await api.machines.retryAccount(org.id, account.machineId, account.id);
+      for (const key of [keys.aiAccounts(org.id), keys.planUsage(org.id), keys.agents(org.id)])
+        void qc.invalidateQueries({ queryKey: key });
+      toast.show(t("aiAccounts.held.retried"));
+    } catch (e) {
+      toast.show(errorText(t, e), "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const maker = account.provider ? (planOf(account.provider)?.label ?? "Claude") : "Claude";
+  return (
+    <SettingNote
+      icon="alert"
+      action={
+        <span className="ac-acts">
+          {appealUrl && (
+            <Button asChild size="sm">
+              <a href={appealUrl} target="_blank" rel="noopener noreferrer">
+                <Icon name="external" size={14} />
+                {t("aiAccounts.held.appeal")}
+              </a>
+            </Button>
+          )}
+          {account.rights.canManage && (
+            <Button size="sm" disabled={busy} onClick={() => void retry()}>
+              {t("aiAccounts.held.retry")}
+            </Button>
+          )}
+        </span>
+      }
+    >
+      {t("aiAccounts.held.note", { maker })}
+    </SettingNote>
+  );
+}
+
+/**
  * Signing in again: a coding plan's new key goes to every login of the account, a sign-in to its first login out
  * (else one unchecked, else its first). Closes once each login took it.
  */
-function AgainDialog({
+export function AgainDialog({
   account,
-  local,
   onClose,
   onDone,
 }: {
   account: PlanAccount<Row>;
-  local: boolean | undefined;
   onClose: () => void;
   onDone: () => void;
 }) {
@@ -274,13 +340,7 @@ function AgainDialog({
   const key = isPlanId(a.provider);
   const fanOut = key ? account.logins.map((l) => ({ id: l.id, again: l.id })) : undefined;
   return (
-    <Dialog
-      open
-      onOpenChange={(o) => !o && onClose()}
-      title={accountTitle(t, a)}
-      closeLabel={t("common.close")}
-      width={520}
-    >
+    <Dialog open onOpenChange={(o) => !o && onClose()} title={accountTitle(t, a)} closeLabel={t("common.close")}>
       <DialogBody>
         {hold ? (
           <PlanHold hold={hold} />
@@ -291,7 +351,6 @@ function AgainDialog({
             computer={a.computer}
             again={a.id}
             email={a.email}
-            local={local}
             {...(signInProviderOf(a.provider) ? { provider: signInProviderOf(a.provider) } : {})}
             {...(fanOut ? { fanOut } : {})}
             onBack={onClose}
@@ -330,7 +389,7 @@ function RenameDialog({
       onOpenChange={(o) => !o && onClose()}
       title={t("aiAccounts.page.renameTitle", { label: accountTitle(t, account) })}
       closeLabel={t("common.close")}
-      width={420}
+      size="sm"
     >
       <form
         onSubmit={(e) => {

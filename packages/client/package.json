@@ -16,6 +16,7 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@agenteschat/analytics": "workspace:*",
     "@agenteschat/i18n": "workspace:*",
     "@agenteschat/live": "workspace:*",
     "@agenteschat/providers": "workspace:*",

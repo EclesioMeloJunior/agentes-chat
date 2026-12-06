@@ -687,6 +687,7 @@ test.skipIf(!posix)(
       settingsEnv: { ANTHROPIC_BASE_URL: "https://api.anthropic.com" },
       cleanupDays: ACCOUNT_TRANSCRIPT_DAYS,
       autoMemoryOff: "1",
+      mcpResultFiles: "false",
     });
 
     // One root keeps (protocol 29): the agent's own folder for it, and root's token on descriptor 3 only.
@@ -751,6 +752,7 @@ test.skipIf(!posix)(
       configDir: path.join(cli.own, ".claude"),
       oauthToken: null,
       autoMemoryOff: "1",
+      mcpResultFiles: "false",
     });
     const failed = done(id(43));
     expect(failed?.exitCode).toBe(1);

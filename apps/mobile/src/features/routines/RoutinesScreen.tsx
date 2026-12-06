@@ -3,7 +3,7 @@ import { createsRoutinesFor } from "@agenteschat/client/lib/audience";
 import { routineStateTime, routineStateWords } from "@agenteschat/client/lib/routine-view";
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { RefreshControl, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import Animated, { FadeIn, FadeOut, LayoutAnimationConfig, LinearTransition } from "react-native-reanimated";
 import { useOrg } from "@/providers/org";
 import { useRealtime } from "@/providers/realtime";
@@ -15,6 +15,7 @@ import {
   GroupedRow,
   MEDIA_ROW,
   MediaRow,
+  RefreshControl,
   SCREEN_X,
   SearchField,
   SkeletonList,

@@ -87,8 +87,8 @@ export type DeviceStatus =
   | { kind: "preparing"; reason: PhoneReason | string }
   | { kind: "paused"; until: string | null }
   /**
-   * The workspace's own computer, away for what we do to it (`shownMaintenance`: a move, a restart, an update…), since
-   * `since`. Named from when only moves were said: `maintenance` says which (absent from servers before ADR 0257).
+   * The workspace's own computer, away for what we do to it (`shownMaintenance`: a move, a restart, an update…), or
+   * any computer reconnecting, since `since`. Named from when only moves were said: `maintenance` says which (absent from servers before ADR 0257).
    */
   | { kind: "moving"; since: string; maintenance?: ShownMaintenance }
   /**

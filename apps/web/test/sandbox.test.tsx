@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentAccess } from "@agenteschat/client";
-import { inputWithLevels, levelsOf, resourcesOf } from "@agenteschat/client/lib/access-levels";
+import { inputWithLevels, levelsOf, levelWord, resourcesOf } from "@agenteschat/client/lib/access-levels";
 import { activityText, toolActivity } from "@agenteschat/client/lib/activity";
 import { createI18n } from "@/i18n";
 
@@ -55,6 +55,49 @@ describe("Rodar código is not covered by 'Todas as ferramentas'", () => {
     const put = inputWithLevels(access, [], { "area:issues": "none" });
     expect(put.all).toBe(false);
     expect(put.scopes).toEqual([]);
+  });
+});
+
+describe("Files only: Rodar código's middle level (ADR 0252 addendum 2026-12-03)", () => {
+  const tool = (name: string, scope: string, state: "granted" | "inherited" | "off") => ({
+    name,
+    label: name,
+    description: "",
+    connectionId: null,
+    scope,
+    sensitive: false,
+    readOnly: false,
+    state,
+  });
+  const tree = (run: "granted" | "off", files: "granted" | "inherited" | "off"): AgentAccess => ({
+    all: false,
+    builtins: [
+      { scope: "sandbox:run", label: "Rodar código", state: run, tools: [tool("run_code", "sandbox:run", run)] },
+      {
+        scope: "sandbox:files",
+        label: "Só arquivos",
+        state: files,
+        tools: [tool("read_file", "sandbox:files", files), tool("write_file", "sandbox:files", files)],
+      },
+    ],
+    connectors: [],
+  });
+
+  test("its files without commands read as Files only; Run code covers them; saving each grants its scopes", () => {
+    const [sandbox] = resourcesOf(tree("off", "off"));
+    expect(sandbox?.levels).toEqual(["none", "read", "write"]);
+    expect(levelsOf(tree("off", "granted"))).toEqual({ "area:sandbox": "read" });
+    expect(levelsOf(tree("granted", "inherited"))).toEqual({ "area:sandbox": "write" });
+    expect(inputWithLevels(tree("off", "off"), [], { "area:sandbox": "read" }).scopes).toEqual([
+      { connectionId: null, scope: "sandbox:files" },
+    ]);
+    expect(inputWithLevels(tree("granted", "inherited"), [], { "area:sandbox": "read" }).scopes).toEqual([
+      { connectionId: null, scope: "sandbox:files" },
+    ]);
+    // Its words: "Só arquivos" for that level of running code alone.
+    const i18n = createI18n("pt-BR");
+    expect(i18n.t(`access.level.${levelWord("sandbox", "read")}`)).toBe("Só arquivos");
+    expect(i18n.t(`access.level.${levelWord("drive", "read")}`)).toBe("Ler");
   });
 });
 

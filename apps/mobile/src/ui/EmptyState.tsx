@@ -1,6 +1,6 @@
 import { type StickerLook, type StickerMood, WAVE_SECONDS } from "@agenteschat/ui/agent/stickers";
 import type { ReactNode } from "react";
-import { StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 import { AgentAvatar } from "@/agent/AgentAvatar";
 import type { AgentLookInput } from "@/agent/looks";
 import { StickerCanvas } from "@/agent/StickerCanvas";
@@ -37,6 +37,8 @@ export interface EmptyStateProps {
 
 /** The agent's side: whole multiples of the sticker's 64-cell grid at the phones' densities. */
 const AGENT_SIDE = { page: 128, panel: 96 } as const;
+
+const ANDROID = Platform.OS === "android";
 
 /** The agents standing on the sky, the middle one awake. */
 const SOMEONE: readonly AgentLookInput[] = [
@@ -132,11 +134,12 @@ const styles = StyleSheet.create({
     paddingBottom: 14,
   },
   crew: { flexDirection: "row", alignItems: "flex-end", gap: 14 },
+  // On Android a Material container: its large corner (16) and a 1dp outline, never a hairline.
   tile: {
     width: 56,
     height: 56,
-    borderRadius: 18,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: ANDROID ? 16 : 18,
+    borderWidth: ANDROID ? 1 : StyleSheet.hairlineWidth,
     alignItems: "center",
     justifyContent: "center",
     marginTop: 24,
@@ -147,7 +150,8 @@ const styles = StyleSheet.create({
   action: { flexDirection: "row", alignSelf: "center", marginTop: 20 },
   actionInline: { marginTop: 12 },
   start: { alignItems: "flex-start" },
-  startTitle: { textAlign: "left", fontWeight: "600" },
+  // Semibold on iOS; Material's type stops at medium (Android).
+  startTitle: { textAlign: "left", fontWeight: ANDROID ? "500" : "600" },
   // The column's whole width: a capped measure only made sense centered.
   startSubtitle: { textAlign: "left", maxWidth: "100%" },
   startAction: { alignSelf: "flex-start" },

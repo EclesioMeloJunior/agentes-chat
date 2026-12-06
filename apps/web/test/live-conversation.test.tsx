@@ -364,18 +364,34 @@ describe("a live file opened from a conversation", () => {
     await settle(8);
     return { ...made, app };
   }
-  const side = () => document.querySelector("aside.lf-side") as HTMLElement | null;
+  /** The file's panel (not the copy a closed one leaves while it plays its exit). */
+  function side(): HTMLElement | null {
+    for (const el of document.querySelectorAll(".lf-side__in")) {
+      const aside = el.closest("aside");
+      if (aside && !aside.hasAttribute("data-leaving")) return aside;
+    }
+    return null;
+  }
+  const shown = () =>
+    waitFor(() => {
+      const aside = side();
+      if (!aside) throw new Error("the file's panel isn't open yet");
+      return aside;
+    });
 
-  test("its preview opens it docked beside the channel, the conversation closed; × closes it, Back too", async () => {
+  test("its preview opens it centered over the channel, the conversation closed; × closes it, Back too", async () => {
     const { app, file } = await inChannel(3);
-    // The channel stays where it was, the file in the panel beside it (in the address, so Back closes it).
+    // The channel stays where it was, the file over it (in the address, so Back closes it).
     expect(app.router.state.location.pathname).toBe(`/org/${ORG_ID}/c/${GENERAL_ID}`);
     expect(app.router.state.location.search).toMatchObject({ file: file.id });
-    const aside = await waitFor(() => side() as HTMLElement);
-    // Docked, never over the channel: hung from the work area, which keeps its width; nothing dims behind it.
-    expect(aside.parentElement?.classList.contains("shell__work")).toBe(true);
-    expect(aside.parentElement?.style.getPropertyValue("--lf-side-w")).toMatch(/^\d+px$/);
-    expect(document.querySelector(".thread-panel__scrim")).toBeNull();
+    const aside = await shown();
+    // Centered in the viewer's frame, as a picture or a video opens: in <body> over its scrim, never at the window's
+    // right nor a column docked beside the channel (with the file's own conversation open, that made three columns).
+    expect(aside.classList.contains("lf-sheet")).toBe(true);
+    expect(aside.classList.contains("thread-panel--wide")).toBe(false);
+    expect(aside.parentElement).toBe(document.body);
+    expect(aside.previousElementSibling?.classList.contains("thread-panel__scrim")).toBe(true);
+    expect(document.querySelector(".shell__work > .thread-panel")).toBeNull();
     expect(document.querySelector(".channel__composer")).toBeTruthy();
     expect(within(aside).getByTestId("editor")).toBeTruthy();
     // Its conversation has messages, none for the person: closed, the file the panel's whole width.
@@ -392,21 +408,26 @@ describe("a live file opened from a conversation", () => {
     // Back brings it back, and Back again closes it.
     await act(async () => app.router.history.back());
     await settle(8);
-    await waitFor(() => expect(side()).toBeTruthy());
+    await shown();
     await act(async () => app.router.history.back());
     await settle(8);
     expect(side()).toBeNull();
   });
 
-  test("its conversation opens inside the panel; ↗ opens the file's own page", async () => {
+  test("its conversation opens inside it, the viewer's column with its handle; ↗ opens the file's own page", async () => {
     const { app, file } = await inChannel(1);
-    const aside = await waitFor(() => side() as HTMLElement);
+    const aside = await shown();
     await click(within(aside).getByRole("button", { name: "Conversa, 1 mensagem" }));
     await settle(8);
     const talk = await waitFor(() => aside.querySelector(".lf-talk-inline") as HTMLElement);
     await waitFor(() => expect(within(talk).getByRole("heading", { name: "Conversa da planilha" })).toBeTruthy());
-    // Inside the panel, never docked on the work area beside it.
+    // Inside the file, never a column docked on the work area beside it.
     expect(panel()).toBeNull();
+    // Beside the file, sized by the handle the viewer's comments have: dragged, the column takes that width.
+    const body = talk.parentElement as HTMLElement;
+    expect(body.classList.contains("lf-body")).toBe(true);
+    const grip = await waitFor(() => body.querySelector(":scope > .lf-talk-grip--inline") as HTMLElement);
+    expect(grip.getAttribute("role")).toBe("separator");
     await click(within(aside).getByRole("button", { name: "Abrir em página inteira" }));
     await settle(8);
     expect(app.router.state.location.pathname).toBe(`/org/${ORG_ID}/drive/${file.id}`);
@@ -416,7 +437,7 @@ describe("a live file opened from a conversation", () => {
   test("a file that is gone says so in the panel, and its way out closes the panel, never leaving the channel", async () => {
     const { api } = await setup();
     const app = await open(`/org/${ORG_ID}/c/${GENERAL_ID}?file=gone-file`, api);
-    const aside = await waitFor(() => side() as HTMLElement);
+    const aside = await shown();
     await waitFor(() =>
       expect(within(aside).getByText("Este arquivo não existe ou não foi compartilhado com você")).toBeTruthy(),
     );

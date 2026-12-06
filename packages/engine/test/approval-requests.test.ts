@@ -14,6 +14,7 @@ import {
   postPersonMessage,
   removeMember,
   runRoutineNow,
+  type ToolContext,
   toolPolicy,
   updateAgent,
 } from "../src";
@@ -202,11 +203,57 @@ test("a routine's request is its creator's: they never approve it", async () => 
   expect(await approverIds(f.db, row)).toEqual([f.owner.id]);
 });
 
-test("at most 5 requests an hour per agent: the next one is refused and asks nobody", async () => {
-  const { bia, results } = await memberAsks();
-  for (let i = 0; i < 6; i++) await ask(bia.id);
-  expect(await f.db.select().from(schema.approvals)).toHaveLength(5);
-  expect(results.at(-1)).toContain("Too many approval requests in the last hour");
+test("no hourly cap: every different request gets its card; an identical one still waiting folds into it", async () => {
+  const results: string[] = [];
+  f = await setup({
+    toolSources: [createApprovalRequestToolSource()],
+    reply: (req: ModelRequest) => {
+      const last = JSON.stringify(req.messages.at(-1)?.content);
+      if (last.includes("tool_result")) {
+        results.push(last);
+        return { chunks: ["Ok."] };
+      }
+      const refund = /refund (\w+)/.exec(last)?.[1];
+      if (!refund) return { chunks: ["Feito."] };
+      const input = { why: WHY, summary: `Refund order ${refund}`, details: `Refund order ${refund} in full` };
+      return { chunks: [], toolUses: [{ name: "request_approval", input }] };
+    },
+  });
+  const bia = await addMember(f.db, f.org.id, "member", "bia");
+  await addChannelMember(f.db, f.owner.id, f.org.id, f.general.id, { userId: bia.id });
+  const asks = async (order: string) => {
+    await postPersonMessage({ db: f.db, pubsub: f.pubsub }, bia.id, f.org.id, f.general.id, {
+      body: `@dev refund ${order}`,
+    });
+    await drainOutbox(f.db, f.handlers);
+  };
+  for (let i = 1; i <= 8; i++) await asks(`A${i}`);
+  expect(await f.db.select().from(schema.approvals)).toHaveLength(8);
+  expect(results.join()).not.toContain("Too many");
+
+  await asks("A1");
+  expect(await f.db.select().from(schema.approvals)).toHaveLength(8);
+  expect(results.at(-1)).toContain("This same request already waits for a decision on its card");
+
+  // A retried job asks again from its own run: no fold, so the gateway finds its first request.
+  const [waiting] = await f.db.select().from(schema.approvals).where(eq(schema.approvals.title, "Refund order A2"));
+  if (!waiting?.runId) throw new Error("no approval");
+  const [tool] = await createApprovalRequestToolSource().tools({} as ToolContext);
+  const again = (runId: string) =>
+    tool?.approvers?.(
+      waiting.params,
+      { db: f.db, orgId: f.org.id, agentId: waiting.agentId, runId } as ToolContext,
+      null,
+    );
+  expect((await again(waiting.runId))?.ok).toBe(true);
+  expect((await again(crypto.randomUUID()))?.ok).toBe(false);
+
+  const [first] = await f.db.select().from(schema.approvals).where(eq(schema.approvals.title, "Refund order A1"));
+  if (!first) throw new Error("no approval");
+  await decideApproval({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, first.id, { decision: "refuse" });
+  await drainOutbox(f.db, f.handlers);
+  await asks("A1");
+  expect(await f.db.select().from(schema.approvals)).toHaveLength(9);
 });
 
 test("an agent handed to a new owner: they decide its waiting approvals and get the inbox item; the old owner no longer", async () => {

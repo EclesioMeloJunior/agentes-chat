@@ -1,3 +1,4 @@
+import { isPortMove, type ServerCheck } from "@agenteschat/client/lib/server";
 import { randomUUID } from "expo-crypto";
 import { useSyncExternalStore } from "react";
 import { API_URL, APP_VARIANT, STORAGE_PREFIX } from "@/config";
@@ -5,6 +6,7 @@ import {
   accountsFrom,
   claimedPrefixes,
   currentServer,
+  movedSaved,
   type PlaceAccount,
   perServerName,
   placeFor,
@@ -128,6 +130,22 @@ export const markSignedIn = (target: string) => saveSignedIn(withServer(signedIn
 
 /** Signed out of `target`: off the list. */
 export const markSignedOut = (target: string) => saveSignedIn(withoutServer(signedIn, target));
+
+/**
+ * The saved server answers at another port of its name now (`checkServer` followed its `server.moved`): every place on
+ * it moves there, signed in as it was. Whether it moved.
+ */
+export async function followServerMove(check: ServerCheck | null): Promise<boolean> {
+  const old = serverUrl();
+  if (!check?.ok || !isPortMove(old, check.server)) return false;
+  const next = movedSaved({ place, signedIn, prefixes, accounts }, old, check.server);
+  prefixes = next.prefixes;
+  writeValueSync(PREFIXES, JSON.stringify(prefixes));
+  saveAccounts(next.accounts);
+  saveSignedIn(next.signedIn);
+  await setServer(next.place);
+  return true;
+}
 
 // ── Accounts on one server (ADR 0183) ───────────────────────────────────────────
 

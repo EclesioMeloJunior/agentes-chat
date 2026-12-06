@@ -176,6 +176,47 @@ describe("Quem pensa: the one picker", () => {
     ).toMatchObject({ model: "auto", effort: "auto" });
   });
 
+  test("Esforço stays beside Modelo: Automático leads it on a plan whatever the model, and a model change keeps it", async () => {
+    const { state } = await agentPage([WORK]);
+    const d = await brainDialog();
+    const pair = d.querySelector(".aa-pair") as HTMLElement;
+    const effort = () => within(pair).getByRole("combobox", { name: "Esforço" });
+    // A fixed model on a plan: Automático first, then the levels.
+    expect((await options(effort())).map((o) => o.textContent)).toEqual([
+      "Automático",
+      "Baixo",
+      "Médio",
+      "Alto",
+      "Muito alto",
+      "Máximo",
+    ]);
+    await click(screen().getByRole("option", { name: "Automático" }));
+    await settle(6);
+    const sent = () =>
+      state.calls
+        .filter((c) => c.method === "agents.setBrain")
+        .map((c) => c.args[2])
+        .at(-1);
+    expect(sent()).toMatchObject({ effort: "auto" });
+    // Another fixed model keeps Automático; the field never leaves.
+    const opus = (await options(within(pair).getByRole("combobox", { name: "Modelo" }))).find((o) =>
+      /^Opus/.test(o.textContent ?? ""),
+    );
+    await click(opus as Element);
+    await settle(6);
+    expect(sent()).toMatchObject({ model: "opus", effort: "auto" });
+    expect(effort().textContent).toContain("Automático");
+    expect(effort().hasAttribute("disabled") || effort().getAttribute("aria-disabled") === "true").toBe(false);
+    // The Automático model picks the effort too: the field stays, read-only.
+    const auto = (await options(within(pair).getByRole("combobox", { name: "Modelo" }))).find(
+      (o) => o.textContent === "Automático",
+    );
+    await click(auto as Element);
+    await settle(6);
+    expect(within(pair).getAllByRole("combobox")).toHaveLength(2);
+    expect(effort().hasAttribute("disabled") || effort().getAttribute("data-disabled") !== null).toBe(true);
+  });
+
   test("Codex on a Windows computer without MXC: what its own sandbox holds there, behind Conta's ⓘ", async () => {
     const gpt = account("acct_gpt", "ChatGPT do trabalho", { kind: "codex", plan: "plus", provider: "openai" });
     const open = async (sandbox?: "partial") => {
@@ -299,11 +340,11 @@ describe("Contas de IA: an account's permissions and the order's switch", () => 
     expect(within(his).getByRole("combobox", { name: "Gerenciar" }).textContent).toBe("João e administradores");
   });
 
-  test("Pessoas… asks whom, and saves those people", async () => {
+  test("Pessoas asks whom, and saves those people", async () => {
     const { state } = await hub([WORK]);
     const d = await open("Trabalho");
     const use = within(d).getByRole("combobox", { name: "Usar em agentes" });
-    await click((await options(use)).find((o) => o.textContent === "Pessoas…") as Element);
+    await click((await options(use)).find((o) => o.textContent === "Pessoas") as Element);
     const pick = screen().getByRole("dialog", { name: "Usar em agentes" });
     const boxes = within(pick).getAllByRole("checkbox");
     await click(boxes[0] as Element);

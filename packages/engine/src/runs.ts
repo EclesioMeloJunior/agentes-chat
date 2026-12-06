@@ -142,6 +142,11 @@ export const COMPUTER_BUSY = "computer_busy" as const;
 export const STUCK_ERROR = "stuck" as const;
 /** A run's error when its computer's disk is full (`saysDiskFull`): every turn there fails until someone frees space. */
 export const DISK_FULL = "disk_full" as const;
+/**
+ * A run's error when its computer kept failing while the platform was restarting or recovering it
+ * (`platformRecovering`): its words say that it is being brought back and to send the message again then.
+ */
+export const COMPUTER_RECOVERING = "computer_recovering" as const;
 
 /** A run's error when its server stopped in the middle of a tool call (a deploy, a crash, a reboot). */
 export const INTERRUPTED_BY_RESTART = "Interrupted by a server restart";
@@ -324,7 +329,16 @@ export function keyRefused(error: ProviderError) {
  * A provider failure in the terms the apps word it: a known cause, `ours` (it came on the server's own key, so nothing
  * of the person's is wrong), or `said` (only the provider's own words, masked and cut, tell).
  */
-export function providerFailureOf(error: ProviderError) {
+export interface ProviderFailure {
+  cause: ProviderCause | "ours" | "said";
+  /** Who answered, as people read the name. */
+  provider: string;
+  /** Its words (or ours when it gave none), credentials masked, 200 characters at most. */
+  detail: string;
+}
+
+/** `ProviderFailure` of a provider's error. */
+export function providerFailureOf(error: ProviderError): ProviderFailure {
   const found = providerCause(error);
   const ours = error.platformKey && found !== null && OUR_KEY_CAUSES.has(found);
   return {
@@ -381,6 +395,7 @@ export function runErrorDetail(error: string | null | undefined): {
     COMPUTER_BUSY,
     STUCK_ERROR,
     DISK_FULL,
+    COMPUTER_RECOVERING,
     // A Codex turn on a Windows computer where no sandbox holds its commands (the runner's own words say what to do).
     "windows_sandbox",
     // A code session's worktree isn't there for its agent's computer brain (ADR 0215): still being prepared, gone, or

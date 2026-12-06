@@ -1,7 +1,7 @@
 /*
  * The plan step (HireStep.tsx): the band's empty places and the dotted pixels between them, the line of what comes
  * later under the lead, then the plan in three lines: its name and price on one line, what it includes, and the way to
- * every plan.
+ * every plan. A discount strikes the plan's own price before the lowered one, and its chip follows the name.
  */
 .onb-pass .team-scene__row.onb-grow {
   gap: 8px;
@@ -56,10 +56,13 @@
   justify-content: space-between;
   gap: 8px 16px;
 }
+/* A discount's chip (how much off, for how long) follows the name, and goes under it when both don't fit. */
 .onb-offer__name {
   display: flex;
   flex: 0 1 auto;
+  flex-wrap: wrap;
   align-items: center;
+  gap: var(--space-1) var(--space-2);
   min-width: 0;
   font-size: 16px;
   line-height: 22px;
@@ -68,16 +71,26 @@
   font-weight: 650;
   overflow-wrap: anywhere;
 }
-/* A long price (taxes, another currency) wraps at its spaces, never past the box. */
-.onb-offer__price {
+/*
+ * A long price (taxes, another currency) wraps at its spaces, never past the box. After a struck price, the price and
+ * its unit go to the next line together, so the unit never sits alone under the prices.
+ */
+.onb-offer__price,
+.onb-offer__now {
   flex: 0 1 auto;
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   gap: 0 6px;
   min-width: 0;
+}
+.onb-offer__price {
   color: var(--muted);
   font-size: 14px;
+}
+/* With a discount, the price takes its own line under the name and its chip, in every language alike. */
+.onb-offer__head:has(.ac-chip) .onb-offer__price {
+  flex-basis: 100%;
 }
 .onb-offer__price b {
   color: var(--ink);

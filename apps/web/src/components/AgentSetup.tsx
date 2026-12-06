@@ -65,9 +65,11 @@ import {
   Avatar,
   Button,
   Checkbox,
+  CloseButton,
   Dialog,
   DialogBody,
   DialogFooter,
+  Disclosure,
   Field,
   gradientOf,
   Icon,
@@ -530,16 +532,7 @@ export function SetupCardView({
         <small>{t("agentSetup.count", { done, total })}</small>
         {onClose && (
           <span className="setup-cl__close ac-acts">
-            <Button
-              variant="ghost"
-              size="sm"
-              iconOnly
-              icon="close"
-              className="ac-btn--glyph"
-              aria-label={t("common.close")}
-              title={t("common.close")}
-              onClick={onClose}
-            />
+            <CloseButton onClick={onClose} />
           </span>
         )}
       </div>
@@ -744,7 +737,7 @@ export function StepDialog({
       title={title}
       description={description}
       closeLabel={t("common.close")}
-      width={wide ? 560 : 480}
+      size={wide ? "md" : "sm"}
       className="setup-dlg"
     >
       <DialogBody className="setup-dlg__body">{children}</DialogBody>
@@ -1281,11 +1274,7 @@ function HowDialog({ agent, onClose, onSaved }: { agent: Agent; onClose: () => v
         </Field>
       )}
       {picksModel && (
-        <details className="setup-dlg__more">
-          <summary>
-            <Icon name="chevronDown" size={16} />
-            {t("agentSetup.how.more")}
-          </summary>
+        <Disclosure summary={t("agentSetup.how.more")} className="setup-dlg__more">
           <Field
             label={t("agentSetup.how.model")}
             hint={{ name: t("common.about", { label: t("agentSetup.how.model") }), text: t("brain.auto.hint") }}
@@ -1301,7 +1290,7 @@ function HowDialog({ agent, onClose, onSaved }: { agent: Agent; onClose: () => v
               ]}
             />
           </Field>
-        </details>
+        </Disclosure>
       )}
     </StepDialog>
   );

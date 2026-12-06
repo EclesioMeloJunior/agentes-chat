@@ -1,7 +1,8 @@
 import { useApprovals, useDecideApprovals } from "@agenteschat/client";
 import type { ApprovalsCard } from "@agenteschat/client/lib/action-cards";
 import { digestCounts, digestGroups, digestRows } from "@agenteschat/client/lib/approval-card";
-import { approvalDetail, digestLine } from "@agenteschat/client/lib/approval-words";
+import { approvalDetail } from "@agenteschat/client/lib/approval-review";
+import { digestLine } from "@agenteschat/client/lib/approval-words";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -9,7 +10,7 @@ import { Pressable, StyleSheet, View } from "react-native";
 import { useOrg } from "@/providers/org";
 import { EventPillAction, EventPillText, Text, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
-import { approvalTitleText } from "../approvals/parts";
+import { approvalTitleText, useApprovalSources } from "../approvals/parts";
 import { WhenAsksLink } from "../approvals/when-asks";
 import { AskWaiting } from "../chat/asks";
 import { parseInline } from "../chat/logic";
@@ -21,9 +22,10 @@ import { OfferShell } from "./OfferShell";
 /**
  * The right hand's approvals card (ADR 0137 §4) as a waiting pill that opens the next one still waiting. Its digest
  * (ADR 0177 §4), while the server calls two or more of them routine, is one summary: the line that counts what waits,
- * the routine ones by name with the agent that asked and what they hold under it as on the web (the ones of one agent
- * that read the same on one row with how many, the first rows only until "Ver os outros"), one action that approves
- * them all as whoever taps (the server decides only the ones it still calls routine), and the way to read each.
+ * the routine ones by name with the agent that asked and where they act under it as on the web (the ones of one agent
+ * that read the same on one row with how many, the first rows only until "See the other N"), one action that approves
+ * them all as whoever taps (the server decides only the ones it still calls routine), and the way to read each. When
+ * one agent asked them all, when it asks closes the digest in the words of the request's screen (`WhenAsksLink`).
  */
 export function OfferApprovals({ card }: { card: ApprovalsCard }) {
   const { t, i18n } = useTranslation();
@@ -36,17 +38,21 @@ export function OfferApprovals({ card }: { card: ApprovalsCard }) {
   const rows = card.approvalIds.map((id) => approvals.data?.find((a) => a.id === id));
   const listed = rows.flatMap((a) => a ?? []);
   const routine = card.digest ? digestGroups(listed).routine : [];
+  const sourceOf = useApprovalSources(routine);
   const next = rows.find((a) => a?.status === "pending");
   const open = () => router.push(`/approval/${next?.id ?? ""}` as never);
   if (routine.length > 0) {
     const count = routine.length;
+    // Under each row, where its requests act in words: a connector's place, else its service's name (the pill draws no
+    // mark); never the values they run with, which each request's screen lists.
     const group = digestRows(
       routine,
       (a) => approvalTitleText(t, a),
-      (a) => approvalDetail(a, i18n.language),
+      (a) => approvalDetail(a, { title: approvalTitleText(t, a), service: sourceOf(a).name }),
       all,
     );
-    // "Mudar quando perguntar" names one agent: several agents' requests leave it to each one's sheet.
+    // When to ask is one agent's choice ("Ask before acting: Only when risky", as on the request's screen): several
+    // agents' requests leave it to each request's screen.
     const decider = routine.find((a) => a.canDecide);
     const oneAgent = decider && routine.every((a) => a.agentId === decider.agentId) ? decider : undefined;
     return (

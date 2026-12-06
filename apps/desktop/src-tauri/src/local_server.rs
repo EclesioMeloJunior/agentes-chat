@@ -1843,7 +1843,9 @@ pub fn ensure_served(app: &AppHandle) {
     let Some(port) = port_of(&folder) else { return };
     // Nobody is there to allow HTTPS now: asked for it, it stops (reach turned on again asks the person).
     let asked = std::cell::Cell::new(false);
-    let shared = crate::tailscale::serve(port, &mut |_| asked.set(true), &|| asked.get());
+    // On the port it was shared on so far: phones and other computers saved that address.
+    let prefer = Some(crate::tailscale::port_of(&url));
+    let shared = crate::tailscale::serve(port, prefer, &mut |_| asked.set(true), &|| asked.get());
     set_down(app, matches!(shared, Err(crate::tailscale::ServeError::NotConnected { .. })));
     let Ok(now) = shared else { return };
     if !is_running(app) {
@@ -2146,7 +2148,7 @@ fn release_at(app: &AppHandle, until: u64) {
     });
 }
 
-/// The person stopped it (Stop, "Stop running it here…"): Tailscale stops sharing it too, and the agents of its
+/// The person stopped it (Stop, "Stop running it here"): Tailscale stops sharing it too, and the agents of its
 /// organizations stop working here until it runs again (their homes stay).
 pub fn stop_by_hand(app: &AppHandle, forget: bool) {
     stop(app, forget);
@@ -2461,7 +2463,7 @@ fn reach_by_tailscale(app: &AppHandle) -> Result<String, crate::tailscale::Serve
         emit_status(app);
         reach_stage(app, "approve", Some(url));
     };
-    let url = crate::tailscale::serve(port, &mut asks, &stopped).inspect_err(|reason| {
+    let url = crate::tailscale::serve(port, None, &mut asks, &stopped).inspect_err(|reason| {
         if let ServeError::Https { url } = reason {
             state(app).https_url.clone_from(url);
         }
@@ -2759,7 +2761,7 @@ pub fn nightly(app: &AppHandle) {
     });
 }
 
-/// "Restore…": the server goes back to one of its backups in `backups/`. It stops, what the folder holds now moves
+/// "Restore": the server goes back to one of its backups in `backups/`. It stops, what the folder holds now moves
 /// aside to `backups/before-restore-<time>` (never deleted), the backup takes its place and it starts again. A
 /// backup that doesn't start puts the folder back as it was. Its address and port stay this computer's.
 fn restore(app: &AppHandle, file: &str) -> Result<(), String> {
@@ -3258,7 +3260,7 @@ pub async fn local_server_stop(
     .map_err(|e| e.to_string())
 }
 
-/// "Erase and start over…": where its data went, or `move` when its folder couldn't move (it stays stopped, its data
+/// "Erase and start over": where its data went, or `move` when its folder couldn't move (it stays stopped, its data
 /// where it was).
 #[tauri::command]
 pub async fn local_server_erase(app: AppHandle, webview: tauri::Webview) -> Result<String, String> {

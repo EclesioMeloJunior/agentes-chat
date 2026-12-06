@@ -1,13 +1,18 @@
 import type { ReactNode } from "react";
-import { Pressable, type StyleProp, StyleSheet, View, type ViewStyle } from "react-native";
+import { Platform, Pressable, type StyleProp, StyleSheet, View, type ViewStyle } from "react-native";
 import { haptics } from "./haptics";
 import { Icon } from "./Icon";
+import { rippleOf } from "./ripple";
 import { useTheme } from "./theme";
+
+const ANDROID = Platform.OS === "android";
 
 /**
  * The web's `OptionCard` (`.ac-option`): a raised choice that, chosen, sinks into the page in both themes (the sunken
  * face and an inner shadow, the web's `--chosen-*`), with the ink check in its corner, never a thick ring. A new choice
- * ticks as the system's pickers do (`haptics.selection`); the one already chosen gives nothing.
+ * ticks as the system's pickers do (`haptics.selection`); the one already chosen gives nothing. On Android it is a
+ * Material selectable card: its 12 corner (CornerMedium), Material's ripple over it in place of the scale, and no tick
+ * (Material's cards play none).
  */
 export function OptionTile({
   pressed,
@@ -33,13 +38,19 @@ export function OptionTile({
   return (
     <Pressable
       onPress={() => {
-        if (!pressed) haptics.selection();
+        if (!pressed && !ANDROID) haptics.selection();
         onPress();
       }}
       accessibilityRole="button"
       accessibilityState={{ selected: pressed }}
       accessibilityLabel={label}
-      style={({ pressed: down }) => [styles.tile, face, down && !pressed && styles.down, style]}
+      // Over the content, so the tile's own clip keeps it in its corners.
+      android_ripple={rippleOf(colors.ripple, { foreground: true })}
+      style={({ pressed: down }) =>
+        ANDROID
+          ? [styles.tile, styles.material, face, style]
+          : [styles.tile, face, down && !pressed && styles.down, style]
+      }
     >
       {children}
       {pressed ? (
@@ -53,6 +64,8 @@ export function OptionTile({
 
 const styles = StyleSheet.create({
   tile: { borderRadius: 14, padding: 12 },
+  // Material's card corner (CornerMedium), the ripple clipped to it.
+  material: { borderRadius: 12, overflow: "hidden" },
   down: { transform: [{ scale: 0.98 }] },
   check: {
     position: "absolute",

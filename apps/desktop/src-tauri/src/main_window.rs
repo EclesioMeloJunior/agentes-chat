@@ -34,6 +34,9 @@ const HELP: &str = "/help/";
 /// The server's page that posts its GitHub App manifest to github.com (ADR 0156): the window would hand that post to
 /// the browser without its form, so the whole page opens there.
 const GITHUB_APP_MANIFEST: &str = "/api/app/github-app/manifest/start";
+/// The server's page that sends a person to GitHub to link their account, with a one-time sign-in for the browser: in
+/// the window it would trade that sign-in, then hand GitHub to the browser and stay on "Signing in…" for good.
+const GITHUB_LINK: &str = "/api/app/github-app/link/start";
 /// Cloudflare Turnstile, the bot check of the site's sign-in pages: its frame loads inside the page. On macOS and
 /// Linux the web view asks about frames too, so sent outside it would open a tab on every sign-in page and never
 /// load in the window.
@@ -93,7 +96,7 @@ fn outside_or_drop(url: &Url) -> Route {
 fn route(url: &Url, site: &Url) -> Route {
     match url.scheme() {
         "http" | "https" if same_site(url, site) => match url.path() {
-            BROWSER_SIGN_IN | GITHUB_APP_MANIFEST => Route::Outside,
+            BROWSER_SIGN_IN | GITHUB_APP_MANIFEST | GITHUB_LINK => Route::Outside,
             SIGNED_IN => Route::Front,
             path if path.starts_with(HELP) => Route::Outside,
             _ => Route::Stay,
@@ -106,10 +109,23 @@ fn route(url: &Url, site: &Url) -> Route {
     }
 }
 
+/// Whether `url` is another https port of `site`'s own host name: where a server on someone's computer sends a page
+/// once it moved there (apps/server native-hosts.ts).
+pub fn port_move(url: &Url, site: &Url) -> bool {
+    url.scheme() == "https"
+        && site.scheme() == "https"
+        && url.host_str().is_some()
+        && url.host_str() == site.host_str()
+        && url.port_or_known_default() != site.port_or_known_default()
+}
+
 /// The route for `url` against the server open now; with none, only the blank page the window opens with stays in it
 /// (the window exists before any server is chosen: the app layer's first run is over it, ADR 0265).
 fn route_now(app: &AppHandle, url: &Url) -> Route {
     match site(app) {
+        // The server open now sends its page to another port of its name while it loads: it moved there. The cover
+        // asks it and follows (`cover_moved`); a browser tab would leave the window loading forever.
+        Some(site) if port_move(url, &site) && crate::cover::covering(app) => Route::Drop,
         Some(site) => route(url, &site),
         None if url.as_str() == BLANK => Route::Stay,
         None => outside_or_drop(url),
@@ -126,7 +142,10 @@ fn open_outside(app: &AppHandle, url: &Url) {
     // A page of the server here at its address for people (a link the site hands out): this computer opens it at its
     // loopback address, in the window (ADR 0265 §5), never in a browser that may not reach the tailnet. What goes to the
     // browser by design (a provider's sign-in, GitHub's, help) still does.
-    let by_design = matches!(url.path(), BROWSER_SIGN_IN | GITHUB_APP_MANIFEST) || url.path().starts_with(HELP);
+    let by_design = matches!(
+        url.path(),
+        BROWSER_SIGN_IN | GITHUB_APP_MANIFEST | GITHUB_LINK
+    ) || url.path().starts_with(HELP);
     if !by_design && crate::local_server::is_people_page(app, url) {
         let (app, url) = (app.clone(), url.clone());
         std::thread::spawn(move || {
@@ -293,11 +312,15 @@ fn build(app: &AppHandle, page: Option<Url>) -> Result<(), String> {
         // older apps don't take them), that it lists the other servers' workspaces (`workspaces`,
         // ADR 0154), that it takes the person's app icon (`appIcon`, ADR 0179) and how this computer draws
         // (`renderer`, and Linux's `system` facts: graphics.rs), and that this computer's settings are the app's own
-        // screens (`settings`, ADR 0265: the site lists them and asks for one with `this_mac` `settings`); nothing else.
+        // screens (`settings`, ADR 0265: the site lists them and asks for one with `this_mac` `settings`), and for its
+        // error reports the system's version (macOS: a web view's user agent says 10.15.7 on every one) and the
+        // chip the app runs on; nothing else.
         .initialization_script(format!(
-            "window.__agentesDesktop = Object.freeze({{ version: {version:?}, platform: {PLATFORM:?}, servers: true, files: true, connectorReturn: true, signedInLink: true, workspaces: true, appIcon: true, settings: 1, renderer: {renderer:?}, system: {system} }});",
+            "window.__agentesDesktop = Object.freeze({{ version: {version:?}, platform: {PLATFORM:?}, servers: true, files: true, connectorReturn: true, signedInLink: true, workspaces: true, appIcon: true, settings: 1, renderer: {renderer:?}, system: {system}, osVersion: {os_version}, arch: {arch:?} }});",
             renderer = crate::graphics::renderer(),
             system = serde_json::to_string(&crate::graphics::system()).unwrap_or_else(|_| "null".into()),
+            os_version = serde_json::to_string(&crate::prepare::system_version()).unwrap_or_else(|_| "null".into()),
+            arch = std::env::consts::ARCH,
         ))
         .on_navigation(move |url| match route_now(&on_nav, url) {
             Route::Stay => true,
@@ -967,7 +990,7 @@ pub fn focus_top(app: &AppHandle, only_if_key: bool) {
 /// (`badge`), the Go menu's organizations (`orgs`), a notification while the app is in the background (`notify`),
 /// System Settings on a permission it was refused
 /// (`privacy`) and the Local Network permission an Android phone over Wi-Fi needs (`localNetwork`), the first run to
-/// pick another server (`servers`: the sign-in page's way out, the same as Servers › Add a server…), the app's own speed numbers
+/// pick another server (`servers`: the sign-in page's way out, the same as Servers › Add a server), the app's own speed numbers
 /// for the site's report (`vitals`: its opening and its web view's memory) and, on the server here, signing its
 /// owner in (`signIn`: the app spends its owner key on a one-time sign-in, which the window trades itself) and the
 /// folder of its files (`files`: Storage's "Show the folder"). Rust checks
@@ -1637,6 +1660,18 @@ pub fn this_mac_reply(app: AppHandle, window: tauri::Window, id: u64, ok: bool, 
 mod tests {
     use super::*;
 
+    #[test]
+    fn another_port_of_the_same_name_is_a_move() {
+        let site: Url = "https://agentes-mini.tail1234.ts.net:8443".parse().unwrap();
+        let at = |u: &str| port_move(&u.parse().unwrap(), &site);
+        assert!(at("https://agentes-mini.tail1234.ts.net/org/x"));
+        assert!(at("https://agentes-mini.tail1234.ts.net:9443/"));
+        assert!(!at("https://agentes-mini.tail1234.ts.net:8443/org/x"));
+        assert!(!at("http://agentes-mini.tail1234.ts.net/"));
+        assert!(!at("https://other.tail1234.ts.net/"));
+        assert!(!at("https://agentes-mini.tail1234.ts.net.evil.example/"));
+    }
+
     fn r(url: &str, site: &str) -> Route {
         route(&url.parse().unwrap(), &site.parse().unwrap())
     }
@@ -1730,6 +1765,7 @@ mod tests {
             assert_eq!(r(&format!("{site}/desktop/sign-in?provider=google&challenge=a"), site), Route::Outside);
             assert_eq!(r(&format!("{site}/desktop/signed-in?to=%2F"), site), Route::Front);
             assert_eq!(r(&format!("{site}/api/app/github-app/manifest/start?state=s"), site), Route::Outside);
+            assert_eq!(r(&format!("{site}/api/app/github-app/link/start?state=s&handover=1"), site), Route::Outside);
             assert_eq!(r(&format!("blob:{site}/abc"), site), Route::Stay);
         }
         let own = "https://agentes.tail1234.ts.net";

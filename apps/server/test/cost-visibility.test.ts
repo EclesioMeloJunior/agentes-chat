@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { eq, schema } from "@agenteschat/db";
 import { browser, createTestServer, seedOrg, signUp, type TestServer } from "./harness";
 
 let t: TestServer;
@@ -100,4 +101,30 @@ test("admins see and set the budgets: the workspace default and each agent's", a
   const detail = (await (await w.owner(`/agents/${ops.id}`)).json()) as Record<string, unknown>;
   expect(detail.monthlyBudgetUsd).toBe(80);
   expect(detail).not.toHaveProperty("defaultBudgetUsd");
+});
+
+test("an agent's performance: its owner or an admin, with no model call; anyone else is refused", async () => {
+  const w = await workspace();
+  await w.owner(`/channels/${w.channelId}/messages`, { json: { body: "@dev status?" } });
+  await t.drain();
+  expect((await w.member(`/agents/${w.agentId}/performance`)).status).toBe(403);
+  const res = await w.owner(`/agents/${w.agentId}/performance`);
+  expect(res.status).toBe(200);
+  const perf = (await res.json()) as { week: { runs: number }; usual: Record<string, number | null>; flag: unknown };
+  expect(perf.week.runs).toBe(1);
+  // A week of work is no usual yet: nothing is far off it.
+  expect(perf.usual.redo).toBeNull();
+  expect(perf.flag).toBeNull();
+
+  // A member who owns it sees its numbers, never what it cost.
+  const [ana] = await t.db.select().from(schema.users).where(eq(schema.users.email, "ana@example.com"));
+  await t.db
+    .update(schema.agents)
+    .set({ ownerUserId: ana?.id as string })
+    .where(eq(schema.agents.id, w.agentId));
+  const own = await w.member(`/agents/${w.agentId}/performance`);
+  expect(own.status).toBe(200);
+  const mine = (await own.json()) as { week: { runs: number; costNanoUsd: number }; now: { cost: unknown } };
+  expect(mine.week).toMatchObject({ runs: 1, costNanoUsd: 0 });
+  expect(mine.now.cost).toBeNull();
 });

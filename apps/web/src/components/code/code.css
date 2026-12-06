@@ -624,6 +624,48 @@
 .code-status__limit:is([data-level="critical"], [data-level="limited"]) {
   color: var(--danger);
 }
+/* The plan its CLI keeps (ADR 0215 §14), pinned over the conversation: one line that folds, its boxes under it. */
+.code-plan {
+  flex: none;
+  margin: var(--space-2) var(--space-2) 0;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--raised);
+}
+.code-plan__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-h-md);
+  cursor: pointer;
+  list-style: none;
+  font-size: 13.5px;
+}
+.code-plan__head::-webkit-details-marker {
+  display: none;
+}
+.code-plan__title {
+  color: var(--ink);
+  font-weight: 600;
+}
+.code-plan__count {
+  color: var(--muted);
+}
+.code-plan__fold {
+  margin-left: auto;
+  color: var(--muted);
+  transition: transform 0.15s;
+}
+.code-plan:not([open]) .code-plan__fold {
+  transform: rotate(-90deg);
+}
+.code-plan > .mi-plan__list {
+  max-height: 30vh;
+  margin: 0;
+  padding-bottom: var(--space-3);
+  overflow-y: auto;
+}
 .code-failed {
   flex: none;
   display: flex;
@@ -1650,11 +1692,6 @@ html:not([data-pointer]) .code-tree__row:focus-visible {
   top: 12px;
   right: 12px;
   z-index: 1;
-  color: #fff;
-}
-.code-beta__close:hover {
-  background: #ffffff2e;
-  color: #fff;
 }
 .code-beta__lede {
   padding: 20px var(--dialog-pad) 8px;

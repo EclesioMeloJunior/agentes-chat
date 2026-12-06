@@ -161,6 +161,9 @@
   "common.more": {
     "value": "More"
   },
+  "common.moreFor": {
+    "value": "More for {{name}}"
+  },
   "common.copy": {
     "value": "Copy"
   },
@@ -351,7 +354,7 @@
     "value": "Open agentes.chat"
   },
   "tray.thisMac": {
-    "value": "This {{device}} settings…"
+    "value": "This {{device}} settings"
   },
   "tray.quit": {
     "value": "Quit agentes.chat"
@@ -1239,10 +1242,10 @@
     "value": "Open now"
   },
   "servers.add": {
-    "value": "Add a server…"
+    "value": "Add a server"
   },
   "servers.manage": {
-    "value": "Manage servers…"
+    "value": "Manage servers"
   },
   "servers.more": {
     "value": "More for {{host}}"
@@ -1368,7 +1371,7 @@
     "value": "Restart"
   },
   "server.stopHere": {
-    "value": "Stop running it here…"
+    "value": "Stop running it here"
   },
   "server.stopHereTitle": {
     "value": "Stop agentes.chat on this {{device}}?"
@@ -1389,7 +1392,7 @@
     "value": "Stop until I start it"
   },
   "server.stopForget": {
-    "value": "Don't start it with the app…"
+    "value": "Don't start it with the app"
   },
   "server.stopNote": {
     "value": "Stopping cuts everyone off, the phone included."
@@ -1503,16 +1506,16 @@
     "value": "Stop copying"
   },
   "server.choose": {
-    "value": "Choose…"
+    "value": "Choose"
   },
   "server.change": {
-    "value": "Change…"
+    "value": "Change"
   },
   "server.copyFailed": {
     "value": "The last backup didn't reach this folder. Check that it's still there, or choose another."
   },
   "server.restore": {
-    "value": "Restore…"
+    "value": "Restore"
   },
   "server.restoreTitle": {
     "value": "Restore a backup?"
@@ -1539,7 +1542,7 @@
     "value": "That backup can't be opened. Try the other one."
   },
   "server.erase": {
-    "value": "Erase and start over…"
+    "value": "Erase and start over"
   },
   "server.eraseTitle": {
     "value": "Erase agentes.chat on this {{device}}?"
@@ -1994,6 +1997,9 @@
   "tools.checkAgain": {
     "value": "Check again"
   },
+  "tools.copyInstall": {
+    "value": "Copy install command"
+  },
   "tools.lookPath": {
     "value": "agentes.chat looks in your login shell's PATH."
   },
@@ -2301,7 +2307,7 @@
     "value": "Let a workspace on agentes.chat Cloud or on another server use this {{device}} too. Each one keeps its own sign-in."
   },
   "prefs.thisMac.addWorkspace": {
-    "value": "Add a workspace…"
+    "value": "Add a workspace"
   },
   "prefs.folders.title": {
     "value": "Folders"
@@ -2554,6 +2560,9 @@
   },
   "prefs.updates.systemDetails": {
     "value": "System details"
+  },
+  "prefs.updates.copyDetails": {
+    "value": "Copy system details"
   },
   "prefs.activity.title": {
     "value": "Activity"
@@ -3092,6 +3101,12 @@
   "cover.stuck": {
     "value": "agentes.chat didn't open. Try again, or see the page as it is."
   },
+  "cover.notAppTitle": {
+    "value": "{{host}} isn't answering as agentes.chat"
+  },
+  "cover.notAppLine": {
+    "value": "Something else answers at this address now. Check that agentes.chat runs there, or use another server."
+  },
   "cover.showAnyway": {
     "value": "Show it anyway"
   },
@@ -3213,10 +3228,10 @@
     "value": "About agentes.chat"
   },
   "menu.updates": {
-    "value": "Check for updates…"
+    "value": "Check for updates"
   },
   "menu.prefs": {
-    "value": "App preferences…"
+    "value": "App preferences"
   },
   "menu.orgSettings": {
     "value": "Workspace settings"
@@ -3249,10 +3264,10 @@
     "value": "New agent"
   },
   "menu.search": {
-    "value": "Search or ask…"
+    "value": "Search or ask"
   },
   "menu.print": {
-    "value": "Print…"
+    "value": "Print"
   },
   "menu.closeWindow": {
     "value": "Close window"

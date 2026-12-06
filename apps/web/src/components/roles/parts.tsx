@@ -117,7 +117,7 @@ export function WhoChip({
 
 /**
  * A person in a cargo's list: the face, the name and the address on the name's line (under it, at the row's full width,
- * at phone width), what ends the row at its end. `className` is the list's own row (`ac-list__row`, `settings-row`).
+ * at phone width), what ends the row at its end. `className` is the list's own row (`ac-list__row`, `ac-setrow`).
  */
 export function PersonRow({
   person,

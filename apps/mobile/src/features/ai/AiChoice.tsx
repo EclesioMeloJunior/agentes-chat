@@ -9,7 +9,6 @@ import {
   giveBackLogin,
   loginHolders,
 } from "@agenteschat/client/lib/ai-choice";
-import { type EffortLevel, effortLevel, shownEffort } from "@agenteschat/client/lib/brain-advanced";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { isAuto } from "@agenteschat/client/lib/providers";
 import { type ReactNode, useState } from "react";
@@ -19,6 +18,7 @@ import { useOrg } from "@/providers/org";
 import { Button, GroupedList, GroupedRow, ProviderLogo, Text, useToast } from "@/ui";
 import { useMeId } from "../shared/hooks";
 import { type PickOption, pickOne } from "../shared/PickerSheet";
+import { EffortRow } from "./EffortRow";
 import { choiceText, withModel } from "./hub";
 import { Note } from "./parts";
 
@@ -178,29 +178,10 @@ export function AiChoiceFields({
     apply(withModel(current, picked));
   };
 
-  const efforts =
-    active && target.kind !== "mission"
-      ? state.efforts(active, isAuto(model?.value) ? null : (model?.value ?? null))
-      : [];
-  const effort: EffortLevel | null =
-    current?.effort && !isAuto(current.effort) ? shownEffort(effortLevel(current.effort), efforts) : null;
-  const effortName = (e: EffortLevel | null) => t(`agentPage.work.brain.efforts.${e ?? "none"}`);
-  const pickEffort = async () => {
-    if (!current) return;
-    const picked = await pickOne({
-      title: t("mobile.aiHub.choice.effort"),
-      options: efforts.map((e) => ({ key: e, label: effortName(e) })),
-      value: effort,
-      lit: true,
-    });
-    // Against what is stored, not shown: a stored level the model doesn't take shows as the one under it, which then
-    // saves when picked.
-    if (picked === null || picked === current.effort) return;
-    apply({ ...current, effort: picked as EffortLevel });
-  };
+  const autoModel = !model || isAuto(model.value);
+  const efforts = active && target.kind !== "mission" ? state.efforts(active, autoModel ? null : model.value) : [];
 
   const account = selected ? choiceText(t, selected, i18n.language) : null;
-  const autoModel = !model || isAuto(model.value);
   // Codex on a Windows computer without MXC: what its own sandbox holds there, behind Conta's ⓘ.
   const partial =
     active && state.sandboxPartial(active)
@@ -218,22 +199,25 @@ export function AiChoiceFields({
           disabled={locked || lockAccount || state.loading}
           onPress={() => void pickAccount()}
         />
-        {models.length > 0 ? (
+        {/* While the accounts load, Modelo and Esforço hold their rows (read-only), so nothing under them jumps. */}
+        {models.length > 0 || state.loading ? (
           <GroupedRow
             label={t("mobile.aiHub.choice.model")}
             value={model?.label ?? ""}
             menu
-            disabled={locked}
+            disabled={locked || models.length === 0}
             onPress={() => void pickModel()}
           />
         ) : null}
-        {efforts.length > 0 && !autoModel ? (
-          <GroupedRow
-            label={t("mobile.aiHub.choice.effort")}
-            value={effortName(effort ?? "medium")}
-            menu
-            disabled={locked}
-            onPress={() => void pickEffort()}
+        {/* Esforço stays under Modelo whatever the model takes, so switching models never moves what is under it. */}
+        {target.kind !== "mission" && (models.length > 0 || efforts.length > 0 || state.loading) ? (
+          <EffortRow
+            value={current?.effort}
+            onChange={(effort) => current && apply({ ...current, effort })}
+            levels={efforts}
+            kind={active?.brain}
+            autoModel={autoModel}
+            disabled={locked || !current}
           />
         ) : null}
       </GroupedList>

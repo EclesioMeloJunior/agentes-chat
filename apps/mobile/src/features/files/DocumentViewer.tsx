@@ -88,12 +88,15 @@ export function DocumentViewer({
   const pdfTalk = !media && mediaKindOfArtifact(detail) === "pdf" ? detail : undefined;
   useTalkFocus(pdfTalk, focusId);
 
+  // The copy's word is copyText's to say (Android 13 and later say it themselves); a refusal is said everywhere.
   const copy = () => {
     if (text.data === undefined) return;
-    void copyText(text.data).then((ok) => {
-      if (ok) successHaptic();
-      toast(ok ? { title: t("contextMenu.textCopied"), icon: "copy" } : { title: t("mobile.app.failed"), icon: "x" });
-    });
+    void copyText(text.data, { confirm: () => toast({ title: t("contextMenu.textCopied"), icon: "copy" }) }).then(
+      (ok) => {
+        if (ok) successHaptic();
+        else toast({ title: t("mobile.app.failed"), icon: "x" });
+      },
+    );
   };
   // A block or a vote lives in its conversation, not in the Drive (ADR 0113): nothing to share or find there.
   const inDrive = detail?.inDrive !== false;

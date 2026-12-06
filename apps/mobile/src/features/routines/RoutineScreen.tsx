@@ -13,6 +13,7 @@ import { formatBytes } from "@agenteschat/client/lib/files";
 import { formatTokensShort, formatUsd, whenAt } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { can } from "@agenteschat/client/lib/permissions";
+import { isGitHubPrEvent } from "@agenteschat/client/lib/routine-github";
 import {
   busyOnComputer,
   eventWebhook,
@@ -35,7 +36,7 @@ import {
 import { runCallText } from "@agenteschat/client/lib/routine-webhooks";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import Animated, { FadeIn, FadeOut, LayoutAnimationConfig, LinearTransition } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useOrg } from "@/providers/org";
@@ -48,6 +49,7 @@ import {
   Icon,
   type IconName,
   LineIcon,
+  RefreshControl,
   SCREEN_X,
   SkeletonList,
   Text,
@@ -422,7 +424,10 @@ function Details({ routine: r, refetch }: { routine: Routine; refetch: () => Pro
             </Block>
           </Section>
 
-          {r.trigger.type === "event" && eventWebhook(r.trigger.event) && !done ? (
+          {r.trigger.type === "event" &&
+          eventWebhook(r.trigger.event) &&
+          !done &&
+          (!isGitHubPrEvent(r.trigger.event) || r.state === "needs_webhook") ? (
             <EventWebhookSetup provider={eventWebhook(r.trigger.event) ?? "github"} />
           ) : null}
           {r.trigger.type === "webhook" ? (

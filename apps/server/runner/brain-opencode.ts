@@ -7,7 +7,15 @@ import type { CommandProfile } from "@agenteschat/adapters/command-policy";
 import type { AgentScope, BrainSteerReply } from "@agenteschat/adapters/machine-protocol";
 import { isAccountId } from "@agenteschat/adapters/machine-protocol";
 import { redactSecrets } from "@agenteschat/adapters/secret-box";
-import { ACCOUNT_MISSING_MESSAGE, accountEnv, opencodeKeyOf, withoutSignIns } from "./accounts";
+import {
+  ACCOUNT_MISSING_MESSAGE,
+  ACCOUNT_SIGNED_OUT,
+  type AccountFolders,
+  type AccountGrant,
+  accountEnv,
+  accountSignIn,
+  withoutSignIns,
+} from "./accounts";
 import { ACP_METHOD_NOT_FOUND, ACP_PROTOCOL_VERSION, AcpConnection, AcpError } from "./acp";
 import {
   CODEX_TOOL_OUTPUT_MAX,
@@ -59,12 +67,16 @@ import { turnZoneEnv } from "./turn-zone";
  *   step (`steer_read`). 1.x takes nothing mid-turn (`unsupported`).
  * - Silence: OpenCode 1.x waits out a provider's limit by itself (a `retry-after` of hours) and says nothing over ACP;
  *   a turn that hears nothing for `OPENCODE_SILENCE_MS` with no tool running stops as that limit (`plan_limit`), so
- *   the run goes on with the next account of its order instead of retrying into the same silence.
+ *   the run goes on with the next account of its order instead of retrying into the same silence. OpenCode 2.x names a
+ *   limit out loud (`provider.go-limit`…), retries a failed request itself and says so (`session_info_update`), and
+ *   waits up to 15 minutes for a provider that streams nothing (a reasoning model may say nothing for minutes): its
+ *   silence is no limit. Past `OPENCODE2_SILENCE_MS` the turn stops as a failure to try again (`opencode_failed`).
  * - Windows: the CLI starts by its full path, npm's launcher skipped for the binary it runs (`cliSpawn`), in no new
  *   console; stopping it takes its whole tree (`killTree`).
  * - ADR 0041/0059: a turn with an `account` runs with that account's folder as OpenCode's XDG folders (`accountEnv`)
- *   and its sealed key as the `opencode` provider's key. Without one, the computer's own OpenCode: its own sign-ins, or
- *   the free tier with none. Usage is the person's (`source: "plan"`, cost zero for us).
+ *   and its sealed key as the `opencode` provider's key. A key root keeps for all agents (system mode, protocol 104)
+ *   comes with the turn (`opencode_key`), in the agent's own folder for the account. Without one, the computer's own
+ *   OpenCode: its own sign-ins, or the free tier with none. Usage is the person's (`source: "plan"`, cost zero for us).
  */
 
 /** After asking OpenCode to stop, how long the turn waits for it before the process is killed. */
@@ -75,8 +87,13 @@ const EXIT_GRACE_MS = 3000;
 const KILL_WAIT_MS = 2000;
 /** How long each step of starting (initialize, the session, the model) may take. */
 const SETUP_TIMEOUT_MS = 120_000;
-/** A turn that hears nothing from OpenCode this long, with no tool running, stops (see the header). */
+/** A turn that hears nothing from OpenCode 1.x this long, with no tool running, stops as a limit (see the header). */
 export const OPENCODE_SILENCE_MS = 5 * 60_000;
+/**
+ * The same for OpenCode 2.x, past its own wait for a provider that streams nothing (its default chunk timeout is 15
+ * minutes) and a retry after it: then the turn stops as a failure, never as a limit.
+ */
+export const OPENCODE2_SILENCE_MS = 20 * 60_000;
 
 /** `brain.turn` with `kind: "opencode"`. */
 export interface OpencodeBrainTurnRequest {
@@ -619,6 +636,8 @@ export async function runOpencodeTurn(input: OpencodeTurnInput, opts: OpencodeTu
     refusedAsk: null as string | null,
     stopping: null as "canceled" | "silence" | "breach" | null,
     killTimer: undefined as ReturnType<typeof setTimeout> | undefined,
+    /** OpenCode 2.x (its `initialize` says so): its silence is no limit (see the header). */
+    opencode2: false,
   };
   /** Messages handed with `brain.steer` and not read yet, with the step they were handed at. */
   const steered: { uuids: string[]; step: number }[] = [];
@@ -690,7 +709,8 @@ export async function runOpencodeTurn(input: OpencodeTurnInput, opts: OpencodeTu
   const onAbort = () => stop("canceled");
   if (opts.signal.aborted) onAbort();
   else opts.signal.addEventListener("abort", onAbort, { once: true });
-  const silenceMs = opts.silenceMs ?? OPENCODE_SILENCE_MS;
+  const silenceFor = (opencode2: boolean) => opts.silenceMs ?? (opencode2 ? OPENCODE2_SILENCE_MS : OPENCODE_SILENCE_MS);
+  let silenceMs = silenceFor(false);
   const silence = setInterval(
     () => {
       if (s.sessionId && reader.running.size === 0 && Date.now() - conn.lastHeard > silenceMs) stop("silence");
@@ -706,6 +726,16 @@ export async function runOpencodeTurn(input: OpencodeTurnInput, opts: OpencodeTu
     } else if (s.stopping === "silence") {
       const span =
         silenceMs >= 60_000 ? `${Math.round(silenceMs / 60_000)} minutes` : `${Math.round(silenceMs / 1000)} seconds`;
+      if (s.opencode2) {
+        emit({
+          type: "error",
+          code: "opencode_failed",
+          message: `OpenCode heard nothing from its provider for ${span} with no tool running, so the turn stopped.`,
+          retryable: true,
+          worked: reader.worked,
+        });
+        return true;
+      }
       emit({ type: "limit" });
       emit({
         type: "error",
@@ -730,6 +760,8 @@ export async function runOpencodeTurn(input: OpencodeTurnInput, opts: OpencodeTu
     const version = isRecord(init?.agentInfo) ? str(init.agentInfo.version) : "";
     const meta = isRecord(init?._meta) ? init._meta : {};
     const steering = isRecord(meta.steering) && meta.steering.supported === true;
+    s.opencode2 = steering || Number(/^v?(\d+)\./.exec(version)?.[1] ?? 0) >= 2;
+    silenceMs = silenceFor(s.opencode2);
     const bridge = opencodeBridge({
       runId: input.runId,
       token: input.mcp.token,
@@ -886,7 +918,9 @@ export interface OpencodeBrainContext {
   sessions?: CodexThreads;
   bin?: string;
   grants?: string[];
-  accounts?: { accountDir(kind: "opencode", id: string): string | null };
+  accounts?: AccountFolders;
+  /** In a worker, a key root keeps for all agents (protocol 104): what this turn gets (`AccountManager.grant`). */
+  grant?: AccountGrant;
   spawn?: Spawn;
 }
 
@@ -923,13 +957,18 @@ export async function handleOpencodeBrainTurn(
     if (!resolved.exists) throw new RunnerError("not_found", `The folder ${req.cwd} doesn't exist`);
     cwd = resolved.abs;
   }
-  // ADR 0041: the account's folder or nothing (never the machine's own sign-in instead).
+  // ADR 0041: the account's folder or nothing (never the machine's own sign-in instead). A key root keeps for all
+  // agents (ADR 0059 §2) comes with the turn, and OpenCode runs in this agent's own folder for the account.
   let account: OpencodeTurnInput["account"];
   const accountId: unknown = req.account;
   if (accountId !== undefined && accountId !== null && accountId !== "") {
     if (!isAccountId(accountId)) throw new RunnerError("bad_request", "Invalid account id");
-    const home = ctx.accounts?.accountDir("opencode", accountId);
-    if (!home) {
+    const signIn = await accountSignIn(ctx.accounts, "opencode", accountId, ctx.grant);
+    if (signIn === "signed_out") {
+      scope.emit({ type: "error", code: "not_logged_in", message: ACCOUNT_SIGNED_OUT, retryable: true });
+      return;
+    }
+    if (signIn === "missing") {
       scope.emit({
         type: "error",
         code: "account_missing",
@@ -938,8 +977,7 @@ export async function handleOpencodeBrainTurn(
       });
       return;
     }
-    const key = await opencodeKeyOf(home);
-    account = { id: accountId, home, ...(key ? { key } : {}) };
+    account = { id: accountId, home: signIn.home, ...(signIn.opencodeKey ? { key: signIn.opencodeKey } : {}) };
   }
   const secrets = chat ? null : await agentSecrets(ctx.secretsDir, req.agent);
   const file = opencodeSessionsFile(ctx.runnerHome);

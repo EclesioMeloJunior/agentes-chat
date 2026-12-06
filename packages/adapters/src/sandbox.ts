@@ -19,6 +19,8 @@ export interface ExecRequest {
   mergeRepos?: string[];
   /** Vault keys sealed to the computer's one-use key, for this command's environment only (ADR 0144). */
   vault?: Extract<MachineRequest, { op: "exec" }>["vault"];
+  /** What the computer's Activity says it ran, in place of the command line. */
+  label?: string;
 }
 
 export interface ExecResult {
@@ -73,8 +75,8 @@ export interface ComputerChannel {
     request: ExecRequest,
     onOutput: (stream: "stdout" | "stderr", chunk: string) => void,
   ): Promise<ExecResult>;
-  /** Paths are relative to the workspace; parents are created. */
-  writeFile(id: string, path: string, data: Uint8Array): Promise<void>;
+  /** Paths are relative to the workspace; parents are created. `internal`: the platform's own file, not the agent's work. */
+  writeFile(id: string, path: string, data: Uint8Array, options?: { internal?: boolean }): Promise<void>;
   /** Null when the file doesn't exist. */
   readFile(id: string, path: string): Promise<Uint8Array | null>;
   listFiles(id: string, path: string, depth?: number): Promise<SandboxFile[]>;

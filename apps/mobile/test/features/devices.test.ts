@@ -6,6 +6,7 @@ import { placeOf, subtitleOf } from "../../src/features/activity/logic";
 import {
   androidStage,
   audienceText,
+  computerPortrait,
   connectKindOf,
   deviceHref,
   deviceNoticeOf,
@@ -72,6 +73,12 @@ describe("a device's state, as its chip and the words after it", async () => {
     const dropped = statusView(t, { kind: "offline", lastSeenAt: AT, cause: "dropped" }, when);
     expect(dropped.label).toBe("Offline");
     expect(dropped.line).toStartWith("connection dropped at ");
+  });
+  test("a computer just gone reads Reconnecting, back by itself, with the spinner, never offline", () => {
+    const maintenance = { kind: "reconnecting", since: AT, eta: null, detail: null, away: true };
+    const v = statusView(t, { kind: "moving", since: AT, maintenance }, when);
+    expect([v.label, v.icon, v.line]).toEqual(["Reconnecting", "spin", "Reconnecting… back in a few minutes"]);
+    expect(computerPortrait({ os: "darwin", status: { kind: "moving", since: AT, maintenance } }).state).toBe("online");
   });
 });
 

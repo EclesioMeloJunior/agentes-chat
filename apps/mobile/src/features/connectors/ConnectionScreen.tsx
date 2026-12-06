@@ -20,7 +20,7 @@ import { connectorBrand } from "@agenteschat/client/lib/scopes";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useOrg } from "@/providers/org";
@@ -37,7 +37,7 @@ import {
   useToast,
 } from "@/ui";
 import { CoverBarBackdrop, FadingHeaderTitle, useCoverScroll } from "@/ui/cover";
-import { router } from "@/ui/navigation";
+import { NavBarScrim, router } from "@/ui/navigation";
 import { Note } from "../ai/parts";
 import { RowBones } from "../roles/parts";
 import { chooseAction, confirmAction, SettingsPage, useUnsavedGuard } from "../settings/parts";
@@ -51,14 +51,15 @@ import { ConnectorIcon } from "./ConnectorIcon";
 import { AddressSheet, ConnectSheet } from "./ConnectSheet";
 import { GitHubAppGroup } from "./GitHubApp";
 import { accountActions, headerNamesText } from "./logic";
+import { connectorsHref } from "./nav";
 import { Problem } from "./Problem";
 import { openTools } from "./ToolsScreen";
 
 /** Opens a connection's own screen (from its tile or its icon in Conectores). */
-export const openConnection = (id: string) => router.push(`/connectors/${id}`);
+export const openConnection = (id: string) => router.push(connectorsHref(`/${encodeURIComponent(id)}`) as never);
 
 /** Renomear, pushed over a connection's screen. */
-const openRename = (id: string) => router.push({ pathname: "/connectors/rename", params: { id } });
+const openRename = (id: string) => router.push(connectorsHref("/rename", { id }) as never);
 
 /**
  * A connection, a screen pushed over Conectores, laid out as the phone's settings (groups on the grouped gray): the
@@ -192,7 +193,8 @@ function Connection({ id }: { id: string }) {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
       >
-        <View style={[styles.head, { paddingTop: insets.top + 56 }]}>
+        {/* Under the clear bar: on Android as tall as the navigator says it is (Material 3's 64 under the clock). */}
+        <View style={[styles.head, { paddingTop: Platform.OS === "android" ? headerHeight : insets.top + 56 }]}>
           <ConnectorIcon
             def={item?.def ?? null}
             image={item?.image}
@@ -356,6 +358,7 @@ function Connection({ id }: { id: string }) {
       </Animated.ScrollView>
       {/* What the clear bar becomes once the page scrolls under it, as on an agent's page and Você. */}
       <CoverBarBackdrop y={y} from={0} to={12} height={headerHeight} />
+      <NavBarScrim color={c.grouped} />
     </View>
   );
 }

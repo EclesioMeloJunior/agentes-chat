@@ -6,6 +6,7 @@ import { Button, Card, Icon } from "@agenteschat/ui";
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { AgentSetupCard } from "@/components/AgentSetup";
+import { SignedOutLines } from "@/components/NoAi";
 import { useOrg } from "@/components/org-context";
 import { ownsOrManages } from "@/lib/agent-edit";
 import { CardHead, useAgentEdit } from "./context";
@@ -38,6 +39,7 @@ export function OverviewTab() {
       <ReadOnlyNote />
       {/* A new agent's checklist (ADR 0155 §2), while something is left. */}
       <AgentSetupCard agent={agent} place="profile" />
+      <SignedOutLines agentIds={[agent.id]} />
       <div className="agp-overview">
         {approvals > 0 && (
           <div className="agp-attns">

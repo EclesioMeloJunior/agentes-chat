@@ -16,6 +16,7 @@ import {
   refreshAiAccounts,
   removeMachineAccount,
   renameMachineAccount,
+  retryHeldAccount,
   sendAccountLoginCode,
   setAccountPermissions,
   setAccountServes,
@@ -424,6 +425,25 @@ export function machineAccountRoutes(deps: AppDeps) {
         accountId,
         c.req.valid("json").label,
       );
+      return c.json(account, 200);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "post",
+      path: "/organizations/{orgId}/machines/{machineId}/accounts/{accountId}/retry",
+      tags,
+      security,
+      summary: "Try a held account again (whoever manages it)",
+      description:
+        "Lifts the hold its provider's refusal put on it (`hold`), for every login of the account: the next turn tries it, and holds it again if the provider still refuses.",
+      request: { params: AccountParams },
+      responses: { 200: json(MachineAccount), ...errors },
+    }),
+    async (c) => {
+      const { orgId, machineId, accountId } = c.req.valid("param");
+      const account = await retryHeldAccount({ db, pubsub }, c.get("user").id, orgId, machineId, accountId);
       return c.json(account, 200);
     },
   );

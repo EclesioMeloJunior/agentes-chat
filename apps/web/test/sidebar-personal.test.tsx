@@ -8,7 +8,7 @@ import { ADA_ID, createFakeApi, ENG_ID, ORG_ID, seedState, withRightHand } from 
 import { renderApp, screen, settle } from "./render";
 
 /* A personal workspace's sidebar (ADR 0159): the person on top, the agents with no header and New agent under them,
-   group conversations (a row to create the first while there is none), people only when there are some, one More at the end with Início, Go to… and every tool.
+   group conversations (a row to create the first while there is none), people only when there are some, one More at the end with Início, Go to and every tool.
    The inbox is the one tool always in sight (ADR 0218). */
 
 /** A narrow screen (the new agent's two steps, NEW_AGENT_STEPS_QUERY): only that query matches. */
@@ -107,7 +107,7 @@ describe("a personal workspace's sidebar", () => {
     expect(menu.textContent).toContain("Seus workspaces");
   });
 
-  test("only the inbox in sight; one More at the end with Início, Go to… and every other tool", async () => {
+  test("only the inbox in sight; one More at the end with Início, Go to and every other tool", async () => {
     await go(personal());
     const inSight = [...nav().querySelectorAll(".sidebar__tools .sidebar__item-label")].map((l) => l.textContent);
     expect(inSight).toEqual(["Caixa de entrada"]);
@@ -133,7 +133,7 @@ describe("a personal workspace's sidebar", () => {
       "Painéis",
       "Gerenciador de tarefas",
     ]);
-    expect(within(menu).getByRole("button", { name: /Ir para…/ })).toBeTruthy();
+    expect(within(menu).getByRole("button", { name: /Ir para/ })).toBeTruthy();
     const tasks = within(menu).getByRole("link", { name: /Tarefas/ });
     expect(tasks.querySelector(".ac-menu__desc")?.textContent).toBe("Suas tarefas e as dos seus agentes");
   });

@@ -1,7 +1,18 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { eq, schema } from "@agenteschat/db";
-import { addRunStep, createAgent, getAgent, getSkill, insertMessage, saveSkill, type ToolContext } from "../src";
+import {
+  addChannelMember,
+  addRunStep,
+  createAgent,
+  getAgent,
+  getSkill,
+  insertMessage,
+  saveSkill,
+  type ToolContext,
+} from "../src";
 import { addMember, type Fixture, setup } from "./fixtures";
+import { agentRunRow, channelRoutine, fire } from "./routine-fixtures";
 
 let f: Fixture;
 afterEach(async () => {
@@ -107,6 +118,45 @@ describe("an agent manages other agents for a person who may (instructions and s
     const refused = await call(await runFor(member.id), "read_agent", { agent: "ops" });
     expect(refused.isError).toBe(true);
     expect(refused.content).not.toContain("Fridays");
+  });
+
+  test("a routine reads what its creator may see in chat, its own agent too; never more", async () => {
+    f = await setup({ askAgent: true, skillTools: true });
+    const agent = await ops();
+    const routineRun = async (creatorId: string) =>
+      agentRunRow(f, (await fire(f, (await channelRoutine(f, {}, creatorId)).id, new Date())).agentRunId);
+    const owners = await routineRun(f.owner.id);
+    const read = await call(owners, "read_agent", { agent: "@ops" });
+    expect(read.isError).toBeFalsy();
+    expect(read.content).toContain("Never deploy on Fridays.");
+    expect(read.content).toContain("A routine's run only reads this");
+    expect((await call(owners, "read_agent", { agent: "@dev" })).isError).toBeFalsy();
+
+    await f.db
+      .update(schema.agents)
+      .set({ audienceMode: "people", audienceUserIds: [f.owner.id] })
+      .where(eq(schema.agents.id, agent.id));
+    const member = await addMember(f.db, f.org.id, "member", "walter");
+    // A member's routine of their own agent.
+    await addChannelMember(f.db, f.owner.id, f.org.id, f.general.id, { userId: member.id });
+    await f.db.update(schema.agents).set({ ownerUserId: member.id }).where(eq(schema.agents.id, f.agent.id));
+    const refused = await call(await routineRun(member.id), "read_agent", { agent: "ops" });
+    expect(refused.isError).toBe(true);
+    expect(refused.content).not.toContain("Fridays");
+  });
+
+  test("long instructions come back whole, with their sha256", async () => {
+    f = await setup({ askAgent: true, skillTools: true });
+    const agent = await ops();
+    const text = `${"Check the queue before you answer. ".repeat(900)}End.`;
+    expect(text.length).toBeGreaterThan(30_000);
+    await f.db.update(schema.agents).set({ instructions: text }).where(eq(schema.agents.id, agent.id));
+    const read = await call(await runFor(f.owner.id), "read_agent", { agent: "@ops" });
+    expect(read.content).toContain(`<instructions>\n${text}\n</instructions>`);
+    expect(read.content).not.toContain("[cut:");
+    expect(read.content).toContain(
+      `${text.length} characters, sha256 ${createHash("sha256").update(text).digest("hex")}`,
+    );
   });
 
   test("propose_instruction_change rewrites one agent's instructions whole, at once for who may decide", async () => {

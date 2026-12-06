@@ -83,5 +83,8 @@ test("Marcar tudo como lido on Threads: signed in, same origin, how many it read
   const res = await owner(path, { json: {} });
   expect(res.status).toBe(200);
   expect(await res.json()).toEqual({ count: 0 });
-  expect(await (await owner(`/api/app/organizations/${orgId}/unread-threads`)).json()).toEqual({ count: 0 });
+  expect(await (await owner(`/api/app/organizations/${orgId}/unread-threads`)).json()).toEqual({
+    count: 0,
+    waiting: 0,
+  });
 });

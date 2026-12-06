@@ -18,6 +18,7 @@ import { cx } from "../cx";
 import { useDarkTheme } from "../hooks/useDarkTheme";
 import {
   areaCells,
+  areaClip,
   CHART_CELL,
   chartAreaTones,
   chartInk,
@@ -59,19 +60,31 @@ export function paintCells(
   ctx.putImageData(img, 0, 0);
 }
 
-/** An element's width, kept up to date. */
-export function useElementWidth<T extends HTMLElement>(): [RefObject<T | null>, number] {
+/** An element's width and height, kept up to date. */
+export function useElementSize<T extends HTMLElement>(): [RefObject<T | null>, number, number] {
   const ref = useRef<T>(null);
-  const [width, setWidth] = useState(0);
+  const [size, setSize] = useState({ width: 0, height: 0 });
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    setWidth(el.clientWidth);
+    const read = () =>
+      setSize((s) =>
+        s.width === el.clientWidth && s.height === el.clientHeight
+          ? s
+          : { width: el.clientWidth, height: el.clientHeight },
+      );
+    read();
     if (typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(() => setWidth(el.clientWidth));
+    const ro = new ResizeObserver(read);
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+  return [ref, size.width, size.height];
+}
+
+/** An element's width, kept up to date. */
+export function useElementWidth<T extends HTMLElement>(): [RefObject<T | null>, number] {
+  const [ref, width] = useElementSize<T>();
   return [ref, width];
 }
 
@@ -151,9 +164,10 @@ export function fillEnds(tops: number[]) {
 
 /**
  * The dither under a line (`points`, in a box `width` × `height` points), in an agent's tones: the near tone along
- * the curve, the far one fading down. `bleed` (edge to edge) fills the side columns the curve's samples round past
- * and fades over twice the height, so the dither still reaches the bottom edge. The one painter of a line's area, for
- * the chat's chart and the widgets alike.
+ * the curve, the far one fading down; the canvas is clipped by the curve (`lineAreaClip`). `bleed` (edge to edge)
+ * fills the side columns the curve's samples round past. `depth` is over how many times the box's height it fades
+ * out: 2 keeps it dense down to a bottom edge it runs into (the chat's card chart), 1 lets it fade out inside the box.
+ * The one painter of a line's area, for the chat's chart and the widgets alike.
  */
 export function paintLineArea(
   canvas: HTMLCanvasElement | null,
@@ -163,6 +177,7 @@ export function paintLineArea(
   color: AgentColorName,
   dark: boolean,
   bleed = false,
+  depth = bleed ? 2 : 1,
 ) {
   if (width < 10) return;
   const cols = Math.round(width / CHART_CELL);
@@ -170,21 +185,29 @@ export function paintLineArea(
   const tops = lineTops(points, cols);
   if (bleed) fillEnds(tops);
   const [near, far] = chartAreaTones(color, dark);
-  const cells = areaCells(cols, bleed ? rows * 2 : rows, tops);
+  const cells = areaCells(cols, rows * depth, tops);
   paintCells(canvas, cols, rows, cells, (v) => (v === 1 ? near : v === 2 ? far : null));
+}
+
+/** The style that clips a line's area canvas by the curve (`areaClip`), so its dither meets the stroke exactly. */
+export function lineAreaClip(points: readonly (readonly [number, number])[], width: number, height: number) {
+  return points.length > 1 ? { clipPath: `path('${areaClip(points, width, height)}')` } : undefined;
 }
 
 /**
  * A line over its dither area, in an agent's tones, as wide as its box: no axes. `bleed` runs it edge to edge (a
- * sparkline), `dot` marks the last point with a square, as a widget's line ends. Given `tip` (what a point says), the
- * reader's point (pointer, tap or arrow keys: `useChartCursor`) gets a crosshair, its square and the chat's tip.
+ * sparkline), `dot` marks the last point with a square ringed in the card's color, as a widget's line ends; `fill`
+ * makes it as tall as its box (`height` at least), as a number's trend takes a card's free height. Given `tip` (what a
+ * point says), the reader's point (pointer, tap or arrow keys: `useChartCursor`) gets a crosshair, its square and the
+ * chat's tip.
  */
 export function DitherLine({
   values,
   color,
-  height,
+  height: least,
   bleed = false,
   dot = false,
+  fill = false,
   tip,
   label,
   className,
@@ -195,6 +218,7 @@ export function DitherLine({
   height: number;
   bleed?: boolean;
   dot?: boolean;
+  fill?: boolean;
   /** What point `i` says ("Nov 12: $ 18,420"): the chart then answers hover, tap and the arrow keys. */
   tip?: (i: number) => string;
   /** The chart's name for a screen reader, with `tip`. */
@@ -202,7 +226,8 @@ export function DitherLine({
   className?: string;
 }) {
   const dark = useDarkTheme();
-  const [box, width] = useElementWidth<HTMLDivElement>();
+  const [box, width, boxHeight] = useElementSize<HTMLDivElement>();
+  const height = fill ? Math.max(least, boxHeight) : least;
   const area = useRef<HTMLCanvasElement>(null);
   const tone = color as AgentColorName;
   const points = useMemo(() => {
@@ -217,7 +242,7 @@ export function DitherLine({
 
   useLayoutEffect(() => {
     if (points.length < 2) return;
-    paintLineArea(area.current, points, width, height, tone, dark, bleed);
+    paintLineArea(area.current, points, width, height, tone, dark, bleed, 1);
   }, [points, width, height, tone, dark, bleed]);
 
   const last = points[points.length - 1];
@@ -234,15 +259,15 @@ export function DitherLine({
     <div
       className={cx("ac-dline", className)}
       ref={box}
-      style={{ height }}
+      style={fill ? { minHeight: least } : { height }}
       {...(tip ? { ...cursor.props, role: "group", "aria-label": label } : { "aria-hidden": true })}
     >
-      <canvas ref={area} className="ac-dline__area" />
+      <canvas ref={area} className="ac-dline__area" style={lineAreaClip(points, width, height)} />
       {width > 10 && points.length > 1 && (
         <svg viewBox={`0 0 ${width} ${height}`} width={width} height={height} aria-hidden="true">
           {on && <line x1={on[0]} x2={on[0]} y1={0} y2={height} className="chart-line__cursor" />}
-          <path d={smoothPath(points)} fill="none" stroke={ink} strokeWidth={2} strokeLinecap="round" />
-          {dot && last && last !== on && <rect {...square(last, 6)} fill={ink} />}
+          <path d={smoothPath(points)} fill="none" stroke={ink} strokeWidth={1.5} strokeLinecap="round" />
+          {dot && last && last !== on && <rect {...square(last, 6)} fill={ink} className="ac-dline__on" />}
           {on && <rect {...square(on, 8)} fill={ink} className="ac-dline__on" />}
         </svg>
       )}

@@ -54,6 +54,8 @@ export const openConnectAi = (
     /** "1": from the create-agent step, for the agent being made (a plan signs in for the agents I create). */
     forNew?: string;
     again?: string;
+    /** "1": one more account ("Add account", "Add another"), for none of the agents in particular. */
+    more?: string;
   } = {},
 ) => {
   const query = Object.entries(request)

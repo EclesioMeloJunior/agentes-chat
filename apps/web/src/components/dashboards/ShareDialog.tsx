@@ -37,7 +37,6 @@ export function ShareDashboardDialog({
       onOpenChange={(o) => !o && onClose()}
       title={t("dashboards.share.title", { title: board.title })}
       closeLabel={t("common.close")}
-      width={620}
       className="db-dialog"
     >
       {open && <ShareBody board={board} onClose={onClose} />}

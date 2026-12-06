@@ -37,7 +37,7 @@ test("Duplicar canal copies settings, people, agents and exceptions, never messa
     members: [{ userId: bia.id }, { agentId: f.agent.id }],
   });
   await setChannelAgentAutoReply(f.db, f.owner.id, f.org.id, source.id, f.agent.id, false);
-  await updateChannel(f.db, f.owner.id, f.org.id, source.id, { replyInThreads: false, leadAgentId: f.agent.id });
+  await updateChannel(f.db, f.owner.id, f.org.id, source.id, { replyInThreads: true, leadAgentId: f.agent.id });
   await setChannelOverride(f.db, f.owner.id, f.org.id, source.id, {
     target: { type: "person", id: bia.id },
     allow: [],
@@ -51,7 +51,7 @@ test("Duplicar canal copies settings, people, agents and exceptions, never messa
     name: "vendas-2",
     topic: "Pedidos da semana",
     visibility: "private",
-    replyInThreads: false,
+    replyInThreads: true,
     leadAgentId: f.agent.id,
   });
   expect((await members(channel.id)).sort()).toEqual((await members(source.id)).sort());

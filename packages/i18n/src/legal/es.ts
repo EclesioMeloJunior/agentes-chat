@@ -173,7 +173,7 @@ export const legalEs: Partial<Record<LegalKind, LegalDocument>> = {
     summary:
       "Qué recopilamos, qué envían los agentes y adónde, quién puede ver su espacio de trabajo y qué derechos tiene usted.",
     courtesy: "Esta es una traducción de cortesía. Si difiere de la versión en inglés, prevalece la versión en inglés.",
-    updated: "2026-11-20",
+    updated: "2026-12-04",
     sections: [
       {
         id: "overview",
@@ -214,6 +214,7 @@ export const legalEs: Partial<Record<LegalKind, LegalDocument>> = {
           "Para prestar y proteger el Servicio (lo que incluye detectar y detener abusos), facturar los planes, aplicar presupuestos y límites, responder a solicitudes de soporte, cumplir obligaciones legales y enviar mensajes del servicio, como confirmaciones de correo electrónico, invitaciones, restablecimientos de contraseña, solicitudes de aprobación y las notificaciones que usted haya activado. A la lista de espera solo le enviamos correos para confirmar la dirección y para invitarle.",
           "Para responder a solicitudes de soporte y para analizar fallos y presuntos abusos, utilizamos asistentes de IA que trabajan para nuestro equipo. Piensan con modelos Claude. El proveedor de esos modelos es Anthropic, que crea Claude: los asistentes acceden a él a través de su API, conforme a sus términos comerciales, que no le permiten entrenar sus modelos con lo que recibe. Leen registros de cuenta y de uso: identificadores, estados y horas, el texto de los errores que registraron nuestros sistemas (con las credenciales y las direcciones enmascaradas) y un nombre cuando un caso lo necesita. Pueden buscar un error así en la web. Una persona de nuestro equipo también puede analizar un caso con una herramienta de IA que ella misma utiliza, que también piensa con modelos Claude: esa herramienta recibe lo que la persona lee, y eso puede incluir la dirección de correo electrónico de una persona.",
           "Cuando se crea un espacio de trabajo, comprobamos su alta en busca de abusos: el dominio del correo electrónico va al registro del dominio, la red del primer inicio de sesión (nunca la dirección) a Team Cymru y el nombre del espacio de trabajo a TypeSafe. En las páginas de alta y de inicio de sesión, un control antibots que ejecuta nuestro proveedor de red lee señales de su navegador.",
+          "**Referidos:** si usted crea un espacio de trabajo con el enlace o el código de afiliado de otra persona, esa persona solo lo ve como un código y una fecha. Si el espacio de trabajo contrata un plan, también ve el plan, su estado, lo que gana con cada uno de sus pagos y, durante los 12 meses en que recibe una comisión por sus pagos, el correo electrónico de quien paga, parcialmente oculto (como r•••••@g•••.com). Nunca ve un nombre, el nombre del espacio de trabajo ni un correo electrónico completo. Los afiliados también ven los totales de las visitas a través de su enlace: cuántas fueron y desde qué sitios y países. Para mostrar el icono de cada sitio, enviamos al servicio de favicons de Google el nombre del sitio, nunca quién lo visitó.",
           "No vendemos datos personales, no utilizamos el Contenido del Espacio de Trabajo para entrenar modelos de aprendizaje automático y no permitimos que nuestros subencargados lo hagan.",
         ],
       },
@@ -351,7 +352,7 @@ export const legalEs: Partial<Record<LegalKind, LegalDocument>> = {
         heading: "14. Cookies y almacenamiento local",
         blocks: [
           "El espacio de trabajo utiliza únicamente las cookies y el almacenamiento local necesarios para mantener su sesión iniciada, proteger los formularios y recordar preferencias como el tema y el idioma. El sitio público agentes.chat recuerda el idioma que usted eligió y utiliza la analítica de Himetrica (Sección 2). No utilizamos cookies publicitarias ni de seguimiento entre sitios.",
-          "**Cookie de referido:** cuando usted abre un enlace de referido de agentes.chat, nuestro servicio de facturación guarda el referido en una cookie en su navegador durante 60 días, para que quien envió el enlace reciba el crédito si usted se suscribe. En el Espacio Económico Europeo, el Reino Unido y Suiza, solo la establecemos después de que usted lo acepte en agentes.chat. Para olvidar el referido en este dispositivo, abra https://agentes.chat/es/privacy?forget-referral#cookies.",
+          "**Cookie de referido:** cuando usted abre un enlace de referido de agentes.chat, nuestro servicio de facturación guarda el referido en una cookie en su navegador durante 60 días, para que la persona dueña del enlace reciba el crédito si usted se suscribe. En el Espacio Económico Europeo, el Reino Unido y Suiza, solo la establecemos después de que usted lo acepte en agentes.chat. Mientras esa cookie dure, el sitio también guarda en su dispositivo el descuento del enlace, para mostrarle los precios con descuento. Olvidar el referido elimina ambos. Para olvidar el referido en este dispositivo, abra https://agentes.chat/es/privacy?forget-referral#cookies.",
         ],
       },
       {
@@ -365,7 +366,7 @@ export const legalEs: Partial<Record<LegalKind, LegalDocument>> = {
         id: "changes",
         heading: "16. Cambios en esta política",
         blocks: [
-          "Podemos actualizar esta política. Los cambios sustanciales se anunciarán por correo electrónico o en la aplicación antes de que entren en vigor. La versión vigente se encuentra siempre en esta página. Si una traducción difiere de la versión en inglés, prevalece la versión en inglés, salvo que la ley disponga otra cosa.",
+          "Podemos actualizar esta política. La versión vigente se encuentra siempre en esta página. Si una traducción difiere de la versión en inglés, prevalece la versión en inglés, salvo que la ley disponga otra cosa.",
         ],
       },
       {

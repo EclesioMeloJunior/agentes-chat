@@ -218,7 +218,9 @@ describe("request headers for a server by address", () => {
     await settle(4);
     const said =
       "Este servidor pede login, e o login ainda não leva cabeçalhos. Remova os cabeçalhos para entrar, ou conecte com uma chave de API.";
-    expect(disclosure().querySelector(':scope > .cflow__headers > [role="alert"]')?.textContent).toBe(said);
+    expect(
+      disclosure().querySelector(':scope > .ac-disclosure__body > .cflow__headers > [role="alert"]')?.textContent,
+    ).toBe(said);
     expect(document.body.textContent?.split(said)).toHaveLength(2);
 
     refuse = true;

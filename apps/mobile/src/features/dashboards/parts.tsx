@@ -12,7 +12,7 @@ import { WIDGET_SCHEDULES, WIDGET_SIZES, type WidgetSize } from "@agenteschat/ui
 import { Canvas } from "@shopify/react-native-skia";
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
-import { ScrollView, StyleSheet, View } from "react-native";
+import { Platform, ScrollView, StyleSheet, View } from "react-native";
 import Svg, { Path, Rect } from "react-native-svg";
 import {
   Button,
@@ -27,15 +27,19 @@ import {
   type IconName,
   MEDIA_ROW,
   MediaRow,
+  ROW_MARK,
   RoleMark,
   RowPressable,
   Segmented,
   SkeletonList,
   Text,
+  textLineOf,
   useTheme,
   useToast,
 } from "@/ui";
 import { router } from "@/ui/navigation";
+import { useFontScale } from "@/ui/text-scale";
+import { leadBox } from "@/ui/type-scale";
 import { useFailed } from "../routines/hooks";
 import { Gap } from "../settings/parts";
 import { AgentFace } from "../shared/Face";
@@ -153,7 +157,9 @@ export function useBoardByline() {
 /**
  * A board in the Dashboards list: its thumbnail, its name (a lock when not the whole workspace's), who made it, and the
  * chevron, on a grouped row's measures (`GROUPED_ROW`). Its own row because the thumbnail is wider than a row's
- * leading column; it lights a beat after the finger lands, as the grouped rows do.
+ * leading column; it lights a beat after the finger lands, as the grouped rows do. On iOS, as a grouped row of two
+ * lines, nothing stands on the middle of the name and who made it: the thumbnail's top is with the name's line and the
+ * chevron on it. Android centres them on the two lines, as Material's list item.
  */
 export function BoardRow({
   board,
@@ -169,13 +175,14 @@ export function BoardRow({
   locked: boolean;
 }) {
   const { colors: c } = useTheme();
+  const titleLine = textLineOf("body", useFontScale());
   return (
     <RowPressable
       hold
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={[title, sub].join(", ")}
-      style={styles.boardRow}
+      style={[styles.boardRow, IOS ? styles.boardRowTop : null]}
     >
       <BoardThumb thumbs={board.thumbs} />
       <View style={styles.grow}>
@@ -189,10 +196,17 @@ export function BoardRow({
           {sub}
         </Text>
       </View>
-      <Disclosure />
+      {/* iOS's chevron (Android marks none, and an empty box would still take the row's gap). */}
+      {IOS ? (
+        <View style={leadBox(titleLine, ROW_MARK.disclosure)}>
+          <Disclosure />
+        </View>
+      ) : null}
     </RowPressable>
   );
 }
+
+const IOS = Platform.OS === "ios";
 
 /** Who sees a board, as its meta line says it: the whole workspace, its roles (each with its mark), or only you. */
 export function AudienceLine({ board, after }: { board: Pick<Dashboard, "audience" | "roleIds">; after?: string }) {
@@ -304,6 +318,38 @@ const KIND_PATHS: Partial<Record<WidgetFormat, { d: string; w?: number }[]>> = {
   kpi: [{ d: "M6.5 8.5 9 6.5v11" }, { d: "M13 8.5a2.6 2.6 0 0 1 5.2 0c0 2.6-5.2 4.6-5.2 9h5.4" }],
   goal: [{ d: "M6 12h7", w: 3.2 }],
   line: [{ d: "M4 16.5 9 11l4 3.2L20 7" }, { d: "M4 20h16" }],
+  // Numbers side by side: two columns of a number and its line, a hairline between them.
+  stats: [{ d: "M5 9h4.5" }, { d: "M5 14h6" }, { d: "M14.5 9h4.5" }, { d: "M14.5 14h5" }, { d: "M12 6v12", w: 1.2 }],
+  // A ranking: bars lying down, longest first.
+  rank: [
+    { d: "M4.5 7h15", w: 2.6 },
+    { d: "M4.5 12h10", w: 2.6 },
+    { d: "M4.5 17h5.5", w: 2.6 },
+  ],
+  // Days: a little calendar of cells.
+  days: [
+    { d: "M5 6.5h3v3H5z" },
+    { d: "M10.5 6.5h3v3h-3z" },
+    { d: "M16 6.5h3v3h-3z" },
+    { d: "M5 14.5h3v3H5z" },
+    { d: "M10.5 14.5h3v3h-3z" },
+    { d: "M16 14.5h3v3h-3z" },
+  ],
+  // Services: a check per row and its line.
+  status: [
+    { d: "M4.5 8l1.7 1.7 3-3.2" },
+    { d: "M12.5 8.2H20" },
+    { d: "M4.5 16l1.7 1.7 3-3.2" },
+    { d: "M12.5 16.2H20" },
+  ],
+  // A funnel: each step shorter, centred.
+  funnel: [
+    { d: "M4 6.5h16", w: 2.6 },
+    { d: "M7 12h10", w: 2.6 },
+    { d: "M10 17.5h4", w: 2.6 },
+  ],
+  // Parts of a whole: one bar cut in parts.
+  share: [{ d: "M4 9h16v6H4z" }, { d: "M11.5 9v6" }, { d: "M16.5 9v6" }],
 };
 const KIND_ICONS: Partial<Record<WidgetFormat, IconName>> = {
   auto: "sparkle",
@@ -378,7 +424,7 @@ export function SizeChoice({ value, onChange }: { value: WidgetSize; onChange: (
  * Who sees and who edits a board (Share and New dashboard): the whole workspace, some roles, or only you. With roles,
  * a row under the choice names the ones picked and pushes the app's picker to check them (picking "Cargos" with none
  * yet opens it at once). Then, unless it's only yours, who edits it: a row saying who that opens the app's picker
- * (whoever sees it, only you and admins, or "Some roles…", a pushed screen to check them). Under it, what showing a
+ * (whoever sees it, only you and admins, or "Some roles", a pushed screen to check them). Under it, what showing a
  * board exposes.
  */
 export function AudienceFields({
@@ -526,6 +572,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: GROUPED_ROW.padX,
     paddingVertical: GROUPED_ROW.padY,
   },
+  // iOS: the thumbnail, the words and the chevron from the name's line down, the row's room unchanged.
+  boardRowTop: { alignItems: "flex-start" },
   titleLine: { flexDirection: "row", alignItems: "center", gap: 6 },
   audience: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6 },
   role: { flexDirection: "row", alignItems: "center", gap: 4 },

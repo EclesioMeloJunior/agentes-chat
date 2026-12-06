@@ -1,6 +1,12 @@
 import { type ReactNode, useEffect, useState } from "react";
-import { StyleSheet, View } from "react-native";
-import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
+import { Platform, StyleSheet, View } from "react-native";
+import Animated, {
+  Easing,
+  type SharedValue,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from "react-native-reanimated";
 import { useLivePaused } from "@/agent/live";
 import { useDrawingClock } from "@/sky/clock";
 import { LIST_AVATAR } from "./ListRow";
@@ -96,8 +102,9 @@ const REFRESH_DELAY_MS = 150;
 
 /**
  * A list kept on screen while its next tab or filter loads (`busy`: the query's `isPlaceholderData`): after 150 ms
- * what it held dims and a thin bar pulses along its top, so the switch answers at once and nothing moves when the rows
- * land. Every tabbed or filtered list loads this way, as on the web; its first load is `SkeletonList`.
+ * what it held dims and a thin bar pulses along its top (on Android Material's linear progress indicator sweeps across
+ * it), so the switch answers at once and nothing moves when the rows land. Every tabbed or filtered list loads this
+ * way, as on the web; its first load is `SkeletonList`.
  */
 export function Refreshing({ busy, label, children }: { busy: boolean; label: string; children: ReactNode }) {
   const { colors } = useTheme();
@@ -126,6 +133,14 @@ export function Refreshing({ busy, label, children }: { busy: boolean; label: st
 }
 
 function RefreshBar({ color, label }: { color: string; label: string }) {
+  return Platform.OS === "android" ? (
+    <MaterialProgress color={color} label={label} />
+  ) : (
+    <PulseBar color={color} label={label} />
+  );
+}
+
+function PulseBar({ color, label }: { color: string; label: string }) {
   const pulse = usePulse();
   return (
     <Animated.View
@@ -134,6 +149,92 @@ function RefreshBar({ color, label }: { color: string; label: string }) {
       style={[styles.bar, { backgroundColor: color }, pulse]}
     />
   );
+}
+
+/**
+ * Android's bar: Material 3's indeterminate linear progress indicator (ProgressIndicator.kt,
+ * LinearProgressIndicatorTokens), the screen's whole width. A 4dp track in the tonal fill (its secondary container) and
+ * two lines in `color` sweeping across it with round ends, 4dp of gap between a line and the track. One cycle is
+ * 1750 ms: the first line's head runs 0–1000 ms and its tail 250–1250 ms, the second's head 650–1500 ms and its tail
+ * 900–1750 ms, each on the emphasized accelerate curve.
+ */
+const SWEEP_MS = 1750;
+/** Each end's [delay, duration] in the cycle (ms). */
+const SWEEP_LINES = [
+  { head: [0, 1000], tail: [250, 1000] },
+  { head: [650, 850], tail: [900, 850] },
+] as const;
+const SWEEP_EASE = Easing.bezierFn(0.3, 0, 0.8, 0.15);
+const SWEEP_THICK = 4;
+const SWEEP_GAP = 4;
+/** With less motion asked for, the sweep stands still at this moment of its cycle: a line part way across. */
+const SWEEP_STILL_AT = 1000;
+
+function MaterialProgress({ color, label }: { color: string; label: string }) {
+  const { colors } = useTheme();
+  const reduced = useReducedMotion();
+  const paused = useLivePaused();
+  const clock = useDrawingClock(!reduced && !paused);
+  const width = useSharedValue(0);
+  const track = colors.tonal;
+  // Five pieces in the order Material draws them: the track after line 1, line 1, the track between, line 2, the
+  // track before it. Each is a fraction of the width [from, to], or nothing.
+  const afterFirst = useSweepPiece(clock, width, reduced, 0);
+  const first = useSweepPiece(clock, width, reduced, 1);
+  const between = useSweepPiece(clock, width, reduced, 2);
+  const second = useSweepPiece(clock, width, reduced, 3);
+  const beforeSecond = useSweepPiece(clock, width, reduced, 4);
+  return (
+    <View
+      accessibilityRole="progressbar"
+      accessibilityLabel={label}
+      onLayout={(e) => width.set(e.nativeEvent.layout.width)}
+      style={styles.sweep}
+    >
+      <Animated.View style={[styles.piece, { backgroundColor: track }, afterFirst]} />
+      <Animated.View style={[styles.piece, { backgroundColor: color }, first]} />
+      <Animated.View style={[styles.piece, { backgroundColor: track }, between]} />
+      <Animated.View style={[styles.piece, { backgroundColor: color }, second]} />
+      <Animated.View style={[styles.piece, { backgroundColor: track }, beforeSecond]} />
+    </View>
+  );
+}
+
+/** One piece of the sweep (`piece`: its place in Material's drawing order) as a round-ended bar. */
+function useSweepPiece(clock: SharedValue<number>, width: SharedValue<number>, reduced: boolean, piece: number) {
+  return useAnimatedStyle(() => {
+    const w = width.get();
+    const at = reduced ? SWEEP_STILL_AT : clock.get() % SWEEP_MS;
+    // Where one end is along the bar (0–1): still before its delay, eased across its duration, then held at the end.
+    const run = (end: readonly [number, number]) => {
+      const x = (at - end[0]) / end[1];
+      return x <= 0 ? 0 : x >= 1 ? 1 : SWEEP_EASE(x);
+    };
+    const [one, two] = SWEEP_LINES;
+    const head1 = run(one.head);
+    const tail1 = run(one.tail);
+    const head2 = run(two.head);
+    const tail2 = run(two.tail);
+    // The gap as a fraction of the width: round ends reach half the line's thickness past each end.
+    const gap = w > 0 ? (SWEEP_GAP + SWEEP_THICK) / w : 1;
+    // The track starts a gap after a line's head (from the bar's start before the line moves) and ends a gap before a
+    // line's tail (at the bar's end once the line is gone).
+    const after = (end: number) => (end > 0 ? end + gap : 0);
+    const before = (end: number) => (end < 1 ? end - gap : 1);
+    let span: [number, number] | null = null;
+    if (piece === 0 && head1 < 1 - gap) span = [after(head1), 1];
+    else if (piece === 1 && head1 - tail1 > 0) span = [tail1, head1];
+    else if (piece === 2 && tail1 > gap) span = [after(head2), before(tail1)];
+    else if (piece === 3 && head2 - tail2 > 0) span = [tail2, head2];
+    else if (piece === 4 && tail2 > gap) span = [0, before(tail2)];
+    if (!span || w <= 0) return { opacity: 0, left: 0, width: 0 };
+    // Drawn as Material draws a round-ended line: its ends kept half a thickness inside the bar, the caps around them.
+    const cap = SWEEP_THICK / 2;
+    const clamp = (v: number) => Math.min(w - cap, Math.max(cap, v));
+    const from = clamp(Math.min(span[0], span[1]) * w);
+    const to = clamp(Math.max(span[0], span[1]) * w);
+    return { opacity: 1, left: from - cap, width: to - from + SWEEP_THICK };
+  });
 }
 
 /** Row shapes: the name's and the preview's widths, in percent of the text column. */
@@ -172,6 +273,9 @@ const styles = StyleSheet.create({
   over: { position: "absolute", top: 0, left: 0, right: 0 },
   // Over the kept list's top edge, taking no room: the list doesn't move when it comes or goes.
   bar: { position: "absolute", top: 0, left: SCREEN_X, right: SCREEN_X, height: 2, borderRadius: 1 },
+  // Android's: the same place, the whole width, Material's 4dp.
+  sweep: { position: "absolute", top: 0, left: 0, right: 0, height: SWEEP_THICK },
+  piece: { position: "absolute", top: 0, height: SWEEP_THICK, borderRadius: SWEEP_THICK / 2 },
   // The same box as `ListRow`: 16 at the sides, the 48 avatar, 12 to the text, 72 tall.
   row: {
     flexDirection: "row",

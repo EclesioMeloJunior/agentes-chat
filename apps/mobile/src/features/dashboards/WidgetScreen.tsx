@@ -22,7 +22,7 @@ import { WIDGET_SCHEDULES } from "@agenteschat/ui/widgets/spec";
 import { LinearGradient } from "expo-linear-gradient";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Alert, Platform, RefreshControl, StyleSheet, TextInput, View } from "react-native";
+import { Alert, Platform, StyleSheet, TextInput, View } from "react-native";
 import { KeyboardAwareScrollView, KeyboardStickyView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useOrg } from "@/providers/org";
@@ -36,13 +36,16 @@ import {
   Locked,
   PressScale,
   padPastFold,
+  RefreshControl,
   systemText,
   Text,
   useFoldRoom,
   useTheme,
   useToast,
 } from "@/ui";
+import { FieldGlass, useFieldGlass } from "@/ui/Composer";
 import { router } from "@/ui/navigation";
+import { ToastAnchorInView } from "@/ui/Toast";
 import { openAgentEdit } from "../agents/AgentEditScreen";
 import { openAgentAi } from "../ai/AgentAiScreen";
 import { openComputer } from "../computer/AgentComputerRow";
@@ -56,6 +59,10 @@ import { usePickMenu } from "./menu";
 import { MissingScreen } from "./parts";
 import { widgetEditHref } from "./WidgetEditScreen";
 import { WidgetCard } from "./WidgetView";
+
+const ANDROID = Platform.OS === "android";
+/** "Ask … for a change": a conversation's field, 48 tall and round, its glass as round (`FieldGlass`). */
+const FIELD_RADIUS = 24;
 
 /** Rows of the history shown (the server keeps the latest 20). */
 const HISTORY_SHOWN = 10;
@@ -229,6 +236,7 @@ function Detail({ widget: w, refetch }: { widget: WidgetDetail; refetch: () => P
                 w: 2,
                 needsAi,
                 wait: w.wait,
+                step: w.step ?? null,
               }}
             />
             {waiting?.code === "usage_pause" && w.canEdit ? (
@@ -414,11 +422,15 @@ function WaitFix({ agentId, wait }: { agentId: string; wait: WidgetWait }) {
 /**
  * "Ask Theo for a change": a field at the bottom; what is sent goes to the agent, who redoes the widget in place. While
  * the workspace is being deleted it says why it takes none, as a conversation does (ADR 0088 §7). Folded like a book,
- * the field keeps to the half past the fold, never across it (ADR 0212); its fade still spans the screen.
+ * the field keeps to the half past the fold, never across it (ADR 0212); its fade still spans the screen. On Android
+ * the snackbar keeps over the bar while the widget is in view, rising with it on the keyboard. On iOS 26 and later, in
+ * a phone's window, it is a conversation's field (`useFieldGlass`): the system's glass (`FieldGlass`), send a plain
+ * glyph until there are words to send, then the ink circle; raised elsewhere.
  */
 function AskChange({ widget: w, name }: { widget: WidgetDetail; name: string }) {
   const { t } = useTranslation();
   const { colors: c, shadows } = useTheme();
+  const glass = useFieldGlass();
   const insets = useSafeAreaInsets();
   const foldSide = useFoldRoom();
   const { orgId, org } = useOrg();
@@ -426,6 +438,8 @@ function AskChange({ widget: w, name }: { widget: WidgetDetail; name: string }) 
   const failed = useFailed();
   const ask = useAskWidgetChange(orgId);
   const [text, setText] = useState("");
+  // Android: the bar's height as last laid out, which the snackbar keeps over.
+  const [height, setHeight] = useState(0);
   const send = () => {
     const words = text.trim();
     if (!words || ask.isPending) return;
@@ -443,21 +457,44 @@ function AskChange({ widget: w, name }: { widget: WidgetDetail; name: string }) 
   };
   const ready = text.trim().length > 0 && !ask.isPending;
   return (
-    <KeyboardStickyView offset={{ opened: insets.bottom }} style={styles.dock}>
-      <View style={[styles.box, { paddingBottom: insets.bottom + 8 }, foldSide && padPastFold(foldSide, 12)]}>
-        <LinearGradient
-          pointerEvents="none"
-          colors={[`${c.grouped}00`, c.grouped]}
-          locations={[0, 0.3]}
-          style={StyleSheet.absoluteFill}
-        />
+    <KeyboardStickyView
+      offset={{ opened: insets.bottom }}
+      onLayout={ANDROID ? (e) => setHeight(Math.round(e.nativeEvent.layout.height)) : undefined}
+      style={styles.dock}
+    >
+      <View
+        style={
+          ANDROID
+            ? [
+                styles.docked,
+                { paddingBottom: insets.bottom + 12, backgroundColor: c.chrome },
+                foldSide && padPastFold(foldSide, 16),
+              ]
+            : [styles.box, { paddingBottom: insets.bottom + 8 }, foldSide && padPastFold(foldSide, 12)]
+        }
+      >
+        {/* iOS fades the page into the field; Android docks it in Material 3's bar, in the bars' tone. */}
+        {ANDROID ? null : (
+          <LinearGradient
+            pointerEvents="none"
+            colors={[`${c.grouped}00`, c.grouped]}
+            locations={[0, 0.3]}
+            style={StyleSheet.absoluteFill}
+          />
+        )}
         {org?.deletion ? (
           <Text variant="footnote" tone="muted" style={styles.readOnly}>
             {t("deleting.composer")}
           </Text>
         ) : (
           <Locked when={ask.isPending}>
-            <View style={[styles.field, { backgroundColor: c.raised, boxShadow: `${shadows.e1}, ${shadows.top}` }]}>
+            <View
+              style={[
+                styles.field,
+                glass ? null : { backgroundColor: c.raised, boxShadow: `${shadows.e1}, ${shadows.top}` },
+              ]}
+            >
+              <FieldGlass on={glass} radius={FIELD_RADIUS} />
               <TextInput
                 value={text}
                 onChangeText={setText}
@@ -474,7 +511,7 @@ function AskChange({ widget: w, name }: { widget: WidgetDetail; name: string }) 
                 disabled={!ready}
                 accessibilityRole="button"
                 accessibilityLabel={t("widgets.panel.send")}
-                style={[styles.send, { backgroundColor: ready ? c.ink : c.plate }]}
+                style={[styles.send, { backgroundColor: ready ? c.ink : glass ? "transparent" : c.plate }]}
                 contentStyle={styles.sendIn}
               >
                 <Icon name="send" size={18} color={ready ? c.bg : c.faint} />
@@ -483,6 +520,7 @@ function AskChange({ widget: w, name }: { widget: WidgetDetail; name: string }) 
           </Locked>
         )}
       </View>
+      {ANDROID ? <ToastAnchorInView height={height} ridesKeyboard keyboardLift={insets.bottom} /> : null}
     </KeyboardStickyView>
   );
 }
@@ -498,12 +536,14 @@ const styles = StyleSheet.create({
   gap: { height: 20 },
   dock: { position: "absolute", left: 0, right: 0, bottom: 0 },
   box: { paddingHorizontal: 12, paddingTop: 16 },
+  // Material 3's docked bar on Android: 16 at its sides, 12 over its field (and under it, over the navigation bar).
+  docked: { paddingHorizontal: 16, paddingTop: 12 },
   field: {
     flexDirection: "row",
     alignItems: "flex-end",
     gap: 6,
     minHeight: 48,
-    borderRadius: 24,
+    borderRadius: FIELD_RADIUS,
     paddingLeft: 16,
     paddingRight: 6,
     paddingVertical: 6,

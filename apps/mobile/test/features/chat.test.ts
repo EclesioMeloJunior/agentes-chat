@@ -603,12 +603,12 @@ describe("working line", () => {
     const atlas = run({ runId: "s", agentId: "atlas" });
     expect(barWords(en, workingEntries([ada], [], name), markName)[0]).toBe(markName("Ada"));
     expect(barWords(en, workingEntries([ada, atlas], [], name))[0]).toBe("Ada and Atlas are working…");
-    // Whoever does the work leads it with its face and its rings (`OrbitFace`, not the pixel orbit); the stack's small
-    // faces are the others.
+    // Whoever does the work leads it with its face in its aura (`AgentFace` at work, not the pixel orbit); the stack's
+    // small faces are the others.
     const lines = await source("features/chat/LiveRows.tsx");
     const line = lines.slice(lines.indexOf("export function WorkingLine("), lines.indexOf("type LinePiece"));
     expect(line).toContain("const faces = barFaces(entries).filter((e) => e !== lead);");
-    expect(line).toContain("<OrbitFace ");
+    expect(line).toContain("auraSize={LEAD_FACE}");
     expect(line).not.toContain("PixelOrbit");
   });
 
@@ -1323,14 +1323,19 @@ describe("automatic lines (notices) and fast replies", () => {
     expect(aboutFits(600, 0, 180)).toBe(false);
   });
 
-  test("the dock's line measures its sentence off the line, so a name never gives way to her words; 44 points to touch", async () => {
+  test("the dock's line measures its sentence off the line, so a name never gives way to her words; a finger's target to touch", async () => {
     const src = await source("features/chat/Returns.tsx");
     // The visible sentence shrinks its name to make room: measured there, her words would stay once shown (a canceled
     // return's next one would read "… retorna às 00:50 · …"). An unseen copy, out of the row, says its own width.
     expect(src).toContain("<View style={styles.said}>{pieces}</View>");
     expect(src).toMatch(/style=\{\[styles\.said, styles\.measure\]\}[^>]*onLayout=\{\(e\) => setSaid\(/);
     expect(src.match(/setSaid\(/g)?.length).toBe(1);
-    expect(src).toContain("hitSlop={{ top: 8, bottom: 8 }}");
+    // The 28-point line grown to a finger's target (`TOUCH`): 8 above and below for iOS's 44, as before, and 10 for
+    // Android's 48, the whole of its dock's row.
+    expect(src).toContain("hitSlop={{ top: (TOUCH - 28) / 2, bottom: (TOUCH - 28) / 2 }}");
+    expect(await source("ui/rhythm.ts")).toContain(
+      "export const TOUCH_OF: Readonly<Record<OS, number>> = { ios: 44, android: 48 };",
+    );
   });
 
   test("a wait's result names the agent that waited, and opens nothing written for the agent", () => {

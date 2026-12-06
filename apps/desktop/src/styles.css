@@ -118,14 +118,6 @@ p {
 .dk-danger-text {
   color: var(--danger);
 }
-.dk-lead {
-  margin-top: 8px;
-  color: var(--muted);
-  font-size: 14.5px;
-  line-height: 21px;
-  max-width: 54ch;
-  text-wrap: balance;
-}
 .dk-path,
 .dk-code-inline {
   font-family: var(--font-mono);
@@ -146,7 +138,7 @@ p {
 .dk-link {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
 }
 .dk-link:focus-visible {
   outline: 2px solid var(--agent2);
@@ -239,7 +231,7 @@ p {
 .dk-avs {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
 }
 .dk-honest {
   font-size: 12.5px;
@@ -252,20 +244,20 @@ p {
 .dk-reach-stage {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-2);
   font-size: 12.5px;
   color: var(--ink2);
 }
 .dk-reach-stage__line {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
 }
 .dk-reach-stage__acts {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 8px;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
 }
 .dk-reach-stage .dk-reach-stage__acts {
   margin-top: 0;
@@ -292,7 +284,7 @@ p {
   opacity: 0;
   z-index: 80;
   display: flex;
-  gap: 8px;
+  gap: var(--space-2);
   align-items: center;
   padding: 9px 13px;
   border-radius: 14px;
@@ -384,7 +376,7 @@ body[data-window="popover"] {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 6px var(--pop-px) 4px;
+  padding: 6px var(--pop-px) var(--space-1);
   font-size: 12px;
   line-height: 16px;
   font-weight: 600;
@@ -400,8 +392,8 @@ body[data-window="popover"] {
 .dk-ohead {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 8px 2px;
+  gap: var(--space-2);
+  padding: 6px var(--space-2) 2px;
   font-size: 12.5px;
   font-weight: 650;
   color: var(--ink2);
@@ -520,7 +512,7 @@ body[data-window="popover"] {
 .dk-mi__end {
   margin-left: auto;
   display: flex;
-  gap: 4px;
+  gap: var(--space-1);
   align-items: center;
   color: var(--faint);
 }
@@ -533,7 +525,7 @@ body[data-window="popover"] {
   color: var(--danger);
 }
 .dk-sub {
-  margin: 2px 0 4px 26px;
+  margin: 2px 0 var(--space-1) 26px;
   display: flex;
   flex-direction: column;
   animation: dk-fade-up 0.2s var(--out) both;
@@ -543,7 +535,7 @@ body[data-window="popover"] {
   min-height: 30px;
 }
 .dk-sub__hint {
-  padding: 4px 8px 2px;
+  padding: var(--space-1) var(--space-2) 2px;
 }
 .dk-empty {
   display: flex;
@@ -575,8 +567,8 @@ body[data-window="popover"] {
   display: grid;
   grid-template-columns: var(--pop-lead) minmax(0, 1fr);
   column-gap: var(--pop-gap);
-  row-gap: 8px;
-  padding: 8px var(--pop-px);
+  row-gap: var(--space-2);
+  padding: var(--space-2) var(--pop-px);
   animation: dk-fade-up 0.25s var(--out) both;
 }
 .dk-banner__lead {
@@ -609,7 +601,7 @@ body[data-window="popover"] {
 .dk-banner__acts {
   grid-column: 2;
   display: flex;
-  gap: 8px;
+  gap: var(--space-2);
   flex-wrap: wrap;
   align-items: center;
 }
@@ -626,8 +618,8 @@ body[data-window="popover"] {
 .dk-req {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 8px var(--pop-px);
+  gap: var(--space-2);
+  padding: var(--space-2) var(--pop-px);
   animation: dk-fade-up 0.25s var(--out) both;
 }
 .dk-req__who,
@@ -684,7 +676,7 @@ body[data-window="popover"] {
 .dk-req__for {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   flex-wrap: wrap;
   font-size: 12.5px;
   line-height: 18px;
@@ -692,10 +684,10 @@ body[data-window="popover"] {
 }
 /* Quit's question in the popover's place: on the same edges as its rows, no rule above its buttons. */
 .dk-confirm {
-  padding: 12px var(--pop-px);
+  padding: var(--space-3) var(--pop-px);
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-2);
 }
 .dk-confirm h2 {
   font-family: var(--font-display);
@@ -713,9 +705,9 @@ body[data-window="popover"] {
 }
 .dk-confirm__foot {
   display: flex;
-  gap: 8px;
+  gap: var(--space-2);
   justify-content: flex-end;
-  padding-top: 8px;
+  padding-top: var(--space-2);
 }
 
 /* ---------- First run (FirstRun.tsx): where the workspace lives, then one's own server's ways ---------- */
@@ -769,7 +761,7 @@ body[data-window="popover"] {
   left: 20px;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   font-family: var(--font-brand);
   font-weight: 600;
   font-size: 15px;
@@ -781,7 +773,7 @@ body[data-window="popover"] {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  padding: 32px;
+  padding: var(--space-8);
 }
 /* One line at the window's fixed 720 wide (376 px of text): every language's hosting.title stays under ~355 px. */
 .dk-fr__body .dk-choose__main h1 {
@@ -795,7 +787,7 @@ body[data-window="popover"] {
   margin-top: 20px;
 }
 .dk-choose__more {
-  margin-top: 12px;
+  margin-top: var(--space-3);
   text-align: center;
 }
 .dk-choose__list + .dk-choose__more {
@@ -820,21 +812,21 @@ body[data-window="popover"] {
   color: var(--ink);
 }
 .dk-fr__form {
-  margin-top: 24px;
+  margin-top: var(--space-6);
   display: flex;
-  gap: 8px;
+  gap: var(--space-2);
 }
 .dk-fr__form .ac-input {
   flex: 1;
 }
 .dk-fr__problem {
-  margin-top: 12px;
+  margin-top: var(--space-3);
 }
 .dk-fr__looking {
   margin-top: 20px;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   font-size: 13px;
   font-weight: 600;
 }
@@ -848,7 +840,7 @@ body[data-window="popover"] {
 .dk-fr__foundrow {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-3);
   padding: 9px 0;
 }
 .dk-fr__foundrow + .dk-fr__foundrow {
@@ -872,7 +864,7 @@ body[data-window="popover"] {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 6px 6px 6px 12px;
+  padding: 6px 6px 6px var(--space-3);
   border-radius: 12px;
   background: var(--raised);
   box-shadow: inset 0 0 0 1px var(--line2);
@@ -904,7 +896,7 @@ body[data-window="popover"] {
   display: inline-flex;
   vertical-align: middle;
   gap: 2px;
-  padding: 0 0 0 8px;
+  padding: 0 0 0 var(--space-2);
   border-radius: 8px;
 }
 .dk-fr__cmd--inline code {
@@ -954,20 +946,20 @@ body[data-window="popover"] {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--space-3);
   flex-wrap: wrap;
 }
 /* Connect's last line: none yet, so the install. */
 .dk-fr__noneyet {
   margin-top: auto;
-  padding-top: 16px;
+  padding-top: var(--space-4);
 }
 /* Under Run here's settings: a sleeping agent and what closing the app does. */
 .dk-fr__rest {
   margin: 14px 0 0;
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-3);
   font-size: 13.5px;
   color: var(--ink2);
   text-wrap: pretty;
@@ -992,7 +984,7 @@ body[data-window="popover"] {
 /* The link from an install: the always-on computer over the question. */
 .dk-fr__sheetart {
   align-self: center;
-  margin-bottom: 8px;
+  margin-bottom: var(--space-2);
 }
 .dk-fr__end {
   margin-top: auto;
@@ -1007,14 +999,14 @@ body[data-window="popover"] {
   justify-content: center;
   text-align: center;
   gap: 14px;
-  padding-bottom: 24px;
+  padding-bottom: var(--space-6);
 }
 .dk-fr__server {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 10px;
-  margin-bottom: 16px;
+  margin-bottom: var(--space-4);
 }
 .dk-fr__host {
   font-family: var(--font-display);
@@ -1035,7 +1027,7 @@ body[data-window="popover"] {
 .dk-fr__checking {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
 }
 .dk-fr__sheet .dk-fr__problem {
   margin: 0;
@@ -1045,7 +1037,7 @@ body[data-window="popover"] {
 .dk-fr__acts {
   margin-top: 18px;
   display: flex;
-  gap: 8px;
+  gap: var(--space-2);
 }
 /* Pairing this computer (Pair.tsx): its facts and choices in a card as wide as the words around it. */
 .dk-pair .dk-card,
@@ -1056,7 +1048,7 @@ body[data-window="popover"] {
 }
 /* A card with its title and the line under it: the sheet's gap above, the title on the card's edge, 8 over it. */
 .dk-pair__group > .dk-ctitle {
-  margin: 0 0 8px;
+  margin: 0 0 var(--space-2);
 }
 /* Run agentes.chat here. The window is 600 px tall: a smaller title on one line (the Portuguese one is
    longer), and two fields side by side. */
@@ -1074,7 +1066,7 @@ body[data-window="popover"] {
 .dk-fr__who {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 12px;
+  gap: var(--space-3);
 }
 .dk-fr__body .dk-fr__wide {
   max-width: 66ch;
@@ -1092,7 +1084,7 @@ body[data-window="popover"] {
 }
 /* After a short screen's text, not at the window's bottom. */
 .dk-fr__end[data-near] {
-  margin-top: 24px;
+  margin-top: var(--space-6);
 }
 /* Setting it up, in the window's middle: this computer's portrait, the title, then one 440 px column whose steps,
    bar and buttons share its two edges. The middle sits a hair above the window's (the eye reads it there). */
@@ -1101,7 +1093,7 @@ body[data-window="popover"] {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding-bottom: 16px;
+  padding-bottom: var(--space-4);
 }
 /* Centered by auto margins, not justify-content: a block taller than the window scrolls from its top. The room above
    is pinned as the setup opens (`--dk-setup-lead`, FirstRun.tsx), so what a step adds grows the block downward, and
@@ -1129,13 +1121,13 @@ body[data-window="popover"] {
   flex-direction: column;
 }
 .dk-fr__run .dk-bar {
-  margin-top: 24px;
+  margin-top: var(--space-6);
 }
 .dk-fr__runacts {
-  margin-top: 24px;
+  margin-top: var(--space-6);
   display: flex;
   justify-content: flex-end;
-  gap: 8px;
+  gap: var(--space-2);
 }
 /* The steps as they run, each mark an `.ac-iconline` lead on its name's line. */
 .dk-fr__steps {
@@ -1147,7 +1139,7 @@ body[data-window="popover"] {
   gap: 14px;
 }
 .dk-fr__steps li {
-  gap: 12px;
+  gap: var(--space-3);
 }
 .dk-fr__steps li[data-state="todo"] {
   color: var(--faint);
@@ -1178,7 +1170,7 @@ body[data-window="popover"] {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-1);
 }
 .dk-fr__stepname {
   display: flex;
@@ -1196,7 +1188,7 @@ body[data-window="popover"] {
 /* The step under way's time, on its name's line at the column's right edge. */
 .dk-fr__steptime {
   margin-left: auto;
-  padding-left: 12px;
+  padding-left: var(--space-3);
   font-size: 12.5px;
   color: var(--faint);
   font-variant-numeric: tabular-nums;
@@ -1397,13 +1389,13 @@ body[data-window="popover"] {
   margin-top: 22px;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   font-size: 13px;
   font-weight: 600;
   color: var(--muted);
 }
 .dk-acct-wait {
-  margin-top: 4px;
+  margin-top: var(--space-1);
 }
 .dk-acct-code {
   display: flex;
@@ -1423,19 +1415,6 @@ body[data-window="popover"] {
 }
 
 /* ---------- Preferences ---------- */
-/* "This Mac" over its tabs in the sidebar. */
-.dk-pnav__group {
-  margin: 14px 10px 4px;
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--faint);
-}
-/* A note under a group (how folders work). */
-.dk-under-card {
-  margin-top: 12px;
-}
 /* A server's accounts under its row (ADR 0183), when the window is signed in there with several: a row each, dimmed
    while the server doesn't answer (ADR 0158). */
 .dk-accts[data-dim] {
@@ -1443,21 +1422,6 @@ body[data-window="popover"] {
 }
 .dk-state-waiting {
   color: var(--warn);
-}
-/* Preferences › Servers › Keep it running: a green check when it's set, an amber dot when it's not, in a tile's place. */
-.dk-keep {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 32px;
-  height: 32px;
-  color: var(--ok);
-}
-.dk-keep__dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--warn);
 }
 /* "Also works for …" under the server here's row (popover): on its text edge. */
 .dk-here__also {
@@ -1470,115 +1434,6 @@ body[data-window="popover"] {
   line-height: 18px;
 }
 
-.dk-prefs {
-  height: 100%;
-  display: grid;
-  grid-template-columns: 200px minmax(0, 1fr);
-}
-.dk-pnav {
-  padding: 10px 10px 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  border-right: 1px solid var(--line);
-  background: var(--sunken);
-  overflow-y: auto;
-}
-.dk-pnav__who {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 8px 10px 2px;
-}
-.dk-pnav__whotext {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  line-height: 1.3;
-}
-/* A computer's name as its system gives it ("Ana’s MacBook Pro") in full: two lines at most. */
-.dk-pnav__whotext b {
-  font-size: 14px;
-  line-height: 20px;
-  font-weight: 600;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-  text-wrap: balance;
-}
-.dk-pnav__whotext small {
-  font-size: 13px;
-  line-height: 18px;
-  color: var(--muted);
-}
-.dk-pnav button {
-  all: unset;
-  box-sizing: border-box;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  height: 32px;
-  padding: 0 9px;
-  border-radius: 10px;
-  color: var(--muted);
-  font-weight: 500;
-  font-size: 14px;
-  line-height: 20px;
-  white-space: nowrap;
-}
-.dk-pnav button:hover,
-.dk-pnav button:focus-visible {
-  background: var(--plate);
-  color: var(--ink);
-}
-.dk-pnav button[aria-current="page"] {
-  background: var(--raised);
-  color: var(--ink);
-  box-shadow: var(--e1), var(--top);
-  font-weight: 600;
-}
-.dk-pnav button .ac-countchip {
-  margin-left: auto;
-}
-.dk-pnav__badge {
-  margin-left: auto;
-  display: inline-flex;
-  color: var(--ink2);
-}
-.dk-pbody {
-  min-width: 0;
-  overflow-y: auto;
-  padding: 20px 26px 28px;
-  animation: dk-fade-up 0.25s var(--out) both;
-}
-/* A section's heading: title, its lead 8 under it, the content 24 under that; its actions on the lead's last line. */
-.dk-phead {
-  display: flex;
-  align-items: flex-end;
-  gap: 12px;
-  flex-wrap: wrap;
-  margin-bottom: 24px;
-}
-.dk-phead > div {
-  flex: 1 1 280px;
-  min-width: 0;
-}
-.dk-phead h2 {
-  font-family: var(--font-display);
-  font-weight: var(--font-display-weight, 300);
-  font-size: 28px;
-  letter-spacing: -0.02em;
-  line-height: 1.1;
-}
-.dk-phead .dk-lead {
-  margin-top: 8px;
-}
-.dk-phead__acts {
-  flex: none;
-}
 /* A group's caption, on its rows' edge (never inset). */
 .dk-ctitle {
   display: flex;
@@ -1590,7 +1445,7 @@ body[data-window="popover"] {
   text-transform: uppercase;
   color: var(--muted);
   font-weight: 600;
-  margin: 16px 0 8px;
+  margin: var(--space-4) 0 var(--space-2);
 }
 /* A card title with its ⓘ after the heading: the heading keeps the title's type, the ⓘ follows its last word. */
 .dk-ctitle.ac-hintline {
@@ -1606,21 +1461,21 @@ body[data-window="popover"] {
   background: var(--raised);
   border-radius: 18px;
   box-shadow: var(--e1), var(--top);
-  padding: 4px 16px;
+  padding: var(--space-1) var(--space-4);
   min-width: 0;
 }
 .dk-card[data-padded] {
-  padding: 14px 16px;
+  padding: 14px var(--space-4);
 }
 /* Two cards in a row (no title between them) keep a gap. */
 .dk-card + .dk-card {
-  margin-top: 12px;
+  margin-top: var(--space-3);
 }
 .dk-crow {
   display: flex;
-  gap: 12px;
+  gap: var(--space-3);
   align-items: center;
-  padding: 12px 0;
+  padding: var(--space-3) 0;
   border-top: 1px solid var(--line);
   flex-wrap: wrap;
   min-width: 0;
@@ -1650,13 +1505,13 @@ body[data-window="popover"] {
   font-weight: 600;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   flex-wrap: wrap;
 }
 /* A chip on a title's line: 8px after the title, or 4px after its ⓘ's glyph (the ⓘ takes no room of its own). The
    chip, not the ⓘ, ends the line. */
 .dk-crow .ac-hintline > .ac-chip {
-  margin-left: 8px;
+  margin-left: var(--space-2);
   vertical-align: top;
 }
 .dk-crow .ac-hintline > .ac-hint ~ .ac-chip {
@@ -1678,22 +1533,11 @@ body[data-window="popover"] {
   /* A long word (a system details line, a path) breaks inside its row instead of pushing past the card. */
   overflow-wrap: anywhere;
 }
-.dk-crow__line {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-basis: 100%;
-  margin-top: 2px;
-}
 /* A line of actions (`ac-acts`, PrefRow): the kit's gap, and a ghost or icon button reaching out to the row's edge. */
 .dk-crow__end {
   display: flex;
   align-items: center;
   margin-left: auto;
-}
-/* A row's lead slot (`LeadSlot`): no box of its own unless a surface gives it one (the Settings dialog). */
-.dk-crow__lead {
-  display: contents;
 }
 .dk-crow__under {
   flex-basis: 100%;
@@ -1712,7 +1556,7 @@ body[data-window="popover"] {
   width: min(240px, 40vw);
 }
 .dk-orgpick {
-  margin-bottom: 12px;
+  margin-bottom: var(--space-3);
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -1730,7 +1574,7 @@ body[data-window="popover"] {
   text-transform: uppercase;
   color: var(--faint);
   font-weight: 600;
-  padding: 6px 10px 4px;
+  padding: 6px 10px var(--space-1);
 }
 .dk-drop__row {
   display: flex;
@@ -1748,7 +1592,7 @@ body[data-window="popover"] {
   font-size: 13.5px;
 }
 .dk-drop__empty {
-  padding: 4px 10px 8px;
+  padding: var(--space-1) 10px var(--space-2);
 }
 .dk-stepper {
   display: inline-flex;
@@ -1787,10 +1631,10 @@ body[data-window="popover"] {
 /* A line of buttons under a card's words (an update's Download), 8 apart, 12 under the words. */
 .dk-ver__acts {
   display: flex;
-  gap: 8px 16px;
+  gap: var(--space-2) var(--space-4);
   align-items: center;
   flex-wrap: wrap;
-  margin-top: 12px;
+  margin-top: var(--space-3);
 }
 /* Alone in its card: no space above the button. */
 .dk-ver__acts:first-child {
@@ -1806,7 +1650,7 @@ body[data-window="popover"] {
 .dk-upd__line {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-3);
   min-height: 40px;
 }
 .dk-upd__label {
@@ -1827,44 +1671,51 @@ body[data-window="popover"] {
 }
 .dk-changes {
   margin: 0;
-  padding: 0 0 4px 18px;
+  padding: 0 0 var(--space-1) 18px;
   color: var(--ink2);
   font-size: 13px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-1);
 }
-/* A day's caption in the activity, as a group's caption: on the lines' edge. */
+/* The activity: one grid for every day, so the times share a column as wide as the widest ("9:11 PM" never wraps)
+   and end on one edge; then who did it, what, and the result on the content's right edge. */
+.dk-act {
+  display: grid;
+  grid-template-columns: max-content max-content minmax(0, 1fr) max-content;
+  column-gap: var(--space-3);
+}
+.dk-act > div,
+.dk-ev {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+/* A day's caption in the activity, as a section's: on the lines' edge. */
 .dk-act__day {
-  font-size: 12px;
-  line-height: 16px;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  grid-column: 1 / -1;
+  font-size: 13px;
+  line-height: 18px;
   color: var(--muted);
   font-weight: 600;
-  margin: 16px 0 4px;
+  margin: var(--space-4) 0 var(--space-1);
 }
 .dk-act > div:first-child .dk-act__day {
   margin-top: 0;
 }
-/* One line of activity: its time, who did it, what, and its result on the content's right edge. */
 .dk-ev {
-  display: flex;
-  gap: 12px;
-  align-items: flex-start;
-  padding: 8px 0;
+  align-items: start;
+  padding: var(--space-2) 0;
 }
 .dk-ev__tm {
-  width: 40px;
-  flex: none;
   font-size: 13px;
   line-height: 20px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  text-align: end;
 }
 .dk-ev__av {
-  width: 22px;
-  flex: none;
   display: flex;
   justify-content: center;
   padding-top: 1px;
@@ -1896,14 +1747,14 @@ body[data-window="popover"] {
 .dk-act__more {
   display: flex;
   justify-content: center;
-  padding: 12px 0 0;
+  padding: var(--space-3) 0 0;
 }
 
 /* ---------- Development frame (browser only) ---------- */
 .dk-dev {
   min-height: 100%;
   overflow: auto;
-  padding: 56px 16px 24px;
+  padding: 56px var(--space-4) var(--space-6);
   display: flex;
   justify-content: center;
   align-items: flex-start;
@@ -1919,7 +1770,7 @@ body[data-window="popover"] {
   flex-wrap: wrap;
   gap: 6px;
   align-items: center;
-  padding: 8px 12px;
+  padding: var(--space-2) var(--space-3);
   font-size: 12px;
   background: var(--raised);
   box-shadow: 0 1px 0 var(--line);
@@ -2021,11 +1872,10 @@ body[data-window="notch"] {
 .dk-notch__wing > * {
   flex: none;
 }
+/* Two faces apart, so each one's aura has its room (ADR 0084 §26): a 1.5 px line right outside an 18 px face. */
 .dk-notch__wing--l {
   left: 12px;
-}
-.dk-notch__wing--l > * + * {
-  margin-left: -6px;
+  gap: 9px;
 }
 .dk-notch__wing--r {
   right: 12px;
@@ -2055,7 +1905,7 @@ body[data-window="notch"] {
   left: 0;
   right: 0;
   top: var(--dk-notch-top);
-  padding: 6px 16px 14px;
+  padding: 6px var(--space-4) 14px;
 }
 .dk-notch__top {
   all: unset;
@@ -2071,7 +1921,7 @@ body[data-window="notch"] {
   left: 0;
   right: 0;
   top: var(--dk-notch-top);
-  padding: 8px 16px 14px;
+  padding: var(--space-2) var(--space-4) 14px;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -2079,8 +1929,8 @@ body[data-window="notch"] {
 .dk-notch__head {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding-bottom: 4px;
+  gap: var(--space-2);
+  padding-bottom: var(--space-1);
   font-size: 12px;
   font-weight: 650;
   color: #7c7c77;
@@ -2089,11 +1939,11 @@ body[data-window="notch"] {
 .dk-notch__row {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-3);
   min-width: 0;
 }
 .dk-notch__row {
-  padding: 8px;
+  padding: var(--space-2);
   margin: 0 -8px;
   border-radius: 14px;
 }
@@ -2126,7 +1976,7 @@ body[data-window="notch"] {
 }
 .dk-notch__foot {
   display: flex;
-  margin-top: 8px;
+  margin-top: var(--space-2);
   padding-top: 10px;
   border-top: 1px solid rgba(255, 255, 255, 0.1);
 }

@@ -91,7 +91,6 @@ export function DeleteWorkspaceDialog({
         time: formatTime(i18n.language, due),
       })}
       closeLabel={t("common.close")}
-      width={520}
     >
       <form
         style={{ display: "contents" }}
@@ -192,7 +191,6 @@ export function ResetWorkspaceDialog({
       title={t("resetOrg.title", { name: org.name })}
       description={t("resetOrg.now")}
       closeLabel={t("common.close")}
-      width={520}
     >
       <form
         style={{ display: "contents" }}

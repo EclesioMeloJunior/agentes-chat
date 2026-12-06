@@ -31,8 +31,19 @@ const OwnMcp = z
             description:
               "Variables it names only with a default value (`VAR:-default`): nothing is missing, a Vault key only replaces the default.",
           }),
+          tools: z.array(z.string()).optional().openapi({
+            description:
+              "Its tools, as a turn that loaded it last listed them (runner protocol 103); absent until one did.",
+          }),
           on: z.boolean(),
-          keys: z.array(z.string()),
+          keys: z.array(z.string()).openapi({ description: "Vault keys picked for it by hand." }),
+          auto: z.array(z.string()).openapi({
+            description: "Variables it waits for that a Vault key of the same name fills by itself.",
+          }),
+          missing: z.array(z.string()).openapi({
+            description: "Variables it waits for that no Vault key fills yet.",
+          }),
+          hidden: z.array(z.string()).openapi({ description: "Its tools this agent doesn't get." }),
         }),
       )
       .optional()
@@ -94,6 +105,10 @@ const AgentBrowser = z
       .uuid()
       .nullable()
       .openapi({ description: "Its default browser: a shared browser profile it may use (ADR 0110); null = its own." }),
+    chromeMissing: z.boolean().openapi({
+      description:
+        "On, but its computer has no Google Chrome (nor the runner's own Chrome for Testing): every command fails until one is installed (ADR 0133).",
+    }),
   })
   .openapi("AgentBrowser");
 
@@ -149,6 +164,7 @@ export function sandboxRoutes(deps: AppDeps) {
                   z.object({
                     name: z.string().min(1).max(64),
                     keys: z.array(z.string().min(1).max(64)).max(10).optional(),
+                    hidden: z.array(z.string().min(1).max(128)).max(200).optional(),
                   }),
                 )
                 .max(40),

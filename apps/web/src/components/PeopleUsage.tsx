@@ -50,7 +50,6 @@ import {
   Button,
   Card,
   CountChip,
-  cx,
   Dialog,
   DialogBody,
   EmptyState,
@@ -66,6 +65,8 @@ import {
   RoleMark,
   Segmented,
   Select,
+  SettingRow,
+  SettingRows,
   Switch,
   TabPanel,
   Tabs,
@@ -111,7 +112,16 @@ const agentName = (t: TFunction, dir: Dir, id: string) => dir.anyAgent(id)?.name
  * personal workspace, only Resumo, without tabs (ADR 0159): an owner has no limit and nobody else uses it. A link to a
  * person still opens Pessoas.
  */
-export function UsageTabs({ accounts, summary, person }: { accounts: ReactNode; summary: ReactNode; person?: string }) {
+export function UsageTabs({
+  accounts,
+  summary,
+  person,
+}: {
+  accounts: ReactNode;
+  /** None: nothing bills per use, so there is no Uso tab (each account's own use is in its detail). */
+  summary?: ReactNode;
+  person?: string;
+}) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const { solo } = usePersonalView();
@@ -128,14 +138,14 @@ export function UsageTabs({ accounts, summary, person }: { accounts: ReactNode; 
       label={t(settingsSectionNameKey(org, "usage"))}
       items={[
         { value: "accounts", label: t("aiHub.tab") },
-        { value: "summary", label: t("aiHub.usageTab") },
+        ...(summary ? [{ value: "summary" as const, label: t("aiHub.usageTab") }] : []),
         ...(people
           ? [{ value: "people" as const, label: money ? t("peopleUsage.tabs.people") : t("peopleUsage.tabs.mine") }]
           : []),
       ]}
     >
       <TabPanel value="accounts">{accounts}</TabPanel>
-      <TabPanel value="summary">{summary}</TabPanel>
+      {summary && <TabPanel value="summary">{summary}</TabPanel>}
       {people && <TabPanel value="people">{money ? <PeopleTab person={person} /> : <MyUsage />}</TabPanel>}
     </Tabs>
   );
@@ -677,7 +687,7 @@ function PersonDrawer({ userId, onClose }: { userId: string | null; onClose: () 
       title={data?.name ?? member?.name ?? ""}
       closeLabel={t("common.close")}
       className="pu-drawer"
-      width={480}
+      size="sm"
       leading={
         userId ? (
           <ActorAvatar actor={{ type: "person", id: userId }} name={member?.name ?? ""} size="md" presence />
@@ -923,25 +933,6 @@ function LimitsView({ switcher }: { switcher: ReactNode }) {
     else delete copy[id];
     set({ [field]: copy });
   };
-  const row = (label: ReactNode, pick: ReactNode, lead?: ReactNode) => (
-    <div className={cx("settings-row ac-actrow", lead !== undefined && "settings-row--lead")}>
-      {lead !== undefined && (
-        <span className="settings-row__icon" aria-hidden="true">
-          {lead}
-        </span>
-      )}
-      <span className="settings-row__text ac-actrow__text">{label}</span>
-      <span className="settings-row__end">{pick}</span>
-    </div>
-  );
-  const hinted = (id: string, label: string, hint: string) => (
-    <span className="ac-hintline">
-      <label className="settings-row__label" htmlFor={id}>
-        {label}
-      </label>
-      <InfoHint name={t("common.about", { label })}>{hint}</InfoHint>
-    </span>
-  );
   return (
     <>
       <div className="pu-head">
@@ -958,9 +949,12 @@ function LimitsView({ switcher }: { switcher: ReactNode }) {
       </div>
       <Card className="pu-limits">
         <Locked when={save.isPending}>
-          <div className="settings-rows">
-            {row(
-              hinted("pu-default", t("peopleUsage.limits.default"), t("peopleUsage.limits.defaultHint")),
+          <SettingRows>
+            <SettingRow
+              title={t("peopleUsage.limits.default")}
+              htmlFor="pu-default"
+              hint={t("peopleUsage.limits.defaultHint")}
+            >
               <LimitPick
                 id="pu-default"
                 label={t("peopleUsage.limits.default")}
@@ -968,10 +962,13 @@ function LimitsView({ switcher }: { switcher: ReactNode }) {
                 has={draft.defaultUsd !== null}
                 allowDefault={false}
                 onChange={(n) => set({ defaultUsd: n.value })}
-              />,
-            )}
-            {row(
-              hinted("pu-when", t("peopleUsage.limits.whenTitle"), t("peopleUsage.limits.whenHint")),
+              />
+            </SettingRow>
+            <SettingRow
+              title={t("peopleUsage.limits.whenTitle")}
+              htmlFor="pu-when"
+              hint={t("peopleUsage.limits.whenHint")}
+            >
               <Select
                 size="sm"
                 id="pu-when"
@@ -983,17 +980,15 @@ function LimitsView({ switcher }: { switcher: ReactNode }) {
                   value: v,
                   label: t(v === "block" ? "peopleUsage.limits.blockShort" : "peopleUsage.limits.notify"),
                 }))}
-              />,
-            )}
-            {row(
-              hinted("pu-warn", t("peopleUsage.limits.warn"), t("peopleUsage.limits.warnHint")),
-              <Switch id="pu-warn" checked={draft.warn} onCheckedChange={(on) => set({ warn: on })} />,
-            )}
+              />
+            </SettingRow>
+            <SettingRow title={t("peopleUsage.limits.warn")} htmlFor="pu-warn" hint={t("peopleUsage.limits.warnHint")}>
+              <Switch id="pu-warn" checked={draft.warn} onCheckedChange={(on) => set({ warn: on })} />
+            </SettingRow>
             {roleList.length > 0 && <GroupHeading level={4} title={t("peopleUsage.limits.byRole")} />}
             {roleList.map((r) => (
               <Fragment key={r.id}>
-                {row(
-                  <span className="settings-row__label">{r.name}</span>,
+                <SettingRow title={r.name} lead={<RoleMark color={r.color} icon={r.icon} size={20} />}>
                   <LimitPick
                     id={`pu-role-${r.id}`}
                     label={r.name}
@@ -1001,9 +996,8 @@ function LimitsView({ switcher }: { switcher: ReactNode }) {
                     has={r.id in draft.roles}
                     allowDefault
                     onChange={(n) => setIn("roles", r.id, n)}
-                  />,
-                  <RoleMark color={r.color} icon={r.icon} size={20} />,
-                )}
+                  />
+                </SettingRow>
               </Fragment>
             ))}
             {people.length + others.length > 0 && (
@@ -1032,8 +1026,10 @@ function LimitsView({ switcher }: { switcher: ReactNode }) {
             )}
             {people.map((m) => (
               <Fragment key={m.userId}>
-                {row(
-                  <span className="settings-row__label">{m.name}</span>,
+                <SettingRow
+                  title={m.name}
+                  lead={<ActorAvatar actor={{ type: "person", id: m.userId }} name={m.name} size="xs" />}
+                >
                   <LimitPick
                     id={`pu-person-${m.userId}`}
                     label={m.name}
@@ -1041,12 +1037,11 @@ function LimitsView({ switcher }: { switcher: ReactNode }) {
                     has
                     allowDefault
                     onChange={(n) => setIn("people", m.userId, n)}
-                  />,
-                  <ActorAvatar actor={{ type: "person", id: m.userId }} name={m.name} size="xs" />,
-                )}
+                  />
+                </SettingRow>
               </Fragment>
             ))}
-          </div>
+          </SettingRows>
         </Locked>
         {editable && (
           <div className="pu-save">

@@ -3,7 +3,7 @@ import {
   ApiError,
   keys,
   useAiAccounts,
-  useAuthConfig,
+  useAnalyticsSwitch,
   useMe,
   useSetAgentStyle,
   useSetShowActivity,
@@ -34,12 +34,13 @@ import {
   Disclosure,
   Field,
   Icon,
-  type IconName,
   Input,
   Locked,
   PlanMeter,
   ProviderLogo,
   Segmented,
+  SettingRow,
+  SettingRows,
   Switch,
   useNow,
 } from "@agenteschat/ui";
@@ -53,11 +54,12 @@ import { useAuth } from "@/auth/context";
 import { AppIconDialog, AppIconPicture, useAppIcon, useAppIconName } from "@/components/AppIconPicker";
 import { ChangeAvatarDialog } from "@/components/AvatarBuilder";
 import { ChatLookSettings } from "@/components/ChatLookSettings";
-import { DeleteWorkspaceDialog, DeletionLine, ResetWorkspaceDialog } from "@/components/DeleteWorkspace";
-import { PrefRow } from "@/components/NoticePrefs";
+import { DeletionLine } from "@/components/DeleteWorkspace";
 import { OpenOnPhoneDialog } from "@/components/OpenOnPhone";
 import { useOrg } from "@/components/org-context";
 import { MyFace } from "@/components/ProfilePhoto";
+import { SignInMethods } from "@/components/SignInMethods";
+import { StartChoice } from "@/components/StartChoice";
 import { ZoneSelect } from "@/components/ZoneSelect";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useSignInAgain } from "@/hooks/useSignInAgain";
@@ -75,7 +77,7 @@ import { LanguageSelect } from "./LanguageSelect";
 
 /**
  * Configurações › Sua conta: your profile in this workspace, your time zone, whether agents' work shows under their replies,
- * how agents talk to you (ADR 0147), opening the phone app and a password
+ * how agents talk to you (ADR 0147), whether your browsers send usage data, opening the phone app and a password
  * for an account without one, your plans' limits (ADR 0063 §5), how conversations look to you, then what this device keeps for itself (theme,
  * the app icon (ADR 0179), language, sounds, the desktop app's menus), and last, deleting the account.
  */
@@ -88,6 +90,8 @@ export function AccountSection() {
   const plans = ownPlanLines(t, useAiAccounts(org.id).data, dir.agents, me.user.id);
   const showActivity = useSetShowActivity(org.id);
   const agentStyle = useSetAgentStyle(org.id);
+  // Product analytics, about the person on every device: only where the server sends it.
+  const usage = useAnalyticsSwitch();
   const toast = useToast();
   // Looking at your plans: their usage is looked up again (it comes back as `machine.updated`).
   useEffect(() => {
@@ -104,259 +108,189 @@ export function AccountSection() {
   // The e-mail, adding a password and deleting the account: their dialogs are the account button's, kept in the address
   // so a sign-in again comes back to them, as deleting the workspace is (`?delete=1`).
   const [, setAccount] = useOpenParam("account");
-  const owner = org.role === "owner";
-  const [deletingOrg, setDeletingOrg] = useOpenParam("delete");
-  const [resettingOrg, setResettingOrg] = useState(false);
-  // Started here: the row says so until the workspace starts over (`org.reset` reads every list again).
-  const [resetting, setResetting] = useState(false);
-  const config = useAuthConfig().data;
   const mine = dir.memberById.get(me.user.id);
   const zone = mine?.timezone || browserTimezone() || "UTC";
   return (
     <>
       <Card aria-label={t("shell.profile")}>
-        <div className="settings-rows">
-          <PrefRow
+        <SettingRows>
+          <SettingRow
             id="account-profile"
-            lead={<MyFace className="settings-row__face" />}
-            label={t("shell.profile")}
-            status={t("shell.profileHint")}
+            lead={<MyFace className="account-face" />}
+            title={t("shell.profile")}
             onOpen={() => setProfile("name")}
           />
-          <PrefRow
+          <SettingRow
             id="account-email"
-            icon="mail"
-            label={t("shell.email.label")}
+            title={t("shell.email.label")}
             status={me.user.email}
             onOpen={() => setAccount("email")}
           />
-          <PrefRow
+          <SettingRow
             id="account-zone"
-            icon="clock"
-            label={t("shell.timezone")}
+            title={t("shell.timezone")}
             status={zoneDisplayName(zone, i18n.language) ?? timezoneName(zone, i18n.language)}
             onOpen={() => setProfile("timezone")}
           />
-          <PrefRow
+          <SettingRow
             id="account-activity"
-            icon="layers"
-            label={t("settings.account.activity")}
+            title={t("settings.account.activity")}
             hint={t("settings.account.activityHelp")}
-            control={
-              <Switch
-                checked={org.showActivity === true}
-                onCheckedChange={(on) =>
-                  showActivity.mutate(on, { onError: () => toast.show(t("settings.account.activityFailed")) })
-                }
-                aria-label={t("settings.account.activity")}
-              />
-            }
-          />
+          >
+            <Switch
+              checked={org.showActivity === true}
+              onCheckedChange={(on) =>
+                showActivity.mutate(on, { onError: () => toast.show(t("settings.account.activityFailed")) })
+              }
+              aria-label={t("settings.account.activity")}
+            />
+          </SettingRow>
           {/* A server from before the choice sends no `agentStyle` and can't keep one. */}
           {org.agentStyle !== undefined && (
-            <PrefRow
+            <SettingRow
               id="account-agent-style"
-              icon="message"
-              label={t("settings.account.agentStyle")}
+              title={t("settings.account.agentStyle")}
               hint={t("settings.account.agentStyleHelp")}
-              control={
-                <Segmented
-                  size="sm"
-                  label={t("settings.account.agentStyle")}
-                  value={org.agentStyle ?? "simple"}
-                  onValueChange={(v) =>
-                    agentStyle.mutate(v as AgentStyle, {
-                      onError: () => toast.show(t("settings.account.activityFailed")),
-                    })
-                  }
-                  options={[
-                    { value: "simple", label: t("settings.account.agentStyleSimple") },
-                    { value: "technical", label: t("settings.account.agentStyleTechnical") },
-                  ]}
-                />
-              }
-            />
+            >
+              <Segmented
+                size="sm"
+                label={t("settings.account.agentStyle")}
+                value={org.agentStyle ?? "simple"}
+                onValueChange={(v) =>
+                  agentStyle.mutate(v as AgentStyle, {
+                    onError: () => toast.show(t("settings.account.activityFailed")),
+                  })
+                }
+                options={[
+                  { value: "simple", label: t("settings.account.agentStyleSimple") },
+                  { value: "technical", label: t("settings.account.agentStyleTechnical") },
+                ]}
+              />
+            </SettingRow>
           )}
-          <PrefRow
+          <SettingRow id="account-start" title={t("home.start.label")}>
+            <StartChoice />
+          </SettingRow>
+          {usage.shown && (
+            <SettingRow id="account-usage" title={t("settings.account.usage")} hint={t("settings.account.usageHelp")}>
+              <Switch
+                checked={usage.on}
+                disabled={usage.saving}
+                onCheckedChange={usage.set}
+                aria-label={t("settings.account.usage")}
+              />
+            </SettingRow>
+          )}
+          <SettingRow
             id="account-phone"
-            icon="phone"
-            label={t("openOnPhone.title")}
+            title={t("openOnPhone.title")}
             status={t("openOnPhone.rowHint")}
             onOpen={() => setPhone(true)}
           />
-          <PrefRow
+          <SettingRow
             id="account-password"
-            icon="key"
-            label={t(me.user.hasPassword === false ? "shell.addPassword" : "shell.newPassword")}
-            status={t(me.user.hasPassword === false ? "shell.addPasswordHint" : "shell.newPasswordRow")}
+            title={t(me.user.hasPassword === false ? "shell.addPassword" : "shell.newPassword")}
             onOpen={() => setAccount("password")}
           />
-        </div>
+        </SettingRows>
       </Card>
+      <SignInMethods />
       {plans.length > 0 && (
         <Card aria-labelledby="account-plans">
           <CardHeader id="account-plans" title={t("settings.account.plans")} />
-          <div className="settings-rows">
+          <SettingRows>
             {plans.map((p) => (
-              <PrefRow
+              <SettingRow
                 key={p.key}
                 id={`account-plan-${p.key}`}
                 lead={<ProviderLogo id={p.logo} size="sm" />}
-                label={p.name}
+                title={p.name}
                 status={<PlanMeter compact usage={p.usage} text={planMeterText(t, i18n.language)} />}
                 onOpen={() =>
                   void navigate({ to: "/org/$orgId/settings/$section", params: { orgId: org.id, section: "usage" } })
                 }
               />
             ))}
-          </div>
+          </SettingRows>
         </Card>
       )}
       {/* A server from before the choice sends no `chatPrefs` and can't keep one. */}
       {org.chatPrefs !== undefined && <ChatLookSettings />}
       <Card aria-labelledby="account-device">
         <CardHeader id="account-device" title={t("settings.account.device")} />
-        <div className="settings-rows">
-          <PrefRow
-            id="account-theme"
-            icon="bulb"
-            label={t("shell.theme")}
-            control={
-              <Segmented
-                size="sm"
-                label={t("shell.theme")}
-                value={theme.preference}
-                onValueChange={(v) => theme.setPreference(v as ThemePreference)}
-                options={[
-                  { value: "system", label: t("shell.themeSystem") },
-                  { value: "light", label: t("shell.themeLight") },
-                  { value: "dark", label: t("shell.themeDark") },
-                ]}
-              />
-            }
-          />
+        <SettingRows>
+          <SettingRow id="account-theme" title={t("shell.theme")}>
+            <Segmented
+              size="sm"
+              label={t("shell.theme")}
+              value={theme.preference}
+              onValueChange={(v) => theme.setPreference(v as ThemePreference)}
+              options={[
+                { value: "system", label: t("shell.themeSystem") },
+                { value: "light", label: t("shell.themeLight") },
+                { value: "dark", label: t("shell.themeDark") },
+              ]}
+            />
+          </SettingRow>
           {picksAppIcon() && (
-            <PrefRow
+            <SettingRow
               id="account-app-icon"
-              lead={<AppIconPicture pick={icon} className="settings-row__app-icon" />}
-              label={t("appIcon.title")}
+              lead={<AppIconPicture pick={icon} className="app-icon-pic--row" />}
+              title={t("appIcon.title")}
               status={iconName}
               onOpen={() => setIconPicker(true)}
             />
           )}
-          <PrefRow
-            id="account-language"
-            icon="globe"
-            label={t("shell.language")}
-            control={
-              <LanguageSelect
-                signedIn
-                align="end"
-                onPick={(choice) =>
-                  void api.account.updateMe(localePatch(choice)).catch(() => rememberLocale(choice, true))
-                }
-              />
-            }
-          />
-          <PrefRow
-            id="account-sounds"
-            icon="sound"
-            label={t("shell.sounds")}
-            control={
-              <Segmented
-                size="sm"
-                label={t("shell.sounds")}
-                value={sounds}
-                onValueChange={(v) => setSoundChoice(v as SoundChoice)}
-                options={[
-                  { value: "tactile", label: t("shell.soundTactile") },
-                  { value: "sky", label: t("shell.soundSky") },
-                  { value: "pixel", label: t("shell.soundPixel") },
-                  { value: "off", label: t("shell.soundOff") },
-                ]}
-              />
-            }
-          />
-          {inDesktopApp() && (
-            <PrefRow
-              id="account-look"
-              icon="pointer"
-              label={t("contextMenu.look")}
-              control={
-                <Segmented
-                  size="sm"
-                  label={t("contextMenu.look")}
-                  value={look}
-                  onValueChange={(v) => setMenuLook(v as MenuLook)}
-                  options={[
-                    { value: "ours", label: t("contextMenu.lookOurs") },
-                    { value: "system", label: t("contextMenu.lookSystem") },
-                  ]}
-                />
+          <SettingRow id="account-language" title={t("shell.language")}>
+            <LanguageSelect
+              signedIn
+              align="end"
+              onPick={(choice) =>
+                void api.account.updateMe(localePatch(choice)).catch(() => rememberLocale(choice, true))
               }
             />
+          </SettingRow>
+          <SettingRow id="account-sounds" title={t("shell.sounds")}>
+            <Segmented
+              size="sm"
+              label={t("shell.sounds")}
+              value={sounds}
+              onValueChange={(v) => setSoundChoice(v as SoundChoice)}
+              options={[
+                { value: "tactile", label: t("shell.soundTactile") },
+                { value: "sky", label: t("shell.soundSky") },
+                { value: "pixel", label: t("shell.soundPixel") },
+                { value: "off", label: t("shell.soundOff") },
+              ]}
+            />
+          </SettingRow>
+          {inDesktopApp() && (
+            <SettingRow id="account-look" title={t("contextMenu.look")}>
+              <Segmented
+                size="sm"
+                label={t("contextMenu.look")}
+                value={look}
+                onValueChange={(v) => setMenuLook(v as MenuLook)}
+                options={[
+                  { value: "ours", label: t("contextMenu.lookOurs") },
+                  { value: "system", label: t("contextMenu.lookSystem") },
+                ]}
+              />
+            </SettingRow>
           )}
-        </div>
+        </SettingRows>
         <AppIconDialog open={iconPicker} onClose={() => setIconPicker(false)} />
       </Card>
-      <Card aria-labelledby="account-delete" className="settings-danger">
-        <CardHeader id="account-delete" icon="trash" title={t(owner ? "resetOrg.cardTitle" : "deleteAccount.menu")} />
-        <div className="settings-rows">
-          {owner && (
-            <DangerRow
-              icon="refresh"
-              title={t("resetOrg.row.title")}
-              text={resetting ? t("resetOrg.resetting", { name: org.name }) : t("resetOrg.row.text")}
-            >
-              <ul className="deletion-lines">
-                <DeletionLine icon="trash">{t("resetOrg.goes")}</DeletionLine>
-                <DeletionLine icon="check">{t("resetOrg.stays")}</DeletionLine>
-                {config?.billingUrl && <DeletionLine icon="coin">{t("resetOrg.plan")}</DeletionLine>}
-                <DeletionLine icon="refresh">{t("resetOrg.fresh")}</DeletionLine>
-              </ul>
-              <p className="small muted deletion-note">{t("resetOrg.now")}</p>
-              <Button size="sm" variant="danger" disabled={resetting} onClick={() => setResettingOrg(true)}>
-                {t("resetOrg.submit")}
-              </Button>
-            </DangerRow>
-          )}
-          {owner && (
-            <DangerRow
-              icon="trash"
-              title={t("deleteOrg.card.title")}
-              text={t("deleteOrg.card.text", { name: org.name })}
-            >
-              <ul className="deletion-lines">
-                <DeletionLine icon="message">{t("deleteOrg.goes.content")}</DeletionLine>
-                <DeletionLine icon="members">{t("deleteOrg.goes.peopleQuiet")}</DeletionLine>
-              </ul>
-              <Button size="sm" variant="danger" onClick={() => setDeletingOrg(1)}>
-                {t("deleteOrg.card.title")}
-              </Button>
-            </DangerRow>
-          )}
-          <DangerRow icon="person" title={t("deleteAccount.menu")} text={t("deleteAccount.card.text")}>
-            <ul className="deletion-lines">
-              <DeletionLine icon="person">{t("deleteAccount.intro")}</DeletionLine>
-              <DeletionLine icon="message">{t("deleteAccount.messages")}</DeletionLine>
-            </ul>
-            <Button size="sm" variant="danger" onClick={() => setAccount("delete")}>
-              {t("deleteAccount.menu")}
-            </Button>
-          </DangerRow>
-        </div>
-        {owner && <DeleteWorkspaceDialog org={org} open={deletingOrg !== null} onClose={() => setDeletingOrg(null)} />}
-        {owner && (
-          <ResetWorkspaceDialog
-            org={org}
-            open={resettingOrg}
-            onClose={() => setResettingOrg(false)}
-            onStarted={() => {
-              setResettingOrg(false);
-              setResetting(true);
-            }}
-          />
-        )}
+      <Card aria-label={t("deleteAccount.menu")} className="settings-danger">
+        <DangerRow title={t("deleteAccount.menu")} text={t("deleteAccount.card.text")}>
+          <ul className="deletion-lines">
+            <DeletionLine icon="person">{t("deleteAccount.intro")}</DeletionLine>
+            <DeletionLine icon="message">{t("deleteAccount.messages")}</DeletionLine>
+          </ul>
+          <Button size="sm" variant="danger" onClick={() => setAccount("delete")}>
+            {t("deleteAccount.menu")}
+          </Button>
+        </DangerRow>
       </Card>
       <ProfileDialog focus={profile} onClose={() => setProfile(null)} />
       <OpenOnPhoneDialog
@@ -372,35 +306,17 @@ export function AccountSection() {
 }
 
 /**
- * One way to reset or delete, as a row of Sua conta's last card: its icon and title, its line under them at the row's
- * full width (a MediaRow: the tile never owns a column beside a sentence that wraps); opened, what it does and its
- * button.
+ * Deleting the account, Sua conta's last card: closed, its title with the kit's chevron and its line under it; open,
+ * what it does and its button, from the row's edge.
  */
-function DangerRow({
-  icon,
-  title,
-  text,
-  children,
-}: {
-  icon: IconName;
-  title: string;
-  text: string;
-  children: ReactNode;
-}) {
+function DangerRow({ title, text, children }: { title: string; text: string; children: ReactNode }) {
   return (
     <Disclosure
       className="danger-row"
       summary={
-        <span className="ac-mediarow">
-          <span className="ac-mediarow__face" aria-hidden="true">
-            <span className="settings-row__icon">
-              <Icon name={icon} size={16} />
-            </span>
-          </span>
-          <span className="ac-mediarow__head">
-            <b>{title}</b>
-          </span>
-          <span className="ac-mediarow__body settings-row__status">{text}</span>
+        <span className="danger-row__head">
+          <b>{title}</b>
+          <span className="danger-row__text">{text}</span>
         </span>
       }
     >
@@ -490,7 +406,7 @@ export function EmailDialog({ open, onClose }: { open: boolean; onClose: () => v
       onOpenChange={(o) => !o && onClose()}
       title={t("shell.email.title")}
       closeLabel={t("common.close")}
-      width={440}
+      size="sm"
     >
       {done ? (
         <>
@@ -666,7 +582,7 @@ export function ProfileDialog({ focus, onClose }: { focus: "name" | "timezone" |
       onOpenChange={(o) => !o && onClose()}
       title={t("shell.profileTitle")}
       closeLabel={t("common.close")}
-      width={440}
+      size="sm"
     >
       <form
         style={{ display: "contents" }}

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { TalkAsk } from "../src/api/types";
+import type { Agent, TalkAsk } from "../src/api/types";
 import { lockedMentions, talkLinesOf } from "../src/lib/talk-asks";
 
 const me = "u-ana";
@@ -59,6 +59,22 @@ describe("talkLinesOf", () => {
     expect(talkLinesOf(theirs, me, agents, [{ ...waiting, status: "once" }], true)).toEqual([]);
   });
 
+  test("its plan answers only its owner: once the receipt says it kept the agent out, the plan's line", () => {
+    const plan = { ownerUserId: "u-bruno", canOpen: false };
+    const onPlan = new Map<string, Pick<Agent, "id" | "canTalk" | "brain">>([
+      ...agents,
+      [
+        "a-nina",
+        { id: "a-nina", canTalk: true, brain: { kind: "claude_code" as const, model: null, planOwnerOnly: plan } },
+      ],
+    ]);
+    const receipts = { seenBy: [], pickedBy: [], handled: [] };
+    expect(talkLinesOf({ ...mine, mentionedAgentIds: ["a-nina"] }, me, onPlan, [], true)).toEqual([]);
+    const blocked = { ...mine, mentionedAgentIds: ["a-nina"], receipts: { ...receipts, blocked: ["a-nina"] } };
+    expect(talkLinesOf(blocked, me, onPlan, [], true)).toEqual([{ kind: "plan", agentId: "a-nina" }]);
+    expect(talkLinesOf(blocked, me, onPlan, [], false)).toEqual([]);
+  });
+
   test("a message still sending shows nothing", () => {
     expect(talkLinesOf({ ...mine, local: "pending" }, me, agents, [], true)).toEqual([]);
   });
@@ -71,5 +87,14 @@ describe("lockedMentions", () => {
     expect(lockedMentions("@Atlas e @nina, revisam o texto?", list)).toEqual([atlas]);
     expect(lockedMentions("@nina oi", list)).toEqual([]);
     expect(lockedMentions("sem menção", list)).toEqual([]);
+  });
+
+  test("and the ones whose plan answers only its owner, said before sending", () => {
+    const nina = {
+      handle: "nina",
+      canTalk: true,
+      brain: { kind: "claude_code" as const, model: null, planOwnerOnly: { ownerUserId: "u-bruno", canOpen: false } },
+    };
+    expect(lockedMentions("@nina oi", [atlas, nina])).toEqual([nina]);
   });
 });

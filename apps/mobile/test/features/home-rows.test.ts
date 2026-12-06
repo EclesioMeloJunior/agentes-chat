@@ -79,7 +79,7 @@ describe("a conversation's row says it from plain values, worked out once per sc
     expect(rowFacts(channel({ mentionCount: 1 }), undefined, ctx)).toMatchObject({ badge: 1, mention: true });
   });
 
-  test("an agent at work: its face works, the orbit in its tones, what it does in place of its last line", async () => {
+  test("an agent at work: its face works in its aura, what it does in place of its last line", async () => {
     const ctx = await context();
     const facts = rowFacts(
       agentDm(),
@@ -87,9 +87,16 @@ describe("a conversation's row says it from plain values, worked out once per sc
       ctx,
     );
     expect(facts.face).toBe("run");
-    expect(facts.orbit).toBe("indigo");
+    // Its own face says it: nobody else's face on the row works.
+    expect(facts.working).toEqual([]);
     expect(facts.line).toEqual({ kind: "doing", text: "Corrigir o link" });
     expect(facts.label).toBe(ctx.t("mobile.homeNow.doingLabel", { what: "Corrigir o link" }));
+  });
+
+  test("a channel's agents at work wear their aura in its face, each its own", async () => {
+    const working = await context({ workingIn: (id) => (id === "c-vendas" ? [ada.id] : []) });
+    expect(rowFacts(channel(), undefined, working).working).toEqual([ada.id]);
+    expect(rowFacts(channel(), undefined, await context()).working).toEqual([]);
   });
 
   test("an agent waiting for its computer dozes, and says so by a clock", async () => {
@@ -106,7 +113,7 @@ describe("a conversation's row says it from plain values, worked out once per sc
     expect(facts.face).toBe("idle");
   });
 
-  test("a thread at work: the orbit in its longest worker's tones and how long, the place over its name", async () => {
+  test("a thread at work: its longest worker's face and how long, the place over its name", async () => {
     const ctx = await context();
     const [row] = buildConversations({
       channels: [],
@@ -123,10 +130,10 @@ describe("a conversation's row says it from plain values, worked out once per sc
       ],
     });
     const facts = rowFacts(row as ConversationRow, undefined, ctx);
-    expect(facts.orbit).toBe("indigo");
+    expect(facts.working).toEqual([ada.id]);
     expect(facts.line).toMatchObject({
       kind: "state",
-      mark: "orbit",
+      mark: null,
       strong: true,
       word: ctx.t("threads.status.working"),
     });
@@ -219,6 +226,15 @@ describe("a screen of rows", () => {
     expect(all).toContain("ListEmptyComponent={");
   });
 
+  test("See all chats on Android, as the other pushed lists with a large title: the bars' tone once rows pass under the bar, a band behind the navigation buttons", () => {
+    const all = src("chats/ConversationListScreen.tsx");
+    // The bar takes the bars' tone as the rows scroll under it; in a pane the bar is the pane's, with nothing to tone.
+    expect(all).toContain("const onScroll = useScrolledBar(usePane() === null);");
+    expect(all).toContain("{...(onScroll ? { onScroll, scrollEventThrottle: 16 } : {})}");
+    // Three-button navigation keeps a band in the list's color over the rows: the screen's last piece, over the list.
+    expect(all).toMatch(/<\/FocusLive>\s*<NavBarScrim color=\{c\.bg\} \/>\s*<\/>/);
+  });
+
   test("a row reads nothing itself: no directory, presence or clock per row, one minute's clock for the list", () => {
     const row = src("chats/ConversationRowView.tsx");
     const item = row.slice(
@@ -230,9 +246,15 @@ describe("a screen of rows", () => {
     expect(src("chats/useRows.ts")).toContain("const now = useNow(WORK_TICK_MS);");
   });
 
-  test("an orbit turns on every row at work, past the rows whose faces move too", () => {
-    expect(src("chats/ConversationRowView.tsx")).toContain("<PixelOrbit color={facts.orbit} size={ORBIT} />");
-    expect(src("chats/PinnedStrip.tsx")).toContain("<PixelOrbit color={facts.orbit} size={MARK} />");
+  test("work on a row is the face of who works, in its aura, never an orbit beside it (ADR 0084 §26)", () => {
+    const row = src("chats/ConversationRowView.tsx");
+    const strip = src("chats/PinnedStrip.tsx");
+    for (const file of [row, strip]) expect(file).not.toContain("PixelOrbit");
+    // A thread's worker in its last reply's place; a channel's agents at work, each in its group's face.
+    expect(row).toContain('<AgentFace agentId={worker} size={AVATAR} mode="run" live={live} />');
+    expect(row).toContain("working={facts.working}");
+    // The rows' one list of who works now tells which channel each works in.
+    expect(src("chats/useRows.ts")).toContain("workingIn: (id) => atWork.get(id) ?? NOBODY,");
   });
 
   test("a scroll that drifts sideways stays a scroll: a row slides only once the drag is clearly sideways", () => {
@@ -273,7 +295,10 @@ describe("a screen of rows", () => {
       'if (r.channelId) prefetch(r.channelId, r.kind === "thread" || r.kind === "mission" ? r.threadId : null);',
     );
     const ui = (file: string) => readFileSync(join(import.meta.dir, "../../src/ui", file), "utf8");
-    expect(ui("ListRow.tsx")).toContain("<RowPressable {...press} hold={opens}");
+    // Android's row ripples under the finger instead of holding a light.
+    expect(ui("ListRow.tsx")).toMatch(
+      /<RowPressable\s+android_ripple=\{rippleOf\(c\.ripple\)\}\s+\{\.\.\.press\}\s+hold=\{opens && !ANDROID\}/,
+    );
     expect(ui("RowPressable.tsx")).toContain("unstable_pressDelay = ROW_PRESS_DELAY,");
     expect(ui("RowPressable.tsx")).toContain("onPressIn?.(e);");
   });
@@ -290,5 +315,9 @@ test("a row's, a pinned face's and a sector's long press is felt as it takes, be
   const row = src("chats/ConversationRowView.tsx");
   expect(row).toMatch(/onLongPress: \(\) => \{\s*haptics\.medium\(\);\s*onHold\(r\);\s*\}/);
   const section = src("chats/HomeSection.tsx");
-  expect(section).toMatch(/onLongPress: \(\) => \{\s*haptics\.medium\(\);\s*menu\.onPress\(\);\s*\}/);
+  expect(section).toMatch(/onLongPress: \(\) => \{\s*haptics\.medium\(\);\s*held\.onPress\(\);\s*\}/);
+  // A part of Conversas held: on iOS the system's menu over the lifted header, as a message's; elsewhere our sheet.
+  expect(section).toContain("const system = hold && !menu && HAS_SYSTEM_MENU ? hold : null;");
+  expect(section).toContain("onPress: () => void showActionSheet(title, hold.actions)");
+  expect(section).toMatch(/\{system \? \([\s\S]*?<SystemMenu[\s\S]*?\{head\}\s*<\/SystemMenu>/);
 });

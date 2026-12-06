@@ -1,4 +1,5 @@
 import { type InvitationPreview, useAuthConfig } from "@agenteschat/client";
+import { deviceFailure, networkThrow } from "@agenteschat/client/lib/errors";
 import { INVITATION_MAIL_PARAM } from "@agenteschat/client/lib/guards";
 import { humanCheckHeaders, withHumanCheck } from "@agenteschat/client/lib/human-check";
 import { isPersonal, modeKey } from "@agenteschat/client/lib/workspace-mode";
@@ -8,6 +9,7 @@ import { useTranslation } from "react-i18next";
 import { View } from "react-native";
 import { firstName } from "@/features/shared/logic";
 import { authClient } from "@/lib/auth";
+import { reportError } from "@/lib/error-reports";
 import { writeValue } from "@/lib/storage";
 import { useSession } from "@/providers/session";
 import { Button, haptics, Locked } from "@/ui";
@@ -103,7 +105,8 @@ export function EmailSteps({
       await work();
     } catch (e) {
       if (e instanceof CheckCancelled) return;
-      const network = e instanceof TypeError && /network|fetch/i.test(e.message);
+      const network = networkThrow(e);
+      if (deviceFailure(e)) reportError(e, { where: "signIn" });
       setError(t(network ? "mobile.auth.errors.network" : "mobile.auth.errors.generic"));
     } finally {
       running.current = false;

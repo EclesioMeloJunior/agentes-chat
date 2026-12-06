@@ -1,4 +1,4 @@
-import { Button, Dialog, DialogFooter, Icon, Menu, MenuItem } from "@agenteschat/ui";
+import { Button, Dialog, DialogFooter, Icon, MenuItem, MoreMenu, Section, SettingRow } from "@agenteschat/ui";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useHost, useSnapshot, useStore } from "../../app";
@@ -13,10 +13,9 @@ import {
 } from "../../control/server";
 import { pairedHomes } from "../../control/store";
 import { useLayerShown, useLocalServer } from "../../hooks";
-import { PrefCard, PrefRow } from "../../ui/settings";
 import { useToast } from "../../ui/Toast";
 import { clock, listNames } from "../../ui/time";
-import { Lead, ServerLead } from "./AlwaysOn";
+import { ServerLead } from "./AlwaysOn";
 
 const KIND_SUB: Record<ServerKind, string> = {
   cloud: "desktop.servers.cloudSub",
@@ -99,7 +98,14 @@ export function Servers() {
 
   return (
     <>
-      <PrefCard>
+      <Section
+        title={t("desktop.settings.app.servers")}
+        action={
+          <Button size="sm" onClick={() => void host.showLayer({ screen: "firstRun", mode: "add" }).catch(() => {})}>
+            {t("desktop.servers.add")}
+          </Button>
+        }
+      >
         {others.map((server) => {
           const kind = serverKind(server);
           const now = server === list.current;
@@ -107,11 +113,11 @@ export function Servers() {
           const offline = known?.offlineSince !== undefined;
           const signedOut = known !== undefined && !known.signedIn && !offline;
           return (
-            <PrefRow
+            <SettingRow
               key={server}
               lead={<ServerLead kind={kind} />}
               title={serverName(server)}
-              desc={
+              status={
                 <>
                   {[t(KIND_SUB[kind]), known && workspacesLine(t, i18n.language, known)].filter(Boolean).join(" · ")}
                   {/* Its state as words in its color, never a pill (ADR 0158). */}
@@ -135,65 +141,41 @@ export function Servers() {
                   />
                 ) : undefined
               }
-              end={
-                <>
-                  {signedOut ? (
-                    <Button size="sm" onClick={() => void open(server)}>
-                      {t("desktop.servers.signIn")}
-                    </Button>
-                  ) : now ? (
-                    // The one the window shows now, in words (never a pill, ADR 0158).
-                    <span className="dk-sx__on">
-                      <Icon name="check" size={16} />
-                      {t("desktop.servers.openNow")}
-                    </span>
-                  ) : (
-                    <Button size="sm" onClick={() => void open(server)}>
-                      {t("desktop.servers.open")}
-                    </Button>
-                  )}
-                  <Menu
-                    align="end"
-                    label={t("desktop.servers.more", { host: serverName(server) })}
-                    trigger={
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        iconOnly
-                        icon="more"
-                        aria-label={t("desktop.servers.more", { host: serverName(server) })}
-                      />
-                    }
-                  >
-                    {known?.signedIn && (
-                      <MenuItem icon="plus" onSelect={() => void open(server, "/login?add=1")}>
-                        {t("desktop.servers.addAccount")}
-                      </MenuItem>
-                    )}
-                    {known?.signedIn && (
-                      <MenuItem icon="arrowRight" onSelect={() => void signOut(server)}>
-                        {t("desktop.servers.signOut")}
-                      </MenuItem>
-                    )}
-                    <MenuItem icon="trash" danger onSelect={() => setRemoving(server)}>
-                      {t("desktop.servers.removeFromApp")}
-                    </MenuItem>
-                  </Menu>
-                </>
-              }
-            />
+            >
+              {signedOut ? (
+                <Button size="sm" onClick={() => void open(server)}>
+                  {t("desktop.servers.signIn")}
+                </Button>
+              ) : now ? (
+                // The one the window shows now, in words (never a pill, ADR 0158).
+                <span className="dk-sx__on">
+                  <Icon name="check" size={16} />
+                  {t("desktop.servers.openNow")}
+                </span>
+              ) : (
+                <Button size="sm" onClick={() => void open(server)}>
+                  {t("desktop.servers.open")}
+                </Button>
+              )}
+              <MoreMenu label={t("desktop.servers.more", { host: serverName(server) })}>
+                {known?.signedIn && (
+                  <MenuItem icon="plus" onSelect={() => void open(server, "/login?add=1")}>
+                    {t("desktop.servers.addAccount")}
+                  </MenuItem>
+                )}
+                {known?.signedIn && (
+                  <MenuItem icon="arrowRight" onSelect={() => void signOut(server)}>
+                    {t("desktop.servers.signOut")}
+                  </MenuItem>
+                )}
+                <MenuItem icon="trash" danger onSelect={() => setRemoving(server)}>
+                  {t("desktop.servers.removeFromApp")}
+                </MenuItem>
+              </MoreMenu>
+            </SettingRow>
           );
         })}
-        <PrefRow
-          lead={<Lead icon="plus" />}
-          title={t("desktop.settings.app.otherServer")}
-          end={
-            <Button size="sm" onClick={() => void host.showLayer({ screen: "firstRun", mode: "add" }).catch(() => {})}>
-              {t("desktop.servers.add")}
-            </Button>
-          }
-        />
-      </PrefCard>
+      </Section>
 
       <Dialog
         open={!!removing}
@@ -205,8 +187,7 @@ export function Servers() {
             {removing && homesOf(removing).length > 0 && <> {t("desktop.servers.removeAgents")}</>}
           </>
         }
-        closeLabel={t("desktop.common.close")}
-        width={440}
+        size="sm"
       >
         <DialogFooter bar>
           <Button onClick={() => setRemoving(null)} disabled={busy}>
@@ -250,10 +231,10 @@ function AccountRows({
   return (
     <div className="dk-accts" data-dim={dim || undefined}>
       {accounts.map((a) => (
-        <PrefRow
+        <SettingRow
           key={a.userId}
           title={a.name}
-          desc={[
+          status={[
             a.email,
             listNames(
               a.orgs.map((o) => o.name),
@@ -262,19 +243,18 @@ function AccountRows({
           ]
             .filter(Boolean)
             .join(" · ")}
-          end={
-            a.current && open ? (
-              <span className="dk-sx__on">
-                <Icon name="check" size={16} />
-                {t("desktop.servers.openNow")}
-              </span>
-            ) : (
-              <Button size="sm" onClick={() => onOpen(a.userId)}>
-                {t("desktop.servers.open")}
-              </Button>
-            )
-          }
-        />
+        >
+          {a.current && open ? (
+            <span className="dk-sx__on">
+              <Icon name="check" size={16} />
+              {t("desktop.servers.openNow")}
+            </span>
+          ) : (
+            <Button size="sm" onClick={() => onOpen(a.userId)}>
+              {t("desktop.servers.open")}
+            </Button>
+          )}
+        </SettingRow>
       ))}
     </div>
   );

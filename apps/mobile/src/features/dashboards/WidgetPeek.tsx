@@ -60,6 +60,7 @@ export const WidgetPeek = memo(function WidgetPeek({
       h: compact ? 1 : w.layout.h,
       needsAi: widgetNeedsAi(w),
       wait: w.wait,
+      step: w.step ?? null,
     }),
     [w, compact],
   );

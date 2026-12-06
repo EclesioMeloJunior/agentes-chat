@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { TFunction } from "i18next";
+import offerVector from "../../engine/test/fixtures/billing-offer.v1.json";
 import { ApiError } from "../src/api/http";
 import type { AppNotification, OrgSummary } from "../src/api/types";
 import {
@@ -10,6 +11,7 @@ import {
   paidReturnOf,
   paidRoom,
   paidSearch,
+  planDiscountOf,
   planHeldNext,
   planLine,
   planMoveTargets,
@@ -130,6 +132,42 @@ describe("the plan the onboarding offers (the billing service's plan list)", () 
     ]);
     expect(planOfferOf(json, "personal")).toEqual({ key: "personal", name: "Pessoal", price: "$29" });
     expect(planOfferOf(json, "solo")).toBeNull();
+  });
+});
+
+describe("what the billing service takes off a plan for this workspace (`/offer.json`)", () => {
+  // The billing service answers these for the shared file's workspace: a 10% referral, then none.
+  test("the shared answers, as the billing service writes them", () => {
+    const { answers } = offerVector;
+    expect(planDiscountOf(answers.en, "team")).toEqual({ percent: 10, months: 12, price: "$44.10" });
+    expect(planDiscountOf(answers["pt-BR"], "personal")).toEqual({ percent: 10, months: 12, price: "$26,10" });
+    expect(planDiscountOf(answers.none, "team")).toBeNull();
+  });
+
+  const answer = (offer: Record<string, unknown>) => ({
+    offer: { discount_percent: 10, months: 12, prices: { team: "$44.10", personal: "$26.10" }, ...offer },
+  });
+  test("the percent, for how many monthly payments, and the plan's price meanwhile", () => {
+    expect(planDiscountOf(answer({}), "team")).toEqual({ percent: 10, months: 12, price: "$44.10" });
+    expect(planDiscountOf(answer({ discount_percent: 30 }), "personal")).toEqual({
+      percent: 30,
+      months: 12,
+      price: "$26.10",
+    });
+  });
+
+  test("nothing off: none offered, 0%, no price for that plan, or an answer that isn't one", () => {
+    expect(planDiscountOf({ offer: null }, "team")).toBeNull();
+    expect(planDiscountOf(answer({}), "business")).toBeNull();
+    expect(planDiscountOf(answer({}), undefined)).toBeNull();
+    expect(planDiscountOf(answer({}), "constructor")).toBeNull();
+    for (const odd of [0, -10, 100, 12.5, "10", null])
+      expect({ odd, cut: planDiscountOf(answer({ discount_percent: odd }), "team") }).toEqual({ odd, cut: null });
+    for (const odd of [0, 1.5, 121, "12", undefined])
+      expect({ odd, cut: planDiscountOf(answer({ months: odd }), "team") }).toEqual({ odd, cut: null });
+    expect(planDiscountOf(answer({ prices: { team: "x".repeat(25) } }), "team")).toBeNull();
+    expect(planDiscountOf(null, "team")).toBeNull();
+    expect(planDiscountOf("offer", "team")).toBeNull();
   });
 });
 

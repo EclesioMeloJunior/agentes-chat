@@ -1,10 +1,9 @@
 import type { DeviceAudience } from "@agenteschat/client";
 import { narrowsAudience } from "@agenteschat/client/lib/devices";
-import { Icon, Select } from "@agenteschat/ui";
+import { Icon, Select, SettingRow } from "@agenteschat/ui";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AudiencePeoplePicker } from "@/components/AgentAudience";
-import { PrefRow } from "@/components/NoticePrefs";
 import { AUDIENCE_ICON } from "./parts";
 
 const MODES = ["owner", "everyone", "people"] as const;
@@ -121,15 +120,9 @@ export function WhoCanUseRow({
   };
   return (
     <>
-      <PrefRow
-        id={`${idPrefix}-who`}
-        icon="audiencePeople"
-        label={t("devices.who.title")}
-        hint={hint}
-        control={
-          <WhoSelect size="sm" value={shown} onChange={change} narrowOnly={narrowOnly} disabled={!editable || saving} />
-        }
-      />
+      <SettingRow id={`${idPrefix}-who`} title={t("devices.who.title")} hint={hint}>
+        <WhoSelect size="sm" value={shown} onChange={change} narrowOnly={narrowOnly} disabled={!editable || saving} />
+      </SettingRow>
       {editable && (
         <WhoPicker
           value={shown}

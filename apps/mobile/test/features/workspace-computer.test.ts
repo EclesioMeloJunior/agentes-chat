@@ -179,15 +179,11 @@ describe("Apagar conta on the phone's closed screens and first run", () => {
     expect(screen).toContain('t("deleteAccount.oneWorkspace")');
     expect(screen).toContain("notes,\n");
     expect(screen).toContain('t("deleteAccount.deleteOrg", { name: named(o) })');
-    // Conta: the account's row for everyone, the workspace's own for an owner, each with one sentence and no link row.
+    // Conta: deleting the account alone; the workspace is deleted from its own settings, never here too.
     const account = read("features/me/AccountPage.tsx");
-    expect(account).toContain('label={t("deleteOrg.card.title")}');
+    expect(account).toContain('label={t("mobile.me.deleteAccount")}');
+    expect(account).not.toContain('label={t("deleteOrg.card.title")}');
     expect(account).not.toContain("labelLines={2}\n          chevron");
-    // The workspace's row is its red words alone, behind the same confirmation the workspace's settings show first.
-    const at = account.indexOf('label={t("deleteOrg.card.title")}');
-    const row = account.slice(account.lastIndexOf("<GroupedRow", at), account.indexOf("/>", at));
-    expect(row).toContain('onPress={() => confirmDeleteWorkspace(t, org.org?.name ?? "")}');
-    expect(row).not.toMatch(/icon=|chevron/);
     const settings = read("features/settings/WorkspaceScreen.tsx");
     expect(settings).toContain("onPress={() => confirmDeleteWorkspace(t, name)}");
     const confirm = settings.slice(settings.indexOf("export function confirmDeleteWorkspace("));

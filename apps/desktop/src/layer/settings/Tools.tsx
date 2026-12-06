@@ -9,15 +9,27 @@ import {
 } from "@agenteschat/adapters/machine-protocol";
 import type { ControlStatus } from "@agenteschat/adapters/runner-control";
 import { CLI_INSTALL_POLL_MS, GIT_FOR_WINDOWS_URL } from "@agenteschat/client/lib/machines";
-import { Button, Dialog, DialogFooter, Icon, type IconName, InfoHint, ProviderLogo, Switch } from "@agenteschat/ui";
+import {
+  Button,
+  Dialog,
+  DialogFooter,
+  Disclosure,
+  InfoHint,
+  MenuItem,
+  MoreMenu,
+  ProviderLogo,
+  Section,
+  SettingRow,
+  Switch,
+} from "@agenteschat/ui";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useHost, useSnapshot, useStore } from "../../app";
 import { type Home, orgName, pairedHomes } from "../../control/store";
 import { CLI_INSTALL, toolsHere } from "../../control/this-mac";
 import { usePending } from "../../hooks";
-import { CommandCopy, OrgTile } from "../../ui/bits";
-import { hintFor, PrefCard, PrefRow } from "../../ui/settings";
+import { OrgTile } from "../../ui/bits";
+import { hintFor } from "../../ui/settings";
 import { useToast } from "../../ui/Toast";
 import { ToolAccounts } from "./Accounts";
 
@@ -129,13 +141,8 @@ export function Tools() {
       t("desktop.prefs.tools.connected")
     );
 
-  const logo = (icon: IconName) => (
-    <span className="dk-logo dk-logo--soft">
-      <Icon name={icon} size={20} />
-    </span>
-  );
-
-  const cliRow = ({ tool: cli, kind }: (typeof CLIS)[number]) => {
+  /** What a program's row says and offers, whether its program is here or not. */
+  const cliFacts = ({ tool: cli }: (typeof CLIS)[number]) => {
     const info = executors[cli];
     const said = executors.broken?.[cli];
     const name = t(`desktop.tools.${cli}Name`);
@@ -162,82 +169,82 @@ export function Tools() {
             : said
               ? t("desktop.tools.cantStart", { message: said })
               : null;
-    const checkLabel = t("desktop.tools.checkAgain");
+    return { cli, info, said, name, installable, devinOff, command, gitMissing, note };
+  };
+  const copyCommand = (command: string) =>
+    void navigator.clipboard
+      .writeText(command)
+      .then(() => toast(t("desktop.common.copied"), "copy"))
+      .catch(() => toast(t("desktop.common.error"), "alert"));
+
+  const cliRow = (program: (typeof CLIS)[number]) => {
+    const { cli, info, said, name, installable, devinOff, command, gitMissing, note } = cliFacts(program);
     return (
-      <PrefRow
+      <SettingRow
         key={cli}
-        // The maker's mark in a tile the size of the rows' other icons, so every title starts on one line.
-        lead={<ProviderLogo id={kind} size="sm" off={!info} className="dk-crow__brand" />}
+        lead={<ProviderLogo id={program.kind} size="sm" off={!info} />}
         htmlFor={`tool-${cli}`}
         title={name}
         hint={hintFor(t, name, t(`desktop.tools.${cli}Desc`))}
-        desc={exec(info, Boolean(said))}
-        end={
-          // On or off whether or not its program is here yet: one installed later then works (ADR 0165).
-          <Switch
-            id={`tool-${cli}`}
-            aria-describedby={`tool-${cli}-hint`}
-            checked={cliOn(tools, cli)}
+        status={note ?? exec(info, Boolean(said))}
+      >
+        {gitMissing && (
+          <Button size="sm" icon="external" onClick={() => void host.openExternal(GIT_FOR_WINDOWS_URL).catch(() => {})}>
+            {t("desktop.tools.getGit")}
+          </Button>
+        )}
+        {!info && installable && !said && !devinOff && (
+          <Button
+            size="sm"
+            loading={pending === `install:${cli}`}
+            disabled={pending !== null}
+            // `installable` holds only for a program its installer knows.
+            onClick={() => void install(cli as InstallableCli)}
+          >
+            {t("desktop.tools.install")}
+          </Button>
+        )}
+        {!info && command && (
+          <MoreMenu label={t("desktop.common.moreFor", { name })}>
+            <MenuItem icon="copy" onSelect={() => copyCommand(command)}>
+              {t("desktop.tools.copyInstall")}
+            </MenuItem>
+          </MoreMenu>
+        )}
+        {/* An installed program that can't start is looked at again on its own row. */}
+        {info && said && (
+          <Button
+            size="sm"
+            loading={pending === `check:${cli}`}
             disabled={homes.length === 0 || pending !== null}
-            onCheckedChange={(on) => void set(cli, on)}
-          />
-        }
-        under={
-          (!info || cli === "codex" || devinOff) && (
-            <>
-              {!info && command && <CommandCopy command={command} />}
-              {note && (
-                <p className="dk-help" role="status">
-                  {note}
-                </p>
-              )}
-              {!devinOff && (
-                // Bordered, as every button in a row: no program here is the screen's one forward action.
-                <div className="dk-tools__acts ac-acts">
-                  {gitMissing && (
-                    <Button
-                      size="sm"
-                      icon="external"
-                      onClick={() => void host.openExternal(GIT_FOR_WINDOWS_URL).catch(() => {})}
-                    >
-                      {t("desktop.tools.getGit")}
-                    </Button>
-                  )}
-                  {!info && installable && !said && (
-                    <Button
-                      size="sm"
-                      loading={pending === `install:${cli}`}
-                      disabled={pending !== null}
-                      onClick={() => void install(cli)}
-                    >
-                      {t("desktop.tools.install")}
-                    </Button>
-                  )}
-                  <Button
-                    size="sm"
-                    icon="refresh"
-                    loading={pending === `check:${cli}`}
-                    disabled={homes.length === 0 || pending !== null}
-                    onClick={() => void checkAgain(cli, name, !info && Boolean(command))}
-                  >
-                    {checkLabel}
-                  </Button>
-                  <InfoHint name={t("common.about", { label: checkLabel })}>
-                    {t(host.platform === "windows" ? "desktop.tools.lookPathWindows" : "desktop.tools.lookPath")}
-                  </InfoHint>
-                </div>
-              )}
-            </>
-          )
-        }
-      />
+            onClick={() => void checkAgain(cli, name, false)}
+          >
+            {t("desktop.tools.checkAgain")}
+          </Button>
+        )}
+        {/* On or off whether or not its program is here yet: one installed later then works (ADR 0165). */}
+        <Switch
+          id={`tool-${cli}`}
+          checked={cliOn(tools, cli)}
+          disabled={homes.length === 0 || pending !== null}
+          onCheckedChange={(on) => void set(cli, on)}
+        />
+      </SettingRow>
     );
   };
+  // The programs not on this computer fold into one line, with one Check again for all of them.
+  const here = CLIS.filter((p) => executors[p.tool]);
+  const away = CLIS.filter((p) => !executors[p.tool]);
+  const checkLabel = t("desktop.tools.checkAgain");
+  const checkAway = () =>
+    run("check:away", async () => {
+      await Promise.allSettled(homes.map((h) => store.request(h.homeId, { type: "executors.check" })));
+      await Promise.all(homes.map((h) => store.refresh(h.homeId)));
+    });
 
   const commandsSwitch = (home: Home, id: string) => (
     <Switch
       id={id}
-      aria-describedby="tool-commands-hint"
       checked={home.access?.tools.commands === true}
       disabled={!home.access || pending !== null}
       onCheckedChange={(on) => flipCommands(home, on)}
@@ -248,9 +255,8 @@ export function Tools() {
 
   return (
     <>
-      <PrefCard>
-        <PrefRow
-          lead={logo("globe")}
+      <Section title={t("desktop.settings.access.tools")}>
+        <SettingRow
           htmlFor="tool-browser"
           title={t("desktop.tools.browserName")}
           hint={hintFor(
@@ -258,39 +264,58 @@ export function Tools() {
             t("desktop.tools.browserName"),
             t("common.joinSentences", { a: t("desktop.tools.browserDesc"), b: t("desktop.tools.browserLogins") }),
           )}
-          desc={t("desktop.settings.access.browserDesc")}
-          end={
-            <Switch
-              id="tool-browser"
-              aria-describedby="tool-browser-hint"
-              checked={tools.browser === true}
-              disabled={homes.length === 0 || pending !== null}
-              onCheckedChange={(on) => void set("browser", on)}
-            />
-          }
-        />
-        <PrefRow
-          lead={logo("code")}
+        >
+          <Switch
+            id="tool-browser"
+            checked={tools.browser === true}
+            disabled={homes.length === 0 || pending !== null}
+            onCheckedChange={(on) => void set("browser", on)}
+          />
+        </SettingRow>
+        <SettingRow
           htmlFor="tool-commands"
           title={t("desktop.tools.commandsName")}
           hint={hintFor(t, t("desktop.tools.commandsName"), t("desktop.tools.commandsAbout"))}
-          desc={t("desktop.settings.access.commandsDesc")}
-          end={only && commandsSwitch(only, "tool-commands")}
+          status={t("desktop.settings.access.commandsDesc")}
           under={
-            !only &&
-            homes.map((h) => (
-              <PrefRow
-                key={h.homeId}
-                lead={<OrgTile logo={h.logo} />}
-                htmlFor={`tool-commands-${h.homeId}`}
-                title={orgName(h)}
-                end={commandsSwitch(h, `tool-commands-${h.homeId}`)}
-              />
-            ))
+            !only && (
+              <div className="dk-under-rows">
+                {homes.map((h) => (
+                  <SettingRow
+                    key={h.homeId}
+                    lead={<OrgTile logo={h.logo} />}
+                    htmlFor={`tool-commands-${h.homeId}`}
+                    title={orgName(h)}
+                  >
+                    {commandsSwitch(h, `tool-commands-${h.homeId}`)}
+                  </SettingRow>
+                ))}
+              </div>
+            )
           }
-        />
-        {CLIS.map(cliRow)}
-      </PrefCard>
+        >
+          {only && commandsSwitch(only, "tool-commands")}
+        </SettingRow>
+        {here.map(cliRow)}
+        {away.length > 0 && (
+          <Disclosure summary={t("desktop.settings.access.notHere")}>
+            {away.map(cliRow)}
+            <span className="dk-checkline">
+              <Button
+                size="sm"
+                loading={pending === "check:away"}
+                disabled={homes.length === 0 || pending !== null}
+                onClick={() => void checkAway()}
+              >
+                {checkLabel}
+              </Button>
+              <InfoHint name={t("common.about", { label: checkLabel })}>
+                {t(host.platform === "windows" ? "desktop.tools.lookPathWindows" : "desktop.tools.lookPath")}
+              </InfoHint>
+            </span>
+          </Disclosure>
+        )}
+      </Section>
 
       <ToolAccounts homes={homes} executors={executors} />
 
@@ -299,8 +324,7 @@ export function Tools() {
         onOpenChange={(open) => !open && pending === null && setAsking(null)}
         title={t("desktop.tools.commandsAsk", { org: asking ? orgName(asking) : "" })}
         description={t("desktop.tools.commandsReach")}
-        closeLabel={t("desktop.common.close")}
-        width={440}
+        size="sm"
       >
         <DialogFooter bar>
           <Button disabled={pending !== null} onClick={() => setAsking(null)}>

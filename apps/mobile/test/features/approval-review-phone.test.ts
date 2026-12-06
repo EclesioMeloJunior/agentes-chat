@@ -64,12 +64,16 @@ describe("the phone's request, read in the order it is decided (ADR 0273)", () =
     expect(row).toContain("approvalDoingLine(t, name, approvalDoing(t, request, i18n.language), i18n.language)");
   });
 
-  test("the card: kind, head, why in three lines, warning, the text it writes, the whole request a push away, no fuse", () => {
+  test("the card: no kind line, the head, why in three lines, warning, the text it writes, the whole request a push away, no fuse", () => {
     const cards = read("chat/cards.tsx");
     const ask = fn(cards, "ApprovalAsk");
     expect(cards).not.toContain("ExpiryLine");
-    expect(ask).toContain("tile: <ApprovalMark approval={a} size={18} bare />");
-    expect(ask).toContain("where: where.line");
+    // Its title says what it asks: no kind line over it.
+    expect(ask).toMatch(/\n\s+headless\n/);
+    // The service's mark at the text's size, on the line of where it acts, and only for a connector.
+    expect(ask).toContain("mark: where.marked ? <ApprovalMark approval={a} size={WHERE_MARK} bare /> : null,");
+    expect(ask).toContain("where: where.card,");
+    expect(ask).toContain("const where = useApprovalWhere(a, title);");
     expect(ask).toContain('lead={decided ? "" : (approvalWords(a) ?? "")}');
     expect(ask).toContain("notice={<ApprovalWarningLine approval={a} />}");
     expect(ask).toContain("<ApprovalChangePreview change={change} />");
@@ -81,10 +85,10 @@ describe("the phone's request, read in the order it is decided (ADR 0273)", () =
     const asks = read("chat/asks.tsx");
     const card = fn(asks, "AskCard");
     expect(card).toContain('<Text variant="small" tone="ink2" numberOfLines={3}>');
-    expect(card).toContain("{see && !ended ? (");
+    expect(card).toContain("{see ? (");
     expect(card.indexOf("{heading ? (")).toBeLessThan(card.indexOf("{lead ? ("));
     expect(card.indexOf("{notice && !ended ? notice : null}")).toBeLessThan(card.indexOf("{preview && !open ? ("));
-    expect(card.indexOf("{see && !ended ? (")).toBeLessThan(card.indexOf("{answer ? ("));
+    expect(card.indexOf("{see ? (")).toBeLessThan(card.indexOf("{answer && folded ? ("));
     // The text is the app's markdown at the card's size, never the conversation's.
     expect(read("approvals/parts.tsx")).toContain("<MessageText body={change.text} card selectable={false} />");
     expect(read("chat/MessageText.tsx")).toContain('const variant = card ? "small" : small ? "footnote" : "body";');
@@ -110,7 +114,7 @@ describe("the phone's request, read in the order it is decided (ADR 0273)", () =
     const decision = between(sheet, "if (!refusing)", "body = refusing ? (");
     expect(decision).not.toContain("approvals.clickNoteAhead");
     for (const route of ["approval-details", "approval-text"])
-      expect(existsSync(join(import.meta.dir, `../../app/(app)/(main)/${route}/[id].tsx`))).toBe(true);
+      expect(existsSync(join(import.meta.dir, `../../app/(app)/(main,sheet)/${route}/[id].tsx`))).toBe(true);
   });
 
   test("Request details: the values with the exact call, where it came from, who decides, until when, then the steps", () => {
@@ -126,8 +130,10 @@ describe("the phone's request, read in the order it is decided (ADR 0273)", () =
 
   test("a secret's card says only what the person needs: what, where they know it, the field, one Vault line", () => {
     const card = read("chat/SecretCard.tsx");
-    // What it is on the card's head; where only when it's a place the person knows; never how it travels.
-    expect(card).toContain('tile: host ? <SiteIcon host={host} /> : <IconTile name="lock" size={18} bare />');
+    // What it is on the card's head, in words; where only when it's a place the person knows; never how it travels. No
+    // icon on a tile inside the card.
+    expect(card).toContain("heading={{ title: label, where: where || null }}");
+    for (const gone of ["SiteIcon", "IconTile"]) expect([gone, card.includes(gone)]).toEqual([gone, false]);
     expect(card).toContain('r.username ? t("secret.accountShort", { username: r.username }) : null');
     for (const gone of ["secretWhere", "secret.private", "mobile.vault.card.codeNote", "ExpiryLine", "ToggleSwitch"])
       expect([gone, card.includes(gone)]).toEqual([gone, false]);

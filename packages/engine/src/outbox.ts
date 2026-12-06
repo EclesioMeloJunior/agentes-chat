@@ -142,6 +142,9 @@ export const LONG_JOB_KINDS = [
   "team_week.post",
   "team_day.post",
   "team_watch.check",
+  // A model call each, the weekly one queued for every workspace at once (`right-hand-rules.ts`).
+  "right_hand.rule_spread",
+  "right_hand.instruction_conflicts",
   // Pictures for a canvas (ADR 0197): up to four provider calls of a minute or so each.
   "live.image",
 ];

@@ -73,7 +73,8 @@ export function TeachSkillDialog({
   const [draft, setDraft] = useState<SkillDraft | null>(null);
   const [change, setChange] = useState("");
   const [error, setError] = useState<string | null>(null);
-  // No AI in the workspace to write it with: the way out is to connect one, for the agents chosen.
+  // No AI in the workspace to write it with, or its plan didn't answer: the way out is to connect one, for the agents
+  // chosen.
   const [noAi, setNoAi] = useState(false);
   const connect = useConnectAi();
   // biome-ignore lint/correctness/useExhaustiveDependencies: a fresh dialog on each opening
@@ -93,7 +94,8 @@ export function TeachSkillDialog({
   const busy = write.isPending || save.isPending;
   const fail = (e: unknown) => {
     setError(errorText(t, e as Error));
-    setNoAi((e as { code?: unknown } | null)?.code === "skill.draft_no_ai");
+    const code = (e as { code?: unknown } | null)?.code;
+    setNoAi(code === "skill.draft_no_ai" || code === "skill.draft_plan_failed");
   };
 
   const writeIt = (withChange?: string) => {
@@ -225,7 +227,6 @@ export function TeachSkillDialog({
       onOpenChange={onOpenChange}
       title={t("skills.page.teachNew")}
       closeLabel={t("common.close")}
-      width={560}
       unsaved={words.trim().length > 0 && !save.isSuccess}
     >
       <Locked when={busy}>

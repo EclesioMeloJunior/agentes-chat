@@ -107,6 +107,26 @@ describe("chooseAutoModel", () => {
     }
   });
 
+  test("content for publication and redoing rejected work are the large tier, never the medium one", async () => {
+    const judge = createFakeJudge((_kind, id) => (id === "tier" ? "large" : "high"));
+    await chooseAutoModel(judge, { ...input, mission: false, message: "não gostei, refaz o roteiro do vídeo" });
+    const questions = judge.calls[0]?.questions as Record<
+      string,
+      { instructions: string; criteria: Record<string, string> }
+    >;
+    const tier = questions.tier?.criteria;
+    for (const words of [
+      "writing or revising content for publication or for a client",
+      "redoing work the person rejected",
+    ]) {
+      expect(tier?.large).toContain(words);
+      expect(tier?.medium).toContain(`Never ${words}`);
+      expect(tier?.small).not.toContain(words);
+    }
+    expect(questions.tier?.instructions).toContain("redoing rejected work usually need more");
+    expect(questions.effort?.criteria.high).toContain("the person rejected an earlier result");
+  });
+
   test("the small tier only when the judge is sure, and never in a mission: else medium", async () => {
     const unsure = (p: number): Judge => ({
       name: "unsure",

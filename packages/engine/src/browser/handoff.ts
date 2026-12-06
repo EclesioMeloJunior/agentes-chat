@@ -1,5 +1,7 @@
 import {
   type BrowserHandoffInfo,
+  CHROME_FAILURES,
+  chromeFailureKind,
   type MachineReplies,
   type PubSub,
   SCREEN_KINDS,
@@ -1869,6 +1871,25 @@ export function pageCommand(to: string | { go: PageMove }): { command: string; a
 /** How long a person's open may take on the computer (a slow page, or Chrome starting). */
 const OPEN_PAGE_SECONDS = 60;
 
+/**
+ * A person's open the computer refused, as the apps say it: a site outside the agent's list (403
+ * `browser.not_allowed`), or a computer without Google Chrome (409 `browser.chrome_missing`, or
+ * `browser.chrome_missing_admin` where its admin's installer brings it) or with one older than the profile's (409
+ * `browser.chrome_outdated`), each worded with the computer's name and its way out. Anything else as it came.
+ */
+export function openRefusal(error: unknown): unknown {
+  if (!(error instanceof MachineRequestError)) return error;
+  if (error.code === "not_allowed") return new ForbiddenError(error.message, "browser.not_allowed");
+  if (error.code !== "browser_unavailable") return error;
+  const kind = chromeFailureKind(error.message);
+  if (kind === "missing") {
+    const admin = error.message.startsWith(CHROME_FAILURES.missingServer);
+    return new ConflictError(error.message, admin ? "browser.chrome_missing_admin" : "browser.chrome_missing");
+  }
+  if (kind === "outdated") return new ConflictError(error.message, "browser.chrome_outdated");
+  return error;
+}
+
 /** Whether the agent itself may use one of its screens (`browser:use`, `desktop:use`): people see and drive it only then. */
 export async function agentUsesScreen(db: Executor, orgId: string, agentId: string, screen: ScreenKind = "browser") {
   return isAllowed(toolAccess(await grantedScopeKeys(db, orgId, agentId), SCREENS[screen].tool));
@@ -1931,10 +1952,7 @@ export async function openPageInControl(
       { timeoutMs: (OPEN_PAGE_SECONDS + 30) * 1000 },
     );
   } catch (error) {
-    if (error instanceof MachineRequestError && error.code === "not_allowed") {
-      throw new ForbiddenError(error.message, "browser.not_allowed");
-    }
-    throw error;
+    throw openRefusal(error);
   }
   // Even a page that failed to load leaves the browser open on Chrome's error page: the views show it.
   await deps.pubsub?.publish(BROWSER_HANDOFF_TOPIC, { type: "browser.opened", orgId, agentId }).catch(() => {});

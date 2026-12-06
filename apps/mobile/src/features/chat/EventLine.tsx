@@ -1,9 +1,10 @@
 import { type Message, useApi } from "@agenteschat/client";
-import { type ConsultNoticeFold, handOffOf, pairItemOf } from "@agenteschat/client/lib/consult-group";
+import type { ConsultNoticeFold } from "@agenteschat/client/lib/consult-group";
 import { agentsByAnyHandle } from "@agenteschat/client/lib/directory";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { joinNames } from "@agenteschat/client/lib/format";
-import { consultationOfNotice, joinLineOf, noticeOf, stoppedNoticeOf } from "@agenteschat/client/lib/notices";
+import { joinLineOf, noticeOf, stoppedNoticeOf } from "@agenteschat/client/lib/notices";
+import { type TalkNotice, talkNoticeOf, talkSides } from "@agenteschat/client/lib/talk-line";
 import { WAVE_SECONDS } from "@agenteschat/ui/agent/stickers";
 import { memo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -27,7 +28,7 @@ import { StoppedLine } from "./StoppedLine";
  * respondeu", "Nota de Dev", "Chegou o resultado que Ada esperava"), as one pill (`EventPill`) with its time; the
  * text opens under it on "Show". The agent's own reply, if it has one, follows as a normal message.
  * An answer the reply that asked shows (`ConsultGroup`, `fold`): nothing when that reply is close, the two agents'
- * pair row when it is farther up (a tap opens their conversation).
+ * talk line when it is farther up (a tap opens their conversation).
  * A task a person stopped has its own pill (`StoppedLine`), drawn in the stopped reply's when that reply is here.
  * Drawn again only when what it shows changes (the conversation redraws its rows when a receipt or a thread changes),
  * and opened, it comes back open when its row comes back into view (`keptOpen`).
@@ -35,10 +36,12 @@ import { StoppedLine } from "./StoppedLine";
 export const EventLine = memo(function EventLine({
   message,
   fold,
+  talk,
   gap,
 }: {
   message: Message;
   fold?: ConsultNoticeFold;
+  talk?: TalkNotice[];
   gap: number;
 }) {
   const { t } = useTranslation();
@@ -51,47 +54,48 @@ export const EventLine = memo(function EventLine({
   const stopped = stoppedNoticeOf(message.meta);
   if (stopped) return <StoppedLine message={message} notice={stopped} gap={gap} />;
   if (fold?.fold === "hide") return null;
-  // Farther up than the reply that asked: the same row of their talk where the answer arrived, opening their
-  // conversation.
+  // Agents asking one another, folded into one line with the rows right after it ("Theo and Iris ⇄ Atlas").
+  if (talk && talk.length > 1) {
+    const first = talk[0] as TalkNotice;
+    return (
+      <View style={{ marginTop: gap }}>
+        <ConsultPairRow
+          askerId={first.askerId}
+          askers={talkSides(talk).askers}
+          channelId={message.channelId}
+          items={talk.map((x) => x.item)}
+          handed={first.handed}
+        />
+      </View>
+    );
+  }
+  // Farther up than the reply that asked: the same talk line where the answer arrived, opening their conversation.
   if (fold?.fold === "line")
     return (
       <View style={{ marginTop: gap }}>
         <ConsultPairRow askerId={fold.consultation.agentId} channelId={message.channelId} items={[fold.consultation]} />
       </View>
     );
-  // Another agent's request in this agent's DM: its row, opening the exchange.
-  const handed = handOffOf(message.meta);
-  if (handed)
+  // Another agent's request in this agent's DM, or an answer from another agent with its question, its reply not here:
+  // the one talk line, never the text written for the agents; a tap opens what they said.
+  const notice = talkNoticeOf(message.meta);
+  if (notice)
     return (
       <View style={{ marginTop: gap }}>
         <ConsultPairRow
-          askerId={handed.askerId}
+          askerId={notice.askerId}
           channelId={message.channelId}
-          items={[handed.item]}
-          handed
-          askedIn={handed.askedIn}
+          items={[notice.item]}
+          handed={notice.handed}
         />
       </View>
     );
-  // An answer from another agent that carries the consultation, its reply not here: the same row a reply has (who
-  // asked whom), never the text written for the agent; a tap opens what they said.
-  const consulted = consultationOfNotice(message.meta);
   const line = eventLineOf(message, {
     author: dir.nameOf(message.author) || t("channel.unknownAgent"),
     agentByHandle: (handle) => agentsByAnyHandle([...dir.agentById.values()]).get(handle.toLowerCase())?.name ?? null,
     nameOf: (m) => (m.type === "agent" ? (dir.anyAgent(m.id)?.name ?? null) : (dir.memberById.get(m.id)?.name ?? null)),
     list: (names) => joinNames(names, t),
   });
-  if (consulted)
-    return (
-      <View style={{ marginTop: gap }}>
-        <ConsultPairRow
-          askerId={consulted.askerId}
-          channelId={message.channelId}
-          items={[pairItemOf(consulted.consultation)]}
-        />
-      </View>
-    );
   if (!line) return null;
   const kind = noticeOf(message.meta)?.kind;
   const join = joinLineOf(message.meta);

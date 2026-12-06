@@ -21,7 +21,7 @@ export interface SelectOption<V extends string = string> {
    * click on it (which never picks the option), and while the keys rest on the option; always its description.
    */
   hint?: string;
-  /** A row that does something rather than a choice ("Nova categoria…"): a line sets the first one apart. */
+  /** A row that does something rather than a choice ("New category"): a line sets the first one apart. */
   action?: boolean;
 }
 

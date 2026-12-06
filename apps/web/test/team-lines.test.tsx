@@ -191,7 +191,13 @@ describe("Responde a, by clicking (ADR 0148 addendum)", () => {
       fireEvent.keyUp(button, { key: "Enter" });
     });
     await settle(2);
-    const menu = screen().getByRole("menu");
+    const item = within(screen().getByRole("menu")).getByRole("menuitem", { name: "Responde a" });
+    await act(async () => {
+      item.focus();
+      fireEvent.keyDown(item, { key: "ArrowRight" });
+    });
+    await settle(2);
+    const menu = screen().getAllByRole("menu").at(-1) as HTMLElement;
     await click(within(menu).getByRole("menuitemradio", { name: "Atlas" }));
     expect(calls(state, "agents.setLines")).toEqual([[[{ agentId: ADA_ID, reportsToAgentId: ATLAS_ID }]]]);
   });

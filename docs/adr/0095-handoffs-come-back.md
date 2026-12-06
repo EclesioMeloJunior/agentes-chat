@@ -145,3 +145,21 @@ An agent answering another agent in their DM that handed part of the work on (a 
 - **No judge, or a judge that can't answer** for the workspace or run (no Jev key and no small model, platform cap, confidential thread, a hold): no wake, as before. Other judge failures wake. Past the stretch's limits (ADR 0089) it isn't woken either: the answer goes back as before, with no pause card for a run nothing would wait for.
 - **Nothing is lost on a failure:** a run that fails or is stopped while owing an answer closes it as failed with why, followed by what its colleagues had sent back.
 - `tell_agent` from an agents' DM says the agent is woken there first when what comes back needs a step from it.
+
+## Addendum (2026-12-05): the responsible agent answers the room with rules alone too
+
+On a server where nothing reads a message that mentions nobody (no TypeSafe or OpenRouter key, no API key with a small
+model, the plan step off: a workspace signed in to AI plans only), the router used to fall back to its rules (reply,
+the only agent, follow-up) and give everything else to nobody. A channel's responsible agent was then silent on what
+was said to the room, while its help text promised the opposite.
+
+- **Setting a responsible agent is the opt-in to wake it.** With no step to read the message, a person's message to the
+  room goes to the lead (`rule:default`, marked `lead`, a run it may pass on). Not an ok or a thanks (`isAck`), nor what
+  names a person or another agent, mentions people, replies in another person's thread or comes while people talk among
+  themselves, nor past the hour's default picks (`DEFAULT_PICKS_PER_HOUR`). Without a lead, rules alone still wake
+  nobody.
+- **The line under the lead** says "Responsible for the channel" alone whenever it answers on its own and routing isn't
+  off, rules included (`leadTakesRoom`).
+- **The right hand explains a silence** with `why_no_answer` (`why-no-answer.ts`): `operatorExplainMessage`'s facts for a
+  message the person behind the call reads, each agent's AI state, and one way out per cause. Never the message's words,
+  never in a routine.

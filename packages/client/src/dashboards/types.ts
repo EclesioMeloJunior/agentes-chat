@@ -5,7 +5,19 @@
  * straight to the renderers, so the two stay the same shape.
  */
 
-export type WidgetKind = "kpi" | "goal" | "bars" | "line" | "list" | "text";
+export type WidgetKind =
+  | "kpi"
+  | "goal"
+  | "bars"
+  | "line"
+  | "list"
+  | "text"
+  | "stats"
+  | "rank"
+  | "days"
+  | "status"
+  | "funnel"
+  | "share";
 /** What a person asks for: a kind, or `auto` (the agent picks). */
 export type WidgetFormat = "auto" | WidgetKind;
 /** Every 30 min (the floor), every hour, every day at 08:00, every Monday at 08:00, or only when asked. */
@@ -56,13 +68,61 @@ export interface TextWidgetSpec {
   kind: "text";
   items: string[];
 }
+export interface StatsWidgetSpec {
+  kind: "stats";
+  items: {
+    label: string;
+    value: number;
+    prefix?: string;
+    suffix?: string;
+    delta?: { text: string; up: boolean };
+    spark?: number[];
+  }[];
+  note?: string;
+}
+export interface RankWidgetSpec {
+  kind: "rank";
+  rows: { label: string; value: number; delta?: { text: string; up: boolean } }[];
+  unit?: string;
+  note?: string;
+}
+export interface DaysWidgetSpec {
+  kind: "days";
+  /** The last day, "YYYY-MM-DD"; `values` one per day, oldest first. */
+  end: string;
+  values: number[];
+  unit?: string;
+  note?: string;
+}
+export interface StatusWidgetSpec {
+  kind: "status";
+  rows: { label: string; state: "ok" | "warn" | "down"; value: string; checks: number[] }[];
+  note?: string;
+}
+export interface FunnelWidgetSpec {
+  kind: "funnel";
+  steps: { label: string; value: number }[];
+  note?: string;
+}
+export interface ShareWidgetSpec {
+  kind: "share";
+  parts: { label: string; value: number }[];
+  unit?: string;
+  note?: string;
+}
 export type WidgetSpec =
   | KpiWidgetSpec
   | GoalWidgetSpec
   | BarsWidgetSpec
   | LineWidgetSpec
   | ListWidgetSpec
-  | TextWidgetSpec;
+  | TextWidgetSpec
+  | StatsWidgetSpec
+  | RankWidgetSpec
+  | DaysWidgetSpec
+  | StatusWidgetSpec
+  | FunnelWidgetSpec
+  | ShareWidgetSpec;
 
 export type DashboardKind = "board" | "home";
 /** Every member, whoever holds one of its roles (ADR 0085), or only its owner. */
@@ -181,6 +241,11 @@ export interface Widget {
   draft: boolean;
   /** What its latest update cost ("This test cost $0.01"); null on a plan, or before it is known. */
   lastCostUsd: number | null;
+  /**
+   * While it is `building` or `updating`: the call its run is in ("reading GitHub", `widgetStepWords`); null between
+   * calls. Absent from an older server.
+   */
+  step?: WidgetStep | null;
   createdAt: string;
   updatedAt: string;
 }

@@ -53,7 +53,7 @@ export function VaultBulkAccessDialog({
       title={t("vault.bulk.accessTitle", { count: items.length })}
       description={t("vault.bulk.accessText")}
       closeLabel={t("common.close")}
-      width={480}
+      size="sm"
     >
       <Locked when={busy}>
         <DialogBody>
@@ -104,7 +104,7 @@ export function VaultBulkDeleteDialog({
       title={t("vault.bulk.deleteTitle", { count: items.length })}
       description={t("vault.bulk.deleteText")}
       closeLabel={t("common.close")}
-      width={440}
+      size="sm"
     >
       <DialogFooter>
         <Button onClick={onClose} disabled={busy}>

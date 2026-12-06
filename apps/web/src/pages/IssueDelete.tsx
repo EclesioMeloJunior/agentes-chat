@@ -64,7 +64,7 @@ function ConfirmDelete({ issue, onClose, onDeleted }: { issue: Issue; onClose: (
       title={t("issues.delete.title", { number: issue.number })}
       description={deleteIssueText(t, full, working)}
       closeLabel={t("common.close")}
-      width={440}
+      size="sm"
     >
       <DialogFooter>
         <Button disabled={action.isPending} onClick={onClose}>

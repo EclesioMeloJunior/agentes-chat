@@ -46,14 +46,3 @@
   background: var(--plate);
   color: var(--ink);
 }
-/* At phone width the rows it dropped into the closed menu: a count on the menu button until it opens. */
-.nav-toggle-wrap {
-  position: relative;
-  display: inline-flex;
-}
-.nav-toggle-wrap > .ac-count {
-  position: absolute;
-  top: 2px;
-  right: 2px;
-  pointer-events: none;
-}

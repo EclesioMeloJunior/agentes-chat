@@ -230,6 +230,7 @@ describe("Composer toolbar", () => {
         sendLabel="Enviar"
         format={FORMAT}
         emoji={{ ...LABELS, button: "Emoji" }}
+        add={{ button: "Adicionar" }}
       />
     );
   }
@@ -263,7 +264,15 @@ describe("Composer toolbar", () => {
     expect(document.activeElement?.getAttribute("aria-label")).toBe("Itálico");
     box.focus();
     box.setSelectionRange(box.value.length, box.value.length);
-    await act(async () => fireEvent.click(body().getByRole("button", { name: "Emoji" })));
+    // The emoji picker opens from the "+" menu.
+    const plus = body().getByRole("button", { name: "Adicionar" });
+    plus.focus();
+    await act(async () => {
+      fireEvent.keyDown(plus, { key: "Enter" });
+      fireEvent.keyUp(plus, { key: "Enter" });
+    });
+    await tick();
+    await act(async () => fireEvent.click(within(body().getByRole("menu")).getByRole("menuitem", { name: "Emoji" })));
     await tick();
     await act(async () =>
       fireEvent.click(within(body().getByRole("dialog", { name: "Emojis" })).getByRole("button", { name: "rocket" })),
@@ -284,13 +293,15 @@ describe("Composer toolbar", () => {
         sendLabel="Enviar"
         attachLabel="Anexar arquivo"
         onFiles={() => {}}
+        add={{ button: "Adicionar" }}
         canSendEmpty
         sendBlocked
       />,
     );
     const send = body().getByRole("button", { name: "Enviar" });
     expect(send.hasAttribute("disabled")).toBe(true);
-    expect(body().getByRole("button", { name: "Anexar arquivo" }).hasAttribute("disabled")).toBe(false);
+    // Uploads under way don't keep more files from being added.
+    expect(body().getByRole("button", { name: "Adicionar" }).hasAttribute("disabled")).toBe(false);
     rerender(
       <Composer
         value=""

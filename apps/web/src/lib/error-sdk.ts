@@ -1,9 +1,10 @@
 import { REPORT_OPTIONS, scrubEvent, urlPattern } from "@agenteschat/adapters/error-scrub";
 import type { ErrorReportsConfig } from "@agenteschat/client";
-import { captureException, type Event, init, setTags, setUser } from "@sentry/browser";
+import { captureException, type Event, init, setContext, setTags, setUser } from "@sentry/browser";
 import { reloadingForNewVersion } from "./app-version";
 import { desktopReportTags } from "./desktop";
 import { appFiles, type ErrorSdk, foreignStack, shortErrorId } from "./error-reports";
+import { laterOsContext, reportContexts } from "./report-contexts";
 
 /**
  * A frame of an inline script, or of a script an extension injected into the page, names the page it ran on as its
@@ -45,6 +46,9 @@ export function startSdk(config: ErrorReportsConfig, taken: (eventId: string) =>
     integrations: (defaults) => defaults.filter((integration) => integration.name !== "BrowserSession"),
   });
   setTags(desktopReportTags());
+  const contexts = reportContexts(navigator.userAgent);
+  for (const [name, context] of Object.entries(contexts)) setContext(name, context);
+  void laterOsContext(contexts.os).then((os) => os && setContext("os", os));
   return {
     capture(error, eventId) {
       captureException(error, { event_id: eventId, captureContext: { tags: { error_id: shortErrorId(eventId) } } });

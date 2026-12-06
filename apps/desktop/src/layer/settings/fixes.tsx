@@ -28,7 +28,6 @@ import { usePending, writePref } from "../../hooks";
 import { ReachProblem, ReachProgress } from "../../ui/here";
 import type { MacGrants } from "../../ui/permissions";
 import { ReachWayPicker } from "../../ui/reach-way";
-import { PrefRow } from "../../ui/settings";
 import { useToast } from "../../ui/Toast";
 import { clock, nightAt, shortPath } from "../../ui/time";
 
@@ -97,8 +96,7 @@ export function useReach(): ReachControl {
         a: t("desktop.server.reachOffBody"),
         b: t("desktop.server.reachRestart"),
       })}
-      closeLabel={t("desktop.common.close")}
-      width={440}
+      size="sm"
     >
       <DialogFooter bar>
         <Button onClick={() => setAsking(false)}>{t("desktop.common.cancel")}</Button>
@@ -143,8 +141,16 @@ export function ReachRows({
   const shown = problem && !(choosing && problem.reason === "address") ? problem : null;
   return (
     <>
-      {reaching && stage && stage.stage !== "done" && <PrefRow desc={<ReachProgress stage={stage} />} />}
-      {shown && <PrefRow desc={<ReachProblem problem={shown} text="prefs" port={port} />} />}
+      {reaching && stage && stage.stage !== "done" && (
+        <div className="dk-help">
+          <ReachProgress stage={stage} />
+        </div>
+      )}
+      {shown && (
+        <div className="dk-help">
+          <ReachProblem problem={shown} text="prefs" port={port} />
+        </div>
+      )}
     </>
   );
 }

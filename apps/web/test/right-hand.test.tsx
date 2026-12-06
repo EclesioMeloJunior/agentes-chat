@@ -131,7 +131,7 @@ describe("the right hand elsewhere", () => {
     expect(column.textContent).not.toContain("chame com @lodi");
   });
 
-  test("its DM says what it is and that nothing changes without you", async () => {
+  test("its DM says what it is; its composer names it with no reassurance after", async () => {
     await go(withRightHand(seedState()), `dm/agent/${LODI_ID}`);
     const header = document.querySelector(".channel__header") as HTMLElement;
     // As the language writes it; the line's first letter goes up in CSS (no case change on translated text).
@@ -141,7 +141,7 @@ describe("the right hand elsewhere", () => {
     expect(header.querySelector(".channel__brain")).toBeNull();
     expect(header.textContent).not.toContain("Automático");
     expect(header.textContent).not.toContain("Computador");
-    expect(screen().getByRole("combobox", { name: "Mensagem para Lodi · nada muda sem você" })).toBeTruthy();
+    expect(screen().getByRole("combobox", { name: "Mensagem para Lodi" })).toBeTruthy();
   });
 
   test("its greeting's paragraphs sit in a typed message's Markdown wrapper, so its first line is where any message's is", async () => {
@@ -283,7 +283,7 @@ describe("the right hand elsewhere", () => {
       }
       await renderApp(`/org/${ORG_ID}/agents/${LODI_ID}`, { api });
       await settle(8);
-      const row = [...document.querySelectorAll<HTMLElement>(".settings-row")].find((r) =>
+      const row = [...document.querySelectorAll<HTMLElement>(".ac-setrow")].find((r) =>
         r.textContent?.startsWith("Computador"),
       );
       if (!row) throw new Error("no Computador row");

@@ -13,9 +13,9 @@ const last = (selector: string, property: string) =>
     .filter(([p]) => p === property)
     .at(-1)?.[1];
 
-test("in the closed island's pill, the face and Ver are round, and the small island's Ver is as far from its end as from its top", () => {
-  expect(last(".ni .ni__pill>.ni__face", "border-radius")).toBe("50%");
-  expect(last(".ni__see.ac-btn", "border-radius")).toBe("var(--radius-full)");
+test("in the closed island's pill, the face and Ver take the house corner, and the small island's Ver is as far from its end as from its top", () => {
+  expect(last(".ni .ni__pill>.ni__face", "border-radius")).toBe("30%");
+  expect(last(".ni__see.ac-btn", "border-radius")).toBe("var(--control-r-sm)");
   expect(last(".ni--small .ni__see.ac-btn", "margin-right")).toBe("var(--space-1)");
   // People only were round: an agent kept its square tile against the pill's curve.
   expect(css).not.toContain(":not(.ac-avatar--agent)");
@@ -23,8 +23,8 @@ test("in the closed island's pill, the face and Ver are round, and the small isl
 
 test("the island's corner and the clip it grows and folds with are one value, per shape", () => {
   expect(last(".ni", "border-radius")).toBe("var(--ni-r)");
-  expect(last(".ni", "--ni-r")).toBe("24px");
-  expect(last(".ni--small", "--ni-r")).toBe("20px");
+  expect(last(".ni", "--ni-r")).toBe("18px");
+  expect(last(".ni--small", "--ni-r")).toBe("14px");
   expect(last(".ni--open", "--ni-r")).toMatch(/^calc\(32px \* \.3 \+ 20px\)|^29\.6px$/);
   // A fixed `round 24px` ends the small and the open shapes on a corner that is not theirs.
   const keyframes = built.match(/@keyframes ni-(in|out)\{[^@]*/g)?.join("") ?? "";

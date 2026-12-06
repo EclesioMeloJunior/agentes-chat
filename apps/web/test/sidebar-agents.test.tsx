@@ -117,7 +117,7 @@ const shown = (el: Element) => {
 };
 
 describe("agents in Mensagens diretas", () => {
-  test("an agent at work shows it in its face alone: the orbit, no light behind its row (ADR 0260 §7)", async () => {
+  test("an agent at work shows it in its face alone: its aura, no light behind its row (ADR 0260 §7)", async () => {
     const state = seedState();
     seedDm(state, { type: "agent", id: ATLAS_ID }, { ago: 1, unread: 2 });
     const r = await go(state);
@@ -139,7 +139,7 @@ describe("agents in Mensagens diretas", () => {
     );
     await settle(4);
     const atlas = nav().querySelector(`[data-agent-row="${ATLAS_ID}"]`) as HTMLElement;
-    expect(atlas.querySelector(".ac-orbit > .ac-avatar")).not.toBeNull();
+    expect(atlas.querySelector(".ac-avatar--running > .ac-aura")).not.toBeNull();
     expect(atlas.querySelector(".ac-visually-hidden")?.textContent).toBe("trabalhando em #general");
     expect(atlas.querySelector(".sidebar__trail, .sidebar__glow, .sidebar__busy")).toBeNull();
     expect((atlas.querySelector("a.sidebar__item") as HTMLElement).getAttribute("style")).toBeNull();

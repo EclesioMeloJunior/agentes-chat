@@ -94,6 +94,10 @@
   color: var(--ink2);
   white-space: nowrap;
 }
+/* Words alone (the agent's work, said by its face in its aura: ADR 0084 §26): even air both sides. */
+.mi-pill:not(:has(> *)) {
+  padding-left: 10px;
+}
 /* Pills are labels; a pressable one is a compact control of the ruler. */
 button.mi-pill {
   height: var(--control-h-sm);
@@ -649,7 +653,7 @@ a.mi-ref:hover code {
   background: var(--ink);
   color: var(--bg);
 }
-/* Running: the agent's own pixel orbit, no ring around it. */
+/* Running: the agent's small face at work (ADR 0084 §26), on no plate. */
 .mi-session__icon[data-state="running"] {
   background: transparent;
 }
@@ -979,10 +983,6 @@ a.mi-pr:hover {
   color: var(--faint);
 }
 
-/* ── Files (the details dialog; a full-screen sheet on a phone) ───────────── */
-.mi-files .ac-details__body {
-  gap: 12px;
-}
 /* The tabs and the file's line make one block, one divider under it. Where the tabs scroll, they slide under the
    dialog's edges (its room, `--bleed`). */
 .mi-files__tabs {
@@ -1652,7 +1652,7 @@ html:not([data-pointer]) .mi-quiet:focus-visible {
 .mi-cfg__body {
   padding-bottom: 8px;
 }
-.mi-cfg__body .ac-setsec > .ac-field,
+.mi-cfg__body .ac-section > .ac-field,
 .mi-cfg__computer {
   margin-top: var(--form-gap);
 }

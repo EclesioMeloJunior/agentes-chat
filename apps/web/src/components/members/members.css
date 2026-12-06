@@ -119,8 +119,7 @@ html:not([data-pointer]) .members-side__row.profile-trigger:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
 }
-.members-side__inner > .ac-avatar,
-.members-side__inner > .ac-orbit > .ac-avatar {
+.members-side__inner > .ac-avatar {
   flex: none;
   width: var(--name-face);
   height: var(--name-face);

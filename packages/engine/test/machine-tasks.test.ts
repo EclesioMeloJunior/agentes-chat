@@ -7,7 +7,7 @@ import {
   TASK_ACCOUNTS_PROTOCOL,
   type TaskExecutor,
 } from "@agenteschat/adapters";
-import { and, eq, schema } from "@agenteschat/db";
+import { and, eq, schema, sql } from "@agenteschat/db";
 import {
   createAgent,
   createMachineHub,
@@ -24,6 +24,7 @@ import {
   RESUME_PROMPT,
   setAgentComputerTarget,
   startMachineTask,
+  TASK_OFFLINE_GRACE_MS,
   TASK_START_GRACE_MS,
   type TaskCall,
   TaskSignInError,
@@ -859,6 +860,23 @@ describe("background tasks (ADR 0029)", () => {
     await hub.stop();
     const statuses: unknown[] = [];
     f.pubsub.subscribe(orgTopic(f.org.id), (e) => statuses.push((e as { event?: unknown }).event));
+    // Still reconnecting (`shownReconnecting`): its check waits for that to end, and says nothing yet.
+    await drainOutbox(f.db, f.handlers);
+    expect(statuses).not.toContainEqual({ type: "machine.status", machineId: paired.machineId, online: false });
+    await f.db
+      .update(schema.machines)
+      .set({ lastSeenAt: new Date(Date.now() - TASK_OFFLINE_GRACE_MS - 1000) })
+      .where(eq(schema.machines.id, paired.machineId));
+    await f.db
+      .update(schema.outbox)
+      .set({ nextAttemptAt: new Date(0) })
+      .where(
+        and(
+          eq(schema.outbox.kind, "machine.tasks_offline"),
+          eq(schema.outbox.status, "pending"),
+          sql`${schema.outbox.payload}->>'statusOnly' = 'true'`,
+        ),
+      );
     await drainOutbox(f.db, f.handlers);
     expect(statuses).toContainEqual({ type: "machine.status", machineId: paired.machineId, online: false });
     expect(await taskRow(row.id)).toMatchObject({ status: "running", endedAt: null });

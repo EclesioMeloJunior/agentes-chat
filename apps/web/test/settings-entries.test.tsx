@@ -111,7 +111,9 @@ describe("every old address opens its new home", () => {
     await settle(6);
     expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/settings/notifications`);
     expect(marked()).toBe("Sua conta");
-    expect(screen().getByRole("heading", { level: 2, name: "Notificações" })).toBeTruthy();
+    // The entry keeps its title over the tabs: only the tab changes.
+    expect(document.querySelector(".settings__body .ac-pagehead h2")?.textContent).toBe("Sua conta");
+    expect(screen().getByRole("tab", { name: "Notificações" }).getAttribute("aria-selected")).toBe("true");
   });
 
   test("billing stands under IA e uso: its own address opens that page, at it, and marks that entry", async () => {

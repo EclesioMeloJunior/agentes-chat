@@ -1,13 +1,14 @@
 /**
  * Charts in messages, C · Traço + trama: clean shapes (rounded bars, a smooth line,
  * a round ring) filled with a fine dither in the agent's tones. DOM-free: these return which tone each cell
- * takes; the web paints them on a canvas, the phone app on Skia. Cells are 2 points.
+ * takes; the web paints them on a canvas, the phone app on Skia. Cells are 1 point: a fine grain, light on the card
+ * (ADR 0135 §22).
  */
 import { type AgentColorName, gradientOf, type SkyPair } from "../agent/engine.js";
 import { bayerAt, mix } from "./math";
 
 /** Points per dither cell. */
-export const CHART_CELL = 2;
+export const CHART_CELL = 1;
 
 /** The fill ramp, light to deep (6 tones). */
 export function chartRamp(color: AgentColorName = "sky"): string[] {
@@ -28,10 +29,19 @@ export function chartInk(color: AgentColorName = "sky", dark = false): string {
   return dark ? top : bottom;
 }
 
-/** The two tones of the area under a line (near the line, then farther down). */
+/** About a dark card's color: the dark area tones are the agent's deep tone taken part of the way into it. */
+const DARK_CARD = "#202020";
+
+/**
+ * The two tones of the area under a line (near the line, then farther down), a step toward the card: the light one
+ * from the agent's light tone toward white, the dark one from its deep tone toward the dark card. Bars, a goal's fill
+ * and a ranking's bars take the near one (`widgetTones`).
+ */
 export function chartAreaTones(color: AgentColorName = "sky", dark = false): [string, string] {
-  const r = chartRamp(color);
-  return dark ? [r[4] as string, r[5] as string] : [r[1] as string, r[0] as string];
+  const [top, bottom] = gradientOf(color);
+  return dark
+    ? [mix(bottom, DARK_CARD, 0.32), mix(bottom, DARK_CARD, 0.58)]
+    : [mix(top, "#ffffff", 0.42), mix(top, "#ffffff", 0.68)];
 }
 
 /** A pie's slices, strongest first (and the legend's swatches). */
@@ -73,22 +83,55 @@ export function barCells(cols: number, rows: number, lead: boolean): Uint8Array 
   return out;
 }
 
+/** How many cells under the line the area stays solid in the near tone before it starts thinning out. */
+const AREA_SOLID = 2;
+/** The area's density right under its solid band, and how far past it the far tone reaches. */
+const AREA_DENSITY = 0.6;
+const AREA_HALO = 1.6;
+/** The share of the box, at its bottom, over which the area thins out to none whatever the line's height. */
+const AREA_FADE = 0.4;
+
 /**
  * The area under a line: `tops[x]` is the line's height at each column, in cells (NaN where there is none).
- * 0 = empty, 1 = the near tone, 2 = the far tone; it thins out going down.
+ * 0 = empty, 1 = the near tone, 2 = the far tone. It starts in the line's own cell, solid for a few cells, then thins
+ * out going down: by its own column's fall and over the box's last rows, so it has no cells left by the bottom edge
+ * and never stops on a line. The near tone where it is dense, the far one around it, by one Bayer threshold, so no
+ * row shows where one gives way to the other. Drawn clipped by the curve (`areaClip`), it meets the stroke with no
+ * gap and no steps.
  */
 export function areaCells(cols: number, rows: number, tops: readonly number[]): Uint8Array {
   const out = new Uint8Array(cols * rows);
   for (let x = 0; x < cols; x++) {
     const top = tops[x];
     if (top === undefined || Number.isNaN(top)) continue;
-    const y0 = Math.round(top) + 2;
+    const y0 = Math.floor(top);
     for (let y = Math.max(0, y0); y < rows; y++) {
-      const f = 1 - (y - y0) / (rows - y0 + 1);
-      if (f * 0.85 > bayerAt(x, y) + 0.1) out[y * cols + x] = f > 0.6 ? 1 : 2;
+      const d = y - y0;
+      if (d < AREA_SOLID) {
+        out[y * cols + x] = 1;
+        continue;
+      }
+      const fall = 1 - (d - AREA_SOLID) / Math.max(1, rows - y0 - AREA_SOLID);
+      const bottom = Math.min(1, Math.max(0, (rows - 1 - y) / (rows * AREA_FADE)));
+      const k = AREA_DENSITY * fall * bottom;
+      const b = bayerAt(x, y);
+      if (k > b) out[y * cols + x] = 1;
+      else if (k * AREA_HALO > b) out[y * cols + x] = 2;
     }
   }
   return out;
+}
+
+/**
+ * What clips a line's area, as SVG path data in the box's points (a CSS `clip-path: path()` on the web, a Skia clip on
+ * the phone): along the curve `smoothPath` draws, level out to the box's sides, then round its bottom. The area's
+ * cells start in the line's own cell (`areaCells`); this cuts them on the curve itself.
+ */
+export function areaClip(points: readonly (readonly [number, number])[], width: number, height: number): string {
+  const first = points[0];
+  const last = points[points.length - 1];
+  if (!first || !last) return "";
+  return `M0,${first[1]} L${smoothPath(points).slice(1)} L${width},${last[1]} L${width},${height} L0,${height} Z`;
 }
 
 /**

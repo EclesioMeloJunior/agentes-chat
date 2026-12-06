@@ -1,5 +1,5 @@
 import type { PubSub } from "@agenteschat/adapters";
-import { and, desc, type Executor, eq, inArray, isNull, ne, schema, sql } from "@agenteschat/db";
+import { and, desc, type Executor, eq, gte, inArray, isNull, ne, schema, sql } from "@agenteschat/db";
 import { filesOfRun } from "./artifacts";
 import { routineBriefOfRun } from "./background";
 import { sameSentence } from "./context/items";
@@ -8,12 +8,21 @@ import { cutText, stringsOf } from "./format";
 import type { Judge } from "./judge";
 import type { GifMedia } from "./media";
 import type { AgentGifPoster } from "./media-tools";
-import { insertMessage, type Message, unreachedAgents, unreachedNote, unreachedPeople } from "./messages";
+import {
+  insertMessage,
+  type Message,
+  parseMentionHandles,
+  unreachedAgents,
+  unreachedNote,
+  unreachedPeople,
+} from "./messages";
 import { runReadOutsideById } from "./outside";
 import { locksTurn } from "./right-hand";
 import type { RoutineBrief } from "./routine-brief";
 import { personCanPost } from "./routine-state";
 import { type AgentRun, addRunStep } from "./runs";
+import { localDateTimeOf } from "./schedule-reader";
+import { enqueueIndex } from "./search";
 import { REQUEST_SECRET_TOOL } from "./secrets";
 import { maskCredentials } from "./tool-detail";
 import { reachesTeammates, turnMeans } from "./tools/directory";
@@ -23,7 +32,51 @@ export const HAND_OFF_TOOL = "hand_off";
 /** A report, not a transcript: long enough for findings, why and what next. */
 export const MAX_HAND_OFF = 8000;
 
-const { agentRuns, routines, routineRuns } = schema;
+const { agentRuns, messages, routines, routineRuns } = schema;
+
+/** How long a routine's post grows with what it says again the same day: past it, the next goes as a new message. */
+export const ROUTINE_POST_MAX = MAX_HAND_OFF * 4;
+
+/**
+ * The routine's own post of today (in its zone) where it reports, written by its agent as the message itself (no
+ * GIF): what it says there again today is added to it. Null when there is none, or it would grow past
+ * `ROUTINE_POST_MAX`.
+ */
+async function postOfToday(
+  tx: Executor,
+  input: { orgId: string; agentId: string; brief: RoutineBrief; adding: number },
+): Promise<Message | null> {
+  const { brief } = input;
+  const [routine] = await tx
+    .select({ timezone: routines.timezone })
+    .from(routines)
+    .where(eq(routines.id, brief.routineId));
+  const now = new Date();
+  const [post] = await tx
+    .select()
+    .from(messages)
+    .where(
+      and(
+        eq(messages.orgId, input.orgId),
+        eq(messages.channelId, brief.deliverTo.channelId),
+        brief.deliverTo.threadId ? eq(messages.threadId, brief.deliverTo.threadId) : isNull(messages.threadId),
+        // A day back bounds the partitions read; the zone's day is checked below.
+        gte(messages.createdAt, new Date(now.getTime() - 24 * 3600_000)),
+        eq(messages.authorAgentId, input.agentId),
+        isNull(messages.deletedAt),
+        sql`${messages.meta} -> 'routine' ->> 'id' = ${brief.routineId}`,
+        sql`not (${messages.meta} ? 'media')`,
+        // A sealed post (ADR 0190) keeps its words in `meta.sealedBody`, its body a stub: never added to.
+        sql`coalesce(${messages.meta} ->> 'confidential', '') <> 'true'`,
+      ),
+    )
+    .orderBy(desc(messages.createdAt))
+    .limit(1);
+  if (!post || post.body.length + input.adding + 2 > ROUTINE_POST_MAX) return null;
+  const zone = routine?.timezone ?? "UTC";
+  const dayOf = (at: Date) => localDateTimeOf(at, zone).slice(0, 10);
+  return dayOf(post.createdAt) === dayOf(now) ? post : null;
+}
 
 /** Why a routine's report can't be delivered now (the routine run ends `skipped` with it). */
 export type HandOffBlock = "deleted" | "paused" | "creator_no_access" | "handoff_blocked";
@@ -75,7 +128,7 @@ export async function deliverRoutineReport(
     /** Found before the transaction (`hand_off`'s `gif`); only with the message itself, never with `wake`. */
     gif?: GifMedia | null;
   },
-): Promise<{ message: Message; runs: AgentRun[] } | null> {
+): Promise<{ message: Message; runs: AgentRun[]; added?: true } | null> {
   const { run, brief } = input;
   // Its final text delivered for it (`auto_report`) never went through the Tool Gateway: no credential in it.
   const text = maskCredentials(input.text);
@@ -105,6 +158,43 @@ export async function deliverRoutineReport(
     const missed = await unreachedPeople(tx, { orgId: run.orgId, channelId: brief.deliverTo.channelId, body: text });
     // Its saved files come with it, as a reply's do: no other card of the run reaches the people.
     const files = await filesOfRun(tx, run.orgId, run.id, brief.deliverTo.channelId);
+    // Said again in the same place the same day: added to its post of today, which notifies nobody and counts as
+    // nothing unread (a routine's repeats were most of a busy channel's noise). One that mentions someone is meant to
+    // reach them: a message of its own.
+    const today =
+      input.gif || parseMentionHandles(text).length > 0
+        ? null
+        : await postOfToday(tx, { orgId: run.orgId, agentId: run.agentId, brief, adding: text.length });
+    if (today) {
+      const before = Array.isArray(today.meta.artifacts) ? (today.meta.artifacts as { id: string }[]) : [];
+      const artifacts = [...before, ...files.filter((f) => !before.some((b) => b.id === f.id))];
+      const [message] = await tx
+        .update(messages)
+        .set({
+          body: `${today.body}\n\n${text.trim()}`,
+          meta: {
+            ...today.meta,
+            ...(artifacts.length > 0 ? { artifacts } : {}),
+            ...(relays ? { readOutside: true } : {}),
+          },
+          editedAt: new Date(),
+        })
+        .where(and(eq(messages.orgId, run.orgId), eq(messages.id, today.id), eq(messages.createdAt, today.createdAt)))
+        .returning();
+      if (message) {
+        await enqueueIndex(tx, { orgId: run.orgId, kind: "message", sourceId: message.id });
+        await tx.update(routineRuns).set({ messageId: message.id }).where(eq(routineRuns.id, brief.routineRunId));
+        // What this run's text names out of reach, for the tool's result (not what earlier runs named).
+        return {
+          message: {
+            ...message,
+            meta: { ...message.meta, unreachedAgents: unreached, unreachedPeople: missed },
+          },
+          runs: [],
+          added: true,
+        };
+      }
+    }
     const message = await insertMessage(tx, {
       orgId: run.orgId,
       channelId: brief.deliverTo.channelId,

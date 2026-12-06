@@ -7,7 +7,7 @@ import {
   useTaskManager,
   useWaitingOnMe,
 } from "@agenteschat/client";
-import { returnWhen, WORK_TICK_MS } from "@agenteschat/client/lib/agent-work";
+import { returnWhen, WORK_TICK_MS, workLine } from "@agenteschat/client/lib/agent-work";
 import {
   type AgoraItem,
   type AgoraSection,
@@ -21,20 +21,9 @@ import {
   waitsOnSomeone,
 } from "@agenteschat/client/lib/agora";
 import { errorText } from "@agenteschat/client/lib/errors";
-import { formatLineTime } from "@agenteschat/client/lib/format";
+import { formatLineTime, upperFirst } from "@agenteschat/client/lib/format";
 import { linePlace, taskWaitWords, todayStart } from "@agenteschat/client/lib/task-manager";
-import {
-  Button,
-  cx,
-  GroupHeading,
-  Icon,
-  Menu,
-  MenuItem,
-  MenuSeparator,
-  PixelSpinner,
-  Popover,
-  Spinner,
-} from "@agenteschat/ui";
+import { Button, cx, GroupHeading, Icon, MenuItem, MenuSeparator, MoreMenu, Popover, Spinner } from "@agenteschat/ui";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -43,7 +32,6 @@ import { QueueDialog } from "@/components/ComputerQueue";
 import { ErrorState, LoadingList } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
 import { WaitMark } from "@/components/RequestCard";
-import { colorOf } from "@/components/Sky";
 import { RowName, StopAllInline, useOpenTask, useProgramText, useTaskStop } from "@/components/tasks/TaskBits";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useNow } from "@/hooks/useNow";
@@ -52,11 +40,13 @@ import { useStreams } from "@/realtime/context";
 import "./agora.css";
 
 /*
- * Agora (ADR 0128 addendum of 2026-11-14): the whole workspace's work in one place. A 32px button beside "Ir para…" (a
- * 40px tile under ⌘K in the rail) whose glyph is the state: the task manager's icon
- * at rest, the orbit in the longest-running agent's tones while work runs, the amber wait mark when something waits on
- * you. No count: the bell and "Esperando você" count. Its popover reads the task manager's list only while open (every
- * 3 s): what waits on you, who works, what waits on someone or something else, one line a row, whole in its tip.
+ * Agora (ADR 0128 addenda of 2026-11-14 and 2026-12-05): the whole workspace's work in one place. A 32px button beside
+ * "Ir para" (a 40px tile at the tool column's foot) whose glyph is the state, always a line of activity: quiet at rest
+ * like the gear by it, in ink while work runs, in the wait tone while something waits on you. At the column's foot
+ * how many agents work shows under it; in a row's 32 (beside the bell, a phone's drawer) the colour alone says it. Its
+ * tip names who, its list shows their faces. What waits on you has no count here: the bell and "Esperando você" count.
+ * Its popover reads the task manager's list only while open (every 3 s): what waits on you, who works, what waits on
+ * someone or something else, one line a row, whole in its tip.
  */
 
 const SECTIONS: AgoraSection[] = ["you", "working", "waiting"];
@@ -75,10 +65,13 @@ export function AgoraButton({
   align?: "start" | "end";
   className?: string;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { org } = useOrg();
   const dir = useDirectory(org.id);
   const statuses = useAgentStatuses(org.id).data;
+  const now = useNow(WORK_TICK_MS);
+  // How many work, under the icon: only in the column's 40px tile; a row's 32 has no room for it.
+  const counted = align === "end";
   const waitingOnMe = useNotificationCount(org.id).data?.waiting ?? 0;
   // A run this tab hears at work, before the agents' list says so.
   const liveKey = useStreams((st) => [...runningAgents(st)].sort().join());
@@ -87,13 +80,15 @@ export function AgoraButton({
     [statuses, waitingOnMe, liveKey],
   );
   const [open, setOpen] = useState(false);
-  // Beside the sidebar it opens past the sidebar's edge, so it covers none of the agents' rows (their counts at the end).
+  // At the sidebar's top it opens past the sidebar's edge, so it covers none of the agents' rows (their counts at the
+  // end); at the tool column's foot, beside its tile, as the gear's menu under it does.
   const button = useRef<HTMLButtonElement>(null);
   const [offset, setOffset] = useState(6);
   const toggle = (next: boolean) => {
     const at = button.current;
     const edge = at?.closest(".sidebar")?.getBoundingClientRect().right;
-    if (next && at && edge && !below) setOffset(Math.max(6, edge - at.getBoundingClientRect().right + 6));
+    if (next && at && edge && !below && align !== "end")
+      setOffset(Math.max(6, edge - at.getBoundingClientRect().right + 6));
     setOpen(next);
   };
   // The computer whose line a row opened ("Ver fila"), as the task manager opens it.
@@ -107,6 +102,27 @@ export function AgoraButton({
         ]
           .filter(Boolean)
           .join("\n");
+  // Its tip names who, one line each in the agents' list's words: who waits on you, then who works, longest at it
+  // first; then how many things wait on you when some are not an agent's (a request to join, a usage limit).
+  const named = useMemo(() => {
+    const at = (state: "you" | "working") =>
+      (statuses ?? [])
+        .filter((s) => s.work?.state === state)
+        .sort((a, b) => (a.work?.since ?? "").localeCompare(b.work?.since ?? ""));
+    const yours = at("you");
+    const live = liveKey ? liveKey.split(",") : [];
+    const ids = [...new Set([...[...yours, ...at("working")].map((s) => s.agentId), ...live])];
+    const lines = ids.flatMap((id) => {
+      const name = dir.anyAgent(id)?.name;
+      if (!name) return [];
+      const work = statuses?.find((s) => s.agentId === id)?.work;
+      const line = workLine(t, i18n.language, work, { agentName: (x) => dir.anyAgent(x)?.name }, now);
+      const words = line ? upperFirst([line.text, line.time].filter(Boolean).join(" · "), i18n.language) : null;
+      return [[name, words].filter(Boolean).join(" · ")];
+    });
+    if (lines.length > 0 && glyph.waiting > yours.length) lines.push(t("agora.waiting", { count: glyph.waiting }));
+    return lines.join("\n");
+  }, [statuses, liveKey, dir, t, i18n.language, now, glyph.waiting]);
   return (
     <>
       <Popover
@@ -127,14 +143,14 @@ export function AgoraButton({
             aria-label={t("agora.label")}
             // Its state for screen readers off the keys' focus too (the tip says it on hover and focus).
             aria-description={tip.replaceAll("\n", ". ")}
-            title={tip}
+            title={named || tip}
           >
-            {glyph.mark === "you" ? (
-              <WaitMark />
-            ) : glyph.mark === "working" ? (
-              <PixelSpinner size={16} color={glyph.agentId ? colorOf(dir.anyAgent(glyph.agentId)) : undefined} />
-            ) : (
-              <Icon name="stageProgress" size={16} />
+            {/* Keyed by the count: a new count draws the line once (agora.css). */}
+            <Icon key={counted ? glyph.working : 0} name="activity" size={counted ? 18 : 16} />
+            {counted && glyph.working > 0 && (
+              <span className="agora-btn__count" aria-hidden="true">
+                {glyph.working > 99 ? "99+" : glyph.working}
+              </span>
             )}
           </Button>
         }
@@ -199,7 +215,7 @@ function AgoraList({ onLeave, onQueue }: { onLeave: () => void; onQueue: (machin
     (w) => !w.source.messageId || !cards.has(w.source.messageId),
   );
   const allWaiting = elsewhere ? waitingOnMe : 0;
-  // Nothing on only when nothing is hidden from the reader either: the button orbits for work they can't list.
+  // Nothing on only when nothing is hidden from the reader either: the button shows faces at work they can't list.
   const empty = SECTIONS.every((s) => sections[s].length === 0) && hidden === 0 && allWaiting === 0;
 
   const open = (item: AgoraItem) => {
@@ -355,7 +371,7 @@ interface RowAction {
 }
 
 /**
- * One row, one line: the agent's face (its halo at work, looking up while it waits on a person), its name and what it
+ * One row, one line: the agent's face (its aura at work, looking up while it waits on a person), its name and what it
  * does in an agent's line's words ("ajudando a Ada", "esperando você" in amber), where and on what in quiet type, cut
  * with "…", its time, and ⋯. Whole in its tip. The row opens its place; while it stops it says so and does nothing.
  */
@@ -423,28 +439,14 @@ function AgoraRow({
       </RowName>
       <span className="agora-row__time ac-num">{held ? <Spinner size={14} /> : time}</span>
       {actions.length > 0 ? (
-        <Menu
-          align="end"
-          label={title}
-          trigger={
-            <Button
-              size="sm"
-              variant="ghost"
-              iconOnly
-              icon="more"
-              className="agora-row__more"
-              disabled={held}
-              aria-label={`${t("agora.actions")}: ${title}`}
-            />
-          }
-        >
+        <MoreMenu label={`${t("agora.actions")}: ${title}`} className="agora-row__more" disabled={held}>
           {actions.flatMap((a) => [
             ...(a.apart ? [<MenuSeparator key={`${a.key}-apart`} />] : []),
             <MenuItem key={a.key} icon={a.icon} danger={a.danger} onSelect={a.run}>
               {a.label}
             </MenuItem>,
           ])}
-        </Menu>
+        </MoreMenu>
       ) : (
         <span aria-hidden="true" />
       )}

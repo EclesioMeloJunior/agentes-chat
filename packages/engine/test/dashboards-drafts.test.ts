@@ -3,7 +3,7 @@ import { orgTopic, type PubSub, type RealtimeEvent, userTopic } from "@agentesch
 import { type Database, eq, schema } from "@agenteschat/db";
 import type { ModelRequest } from "@agenteschat/providers";
 import type { FakeReply } from "@agenteschat/providers/testing";
-import { WIDGET_SCHEDULE_CRON } from "@agenteschat/ui/widgets/spec";
+import { noteLimitFor, WIDGET_SCHEDULE_CRON } from "@agenteschat/ui/widgets/spec";
 import {
   askWidgetChange,
   confirmWidget,
@@ -386,7 +386,7 @@ describe("who names a widget (ADR 0135 §17)", () => {
     expect((await widgetOf(w.id))?.title).toBe("Minhas visitas");
   });
 
-  test("a note longer than one short sentence is a tool error the agent fixes", async () => {
+  test("a note longer than its card's one line is a tool error the agent fixes", async () => {
     const results: string[] = [];
     await setupWidgets((req, call) => {
       const last = JSON.stringify(req.messages.at(-1)?.content);
@@ -401,7 +401,8 @@ describe("who names a widget (ADR 0135 §17)", () => {
     const b = await board();
     const draft = await testWidget(dash(), f.owner.id, f.org.id, b.id, ask());
     await drainOutbox(f.db, f.handlers);
-    expect(results[0]).toContain("at most 140 characters");
+    // One line of the card's foot: the limit of the draft's width, said to the agent.
+    expect(results[0]).toContain(`at most ${noteLimitFor(draft.layout.w)} characters`);
     expect((await widgetOf(draft.id))?.spec).toMatchObject({ note: "1.012 visitantes" });
   });
 });

@@ -106,7 +106,7 @@ describe("Recentes", () => {
 });
 
 describe("a face's mark stands for its row's second line", () => {
-  const state = (over: { mark?: "orbit" | "wait" | "clock" | null; amber?: boolean }) => ({
+  const state = (over: { mark?: "wait" | "clock" | null; amber?: boolean }) => ({
     kind: "state" as const,
     mark: over.mark ?? null,
     word: "w",
@@ -116,9 +116,9 @@ describe("a face's mark stands for its row's second line", () => {
     rest: "",
   });
 
-  test("at work the orbit, waiting on you the amber square, a wait elsewhere the clock, a last message none", () => {
-    expect(faceMark({ kind: "doing", text: "Writing the report" })).toBe("orbit");
-    expect(faceMark(state({ mark: "orbit" }))).toBe("orbit");
+  test("at work none (its face wears its aura), waiting on you the amber square, a wait elsewhere the clock", () => {
+    expect(faceMark({ kind: "doing", text: "Writing the report" })).toBeNull();
+    expect(faceMark(state({}))).toBeNull();
     expect(faceMark(state({ amber: true }))).toBe("wait");
     expect(faceMark(state({ mark: "clock" }))).toBe("clock");
     expect(faceMark({ kind: "away", text: "Waiting for the laptop" })).toBe("clock");
@@ -139,17 +139,23 @@ describe("Conversas with the strip and one list", () => {
     expect(strip).toContain('title={t("mobile.chats.favorites")}');
   });
 
-  test("Recentes: the home's rows with no grouping, no pin first and no pin mark, the first twenty and See all", () => {
+  test("Recentes: the home's rows with no grouping, the first twenty and See all; favorites lead it only without Favoritos", () => {
     expect(home).toContain("recent.slice(0, RECENT_MAX).map((r, i) => (");
     expect(home).toContain('<SeeAllRow label={t("mobile.chats.seeAll")} onPress={() => openKindList("recent")} />');
-    for (const gone of ["homeLayout", "categoryMenu", "pinned={", "mobile.chats.section", "useHomeCollapsed"])
+    for (const gone of ["categoryMenu", "mobile.chats.section", "useHomeCollapsed"])
       expect({ gone, home: home.includes(gone) }).toEqual({ gone, home: false });
-    expect(src("chats/HomeRow.tsx")).not.toMatch(/\bpinned(: boolean|=\{)/);
-    expect(src("chats/ConversationRowView.tsx")).not.toContain("pinned={pinned}");
+    // With Favoritos on Conversas no pin first and no pin mark; hidden (Você › Personalizar Conversas), what is
+    // pinned opens Recentes with the pin, so nothing pinned is lost.
+    expect(home).toContain("const recent = pinsShown ? byActivity : favoritesFirst(byActivity, pins.favorites);");
+    expect(home).toContain(
+      'const pinMark = (r: ConversationRow) => !pinsShown && favorite.has(favoriteKeyOf(r) ?? "");',
+    );
+    expect(home).toContain("pinned={pinMark(r)}");
+    expect(src("chats/ConversationRowView.tsx")).toContain("pinned={pinned}");
   });
 
   test("loading stands as the one section it will be; nothing yet invites the first conversation", () => {
-    const loading = home.slice(home.indexOf("<SkeletonOver"), home.indexOf("<HomeWidgets"));
+    const loading = home.slice(home.indexOf("<SkeletonOver"), home.indexOf("</SkeletonOver>"));
     expect(loading).toContain('title={t("mobile.chats.recent")}');
     expect(loading).toContain("<SkeletonList rows={6} />");
     expect(loading).not.toContain("count=");
@@ -185,14 +191,11 @@ describe("Conversas with the strip and one list", () => {
   });
 
   test("the app's faces, the kit's press and badge, the screen's sides, and nothing that moves for show", () => {
-    // At work it wears the orbit, as its row's face does.
-    expect(strip).toContain(
-      "<AgentFace agentId={r.with.id} size={FACE} mode={facts.face} live={live} presence orbit={ringed} />",
-    );
-    expect(strip).toContain('const ringed = r.kind === "dm" && r.with.type === "agent" && facts.face === "run";');
-    // A channel: who is in it, never a "#" (ADR 0159, amendment of 2026-11-29).
-    expect(strip).toContain(
-      "<GroupFace agentIds={r.face.agentIds} personIds={r.face.personIds} count={r.face.count} size={FACE} />",
+    // At work it wears its aura (its face in "run"), as its row's face does.
+    expect(strip).toContain("<AgentFace agentId={r.with.id} size={FACE} mode={facts.face} live={live} presence />");
+    // A channel: who is in it, never a "#" (ADR 0159, amendment of 2026-11-29), each agent at work in its aura.
+    expect(strip).toMatch(
+      /<GroupFace\s+agentIds=\{r\.face\.agentIds\}\s+personIds=\{r\.face\.personIds\}\s+count=\{r\.face\.count\}\s+size=\{FACE\}\s+working=\{facts\.working\}\s+\/>/,
     );
     expect(strip).toMatch(/<PressScale\s+haptic=\{false\}/);
     expect(strip).toContain("<Count");

@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { effortReach, effortStep } from "../../src/features/ai/effort";
 import { deckCard, deckIndex, deckTarget, wrapPlace } from "../../src/features/files/deck";
 
 const WIDTH = 286;
@@ -52,21 +51,5 @@ describe("a deck of pictures", () => {
     expect(deckTarget(2, 2.1, 0)).toBe(3);
     expect(deckTarget(2, 1.9, 0)).toBe(1);
     expect(deckTarget(2, 2.01, 0)).toBe(2);
-  });
-});
-
-describe("the effort ramp", () => {
-  test("the fill follows the finger, and never empties", () => {
-    expect(effortReach(164, 328, 4)).toBe(2);
-    expect(effortReach(-20, 328, 4)).toBe(0.3);
-    expect(effortReach(400, 328, 4)).toBe(4);
-    expect(effortReach(10, 0, 4)).toBe(0.3);
-  });
-
-  test("the step is the one the fill has entered", () => {
-    expect(effortStep(0.3, 4)).toBe(0);
-    expect(effortStep(1, 4)).toBe(0);
-    expect(effortStep(1.01, 4)).toBe(1);
-    expect(effortStep(4, 4)).toBe(3);
   });
 });

@@ -19,6 +19,7 @@ import {
   type ImageUsage,
   imageCostNanoUsd,
   imageModelInfo,
+  imageReferencesAtMost,
   isCustomModel,
   isKnownModel,
   isOpenRouterModel,
@@ -28,7 +29,6 @@ import {
   keyRefusalOf,
   looksLikeImageModel,
   MAX_IMAGE_PROMPT_CHARS,
-  MAX_IMAGE_REFERENCES,
   type MadeImage,
   type ModelInfo,
   type ModelMessage,
@@ -946,10 +946,11 @@ export function createModelGateway(deps: ModelGatewayDeps) {
     const size = request.size ?? "1K";
     if (!info.sizes.includes(size)) throw new ValidationError(`${info.label} doesn't make ${size} pictures`);
     const references = request.references ?? [];
-    if (references.length > (info.refs ? MAX_IMAGE_REFERENCES : 0))
+    const most = imageReferencesAtMost(info);
+    if (references.length > most)
       throw new ValidationError(
-        info.refs
-          ? `At most ${MAX_IMAGE_REFERENCES} pictures to start from`
+        most > 0
+          ? `${info.label} starts from at most ${most} pictures`
           : `${info.label} takes no pictures to start from`,
         "images.reference",
       );
@@ -1165,7 +1166,7 @@ export function createModelGateway(deps: ModelGatewayDeps) {
       let result: ImageResult;
       try {
         result = await provider.generateImage(
-          { ...request, model: info.apiModel, ...(call.signal ? { signal: call.signal } : {}) },
+          { ...request, model: info.apiModel, perCall: info.perCall, ...(call.signal ? { signal: call.signal } : {}) },
           {
             apiKey: key.apiKey,
             workspaceId: key.workspaceId,

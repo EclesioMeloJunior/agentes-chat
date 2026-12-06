@@ -129,7 +129,6 @@ export function VaultImportDialog({
       title={t("vault.import.title")}
       description={stage === "pick" ? t("vault.import.text") : undefined}
       closeLabel={t("common.close")}
-      width={560}
     >
       <Locked when={importer.busy}>
         <DialogBody className="vlt-import">

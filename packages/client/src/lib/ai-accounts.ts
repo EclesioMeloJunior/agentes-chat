@@ -17,8 +17,8 @@ import type {
   MachineAccountKind,
   PlanUsage,
 } from "../api/types";
-import { firstName, joinNames, namesText } from "./format";
-import { isPlanId, loginPerAgent, planName } from "./plans";
+import { firstName, joinNames, namesText, whenAt } from "./format";
+import { isPlanId, loginPerAgent, planName, withPlan } from "./plans";
 import { shownKeys } from "./providers";
 import { isRightHand } from "./right-hand";
 
@@ -134,18 +134,42 @@ export function signInNote(
   t: TFunction,
   g: Pick<PlanAccount<MachineAccount>, "logins" | "signedOut" | "unknown">,
   key: boolean,
+  locale = "en",
 ): { state: "out" | "unknown"; text: string } | null {
   if (g.signedOut.length > 0) {
     const outFor = g.signedOut.length === g.logins.length ? [] : g.signedOut.flatMap((l) => l.usedBy);
+    const why = key || !g.signedOut[0] ? null : signedOutWhy(t, locale, g.signedOut[0]);
     return {
       state: "out",
       text:
         outFor.length > 0
           ? t("aiAccounts.page.signedOutFor", { count: outFor.length, agents: joinNames(outFor, t) })
-          : t(key ? "aiAccounts.page.keyRefused" : "aiAccounts.page.signedOut"),
+          : (why ?? t(key ? "aiAccounts.page.keyRefused" : "aiAccounts.page.signedOut")),
     };
   }
   return g.unknown.length > 0 ? { state: "unknown", text: t("aiAccounts.page.statusUnknown") } : null;
+}
+
+/**
+ * When and why the computer marked a login signed out ("Signed out today 10:44: the sign-in was refused (HTTP 401).
+ * Sign in again…"), the CLI's own words as the reason where its owner may read them. Null where the computer or the
+ * server didn't say.
+ */
+export function signedOutWhy(
+  t: TFunction,
+  locale: string,
+  a: Pick<MachineAccount, "signedOut">,
+  now = new Date(),
+): string | null {
+  const out = a.signedOut;
+  if (!out) return null;
+  const said = out.said?.trim().replace(/[.\s]+$/, "");
+  const reason =
+    said ||
+    (out.httpStatus
+      ? t("aiAccounts.page.refusedReasonHttp", { status: out.httpStatus })
+      : t("aiAccounts.page.refusedReason"));
+  return t("aiAccounts.page.signedOutWhy", { when: whenAt(t, locale, out.at, now), reason });
 }
 
 /** The login "Entrar de novo" signs in again (`signInNote`): a signed-out one, else one couldn't be checked, else the first. */
@@ -282,10 +306,16 @@ export const identityUnknown = (
  * ("Claude Max 2"), and the phone talks to those too. How a computer's own sign-in, someone else's account and a key
  * account read; the viewer's own accounts read by `accountTitle`.
  */
-export const labelTitle = (a: Pick<MachineAccount, "label" | "plan">) =>
-  a.plan && !a.label.toLowerCase().split(/\s+/).includes(a.plan.toLowerCase())
-    ? `${a.label} · ${planName(a.plan)}`
-    : a.label;
+export const labelTitle = (a: Pick<MachineAccount, "label" | "plan"> & Partial<Pick<MachineAccount, "named">>) =>
+  withPlan(shownLabel(a), a.plan);
+
+/**
+ * An account's name as people read it: an automatic one ("Claude 2", `named` false) without its number, which tells
+ * nobody which account it is; the line beside it says whose it is or its key's end. The server names it so too
+ * (`accountDisplayName`).
+ */
+export const shownLabel = (a: Pick<MachineAccount, "label"> & Partial<Pick<MachineAccount, "named">>) =>
+  a.named === false ? a.label.replace(/\s+\d+$/, "") : a.label;
 
 type TitledAccount = Pick<MachineAccount, "label" | "plan" | "email" | "mine" | "named" | "keyHint" | "provider">;
 

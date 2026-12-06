@@ -380,11 +380,12 @@ test("the agent list carries a plan agent's account and its last windows, for ev
   });
   await t.db.update(schema.agents).set({ brainAccountId: accountId }).where(eq(schema.agents.id, agentId));
   const unknown = await brainOf(asBia);
-  expect(unknown?.account).toBe("Claude Team 2");
+  // Someone else's automatic name reads as its maker and plan, never "Claude Team 2".
+  expect(unknown?.account).toBe("Claude · Team");
   expect(unknown && "usage" in unknown).toBe(false);
   const hours = usage("five_hour", 12);
   await t.db.update(schema.machineAccounts).set({ usage: hours }).where(eq(schema.machineAccounts.id, accountId));
-  expect(await brainOf(asBia)).toMatchObject({ account: "Claude Team 2", usage: hours });
+  expect(await brainOf(asBia)).toMatchObject({ account: "Claude · Team", usage: hours });
 
   // Someone else's agent on that computer: its own sign-in isn't theirs, so no plan and nothing to show.
   const [bia] = await t.db

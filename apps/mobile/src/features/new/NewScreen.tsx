@@ -1,4 +1,4 @@
-import { createsRoutinesFor } from "@agenteschat/client/lib/audience";
+import { createsRoutinesFor, writesDm } from "@agenteschat/client/lib/audience";
 import { markTerms } from "@agenteschat/client/lib/search-filters";
 import { isPersonal, modeKey } from "@agenteschat/client/lib/workspace-mode";
 import { useTrueSheetNavigation } from "@lodev09/react-native-true-sheet/navigation/expo-router";
@@ -25,19 +25,19 @@ import {
   GroupedList,
   GroupedRow,
   type IconName,
-  PixelOrbit,
+  SHEET_X,
   SheetBar,
   SheetSurface,
   Text,
   useRouteSheetScrollable,
   useTheme,
 } from "@/ui";
+import { SheetLists } from "@/ui/Grouped";
 import { router } from "@/ui/navigation";
 import { busyAgents } from "../agents/logic";
 import { useCreateLive } from "../live-files/shared/useCreateLive";
 import { AgentFace, Face } from "../shared/Face";
 import { useDirectory, useMeId } from "../shared/hooks";
-import { agentLook } from "../shared/logic";
 import { goBack } from "../shared/parts";
 import { useConversations, useWorkingNow } from "../shared/queries";
 import { newWikiPage } from "../wiki/WikiScreen";
@@ -56,7 +56,8 @@ const DETENTS_TYPING = [1];
  * the one you talked to last first, a tap opening your conversation in this sheet's place (its keyboard down, as
  * every screen opens: the person taps the field); then the people, and "Invite people" at their end. Typing raises
  * the sheet to the full detent with the keyboard and filters the same agents and people (what to start steps aside,
- * at once, as the system's own search lists do); × puts the sheet away.
+ * at once, as the system's own search lists do); × puts the sheet away. On Android the lists lie flat on the sheet
+ * from edge to edge, as every sheet's (`SheetLists`), each thing to start led by the list's plain icon.
  */
 export function NewScreen() {
   const { t } = useTranslation();
@@ -74,10 +75,12 @@ export function NewScreen() {
   const [q, setQ] = useState("");
   const [typing, setTyping] = useState(false);
   const typed = q.trim();
-  const recent = useMemo(() => askTargets(dir.agents, list.rows), [dir.agents, list.rows]);
+  // Only the agents my roles write to in DMs (ADR 0085 addendum of 2026-12-02).
+  const dmAgents = useMemo(() => dir.agents.filter((a) => writesDm(org, a)), [dir.agents, org]);
+  const recent = useMemo(() => askTargets(dmAgents, list.rows), [dmAgents, list.rows]);
   const found = useMemo(
-    () => chatMatches(typed, dir.agents, dir.memberById.values(), meId),
-    [typed, dir.agents, dir.memberById, meId],
+    () => chatMatches(typed, dmAgents, dir.memberById.values(), meId),
+    [typed, dmAgents, dir.memberById, meId],
   );
   // No words: the agents in the order you talk to them; words: the matches.
   const agents = typed ? found.agents : recent;
@@ -155,71 +158,70 @@ export function NewScreen() {
             </View>
           </View>
           <View style={styles.lists}>
-            {!typed ? <CreateList items={items.filter((i) => i !== "invite")} /> : null}
-            {agents.length > 0 ? (
-              <View>
-                <GroupedHeader>{t("mobile.find.agents")}</GroupedHeader>
-                <GroupedList>
-                  {agents.map((a) => {
-                    const working = busy.has(a.id);
-                    // Who works shows the orbit and the word in the value's place; nobody gets a tag.
-                    return (
+            <SheetLists inset={SHEET_X}>
+              {!typed ? <CreateList items={items.filter((i) => i !== "invite")} /> : null}
+              {agents.length > 0 ? (
+                <View>
+                  <GroupedHeader>{t("mobile.find.agents")}</GroupedHeader>
+                  <GroupedList>
+                    {agents.map((a) => {
+                      const working = busy.has(a.id);
+                      // Who works wears its aura and has the word in the value's place; nobody gets a tag.
+                      return (
+                        <GroupedRow
+                          key={a.id}
+                          leading={
+                            <AgentFace agentId={a.id} size={FACE} mode={working ? "run" : "idle"} live={false} />
+                          }
+                          label={a.name}
+                          {...(typed ? { labelParts: markTerms(a.name, [typed]) } : {})}
+                          {...(a.role?.trim() ? { sub: a.role.trim() } : {})}
+                          {...(working ? { value: t("taskManager.state.working") } : {})}
+                          chevron
+                          onPress={() => talkTo(a.id)}
+                        />
+                      );
+                    })}
+                  </GroupedList>
+                </View>
+              ) : null}
+              {people.length > 0 || invite ? (
+                <View>
+                  <GroupedHeader>{t("mobile.new.people")}</GroupedHeader>
+                  <GroupedList>
+                    {people.map((p) => (
                       <GroupedRow
-                        key={a.id}
-                        leading={<AgentFace agentId={a.id} size={FACE} mode={working ? "run" : "idle"} live={false} />}
-                        label={a.name}
-                        {...(typed ? { labelParts: markTerms(a.name, [typed]) } : {})}
-                        {...(a.role?.trim() ? { sub: a.role.trim() } : {})}
-                        {...(working
-                          ? {
-                              value: t("taskManager.state.working"),
-                              valueLeading: <PixelOrbit color={agentLook(a).color} size={12} />,
-                            }
-                          : {})}
+                        key={p.userId}
+                        leading={<Face who={{ type: "person", id: p.userId }} size={FACE} />}
+                        label={p.name}
+                        {...(typed ? { labelParts: markTerms(p.name, [typed]) } : {})}
                         chevron
-                        onPress={() => talkTo(a.id)}
+                        // As an agent's: the conversation opens in the sheet's place.
+                        onPress={() => void openDm({ userId: p.userId }, { replace: true })}
                       />
-                    );
-                  })}
-                </GroupedList>
-              </View>
-            ) : null}
-            {people.length > 0 || invite ? (
-              <View>
-                <GroupedHeader>{t("mobile.new.people")}</GroupedHeader>
-                <GroupedList>
-                  {people.map((p) => (
-                    <GroupedRow
-                      key={p.userId}
-                      leading={<Face who={{ type: "person", id: p.userId }} size={FACE} />}
-                      label={p.name}
-                      {...(typed ? { labelParts: markTerms(p.name, [typed]) } : {})}
-                      chevron
-                      // As an agent's: the conversation opens in the sheet's place.
-                      onPress={() => void openDm({ userId: p.userId }, { replace: true })}
-                    />
-                  ))}
-                  {invite ? (
-                    <GroupedRow
-                      icon="members"
-                      label={t("members.inviteTitle")}
-                      sub={t("mobile.new.inviteHint")}
-                      chevron
-                      onPress={() => router.push("/invite-people")}
-                    />
-                  ) : null}
-                </GroupedList>
-              </View>
-            ) : null}
-            {typed && agents.length + people.length === 0 && !dir.loading ? (
-              <EmptyState
-                size="inline"
-                title={t("mobile.find.nothing", { q: typed })}
-                action={
-                  <Button variant="secondary" size="sm" label={t("filters.clearSearch")} onPress={() => setQ("")} />
-                }
-              />
-            ) : null}
+                    ))}
+                    {invite ? (
+                      <GroupedRow
+                        icon="members"
+                        label={t("members.inviteTitle")}
+                        sub={t("mobile.new.inviteHint")}
+                        chevron
+                        onPress={() => router.push("/invite-people")}
+                      />
+                    ) : null}
+                  </GroupedList>
+                </View>
+              ) : null}
+              {typed && agents.length + people.length === 0 && !dir.loading ? (
+                <EmptyState
+                  size="inline"
+                  title={t("mobile.find.nothing", { q: typed })}
+                  action={
+                    <Button variant="secondary" size="sm" label={t("filters.clearSearch")} onPress={() => setQ("")} />
+                  }
+                />
+              ) : null}
+            </SheetLists>
           </View>
         </View>
       </ScrollView>
@@ -229,7 +231,8 @@ export function NewScreen() {
 
 /**
  * Each thing to start on the system Settings' tile (`IconTile`): its color comes with its icon (`TILE_TINTS`), so it is
- * found without reading and reads the same on every screen.
+ * found without reading and reads the same on every screen. On Android the same icon is the plain one of a list on a
+ * sheet, with no tile.
  */
 const CREATE_ICON: Record<Exclude<CreateItem, "invite">, IconName> = {
   agent: "agent",
@@ -315,5 +318,6 @@ const styles = StyleSheet.create({
   search: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 4 },
   field: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 44, paddingHorizontal: 14, borderRadius: 14 },
   input: { flex: 1, minWidth: 0, paddingVertical: 0 },
-  lists: { paddingHorizontal: 16, paddingBottom: 24 },
+  // The sheet's sides, which its lists reach past on Android (`SheetLists`).
+  lists: { paddingHorizontal: SHEET_X, paddingBottom: 24 },
 });

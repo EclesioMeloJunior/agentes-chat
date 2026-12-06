@@ -22,7 +22,7 @@ const agentLine = (id: string, meta: Record<string, unknown>, body = "Deixei o r
 });
 
 // The geometry guard lays these out at phone widths too: a sentence beside its action must never wrap a word a line.
-test("a mention that woke nobody: the event pill and the reach row with its action, both through the shared row", async () => {
+test("a mention that woke nobody: the event pill and the reach line with its action, both the one automatic line", async () => {
   const state = seedState();
   const atlas = state.agents.find((a) => a.id === ATLAS_ID);
   if (atlas) atlas.audience = { mode: "people", userIds: [], roleIds: [] };
@@ -37,13 +37,11 @@ test("a mention that woke nobody: the event pill and the reach row with its acti
   await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
   await settle(6);
 
+  // One of the conversation's automatic lines: its sentence, then its action as a word.
   const row = screen()
     .getByText(/Não consegui chamar o/)
-    .closest(".ag-rc") as HTMLElement;
-  // The sentence and its action in the kit's action line, after the icon: the action goes under the sentence when
-  // they don't fit side by side.
-  const line = row.querySelector(":scope > .ac-actline") as HTMLElement;
-  expect(line.firstElementChild?.textContent).toContain("só quem cuida dele pode");
-  expect(line.querySelector(".ag-rc__btn")?.textContent).toBe("Deixar João falar com ele");
+    .closest(".ac-eventpill") as HTMLElement;
+  expect(row.querySelector(".ac-eventpill__text")?.textContent).toContain("só quem cuida dele pode");
+  expect(row.querySelector(".ac-eventpill__action")?.textContent).toBe("Deixar João falar com ele");
   expect(screen().getByText("A menção de Ada não chamou Atlas")).toBeTruthy();
 });

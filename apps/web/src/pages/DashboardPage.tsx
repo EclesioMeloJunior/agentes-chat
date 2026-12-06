@@ -19,9 +19,9 @@ import {
   Icon,
   Input,
   Locked,
-  Menu,
   MenuItem,
   MenuSeparator,
+  MoreMenu,
   PageHeader,
   Textarea,
 } from "@agenteschat/ui";
@@ -34,7 +34,7 @@ import { OwnerLine, VisibilityChip } from "@/components/dashboards/parts";
 import { ShareDashboardDialog } from "@/components/dashboards/ShareDialog";
 import { ErrorState, LoadingCards } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
-import { BoardActionsPill } from "@/components/widgets/parts";
+import { BoardActions } from "@/components/widgets/parts";
 import { WidgetBoard } from "@/components/widgets/WidgetBoard";
 import { WidgetPanel } from "@/components/widgets/WidgetPanel";
 import { useDirectory } from "@/hooks/useDirectory";
@@ -165,18 +165,13 @@ function Board({
                 </Button>
               )}
               {board.canEdit && (
-                <BoardActionsPill
-                  label={title}
+                <BoardActions
                   arranging={arranging}
                   onArrange={empty ? undefined : () => setArranging((a) => !a)}
                   onAdd={() => setAdding(true)}
                 />
               )}
-              <Menu
-                label={t("widgets.menu.label")}
-                align="end"
-                trigger={<Button size="sm" variant="ghost" iconOnly icon="more" aria-label={t("widgets.menu.label")} />}
-              >
+              <MoreMenu label={t("widgets.menu.label")}>
                 {!(isHome && onHome) && (
                   <MenuItem icon="home" onSelect={toggleHome}>
                     {onHome ? t("dashboards.stopOnHome") : t("dashboards.useOnHome")}
@@ -198,7 +193,7 @@ function Board({
                     {t("dashboards.delete.action")}
                   </MenuItem>
                 )}
-              </Menu>
+              </MoreMenu>
             </>
           }
         >
@@ -266,7 +261,7 @@ function RenameDialog({ board, open, onClose }: { board: Dashboard; open: boolea
       onOpenChange={(o) => !o && onClose()}
       title={t("dashboards.rename")}
       closeLabel={t("common.close")}
-      width={440}
+      size="sm"
     >
       {open && <RenameBody board={board} onClose={onClose} />}
     </Dialog>
@@ -335,7 +330,7 @@ function DeleteDialog({ board, open, onClose }: { board: Dashboard; open: boolea
       title={t("dashboards.delete.title", { title: board.title })}
       description={t("common.joinSentences", { a: t("dashboards.delete.text"), b: t("common.cantUndo") })}
       closeLabel={t("common.close")}
-      width={440}
+      size="sm"
     >
       <DialogFooter>
         <Button onClick={onClose}>{t("common.cancel")}</Button>

@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import type { TFunction } from "i18next";
 import type { AgentProposalCard, CalendarProposal, WorkspaceActionCard } from "../src/api/types";
 import {
@@ -30,7 +30,10 @@ import {
   memberRowText,
   proposalLines,
   proposalStatus,
+  type RuleChoiceCard,
   rolesAfter,
+  ruleChoiceDecision,
+  ruleChoicePicked,
   skillUpdateState,
   stretchCardOf,
   stretchCardText,
@@ -724,4 +727,42 @@ test("an approvals level card: its sentence names the level as the agent's page 
   expect(actionCardKey(follows)).toBe("rightHand.action.set_agent_approvals_level_workspace");
   expect(actionCardDetail(follows, t)).toBe("");
   expect(mayApplyCard(workspace, { userId: "u2", may: (k) => k === "manage_agents" })).toBe(false);
+});
+
+describe("the right hand's rule card", () => {
+  const meta = {
+    actionCard: {
+      kind: "rule_choice",
+      forUserId: "u1",
+      proposalIds: ["p1", "p2"],
+      choices: [
+        { key: "line", accept: ["p2"], agentIds: ["a1"], label: "up to 10%", line: "- Up to 10%." },
+        { key: "line", accept: ["p1"], agentIds: ["a2"], label: "up to 15%", line: "- Up to 15%." },
+        { key: "other", accept: [] },
+      ],
+    },
+  };
+  const card = actionCardOf(meta) as RuleChoiceCard;
+
+  test("reads the server's card, leaving out what it doesn't know", () => {
+    expect(card.kind).toBe("rule_choice");
+    expect(card.choices.map((c) => c.label)).toEqual(["up to 10%", "up to 15%"]);
+    expect(actionCardOf({ actionCard: { ...meta.actionCard, proposalIds: [] } })).toBeNull();
+  });
+
+  test("a choice applies its rows and refuses the others; what was picked is read back from the rows", () => {
+    const [ten, fifteen] = card.choices as [RuleChoiceCard["choices"][number], RuleChoiceCard["choices"][number]];
+    expect(ruleChoiceDecision(card, ten)).toEqual({ accept: ["p2"], refuse: ["p1"] });
+    const rows = (p1: string, p2: string) => [
+      { id: "p1", status: p1 },
+      { id: "p2", status: p2 },
+    ];
+    expect(ruleChoicePicked(card, rows("pending", "accepted"))).toBe(-1);
+    expect(ruleChoicePicked(card, rows("rejected", "accepted"))).toBe(0);
+    expect(ruleChoicePicked(card, rows("rejected", "undone"))).toBe(0);
+    expect(ruleChoicePicked(card, rows("accepted", "rejected"))).toBe(1);
+    expect(ruleChoicePicked(card, rows("stale", "stale"))).toBe(-1);
+    expect(ruleChoicePicked(card, [{ id: "p1", status: "rejected" }])).toBe(-1);
+    expect(fifteen.accept).toEqual(["p1"]);
+  });
 });

@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import type { RealtimeEvent } from "@agenteschat/adapters";
+import { MACHINE_PROTOCOL_VERSION } from "@agenteschat/adapters";
 import { and, eq, schema } from "@agenteschat/db";
 import { ProviderError } from "@agenteschat/providers";
 import {
@@ -25,6 +26,7 @@ import {
 } from "../src";
 import { addMember, everyoneWithout, type Fixture, setup } from "./fixtures";
 import { pairMachine } from "./machine-fixtures";
+import { channelRoutine, fire } from "./routine-fixtures";
 
 /**
  * ADR 0061 §2 and §5: a run that can't think fails with `no_ai` right after its agent is read (no judge,
@@ -574,4 +576,55 @@ test("an agent's message: only a no_ai run starts again, never a run that failed
   expect(failed).toMatchObject({ agentId: qa.id, status: "failed" });
   expect(await answerNow(deps(), f.owner.id, f.org.id, handed.id)).toEqual({ runs: [] });
   expect(await runs()).toMatchObject([{ id: failed?.id, status: "failed" }]);
+});
+
+test("a routine whose account signed out says so where it reports; Answer now runs it again once signed in", async () => {
+  f = await setup();
+  const paired = await pairMachine({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, { name: "MacBook" });
+  const accountId = crypto.randomUUID();
+  await f.db.insert(schema.machineAccounts).values({
+    id: accountId,
+    orgId: f.org.id,
+    machineId: paired.machineId,
+    kind: "claude_code",
+    label: "Trabalho",
+    status: "signed_out",
+    createdBy: f.owner.id,
+  });
+  await f.db
+    .update(schema.agents)
+    .set({ brain: "claude_code", machineId: paired.machineId, brainAccountId: accountId, brainAccountPinned: true })
+    .where(eq(schema.agents.id, f.agent.id));
+  await revokeKeys();
+  const status: MachineStatus = {
+    id: paired.machineId,
+    orgId: f.org.id,
+    name: "MacBook",
+    online: true,
+    execAllowed: true,
+    os: "darwin",
+    protocol: MACHINE_PROTOCOL_VERSION,
+    executors: { claude: { version: "2.1.300", loggedIn: true }, detectedAt: new Date().toISOString() },
+  };
+  const machines = { status: async () => status };
+  const handlers = createJobHandlers({ ...f.jobDeps, machines });
+  const routine = await channelRoutine(f);
+  await fire(f, routine.id, new Date());
+  await drainOutbox(f.db, handlers);
+  expect((await runs()).find((r) => r.background)).toMatchObject({ status: "failed", error: "no_ai" });
+  const [card] = await cards();
+  expect(card).toMatchObject({
+    channelId: f.general.id,
+    threadId: null,
+    body: "I can't answer yet: my AI is signed out.",
+  });
+  expect(card?.meta.noAi).toMatchObject({ reason: "not_signed_in", routineId: routine.id });
+  expect(judgeKinds()).toEqual([]);
+
+  const again = () => answerNow({ ...deps(), machines }, f.owner.id, f.org.id, card?.id ?? "");
+  expect((await again().catch((e) => e)).code).toBe("ai.still_missing");
+  await f.db.update(schema.machineAccounts).set({ status: "active" }).where(eq(schema.machineAccounts.id, accountId));
+  expect(await again()).toEqual({ runs: [] });
+  const fired = await f.db.select().from(schema.routineRuns).where(eq(schema.routineRuns.routineId, routine.id));
+  expect(fired.map((r) => r.trigger).sort()).toEqual(["manual", "manual"]);
 });

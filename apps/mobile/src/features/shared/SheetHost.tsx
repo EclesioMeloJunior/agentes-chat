@@ -1,7 +1,8 @@
 import { TrueSheet } from "@lodev09/react-native-true-sheet";
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Keyboard, ScrollView, type ScrollViewInstance } from "react-native";
-import { SheetContent, useSheetBody, useSheetProps } from "@/ui";
+import { SHEET_X, SheetContent, useSheetBody, useSheetProps } from "@/ui";
+import { SheetLists } from "@/ui/Grouped";
 
 /**
  * One bottom sheet per screen, opened from anywhere inside it (a card in a list row, a header button), with steps:
@@ -155,10 +156,11 @@ export function SheetHostProvider({ children }: { children: ReactNode }) {
 const noop = () => {};
 
 /**
- * One step: a sheet of the system's, sized to its content, which scrolls. Every step presents as it mounts, the first
- * one too: a first step opened while the last sheet is still sliding away gets that sheet's recycled native view, and a
- * `present()` call then answers "already presented" with nothing on the screen, leaving the host open for good (every
- * sheet button dead, the conversation's list frozen). Presenting on mount, the system waits for it to be gone.
+ * One step: a sheet of the system's, sized to its content, which scrolls; on Android its lists lie flat on the sheet
+ * from edge to edge (`SheetLists`). Every step presents as it mounts, the first one too: a first step opened while the
+ * last sheet is still sliding away gets that sheet's recycled native view, and a `present()` call then answers "already
+ * presented" with nothing on the screen, leaving the host open for good (every sheet button dead, the conversation's
+ * list frozen). Presenting on mount, the system waits for it to be gone.
  */
 function StepSheet({
   step,
@@ -192,7 +194,7 @@ function StepSheet({
           showsVerticalScrollIndicator={false}
           contentContainerStyle={body}
         >
-          {step.content}
+          <SheetLists inset={SHEET_X}>{step.content}</SheetLists>
         </ScrollView>
       </SheetContent>
     </TrueSheet>

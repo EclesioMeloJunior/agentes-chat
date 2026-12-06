@@ -9,7 +9,7 @@ import { newWidgetHref } from "../dashboards/BoardScreen";
 import { HOME, widgetsInOrder } from "../dashboards/logic";
 import { WidgetPeek } from "../dashboards/WidgetPeek";
 import { useColors } from "../shared/hooks";
-import { CollapsibleSection } from "./HomeSection";
+import { CollapsibleSection, type SectionHold } from "./HomeSection";
 
 /** Between the cards: the lists' 12. */
 const GAP = 12;
@@ -41,9 +41,12 @@ function stripStops(widgets: readonly Widget[]): number[] {
 export const HomeWidgets = memo(function HomeWidgets({
   collapsed,
   onToggle,
+  hold,
 }: {
   collapsed: boolean;
   onToggle: () => void;
+  /** Its header's hold: Conversas' menu for this part (hide it, arrange them), given the title it shows. */
+  hold?: (title: string) => SectionHold;
 }) {
   const { t } = useTranslation();
   const c = useColors();
@@ -59,7 +62,12 @@ export const HomeWidgets = memo(function HomeWidgets({
   const add = () => router.push(newWidgetHref(home.chosenId ?? HOME));
   // A section of Conversas like the others: its header hides the widgets (remembered on this phone) and shows them.
   return (
-    <CollapsibleSection title={title} collapsed={collapsed} onToggle={onToggle}>
+    <CollapsibleSection
+      title={title}
+      collapsed={collapsed}
+      onToggle={onToggle}
+      {...(hold ? { hold: hold(title) } : {})}
+    >
       {widgets.length > 0 || !canAdd ? (
         <SideScroll snapToOffsets={stripStops(widgets)} decelerationRate="fast" contentContainerStyle={styles.strip}>
           {widgets.map((w) => (

@@ -49,6 +49,7 @@ function setup(start = "", rest: Partial<ComposerProps> = {}) {
         sendLabel="Enviar"
         attachLabel="Anexar arquivo"
         onFiles={() => {}}
+        add={{ button: "Adicionar" }}
         emoji={{
           button: "Emoji",
           dialog: "Emojis",
@@ -109,7 +110,7 @@ const key = (on: Element, init: KeyboardEventInit) => {
 };
 
 describe("a take is a row above the text", () => {
-  test("in the files' strip, with the field, attach and emoji still there, and delete at the row's end", async () => {
+  test("in the files' strip, with the field, the + button still there, and delete at the row's end", async () => {
     setup("", {
       attachments: <ComposerFile name="tela.png" status="done" removeLabel="Remover tela.png" onRemove={() => {}} />,
     });
@@ -121,7 +122,7 @@ describe("a take is a row above the text", () => {
     expect(row.parentElement?.textContent).toContain("tela.png");
     expect(row.lastElementChild?.getAttribute("aria-label")).toBe("Apagar gravação");
     expect(field().disabled).toBe(false);
-    for (const name of ["Anexar arquivo", "Emoji", "Pausar", "Enviar áudio"])
+    for (const name of ["Adicionar", "Pausar", "Enviar áudio"])
       expect(screen.getByRole("button", { name })).toBeTruthy();
     // Nothing fixes the card's height: what is typed or attached during the take grows it as always.
     expect((document.querySelector(".ac-composer") as HTMLElement).style.maxHeight).toBe("");

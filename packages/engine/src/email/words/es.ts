@@ -653,6 +653,21 @@ export const words: EmailWords = {
       },
     },
   },
+  githubLinked: {
+    subject: "Se vinculó una cuenta de GitHub a tu cuenta de agentes.chat",
+    preheader: "Si no fuiste tú, puedes desvincularla durante 7 días.",
+    headline: "Se vinculó una cuenta de GitHub",
+    body: (login, day, time) => [
+      "La cuenta de GitHub ",
+      { b: login },
+      ` se vinculó a tu cuenta el ${day} a las ${time}. Sus comentarios en GitHub ahora despiertan agentes como si fueran tuyos.`,
+    ],
+    notYou:
+      "¿No fuiste tú? Pulsa el botón en un plazo de 7 días. La cuenta de GitHub se desvincula y se cierran todas las sesiones de tu cuenta.",
+    button: "No fui yo",
+    small: "Si fuiste tú, no tienes que hacer nada.",
+    why: "Recibiste este correo porque se vinculó una cuenta de GitHub a tu cuenta de agentes.chat.",
+  },
   surface: {
     linked: {
       subject: (surface) => `${surface} se vinculó a tu cuenta de agentes.chat`,

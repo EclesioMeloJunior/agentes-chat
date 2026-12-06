@@ -7,7 +7,6 @@ import {
   useBuildOnceAi,
   useRefreshWidget,
   useSaveLayout,
-  widgetCardStatus,
 } from "@agenteschat/client";
 import { errorText } from "@agenteschat/client/lib/errors";
 import {
@@ -19,19 +18,29 @@ import {
   Dialog,
   DialogBody,
   Icon,
-  Menu,
   MenuItem,
   MenuSeparator,
+  MoreMenu,
   useCardCut,
   WidgetCard,
 } from "@agenteschat/ui";
 import { layoutToSize, nextSize, sizeToLayout } from "@agenteschat/ui/widgets/spec";
-import { type ButtonHTMLAttributes, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  type ButtonHTMLAttributes,
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { useNow } from "@/hooks/useNow";
 import { type GridMove, useGridDrag } from "@/lib/grid-drag";
 import { useToast } from "@/lib/toast";
-import { useWidgetAgent, WidgetFace, WidgetFoot, widgetBodyText, widgetTitle } from "./parts";
+import { useWidgetCardParts, widgetTitle } from "./parts";
 import { RemoveWidgetDialog } from "./RemoveWidgetDialog";
 import "./widgets.css";
 
@@ -69,8 +78,9 @@ export interface WidgetBoardProps {
 }
 
 /**
- * A board's grid (ADR 0135): 4 columns, each widget S (1×1), M (2×1) or L (2×2), a home board's fixed tiles among
- * them; a widget is added from the header's "+", not from a tile on the board. Each card has Update now and its
+ * A board's grid (ADR 0135): 4 columns, each widget S (one column) or M and L (two; L draws its charts taller), a
+ * home board's fixed tiles among them, laid out as a mosaic: every card as tall as what it holds (`useMosaic`), no
+ * card stretched to its row; a widget is added from the header's "+", not from a tile on the board. Each card has Update now and its
  * menu (Open, Update now, Ask for a change, Change when it updates, Remove), a failure's Resolve, and in Organize:
  * drag with a mouse or a finger (`useGridDrag`: the card lifts, the others slide out of its way, a pixel well marks
  * where it lands), the grip's keys, the size button, remove. Every change is saved at once (`useSaveLayout`,
@@ -134,6 +144,7 @@ export function WidgetBoard({
       canceled: (x) => t("widgets.organize.canceled", { title: nameOf(x) }),
     },
   });
+  useMosaic(grid.root, grid.entries.length);
   /** The cards in the order on screen (a move waiting for the data counts). */
   const shown = grid.entries.flatMap((e) => (e.kind === "item" ? [e.item] : []));
   const gripOf = (item: BoardItem): GripProps => ({
@@ -259,14 +270,17 @@ function BoardWidget({
 }) {
   const { t, i18n } = useTranslation();
   const toast = useToast();
-  const { name, color } = useWidgetAgent(widget.agentId);
   const refresh = useRefreshWidget(orgId);
   useBuildOnceAi(orgId, widget, editable);
-  // A refresh that waits stands still: Update now on it goes on now, or says why it can't.
-  const status = widgetCardStatus(widget, now);
-  const busy = status === "building" || status === "updating" || refresh.isPending;
   const update = () =>
     refresh.mutate(widget.id, { onError: (e) => toast.show(errorText(t, e, i18n.language), "error") });
+  // A refresh that waits stands still: Update now on it goes on now, or says why it can't.
+  const { name, color, status, ...parts } = useWidgetCardParts(widget, {
+    now,
+    resolving: refresh.isPending,
+    onResolve: editable ? update : undefined,
+  });
+  const busy = status === "building" || status === "updating" || refresh.isPending;
   const size = layoutToSize(widget.layout);
   const board = useBoardLabels();
   const removeLabel = t(boardKind === "home" ? "widgets.menu.removeHome" : "widgets.menu.removeBoard");
@@ -280,20 +294,9 @@ function BoardWidget({
       color={color}
       size={{ w: widget.layout.w, h: widget.layout.h }}
       locale={i18n.language}
-      buildingText={status === widget.status ? widgetBodyText(t, widget, name) : undefined}
-      face={<WidgetFace agentId={widget.agentId} name={name} />}
+      {...parts}
       onOpen={onOpen}
       board={board}
-      footer={
-        <WidgetFoot
-          widget={widget}
-          name={name}
-          color={color}
-          now={now}
-          resolving={refresh.isPending}
-          onResolve={editable ? update : undefined}
-        />
-      }
       actions={
         <>
           {editable && (
@@ -308,20 +311,7 @@ function BoardWidget({
               onClick={update}
             />
           )}
-          <Menu
-            align="end"
-            label={t("widgets.menu.label")}
-            trigger={
-              <Button
-                variant="ghost"
-                size="sm"
-                iconOnly
-                icon="more"
-                aria-label={t("widgets.menu.label")}
-                title={t("widgets.menu.label")}
-              />
-            }
-          >
+          <MoreMenu label={t("widgets.menu.label")}>
             <MenuItem icon="expand" onSelect={onOpen}>
               {t("widgets.menu.open")}
             </MenuItem>
@@ -346,7 +336,7 @@ function BoardWidget({
                 {removeLabel}
               </MenuItem>
             )}
-          </Menu>
+          </MoreMenu>
         </>
       }
       organize={
@@ -364,6 +354,94 @@ function BoardWidget({
       }
     />
   );
+}
+
+/** The mosaic's step: cards' heights (with the gap under them) go in multiples of it. */
+const MOSAIC_STEP = 24;
+/** The gap between the board's rows (its columns' gap too, in `.wgrid`). */
+const MOSAIC_GAP = 12;
+
+/** The 1px rows a card `natural` pixels tall spans in the mosaic: its height and the gap, up to the next step. */
+export const mosaicRows = (natural: number): number =>
+  Math.max(MOSAIC_STEP, Math.ceil((natural + MOSAIC_GAP) / MOSAIC_STEP) * MOSAIC_STEP);
+
+/**
+ * The board as a mosaic: the grid's rows are 1px and every cell spans as many as its card is tall plus the gap,
+ * rounded up to a step of 24, the card stretched to that (`min-height`). Cards that nearly match side by side get the
+ * same height, their feet on one line; a card is only taller when what it holds is, by a step at least, never by a
+ * few pixels. The drag's well spans its card's height. Measured before paint and again whenever a card's size changes.
+ */
+function useMosaic(root: RefObject<HTMLDivElement | null>, count: number) {
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `count` is why it lays out again (cells came or went)
+  useLayoutEffect(() => {
+    const grid = root.current;
+    if (!grid) return;
+    const lay = () => {
+      const cells = [...grid.querySelectorAll<HTMLElement>(":scope > .wb-cell, :scope > .wb-spot")].filter(
+        (cell) => !cell.hidden,
+      );
+      const cards = cells.map((cell) =>
+        cell.classList.contains("wb-cell") ? (cell.firstElementChild as HTMLElement | null) : null,
+      );
+      for (const card of cards) if (card) card.style.minHeight = "";
+      const naturals = cells.map((cell, i) => {
+        const card = cards[i];
+        return card
+          ? card.getBoundingClientRect().height
+          : Number.parseFloat(cell.style.minHeight) || cell.getBoundingClientRect().height;
+      });
+      // Nothing laid out yet (off screen, or no layout at all): a plain grid until the cards can be measured, never
+      // 1px rows with every card squeezed into its least step.
+      if (!naturals.some((h) => h > 0)) {
+        delete grid.dataset.mosaic;
+        for (const cell of cells) cell.style.gridRow = "";
+        return;
+      }
+      grid.dataset.mosaic = "";
+      cells.forEach((cell, i) => {
+        const total = mosaicRows(naturals[i] ?? 0);
+        const card = cards[i];
+        if (card) card.style.minHeight = `${total - MOSAIC_GAP}px`;
+        const span = `span ${total}`;
+        if (cell.style.gridRow !== span) cell.style.gridRow = span;
+      });
+    };
+    lay();
+    if (typeof ResizeObserver !== "function") return;
+    let frame = 0;
+    const watch = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(lay);
+    });
+    const seen = new WeakSet<Element>();
+    // A card is held at its step's height (its `min-height`, and its body stretches into it), so the card itself never
+    // gets smaller when what it holds does (a first build's wave giving way to its number): what's inside it is
+    // watched, and so is every node coming or going in it.
+    const follow = () => {
+      for (const el of grid.querySelectorAll(
+        ":scope > .wb-cell > *, :scope > .wb-spot, :scope > .wb-cell > * > *, :scope > .wb-cell > * > .wg__body > *",
+      )) {
+        if (seen.has(el)) continue;
+        seen.add(el);
+        watch.observe(el);
+      }
+    };
+    follow();
+    watch.observe(grid);
+    const changes = new MutationObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        follow();
+        lay();
+      });
+    });
+    changes.observe(grid, { childList: true, subtree: true });
+    return () => {
+      cancelAnimationFrame(frame);
+      watch.disconnect();
+      changes.disconnect();
+    };
+  }, [root, count]);
 }
 
 /** "See more" on a board's cards, and what a cut hides for screen readers. */

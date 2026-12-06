@@ -41,6 +41,7 @@ import {
   Dialog,
   DialogBody,
   DialogFooter,
+  Disclosure,
   Field,
   HintLine,
   Icon,
@@ -149,7 +150,6 @@ export function MailConnectFlow({
       onOpenChange={(o) => !o && onClose()}
       title={<FlowTitle tile={<MailIcon choice={choice} size="lg" />}>{title}</FlowTitle>}
       closeLabel={t("common.close")}
-      width={620}
       className="cflow"
     >
       <ol className="cflow__steps" aria-label={t("connectFlow.steps")}>
@@ -427,12 +427,12 @@ export function ImapStep({
             <span>{t("mail.dedicated")}</span>
           </p>
           {choice === "other" && (
-            <details
+            <Disclosure
+              summary={t("mail.advanced")}
               className="cflow__more"
               open={advanced || custom}
-              onToggle={(e) => setAdvanced((e.currentTarget as HTMLDetailsElement).open)}
+              onOpenChange={setAdvanced}
             >
-              <summary>{t("mail.advanced")}</summary>
               <div className="cflow__key">
                 <Field
                   label={t("mail.username")}
@@ -463,7 +463,7 @@ export function ImapStep({
                   </>
                 )}
               </div>
-            </details>
+            </Disclosure>
           )}
           <MailForWhom />
           {error && (
@@ -611,7 +611,6 @@ export function MailAddressesDialog({ account, onClose }: { account: MailAccount
         <InfoHint name={t("common.about", { label: t("mail.addresses.button") })}>{t("mail.addresses.lead")}</InfoHint>
       }
       closeLabel={t("common.close")}
-      width={520}
     >
       {account && <AddressesDialogBody key={account.id} account={account} onClose={onClose} />}
     </Dialog>
@@ -1099,7 +1098,7 @@ export function MailReconnectDialog({ account, onClose }: { account: MailAccount
       title={t("mail.reconnectTitle", { address: account?.address ?? "" })}
       description={t("mail.reconnectText")}
       closeLabel={t("common.close")}
-      width={480}
+      size="sm"
     >
       <form
         style={{ display: "contents" }}
@@ -1160,7 +1159,7 @@ export function MailDisconnectDialog({ account, onClose }: { account: MailAccoun
       title={t(theirs ? "connectors.personal.removeTitle" : "connectors.disconnectTitle", { name })}
       description={using > 0 ? t("connectors.disconnectText", { count: using }) : t("connectors.disconnectTextNone")}
       closeLabel={t("common.close")}
-      width={440}
+      size="sm"
     >
       <DialogFooter>
         <Button onClick={onClose}>{t("common.cancel")}</Button>

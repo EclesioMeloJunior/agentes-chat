@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { CHROME_DOWNLOAD_URL } from "@agenteschat/adapters/machine-protocol";
+import { ApiError } from "@agenteschat/client";
 import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
@@ -24,7 +26,7 @@ describe("a form whose action is on its way", () => {
 
   test("the kit's small buttons with no disabled look of their own dim with the form", async () => {
     const css = await Bun.file(new URL("../src/layout.css", import.meta.url).pathname).text();
-    for (const name of [".ac-recur__day", ".ac-token__remove", ".ac-searchfield__clear", ".ac-setmore__toggle"])
+    for (const name of [".ac-recur__day", ".ac-token__remove", ".ac-searchfield__clear"])
       expect(css).toMatch(new RegExp(`\\.ac-locked:disabled :is\\([^)]*\\${name}`));
   });
 
@@ -132,7 +134,7 @@ describe("a form whose action is on its way", () => {
   });
 
   const failing = (open: () => Promise<void>) => (
-    <AddressBar url="https://a.test" host="a.test" grammar={{ name: "Lia" } as never} onOpen={open} />
+    <AddressBar url="https://a.test" host="a.test" grammar={{ name: "Lia" } as never} computer="Studio" onOpen={open} />
   );
   const typeAndSend = async (input: HTMLInputElement) => {
     input.focus();
@@ -162,5 +164,16 @@ describe("a form whose action is on its way", () => {
     await settle(1);
     expect(document.activeElement === input).toBe(false);
     expect(input.value).toBe("a.test");
+  });
+
+  test("the address bar: a computer without Google Chrome is named, with the link to get it", async () => {
+    const { container } = render(
+      failing(() => Promise.reject(new ApiError(409, "browser.chrome_missing", "Google Chrome isn't installed"))),
+    );
+    await typeAndSend(container.querySelector("input") as HTMLInputElement);
+    await settle(1);
+    const alert = container.querySelector("[role=alert]") as HTMLElement;
+    expect(alert.textContent).not.toContain("actionFailed");
+    expect(alert.querySelector("a")?.getAttribute("href")).toBe(CHROME_DOWNLOAD_URL);
   });
 });

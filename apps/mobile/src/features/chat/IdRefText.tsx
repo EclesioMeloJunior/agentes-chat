@@ -4,6 +4,8 @@ import { Text as RNText, StyleSheet } from "react-native";
 import { useOrg } from "@/providers/org";
 import { Icon } from "@/ui";
 import { router } from "@/ui/navigation";
+import { os } from "@/ui/Text";
+import { weightOn, weights } from "@/ui/type-scale";
 import { useColors } from "../shared/hooks";
 import { FilePillText } from "./FileRefText";
 import { MessageRefText } from "./MessageRefText";
@@ -48,5 +50,7 @@ export function IdRefText({ id, shown }: { id: string; shown: ReactElement }) {
 }
 
 const styles = StyleSheet.create({
-  ref: { fontWeight: "600", borderRadius: 4 },
+  // Raw text in the message's paragraph, which the kit's `Text` doesn't reach: semibold on iOS, Material's medium on
+  // Android.
+  ref: { fontWeight: weightOn(os, weights.semibold), borderRadius: 4 },
 });

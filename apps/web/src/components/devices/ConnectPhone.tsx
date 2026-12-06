@@ -118,7 +118,7 @@ export function WifiIphoneOffer({ host, card = false }: { host: ComputerDevice; 
   );
   return card ? (
     <Card aria-labelledby="dv-pc-wifi">
-      <CardHeader id="dv-pc-wifi" icon="phone" title={t("devices.phonesHere")} />
+      <CardHeader id="dv-pc-wifi" title={t("devices.phonesHere")} />
       {list}
     </Card>
   ) : (

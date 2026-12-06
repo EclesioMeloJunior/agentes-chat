@@ -51,15 +51,14 @@ import {
   type IconName,
   Kbd,
   type LineFact,
-  Menu,
   MenuItem,
   MenuSeparator,
+  MoreMenu,
   PageHeader,
   Refreshing,
   ScrollArea,
   SearchField,
   Toolbar,
-  WorkSweep,
 } from "@agenteschat/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
@@ -295,11 +294,7 @@ export function IssuesPage() {
               <span className="issues-tools">
                 <DisplayButton view={view} onChange={changeView} />
                 {(view.group === "stage" || (project && posts)) && (
-                  <Menu
-                    align="end"
-                    label={t("issues.moreOptions")}
-                    trigger={<Button size="sm" iconOnly icon="more" aria-label={t("issues.moreOptions")} />}
-                  >
+                  <MoreMenu label={t("issues.moreOptions")}>
                     {view.group === "stage" && (
                       <MenuItem icon="layers" onSelect={() => setAddingColumn(true)} disabled={!columns}>
                         {t("issues.columns.add")}
@@ -325,7 +320,7 @@ export function IssuesPage() {
                         </MenuItem>
                       </>
                     )}
-                  </Menu>
+                  </MoreMenu>
                 )}
               </span>
             }
@@ -888,7 +883,6 @@ function StalledDialog({
       })}
       description={t("issues.now.stalledText")}
       closeLabel={t("common.close")}
-      width={560}
     >
       <ScrollArea
         as="section"
@@ -981,9 +975,10 @@ function StateWords({ state }: { state: TaskState }) {
 }
 
 /**
- * Who has it and the one thing it needs or does now, as one block of words: the face (moving while its agent works),
- * the name, the state. A long name wraps under the face at the card's full width. Several have it: their faces alone,
- * overlapping (`AssigneeFaces`), the working agent's one moving. Nobody and nothing going on: none.
+ * Who has it and the one thing it needs or does now, as one block of words: the face (in its aura while its agent
+ * works, the card's one sign of it: ADR 0084 §26), the name, the state. A long name wraps under the face at the card's
+ * full width. Several have it: their faces alone, overlapping (`AssigneeFaces`), the working agent's one in its aura.
+ * Nobody and nothing going on: none.
  * With "Assignee" off in the view's options, the state still shows: it is what the card asks of the person.
  */
 function CardWho({ issue: i, state, assignee }: { issue: Issue; state: TaskState | null; assignee: boolean }) {
@@ -1475,7 +1470,6 @@ const IssueCard = memo(function IssueCard({
       <CardFacts issue={i} fields={fields} />
       <CardResult issue={i} />
       <CardWho issue={i} state={state} assignee={fields.assignee} />
-      {state?.kind === "running" && <WorkSweep color={color(i) ?? "sky"} />}
       {who}
     </Link>
   );
@@ -1743,7 +1737,6 @@ const IssueRow = memo(function IssueRow({
 }) {
   const { t } = useTranslation();
   const { org } = useOrg();
-  const color = useAssigneeColor();
   const { state, label, who, describedBy } = useTaskCard(i);
   const onOpen = () => openNumber(i.number);
   const menu = useIssueMenu()(i, () => !selected && onOpen());
@@ -1777,7 +1770,6 @@ const IssueRow = memo(function IssueRow({
       <CardFacts issue={i} fields={fields} handed={false} />
       <CardWho issue={i} state={state} assignee={fields.assignee} />
       <span className="issue-sr">{t(`issues.status.${i.status}`)}</span>
-      {state?.kind === "running" && <WorkSweep color={color(i) ?? "sky"} />}
       {who}
     </Link>
   );

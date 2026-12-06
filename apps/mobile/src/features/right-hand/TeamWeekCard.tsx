@@ -24,18 +24,21 @@ import {
   teamWeekApplyLabel,
   teamWeekCardOf,
   teamWeekDoneText,
+  teamWeekEndedKey,
   teamWeekGroups,
   teamWeekGroupTitle,
   teamWeekItemText,
+  teamWeekLessOf,
   teamWeekRowMessage,
   teamWeekRowPlace,
   teamWeekRowState,
   teamWeekRowText,
+  teamWeekShowsCounts,
   teamWeekTitleKey,
 } from "@agenteschat/client/lib/team-week";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Pressable, StyleSheet, View } from "react-native";
+import { type LayoutChangeEvent, Platform, Pressable, StyleSheet, View } from "react-native";
 import Animated, { FadeIn, LayoutAnimationConfig } from "react-native-reanimated";
 import { useOrg } from "@/providers/org";
 import {
@@ -45,13 +48,19 @@ import {
   type IconName,
   LineIcon,
   PressScale,
+  ROW_MARK,
   RowAction,
   Text,
   TOUCH,
+  textLineOf,
   useReducedMotion,
 } from "@/ui";
+import { listRowBand, pastTwoLines } from "@/ui/list-row";
 import { router } from "@/ui/navigation";
-import { ApplyProposal, UndoProposal } from "../agents/InstructionProposalCard";
+import { os } from "@/ui/Text";
+import { useFontScale } from "@/ui/text-scale";
+import { leadBox } from "@/ui/type-scale";
+import { ApplyProposal, ReviewWhy, UndoProposal } from "../agents/InstructionProposalCard";
 import { proposalOutcome } from "../agents/logic";
 import { useCardTop, useMessageCardFrame } from "../chat/look";
 import { chatHref } from "../links/logic";
@@ -61,8 +70,11 @@ import { useColors, useDirectory, useMeId } from "../shared/hooks";
 import { openRightHandSettings } from "./SettingsScreen";
 
 const NANO = 1_000_000_000;
+const ANDROID = Platform.OS === "android";
 /** An agent's face beside its rows. */
 const FACE = 32;
+/** A place's kind icon, where a face would be (a row about no agent). */
+const KIND_ICON = 18;
 /** The face and its gap: where a group's words start, so each of its marks starts there too. */
 const INDENT = FACE + 10;
 /** A suggestion's round mark. */
@@ -135,13 +147,16 @@ function WeekCard({ message, card }: { message: Message; card: TeamWeekCard }) {
   }));
   const stateOf = new Map(rows.map((r) => [r.row.id, r.state] as const));
   // Lodi's fixes are never the reader's to apply (ADR 0219): what is open is the rest.
-  const open = rows.filter((r) => r.state === "open" && !isFix(r.row));
+  // A number the reader named is read, never applied or put off with "Agora não".
+  const open = rows.filter((r) => r.state === "open" && !isFix(r.row) && r.row.kind !== "kpi");
   const isMarked = (row: TeamWeekRow) => marks[row.id] ?? markedAtFirst(row);
   // What the card's one button applies: the open suggestions still marked.
   const marked = open.filter((r) => !opensPlace(r.row) && isMarked(r.row)).map((r) => r.row);
   // What waits or is stuck is opened, not applied: the head counts only what the card suggests.
   const suggested = open.filter((r) => !teamWeekRowPlace(r.row));
-  const places = card.rows.filter(opensPlace);
+  // The reader's own numbers lead the card, above its counts, and stay when the rest is put away.
+  const kpis = card.rows.filter((row) => row.kind === "kpi");
+  const places = card.rows.filter((row) => opensPlace(row) && row.kind !== "kpi");
   const groups = teamWeekGroups(card.rows);
   const dismissed = !!card.dismissedAt;
   const lodi = dir.agents.find(isRightHand);
@@ -154,14 +169,24 @@ function WeekCard({ message, card }: { message: Message; card: TeamWeekCard }) {
           ? "/activity"
           : place.to === "task"
             ? `/issues/${place.number}`
-            : chatHref(place.channelId)) as never,
+            : place.to === "board"
+              ? `/board/${place.dashboardId}`
+              : place.to === "agent"
+                ? `/agent/${place.agentId}`
+                : chatHref(place.channelId)) as never,
       );
     else if (row.kind === "approvals") {
       const next = row.approvalIds.find((id) => approvals.data?.find((a) => a.id === id)?.status === "pending");
       router.push(`/approval/${next ?? row.approvalIds[0]}` as never);
     } else
-      await act.mutateAsync({ messageId: message.id, act: { rowId: row.id, text: teamWeekRowMessage(t, row, names) } });
+      await act.mutateAsync({
+        messageId: message.id,
+        act: { rowId: row.id, text: teamWeekRowMessage(t, row, names, locale) },
+      });
   };
+  const less = (row: TeamWeekRow) =>
+    act.mutateAsync({ messageId: message.id, act: { rowId: row.id, ...teamWeekLessOf(row).act } }).catch(failed);
+  const ended = (row: TeamWeekRow) => t(teamWeekEndedKey(card, row, stateOf.get(row.id) ?? "open"));
   const applyAll = async () => {
     setApplying(true);
     try {
@@ -197,16 +222,50 @@ function WeekCard({ message, card }: { message: Message; card: TeamWeekCard }) {
             </Text>
           ) : null}
         </View>
-        <View style={styles.stats}>
-          {stat(String(stats.done), t("teamWeek.stat.done"))}
-          {stat(String(stats.stuck), t("teamWeek.stat.stuck"), stats.stuck > 0 ? c.danger : undefined)}
-          {stat(String(stats.waiting), t("teamWeek.stat.waiting"), stats.waiting > 0 ? c.amber : undefined)}
-          {/* The workspace's money: only on an administrator's card. */}
-          {stats.budgetNanoUsd > 0
-            ? stat(names.usd(stats.spentNanoUsd), t("teamWeek.stat.budget", { budget: names.usd(stats.budgetNanoUsd) }))
-            : null}
-        </View>
-        {card.worked.length > 0 ? (
+        {card.lead ? (
+          <Text variant="subhead" tone="ink" style={styles.weekLead}>
+            {card.lead}
+          </Text>
+        ) : null}
+        {kpis.length > 0 ? (
+          <View style={styles.kpis}>
+            {kpis.map((row, i) => {
+              const text = teamWeekRowText(t, locale, row, names);
+              return (
+                <PlaceRow
+                  key={row.id}
+                  divider={i > 0}
+                  row={row}
+                  state={stateOf.get(row.id) ?? "open"}
+                  title={text.title}
+                  line={text.line}
+                  action={text.action}
+                  doneText={teamWeekDoneText(t, row, lodiName)}
+                  endedText={ended(row)}
+                  onOpen={() => void apply(row).catch(failed)}
+                  onLess={() => less(row)}
+                  lessLabel={t(teamWeekLessOf(row).key)}
+                  busy={applying || act.isPending}
+                />
+              );
+            })}
+          </View>
+        ) : null}
+        {teamWeekShowsCounts(card) ? (
+          <View style={styles.stats}>
+            {stat(String(stats.done), t("teamWeek.stat.done"))}
+            {stat(String(stats.stuck), t("teamWeek.stat.stuck"), stats.stuck > 0 ? c.danger : undefined)}
+            {stat(String(stats.waiting), t("teamWeek.stat.waiting"), stats.waiting > 0 ? c.amber : undefined)}
+            {/* The workspace's money: only on an administrator's card. */}
+            {stats.budgetNanoUsd > 0
+              ? stat(
+                  names.usd(stats.spentNanoUsd),
+                  t("teamWeek.stat.budget", { budget: names.usd(stats.budgetNanoUsd) }),
+                )
+              : null}
+          </View>
+        ) : null}
+        {teamWeekShowsCounts(card) && card.worked.length > 0 ? (
           <View style={styles.section}>
             <Text variant="cardKind">{t("teamWeek.worked")}</Text>
             {card.worked.map((w) => (
@@ -229,7 +288,7 @@ function WeekCard({ message, card }: { message: Message; card: TeamWeekCard }) {
           <Text variant="footnote" tone="muted" style={styles.section}>
             {t("teamWeek.dismissed")}
           </Text>
-        ) : rows.length > 0 ? (
+        ) : places.length + groups.length > 0 ? (
           <View style={styles.section}>
             <Text variant="cardKind">{t(card.period === "day" ? "teamWeek.needsYou" : "teamWeek.improve")}</Text>
             {places.map((row, i) => {
@@ -244,7 +303,10 @@ function WeekCard({ message, card }: { message: Message; card: TeamWeekCard }) {
                   line={text.line}
                   action={text.action}
                   doneText={teamWeekDoneText(t, row, lodiName)}
+                  endedText={ended(row)}
                   onOpen={() => void apply(row).catch(failed)}
+                  onLess={() => less(row)}
+                  busy={applying || act.isPending}
                 />
               );
             })}
@@ -274,7 +336,10 @@ function WeekCard({ message, card }: { message: Message; card: TeamWeekCard }) {
                         lead={!group.agentId}
                         title={text.title}
                         line={text.line}
+                        endedText={ended(row)}
                         proposal={proposals.find((p) => p.id === row.proposalId)}
+                        onLess={() => less(row)}
+                        busy={applying || act.isPending}
                       />
                     );
                   return (
@@ -287,6 +352,8 @@ function WeekCard({ message, card }: { message: Message; card: TeamWeekCard }) {
                       title={text.title}
                       line={text.line}
                       doneText={teamWeekDoneText(t, row, lodiName)}
+                      endedText={ended(row)}
+                      onLess={() => less(row)}
                       applying={applying}
                       busy={applying || act.isPending}
                       onToggle={() => setMarks((m) => ({ ...m, [row.id]: !(m[row.id] ?? markedAtFirst(row)) }))}
@@ -349,13 +416,18 @@ function WeekCard({ message, card }: { message: Message; card: TeamWeekCard }) {
 
 /** What leads a row about no agent, where a face would be: its kind's icon. */
 const kindIcon = (row: TeamWeekRow): IconName =>
-  row.kind === "unanswered" ? "help" : row.kind === "stalled" ? "issue" : "clock";
+  row.kind === "kpi" ? "chart" : row.kind === "unanswered" ? "help" : row.kind === "stalled" ? "issue" : "clock";
 
 /**
  * A row that opens where it is (approvals, what waits on the reader, an agent that stopped): one tap on the whole
- * row, a chevron at its end and no button. Once done, the check and what was done in its line's place.
+ * row, a chevron at its end and no button. Once done, the check and what was done in its line's place. Exported for
+ * the preview's rows (`app/preview/kit/rows`).
+ *
+ * Its title and its line both wrap whole, so nothing stands on their middle: the face (or the kind's icon) stands on
+ * their first lines as a list's rows have it (`listRowBand`: a face's top with the title's line, an icon on its
+ * middle) and the chevron on the title's line. Android's are centred on two lines and at the top past them.
  */
-function PlaceRow({
+export function PlaceRow({
   divider,
   row,
   state,
@@ -363,7 +435,11 @@ function PlaceRow({
   line,
   action,
   doneText,
+  endedText,
   onOpen,
+  onLess,
+  lessLabel,
+  busy = false,
 }: {
   /** A hairline above it: every row but the section's first. */
   divider: boolean;
@@ -374,19 +450,39 @@ function PlaceRow({
   /** Where the tap goes ("Open conversation"), read after the row's words. */
   action: string;
   doneText: string;
+  /** What it says once it ended another way than done. Absent: "Dismissed" or "No longer applies". */
+  endedText?: string;
   onOpen: () => void;
+  /** "Less of this", under its words: that kind of row stops coming to the reader. Absent: none. */
+  onLess?: () => Promise<unknown>;
+  /** Its words when not "Less of this" ("Stop tracking" for a number the reader named). */
+  lessLabel?: string;
+  /** Anything the card sends is on its way. */
+  busy?: boolean;
 }) {
   const { t } = useTranslation();
   const c = useColors();
   const reduced = useReducedMotion();
   const agentId = "agentId" in row ? row.agentId : null;
+  const fontScale = useFontScale();
+  const titleLine = textLineOf("subhead", fontScale);
+  const lineHeight = textLineOf("footnote", fontScale).height;
+  const twoLine = titleLine.height + lineHeight;
+  // Android reads how tall the words came out (a title or a line that wraps).
+  const [pastTwo, setPastTwo] = useState(false);
+  const measure = ANDROID
+    ? { onLayout: (e: LayoutChangeEvent) => setPastTwo(pastTwoLines(e.nativeEvent.layout.height, twoLine, lineHeight)) }
+    : {};
+  const band = {
+    maxHeight: listRowBand(os, agentId ? FACE : KIND_ICON, { title: titleLine, twoLine, lines: pastTwo ? 3 : 2 }),
+  };
   const lead = (
-    <View style={styles.lead}>
+    <View style={[styles.lead, styles.leadBand, band]}>
       {agentId ? (
         <AgentFace agentId={agentId} size={FACE} live={false} />
       ) : (
         // What waits on the reader in amber, as its number above.
-        <Icon name={kindIcon(row)} size={18} color={row.kind === "waiting" ? c.amber : c.muted} />
+        <Icon name={kindIcon(row)} size={KIND_ICON} color={row.kind === "waiting" ? c.amber : c.muted} />
       )}
     </View>
   );
@@ -405,7 +501,7 @@ function PlaceRow({
           contentStyle={styles.place}
         >
           {lead}
-          <View style={styles.fill}>
+          <View style={styles.fill} {...measure}>
             <Text variant="subhead" style={styles.semibold}>
               {title}
             </Text>
@@ -413,12 +509,23 @@ function PlaceRow({
               {line}
             </Text>
           </View>
-          <Disclosure color={c.faint} />
+          {/* iOS's chevron (Android marks none, and an empty box would still take the row's gap). */}
+          {ANDROID ? null : (
+            <View style={[styles.onFirst, leadBox(titleLine, ROW_MARK.disclosure)]}>
+              <Disclosure color={c.faint} />
+            </View>
+          )}
         </PressScale>
-      ) : (
+      ) : null}
+      {state === "open" && onLess ? (
+        <View style={styles.placeLess}>
+          <LessAction onLess={onLess} busy={busy} label={lessLabel} />
+        </View>
+      ) : null}
+      {state === "open" ? null : (
         <View style={[styles.placeReach, styles.place]}>
           {lead}
-          <View style={styles.fill}>
+          <View style={styles.fill} {...measure}>
             <Text variant="subhead" tone="muted" style={styles.semibold}>
               {title}
             </Text>
@@ -431,13 +538,29 @@ function PlaceRow({
               </Animated.View>
             ) : (
               <Text variant="footnote" tone="muted">
-                {t(state === "gone" ? "teamWeek.gone" : "teamWeek.skipped")}
+                {endedText ?? t(state === "gone" ? "teamWeek.gone" : "teamWeek.skipped")}
               </Text>
             )}
           </View>
         </View>
       )}
     </View>
+  );
+}
+
+/** "Less of this": one tap, and rows of that kind stop coming to the reader. */
+function LessAction({ onLess, busy, label }: { onLess: () => Promise<unknown>; busy: boolean; label?: string }) {
+  const { t } = useTranslation();
+  const [going, setGoing] = useState(false);
+  return (
+    <RowAction
+      label={label ?? t("teamWeek.less")}
+      disabled={busy || going}
+      onPress={() => {
+        setGoing(true);
+        void onLess().finally(() => setGoing(false));
+      }}
+    />
   );
 }
 
@@ -453,10 +576,12 @@ function MarkRow({
   title,
   line,
   doneText,
+  endedText,
   applying,
   busy,
   onToggle,
   onSkip,
+  onLess,
 }: {
   row: TeamWeekRow;
   state: TeamWeekRowState;
@@ -466,12 +591,16 @@ function MarkRow({
   title: string;
   line: string;
   doneText: string;
+  /** What it says once it ended another way than done. */
+  endedText: string;
   /** The card's button is applying the marked rows: the marks hold still meanwhile. */
   applying: boolean;
   busy: boolean;
   onToggle: () => void;
   /** Dismiss: puts this one suggestion away for good. Absent on a row that has none. */
   onSkip?: () => Promise<unknown>;
+  /** "Less of this": that kind of row stops coming to the reader. */
+  onLess: () => Promise<unknown>;
 }) {
   const { t } = useTranslation();
   const c = useColors();
@@ -509,8 +638,8 @@ function MarkRow({
           </View>
         </PressScale>
         {/* Beside the line, not in it: its own target, and its own button for a screen reader. */}
-        {!marked && onSkip ? (
-          <View style={styles.side}>
+        <View style={styles.side}>
+          {!marked && onSkip ? (
             <RowAction
               label={t("teamWeek.skip")}
               disabled={busy || skipping}
@@ -519,8 +648,9 @@ function MarkRow({
                 void onSkip().finally(() => setSkipping(false));
               }}
             />
-          </View>
-        ) : null}
+          ) : null}
+          <LessAction onLess={onLess} busy={busy} />
+        </View>
       </View>
     );
   return (
@@ -540,7 +670,7 @@ function MarkRow({
             </Animated.View>
           ) : (
             <Text variant="footnote" tone="muted">
-              {t(state === "gone" ? "teamWeek.gone" : "teamWeek.skipped")}
+              {endedText}
             </Text>
           )}
         </View>
@@ -551,8 +681,10 @@ function MarkRow({
 
 /**
  * One of Lodi's fixes, under its agent's face: never marked, as its review applies it or leaves it out (ADR 0219).
- * "Reviewing…" for the few seconds before, then how it ended with the review's why, and Undo while the reader may put
- * it back. One put back from its receipt (an older card's Undo) reads undone, with nothing left to undo.
+ * "Reviewing…" for the few seconds before, then how it ended with the review's why (at most three lines), and Undo
+ * while the reader may put it back, or "Apply anyway" on one left out: under the words, at their start, never beside
+ * them, where it took half the row and wrapped the words every two or three. One put back from its receipt (an older
+ * card's Undo) reads undone, with nothing left to undo.
  */
 function FixRow({
   message,
@@ -561,7 +693,10 @@ function FixRow({
   lead,
   title,
   line,
+  endedText,
   proposal,
+  onLess,
+  busy,
 }: {
   message: Message;
   row: FixRowData;
@@ -570,7 +705,12 @@ function FixRow({
   lead: boolean;
   title: string;
   line: string;
+  /** What it says once put away ("Dismissed", or "No more of these"). */
+  endedText: string;
   proposal: Proposal | undefined;
+  /** "Less of this": that kind of row stops coming to the reader. */
+  onLess: () => Promise<unknown>;
+  busy: boolean;
 }) {
   const { t } = useTranslation();
   const c = useColors();
@@ -585,7 +725,7 @@ function FixRow({
   // Put away before its review (an older card), or not read yet: the card's own words, or the suggestion's line.
   const words =
     state === "skipped"
-      ? t("teamWeek.skipped")
+      ? endedText
       : back
         ? t("rightHand.card.undone")
         : asBefore
@@ -611,23 +751,23 @@ function FixRow({
             <Text variant="footnote" tone={applied ? "ok" : "muted"} style={applied ? styles.semibold : null}>
               {words}
             </Text>
-            {why ? (
-              <Text variant="footnote" tone="faint">
-                {why}
-              </Text>
-            ) : null}
+            <ReviewWhy why={why ?? null} />
           </Animated.View>
+          {/* In the words' column, under them (`row`): the whole row's width stays theirs. */}
+          {proposal?.undoable && !back && state !== "skipped" ? (
+            <Animated.View entering={reduced ? undefined : DONE_IN}>
+              <UndoProposal id={proposal.id} row />
+            </Animated.View>
+          ) : proposal?.applicable && state !== "skipped" ? (
+            <ApplyProposal id={proposal.id} row />
+          ) : null}
+          {state === "open" ? (
+            <View style={styles.fixLess}>
+              <LessAction onLess={onLess} busy={busy} />
+            </View>
+          ) : null}
         </View>
       </View>
-      {proposal?.undoable && !back && state !== "skipped" ? (
-        <Animated.View entering={reduced ? undefined : DONE_IN} style={styles.side}>
-          <UndoProposal id={proposal.id} row />
-        </Animated.View>
-      ) : proposal?.applicable && state !== "skipped" ? (
-        <View style={styles.side}>
-          <ApplyProposal id={proposal.id} row />
-        </View>
-      ) : null}
     </View>
   );
 }
@@ -682,10 +822,14 @@ const styles = StyleSheet.create({
   fill: { flex: 1, minWidth: 0 },
   // 12 above the hairline (with the section's gap) and 12 under it.
   divided: { marginTop: 4, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth },
-  // A face (or the kind's icon) centred on the words beside it, 2 above and below as laid out.
+  // A face (or the kind's icon) beside the words, 2 above and below as laid out: on their first lines (`leadBand`).
   placeReach: { marginVertical: -REACH },
   place: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 2 + REACH },
   lead: { width: FACE, alignItems: "center" },
+  // The lead's column, down the words as far as its band, the lead in the band's middle: their first lines.
+  leadBand: { alignSelf: "stretch", justifyContent: "center" },
+  // On the title's line, not the words' middle.
+  onFirst: { alignSelf: "flex-start" },
   group: { gap: 12 },
   // Beside a face the title centres on it.
   groupHead: { flexDirection: "row", alignItems: "center", gap: 10 },
@@ -696,8 +840,16 @@ const styles = StyleSheet.create({
   tick: { width: TICK, height: TICK, borderRadius: TICK / 2, alignItems: "center", justifyContent: "center" },
   words: { flex: 1, minWidth: 0, gap: 2, marginLeft: 12 },
   // 12 from the words, and the word on the card's edge: RowAction pads its word 4 each side. Its 32 share the title's
-  // middle in the line's padding.
-  side: { marginLeft: 8, marginRight: -4 },
+  // middle in the line's padding. "Dismiss" and "Less of this" one over the other.
+  side: { marginLeft: 8, marginRight: -4, alignItems: "flex-end" },
+  // A place's "Less of this", under its words on their edge (RowAction pads its word 4).
+  placeLess: { flexDirection: "row", marginLeft: INDENT - 4, marginTop: REACH },
+  // A fix's "Less of this", under its words on their edge.
+  fixLess: { flexDirection: "row", marginLeft: -4 },
+  // The week's lead, above the numbers.
+  weekLead: { marginTop: 12 },
+  /** The reader's own numbers, right under the head or the lead, before the counts. */
+  kpis: { marginTop: 12 },
   foot: {
     marginTop: 14,
     marginHorizontal: -14,

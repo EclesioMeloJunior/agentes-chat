@@ -231,6 +231,8 @@ const VALUE_FLAGS = new Set([
   "link",
   "minutes",
   "org",
+  // `mcp --relay-local <name>`: as a switch the name is lost and `mcp` serves the runner's own tools under that name.
+  "relay-local",
 ]);
 const LIST_FLAGS = new Set(["agent", "rotate"]);
 

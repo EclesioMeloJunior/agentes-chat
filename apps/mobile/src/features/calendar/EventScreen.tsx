@@ -12,7 +12,7 @@ import { errorText } from "@agenteschat/client/lib/errors";
 import { formatTime, toYmd } from "@agenteschat/client/lib/format";
 import { useLocalSearchParams } from "expo-router";
 import { useTranslation } from "react-i18next";
-import { StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 import { EmptyState, GroupedHeader, GroupedList, GroupedRow, Segmented, SkeletonList, Text, useToast } from "@/ui";
 import { goBack, router } from "@/ui/navigation";
 import { chatHref } from "../links/logic";
@@ -36,6 +36,8 @@ import {
 /** A participant's face, in the grouped row's leading column. */
 const FACE = 32;
 const BACK = "/calendar";
+/** A bar's word that opens a screen ("Editar") is Material's edit icon button on Android. */
+const EDIT_ICON = Platform.OS === "android";
 
 /**
  * The event of a list's key, read from the same range the list read (`from`, `to`: the calendar's own read, passed in
@@ -135,7 +137,13 @@ export function EventScreen() {
       ? repeatWord(t, presetOf(fromApiRule(event.rule, toYmd(new Date(event.start)))))
       : null;
   return (
-    <SettingsPage title="" action={{ label: t("calendar.edit"), onPress: edit, opens: true }}>
+    <SettingsPage
+      title=""
+      // "Editar" opens the form: the bar's word on iOS, Material's edit icon button on Android (a word there saves).
+      {...(EDIT_ICON
+        ? { actions: [{ icon: "pen" as const, sf: "pencil" as const, label: t("calendar.edit"), onPress: edit }] }
+        : { action: { label: t("calendar.edit"), onPress: edit, opens: true } })}
+    >
       <View style={styles.page}>
         <Text variant="display2" style={styles.title}>
           {event.title}

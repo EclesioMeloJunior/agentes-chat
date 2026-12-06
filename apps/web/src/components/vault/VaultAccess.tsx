@@ -206,7 +206,7 @@ export function AgentsAccessDialog({
       title={t("vault.agents.title")}
       description={scope === "personal" ? t("vault.agents.textPersonal") : t("vault.agents.textTeam")}
       closeLabel={t("common.close")}
-      width={480}
+      size="sm"
     >
       <Locked when={Boolean(saving)}>
         <DialogBody>

@@ -250,7 +250,7 @@ export function GifKeyCard({ jevMissing }: { jevMissing: boolean }) {
         title={t("settings.media.giphy.remove.title")}
         description={t("settings.media.giphy.remove.text")}
         closeLabel={t("common.close")}
-        width={440}
+        size="sm"
       >
         <DialogFooter>
           <Button onClick={() => setRemoving(false)}>{t("common.cancel")}</Button>

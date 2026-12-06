@@ -13,7 +13,7 @@ import {
 import { Button, DetailsDialog, Icon, type IconName, Segmented } from "@agenteschat/ui";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AgentSpinner } from "@/components/AgentAvatar";
+import { WorkingFace } from "@/components/AgentAvatar";
 import { useOrg } from "@/components/org-context";
 import { useNamesComputers } from "@/components/WorkspaceComputer";
 import { useNow } from "./MissionBits";
@@ -182,7 +182,7 @@ function SessionRow({ task, now }: { task: MachineTask; now: number }) {
     <>
       <div className="mi-session ac-iconline">
         <span className="mi-session__icon" data-state={state} title={t(`missions.sessions.state.${state}`)}>
-          {state === "running" ? <AgentSpinner agentId={task.agentId} /> : <Icon name={ICON[state]} size={14} />}
+          {state === "running" ? <WorkingFace agentId={task.agentId} /> : <Icon name={ICON[state]} size={14} />}
         </span>
         <button type="button" className="mi-session__title" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
           <b>

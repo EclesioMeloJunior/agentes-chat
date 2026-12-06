@@ -1,0 +1,29 @@
+{
+  "secret": "test-billing-link-secret-000000000000000",
+  "nonce": "000102030405060708090a0b",
+  "claims": {
+    "aud": "agentes-billing-offer",
+    "iat": 1798761600,
+    "exp": 1798761900,
+    "orgId": "00000000-0000-4000-8000-0000000000aa",
+    "userId": "user_test_1"
+  },
+  "token": "v2.AAECAwQFBgcICQoL.4mXFzaaVtaXxnkAAGO7bTeJrx6CcLnIGFZG1G8FrlmyIHa5f3zyXI0287VrhTuXNbro4A5s-COdmJZi3cKqij0uccYiWD3c7VQl4rrrqN_V64dyNWxN5BUcZ99WuLxv6XrVkkGt2qLKKG4ad4Quf3QC4YPfTsA2ZWGwBWwI7iLaawGT5poG1.8NFk5tH5r_LA0iGFMRi_yw",
+  "answers": {
+    "en": {
+      "offer": {
+        "discount_percent": 10,
+        "months": 12,
+        "prices": { "personal": "$26.10", "team": "$44.10", "business": "$89.10" }
+      }
+    },
+    "pt-BR": {
+      "offer": {
+        "discount_percent": 10,
+        "months": 12,
+        "prices": { "personal": "$26,10", "team": "$44,10", "business": "$89,10" }
+      }
+    },
+    "none": { "offer": null }
+  }
+}

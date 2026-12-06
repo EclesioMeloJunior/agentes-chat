@@ -3,8 +3,18 @@ import { keys } from "@agenteschat/client";
 import { isPreviewImage } from "@agenteschat/client/lib/files";
 import { filePath } from "@agenteschat/client/lib/message-links";
 import { useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
-import { createContext, type ReactNode, Suspense, useCallback, useContext, useMemo, useState } from "react";
+import { useNavigate, useRouterState } from "@tanstack/react-router";
+import {
+  createContext,
+  type ReactNode,
+  Suspense,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { FilePanelContext, knownLive, openLivePage } from "@/components/live/open";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
@@ -39,6 +49,8 @@ interface ViewerTarget extends ViewerItem {
   key: string;
   /** Opened with its comments open (the chat's line under it, a link to one). */
   comments?: ViewerCommentsAt | undefined;
+  /** The page it opened over: a link inside it that goes to another page closes it, never left over that page. */
+  path: string;
 }
 
 const ViewerContext = createContext<{
@@ -52,31 +64,38 @@ export function ArtifactViewerProvider({ children }: { children: ReactNode }) {
   const { org } = useOrg();
   const qc = useQueryClient();
   const navigate = useNavigate();
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const pathNow = useRef(pathname);
+  pathNow.current = pathname;
   const orgId = org.id;
   const open = useCallback(
     (id: string, version?: number, set?: ViewerItem[], comments?: ViewerCommentsAt) => {
       // A spreadsheet, a presentation or a canvas opens on its own page (ADR 0196 §9), not in the viewer.
       if (knownLive(qc, orgId, id)) openLivePage(navigate, orgId, id, { version });
-      else setTarget({ id, version, set, key: id, comments });
+      else setTarget({ id, version, set, key: id, comments, path: pathNow.current });
     },
     [qc, orgId, navigate],
   );
   const close = useCallback(() => setTarget(null), []);
   const value = useMemo(() => ({ open, close }), [open, close]);
+  const shown = target?.path === pathname ? target : null;
+  useEffect(() => {
+    if (target && target.path !== pathname) setTarget(null);
+  }, [target, pathname]);
   return (
     <ViewerContext.Provider value={value}>
       {children}
       <Suspense fallback={null}>
-        {target && (
+        {shown && (
           <LazyArtifactViewer
-            key={target.key}
-            id={target.id}
-            version={target.version}
-            set={target.set}
-            comments={target.comments}
-            onVersion={(version) => setTarget({ ...target, version })}
+            key={shown.key}
+            id={shown.id}
+            version={shown.version}
+            set={shown.set}
+            comments={shown.comments}
+            onVersion={(version) => setTarget({ ...shown, version })}
             // The comment it opened at was the first picture's.
-            onMove={(item) => setTarget({ ...target, id: item.id, version: item.version, comments: undefined })}
+            onMove={(item) => setTarget({ ...shown, id: item.id, version: item.version, comments: undefined })}
             onClose={close}
           />
         )}

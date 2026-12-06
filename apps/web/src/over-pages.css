@@ -66,9 +66,53 @@
 }
 
 /* What hangs under a bubble, in one width. */
-.ac-msg[data-look="bubbles"] .ac-msg__body > :is(.ac-tools, .brw-ac, .rq-done, .rq-open) {
+.ac-msg[data-look="bubbles"] .ac-msg__body > :is(.ac-tools, .brw-ac, .rq-done, .rq-open, .ac-voice, .ag-rcs) {
   width: 100%;
   max-width: 520px;
+}
+
+/*
+ * In bubbles, the cards under someone else's words are bubbles of the same message (as on the phone): the bubble's fill
+ * instead of the raised face and its hairline, no sky, the bubbles' 18px with the run's joined corner at the top left
+ * and the cut one at the bottom left, 3px under the bubble, as wide as what hangs under a bubble. A request that stands
+ * as a line (`.rq-open`, `.rq-done`) keeps its line. Here, unlayered:
+ * the cards' own sheets are, so in the app's layer their face and corners won.
+ */
+.ac-msg[data-look="bubbles"]:not(.ac-msg--own) .ac-msg__body :is(.ag-rc, .ag-rcg, .rq) {
+  background: var(--msg-bubble);
+  box-shadow: none;
+  border-radius: 6px 18px 18px 6px;
+}
+.ac-msg[data-look="bubbles"]:not(.ac-msg--own) .ac-msg__body .rq {
+  width: 100%;
+  max-width: 520px;
+}
+.ac-msg[data-look="bubbles"]:not(.ac-msg--own) .rq > .ac-approval__sky {
+  display: none;
+}
+.ac-msg.ac-msg[data-look="bubbles"]:not(.ac-msg--own) .ac-msg__body > .ac-msg__text ~ :is(.ag-rcs, .rq) {
+  margin-top: 3px;
+}
+/* A request that is its message's only part (`rq--alone`) is the message's bubble: a bubble's corners in its run. */
+.ac-msg[data-look="bubbles"]:not(.ac-msg--own) .ac-msg__body .rq.rq--alone {
+  border-radius: 18px;
+}
+.ac-msg[data-look="bubbles"][data-run="start"]:not(.ac-msg--own) .ac-msg__body .rq.rq--alone {
+  border-bottom-left-radius: 6px;
+}
+.ac-msg[data-look="bubbles"][data-run="mid"]:not(.ac-msg--own) .ac-msg__body .rq.rq--alone {
+  border-top-left-radius: 6px;
+  border-bottom-left-radius: 6px;
+}
+.ac-msg[data-look="bubbles"][data-run="end"]:not(.ac-msg--own) .ac-msg__body .rq.rq--alone {
+  border-top-left-radius: 6px;
+}
+/* Over a background, the bubbles' light shadow (chat-wallpaper.css). */
+.channel__messages[data-wallpaper]
+  .ac-msg[data-look="bubbles"]:not(.ac-msg--own)
+  .ac-msg__body
+  :is(.ag-rc, .ag-rcg, .rq) {
+  box-shadow: var(--e1);
 }
 
 /*
@@ -93,14 +137,6 @@
 /* A card in a row of its own under the same author's words: as far off them as in the same row. */
 .channel__messages > .ac-msg + .ac-msg--grouped:not(:has(.ac-msg__text)):has(.rq, .mi-card, .iw-card, .brw-ac) {
   --row-gap: var(--msg-card-gap);
-}
-/* A message that ends on the agents' line (`.ag-rc--talk`) already holds part of the turn's gap under it. */
-.channel__messages
-  > .ac-msg:has(
-    > .ac-msg__body > .ag-rcs:nth-last-child(1 of :not(.ac-msg__actions, .ac-visually-hidden)) > .ag-rc--talk:last-child
-  )
-  + * {
-  --row-gap: var(--msg-part-gap);
 }
 .channel__messages > .ac-msg {
   margin-block: calc(var(--row-gap) - var(--msg-block)) calc(-1 * var(--msg-block));
@@ -128,10 +164,4 @@
 html:not([data-pointer]) .wiki-link:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
-}
-
-/* The first settings row under a card's head starts on a hairline, a DM side panel's too (its `.dm-side__sec
-   .settings-row` drops the rows' own). */
-.ac-card__head + .settings-rows > .settings-row:first-child {
-  border-top: 1px solid var(--line);
 }

@@ -3,6 +3,43 @@
  * bar's buttons (desktop.css). Its popover: 360 wide (the window less its room on a phone), as tall as the window lets
  * it (`.ac-popover`, its list scrolls past that), the menu's concentric corner (its rows' 10 plus its 8 of room).
  */
+/*
+ * Its glyph, a line of activity: quiet at rest like the gear by it (its place's own colour), in ink while agents
+ * work, in the wait tone while something waits on you. At the tool column's foot how many work shows under it, in the
+ * tile's own 40px, and stays ink. Over the place's rules (`:is(.sidebar__collapse, .sidebar__agora).ac-btn`,
+ * layout.css), hover included.
+ */
+.ac-btn.agora-btn[data-mark="working"] {
+  color: var(--ink);
+}
+.ac-btn.agora-btn[data-mark="you"],
+.ac-btn.agora-btn[data-mark="you"]:hover {
+  color: var(--warn);
+}
+/* The number's own 12px line spaces it from the icon. */
+.ac-btn.agora-btn:has(> .agora-btn__count) {
+  flex-direction: column;
+  gap: 0;
+}
+.agora-btn__count {
+  font-size: 11px;
+  line-height: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+@media (prefers-reduced-motion: no-preference) {
+  /* A new count draws the line once, left to right (the icon is keyed by it; its path is 1 long). */
+  .agora-btn:has(> .agora-btn__count) > .ac-icon path {
+    stroke-dasharray: 1 2;
+    animation: agora-draw 0.7s var(--out) both;
+  }
+}
+@keyframes agora-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
 .agora.ac-popover {
   --menu-pad: var(--space-2);
   width: min(360px, calc(100vw - 24px));

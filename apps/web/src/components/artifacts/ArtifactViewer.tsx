@@ -12,6 +12,7 @@ import { errorText } from "@agenteschat/client/lib/errors";
 import { fileIcon, formatBytes, isPreviewImage, mediaKindOfArtifact, previewKind } from "@agenteschat/client/lib/files";
 import { keepWhole, relativeTime } from "@agenteschat/client/lib/format";
 import {
+  type AgentColor,
   Alert,
   Button,
   Chip,
@@ -19,22 +20,24 @@ import {
   DetailsDialog,
   Field,
   FormActions,
-  Icon,
   Input,
+  KindMark,
   Locked,
   Menu,
   MenuItem,
 } from "@agenteschat/ui";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { ViewerCommentsButton } from "@/components/live/media/ViewerBits";
 import { ViewerComments } from "@/components/live/media/ViewerComments";
-import { openLivePage } from "@/components/live/open";
+import { FilePanelContext, openLivePage } from "@/components/live/open";
 import { useOrg } from "@/components/org-context";
 import { useMatchMedia } from "@/hooks/useMatchMedia";
 import { copyText } from "@/lib/context-menu";
+import { lazyDialog } from "@/lib/lazy-dialog";
+import type { FilePanelPlace } from "@/lib/open-param";
 import { useToast } from "@/lib/toast";
 import { ArtifactMoreMenu, type DownloadFormat, useArtifactDownload, useDeleteArtifact } from "./ArtifactActions";
 import { fileSaver } from "./fileSaver";
@@ -57,6 +60,23 @@ export { fileSaver };
 
 /** Where the viewer is a phone's full-screen sheet (DetailsDialog's CSS): no room for "2 de 4" beside the title. */
 const SHEET_QUERY = "(max-width: 640px)";
+
+/** Each kind's color in its mark's dither (the agents' colors): what a file is, told at a glance. Others: graphite. */
+const MARK_COLOR: Partial<Record<string, AgentColor>> = {
+  image: "rose",
+  video: "violet",
+  document: "sky",
+  table: "green",
+  spreadsheet: "green",
+  slides: "amber",
+  canvas: "indigo",
+  diagram: "indigo",
+  page: "teal",
+  code: "teal",
+};
+
+/** A live file opened from inside the viewer, over it (the live editor comes only then). */
+const FilePanel = lazyDialog(() => import("@/components/live/FilePanel").then((m) => m.FilePanel));
 
 export function ArtifactViewer({
   id,
@@ -146,6 +166,18 @@ export function ArtifactViewer({
   const next = at >= 0 ? set?.[at + 1] : undefined;
   const [moved, setMoved] = useState<"prev" | "next" | null>(null);
   const viewerRef = useRef<HTMLDivElement>(null);
+  // A live file clicked inside (a document in a video's comments) opens in the side panel over the viewer, as a thread
+  // does over its channel, instead of on its own page behind the viewer; closing it shows the viewer again.
+  const [over, setOver] = useState<{ place: FilePanelPlace; box: Element } | null>(null);
+  const openOver = useCallback(
+    (fileId: string, version?: number) => {
+      const box = viewerRef.current?.closest(".ac-details");
+      if (box) return setOver({ place: { fileId, ...(version ? { version } : {}) }, box });
+      onClose();
+      openLivePage(navigate, org.id, fileId, { version });
+    },
+    [onClose, navigate, org.id],
+  );
   const prevRef = useRef<HTMLButtonElement>(null);
   const nextRef = useRef<HTMLButtonElement>(null);
   const move = (dir: 1 | -1) => {
@@ -340,21 +372,39 @@ export function ArtifactViewer({
             onClick={() => move(1)}
           />
         )}
-        {set?.map((item) => (
-          <Preload key={item.id} item={item} bytes={item === prev || item === next} />
-        ))}
+        {set?.map((item, i) =>
+          Math.abs(i - at) <= PRELOAD_AHEAD ? (
+            <Preload key={item.id} item={item} bytes={item === prev || item === next} />
+          ) : null,
+        )}
       </div>
       {panel ?? (sideVersions && <Versions artifact={shown} onVersion={onVersion} />)}
     </div>
   );
   // On its way to its own page.
   if (liveId) return null;
+  const kindIcon = a
+    ? a.content.kind === "file"
+      ? fileIcon(a.content.name, a.content.contentType)
+      : KIND_ICON[a.kind]
+    : null;
   return (
     <DetailsDialog
       open
       size="xl"
       fill={filled}
       onOpenChange={(o) => !o && onClose()}
+      // With a file over it, Esc closes the file first; one its editor, its conversation or a menu took stays theirs.
+      onEscapeKeyDown={
+        over
+          ? (e) => {
+              const theirs =
+                e.defaultPrevented || (e.target instanceof Element && e.target.closest(".lf-editor, .lf-talk-inline"));
+              e.preventDefault();
+              if (!theirs) setOver(null);
+            }
+          : undefined
+      }
       closeLabel={t("artifacts.close")}
       className={filled ? "artifact-sheet artifact-sheet--image" : "artifact-sheet"}
       title={
@@ -366,13 +416,7 @@ export function ArtifactViewer({
           t("artifacts.loading")
         )
       }
-      icon={
-        a ? (
-          <Icon
-            name={a.content.kind === "file" ? fileIcon(a.content.name, a.content.contentType) : KIND_ICON[a.kind]}
-          />
-        ) : undefined
-      }
+      icon={kindIcon ? <KindMark color={MARK_COLOR[kindIcon] ?? "graphite"} icon={kindIcon} /> : undefined}
       subtitle={
         a
           ? [
@@ -392,60 +436,72 @@ export function ArtifactViewer({
       }
       actions={actions}
     >
-      {query.isError && <Alert>{t("artifacts.notFound")}</Alert>}
-      {a &&
-        (media ? (
-          // A picture of the set starts afresh: fitted, its zoom gone, its own comments.
-          <ViewerComments
-            key={a.id}
-            artifact={a}
-            media={media}
-            open={talkOpen}
-            onOpen={setTalkOpen}
-            at={comments?.at}
-            onSwipe={many ? move : undefined}
-            onLeave={onClose}
-          >
-            {({ stage, panel }) => body(a, stage, panel)}
-          </ViewerComments>
-        ) : (
-          body(
-            a,
-            editing ? (
-              <Editor
-                artifact={a}
-                onDone={(saved) => {
-                  setEditing(false);
-                  if (saved) onVersion(undefined);
-                }}
-              />
-            ) : (
-              // A picture of the set starts afresh: fitted, its zoom gone.
-              <ArtifactContentView
-                key={a.id}
-                content={a.content}
-                title={a.title}
-                source={{ id: a.id, version: a.shownVersion, agentId: a.createdBy.id }}
-                onSwipe={many ? move : undefined}
-              />
-            ),
-            null,
-          )
-        ))}
-      {remover.dialog}
-      {share.dialog}
+      <FilePanelContext.Provider value={openOver}>
+        {query.isError && <Alert>{t("artifacts.notFound")}</Alert>}
+        {a &&
+          (media ? (
+            // A picture of the set starts afresh: fitted, its zoom gone, its own comments.
+            <ViewerComments
+              key={a.id}
+              artifact={a}
+              media={media}
+              open={talkOpen}
+              onOpen={setTalkOpen}
+              at={comments?.at}
+              onSwipe={many ? move : undefined}
+              onLeave={onClose}
+            >
+              {({ stage, panel }) => body(a, stage, panel)}
+            </ViewerComments>
+          ) : (
+            body(
+              a,
+              editing ? (
+                <Editor
+                  artifact={a}
+                  onDone={(saved) => {
+                    setEditing(false);
+                    if (saved) onVersion(undefined);
+                  }}
+                />
+              ) : (
+                // A picture of the set starts afresh: fitted, its zoom gone.
+                <ArtifactContentView
+                  key={a.id}
+                  content={a.content}
+                  title={a.title}
+                  source={{ id: a.id, version: a.shownVersion, agentId: a.createdBy.id }}
+                  onSwipe={many ? move : undefined}
+                />
+              ),
+              null,
+            )
+          ))}
+        {remover.dialog}
+        {share.dialog}
+        {over && (
+          <Suspense fallback={null}>
+            <FilePanel key={over.place.fileId} place={over.place} over={over.box} onClose={() => setOver(null)} />
+          </Suspense>
+        )}
+      </FilePanelContext.Provider>
     </DetailsDialog>
   );
 }
 
+/** How far either side of the one shown the set loads ahead: a message's "+ N files" set can hold a hundred. */
+const PRELOAD_AHEAD = 3;
+
 /**
- * A picture of the set loads ahead: its details always (the head follows at once, however fast the moves), its bytes
- * when it is beside the one shown (the picture is there at once too).
+ * A file of the set near the one shown loads ahead: its details (the head follows at once, however fast the moves),
+ * and a picture's bytes when it is beside the one shown (the picture is there at once too). A video's never: it loads
+ * on its own page.
  */
 function Preload({ item, bytes }: { item: ViewerItem; bytes: boolean }) {
   const { org } = useOrg();
   const a = useArtifact(org.id, item.id, item.version).data;
-  useArtifactBlob(org.id, item.id, a?.shownVersion ?? 0, bytes && a !== undefined);
+  const picture = a?.content.kind === "file" && isPreviewImage(a.content);
+  useArtifactBlob(org.id, item.id, a?.shownVersion ?? 0, bytes && picture);
   return null;
 }
 

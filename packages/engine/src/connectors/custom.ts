@@ -12,6 +12,7 @@ import type { Judge } from "../judge";
 import { oneLine } from "../mail/text";
 import { assertPublicHttpsUrl } from "../net-guard";
 import { can, requirePermission } from "../organizations";
+import { firstIn, productEvent } from "../product-events";
 import { isAgentesCloud } from "../telemetry";
 import { neutralizeUntrusted } from "../untrusted";
 import {
@@ -692,6 +693,18 @@ export async function storeCustomConnection(
       }
       caches.connections.delete(`${input.orgId}:active`);
       caches.scopes.deletePrefix(`${input.orgId}:`);
+      // Product analytics: the app by its preset or Composio's service, never the address someone typed.
+      await productEvent(deps.db, {
+        orgId: input.orgId,
+        userId: input.actorId,
+        event: "connector_connected",
+        props: {
+          app: presetForServer(input.serverUrl)?.id ?? composioToolkitOf(input.serverUrl) ?? "custom",
+          auth: input.composio ? "composio" : input.authType,
+          personal: owner !== null,
+        },
+        first: { event: "first_connector_connected", is: firstIn.connector(input.orgId) },
+      });
       return { connection: done.row, outcome };
     } catch (error) {
       // Another connect took the same tool prefix a moment ago: the next number is free.

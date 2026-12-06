@@ -63,8 +63,11 @@ import {
   Menu,
   MenuItem,
   MenuSeparator,
+  MoreMenu,
   ProviderLogo,
   Select,
+  SettingRow,
+  SettingRows,
   Switch,
   Tip,
 } from "@agenteschat/ui";
@@ -75,7 +78,7 @@ import { AgentProxyCard } from "@/components/computer/AgentProxy";
 import { ErrorState, LoadingList } from "@/components/Loading";
 import { MachineAccessCards, MachineAgents, MachineFactsExtra, MachinePage } from "@/components/Machines";
 import { CommandBlock, MaintenanceHint } from "@/components/machine-bits";
-import { PrefRow } from "@/components/NoticePrefs";
+import { SignedOutLines } from "@/components/NoAi";
 import { useOrg } from "@/components/org-context";
 import { OrgMark } from "@/components/ProfilePhoto";
 import { useDirectory } from "@/hooks/useDirectory";
@@ -369,16 +372,19 @@ function ComputerPage({ machineId }: { machineId: string }) {
   if (d.machineKind === "managed") return <MachinePage machineId={machineId} />;
   const machine = machines.data?.find((m) => m.id === machineId);
   // The computer's own events patch the machines list at once (a pause, going offline): the line follows them.
+  // Reconnecting (`moving`) is the server's word for a computer just gone, never overridden with offline.
   const status: ComputerDevice["status"] =
     machine && isPaused(machine)
       ? { kind: "paused", until: machine.paused?.until ?? null }
-      : machine && !machine.online && d.status.kind !== "offline"
-        ? {
-            kind: "offline",
-            lastSeenAt: machine.lastSeenAt,
-            ...(machine.offlineCause ? { cause: machine.offlineCause } : {}),
-            ...(machine.movedAway ? { elsewhere: true as const } : {}),
-          }
+      : machine && !machine.online && d.status.kind !== "offline" && d.status.kind !== "moving"
+        ? machine.maintenance?.away
+          ? { kind: "moving", since: machine.maintenance.since, maintenance: machine.maintenance }
+          : {
+              kind: "offline",
+              lastSeenAt: machine.lastSeenAt,
+              ...(machine.offlineCause ? { cause: machine.offlineCause } : {}),
+              ...(machine.movedAway ? { elsewhere: true as const } : {}),
+            }
         : d.status;
   const owner = d.ownerUserId === me.user.id;
   const admin = can(org, "configure");
@@ -446,19 +452,7 @@ function ComputerPage({ machineId }: { machineId: string }) {
               <span className="row dv-headacts">
                 {pausable && <PauseControl machine={pausable} paused={status.kind === "paused"} />}
                 {d.mayManage && (
-                  <Menu
-                    align="end"
-                    label={t("devices.menu", { name: d.name })}
-                    trigger={
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        iconOnly
-                        icon="more"
-                        aria-label={t("devices.menu", { name: d.name })}
-                      />
-                    }
-                  >
+                  <MoreMenu label={t("devices.menu", { name: d.name })}>
                     <MenuItem icon="edit" onSelect={() => setRenaming(target)}>
                       {t("devices.rename")}
                     </MenuItem>
@@ -466,7 +460,7 @@ function ComputerPage({ machineId }: { machineId: string }) {
                     <MenuItem icon={host ? "block" : "trash"} danger onSelect={() => setRemoving(target)}>
                       {removeWords}
                     </MenuItem>
-                  </Menu>
+                  </MoreMenu>
                 )}
               </span>
             )
@@ -515,11 +509,12 @@ function ComputerPage({ machineId }: { machineId: string }) {
           ) : null}
         </Disclosure>
         {machine && <MachineAgents machine={machine} />}
+        {machine && <SignedOutLines agentIds={machine.agents.map((a) => a.id)} />}
       </Card>
       {/* Who may change it: its owner and the admins. Everyone else reads. */}
       {!d.mayManage && <ReadOnlyNote userId={d.ownerUserId} />}
       <Card aria-label={t("devices.sharing")}>
-        <div className="settings-rows">
+        <SettingRows>
           <WhoCanUseRow
             key={d.id}
             idPrefix="dv-pc"
@@ -532,169 +527,142 @@ function ComputerPage({ machineId }: { machineId: string }) {
           />
           {/* Tasks start on room there: what's running and what still fits, and the owner's Push harder. */}
           {d.taskRoom && (
-            <PrefRow
+            <SettingRow
               id="dv-pc-tasks"
-              icon="layers"
-              label={t("devices.maxTasks")}
+              title={t("devices.maxTasks")}
               hint={t("devices.tasksAutoHint")}
               status={tasksAutoText(t, d)}
             />
           )}
           {d.taskRoom && tasksEditable && d.machineKind === "connected" && (
-            <PrefRow
-              id="dv-pc-push"
-              icon="power"
-              label={t("devices.pushHarder")}
-              hint={t("devices.pushHarderHint")}
-              control={
-                <Switch
-                  id="dv-pc-push-switch"
-                  checked={d.taskRoom.pushHarder}
-                  // The computer applies it: offline, nothing would.
-                  disabled={status.kind === "offline"}
-                  onCheckedChange={(on) => save({ id: d.id, pushHarder: on })}
-                />
-              }
-            />
+            <SettingRow id="dv-pc-push" title={t("devices.pushHarder")} hint={t("devices.pushHarderHint")}>
+              <Switch
+                id="dv-pc-push-switch"
+                checked={d.taskRoom.pushHarder}
+                // The computer applies it: offline, nothing would.
+                disabled={status.kind === "offline"}
+                onCheckedChange={(on) => save({ id: d.id, pushHarder: on })}
+              />
+            </SettingRow>
           )}
           {/* Only once the computer says its limit: a guess here would be a setting that changes nothing. */}
           {!d.taskRoom && d.maxTasks !== null && (
-            <PrefRow
-              id="dv-pc-tasks"
-              icon="layers"
-              label={t("devices.maxTasks")}
-              hint={t("devices.maxTasksHint")}
-              control={
-                <Select
-                  size="sm"
-                  align="end"
-                  aria-label={t("devices.maxTasks")}
-                  // The computer applies it: offline, nothing would.
-                  disabled={!tasksEditable || status.kind === "offline"}
-                  value={String(d.maxTasks)}
-                  onValueChange={(v) => save({ id: d.id, maxTasks: Number(v) })}
-                  // The value it has stays a choice even when it isn't one of ours, so the select never shows empty.
-                  options={taskChoices(d.maxTasks).map((n) => ({ value: String(n), label: String(n) }))}
-                />
-              }
-            />
+            <SettingRow id="dv-pc-tasks" title={t("devices.maxTasks")} hint={t("devices.maxTasksHint")}>
+              <Select
+                size="sm"
+                align="end"
+                aria-label={t("devices.maxTasks")}
+                // The computer applies it: offline, nothing would.
+                disabled={!tasksEditable || status.kind === "offline"}
+                value={String(d.maxTasks)}
+                onValueChange={(v) => save({ id: d.id, maxTasks: Number(v) })}
+                // The value it has stays a choice even when it isn't one of ours, so the select never shows empty.
+                options={taskChoices(d.maxTasks).map((n) => ({ value: String(n), label: String(n) }))}
+              />
+            </SettingRow>
           )}
           {/* Its help, its owner's one choice: never, only as backup, or first for their own agents' work. The workspace's
               switch off wins. Never a server install's. */}
           {owner && d.machineKind === "connected" && !d.systemMode && (
-            <PrefRow
+            <SettingRow
               id="dv-pc-spill"
-              icon="bolt"
-              label={t("devices.helpUse")}
+              title={t("devices.helpUse")}
               hint={t(d.belongsToWorkspace ? "devices.helpUseTeamHint" : "devices.helpUseHint")}
               status={helpOff ? t("devices.spillWorkspaceOff") : undefined}
-              control={
-                <Select
-                  size="sm"
-                  align="end"
-                  aria-label={t("devices.helpUse")}
-                  disabled={helpOff}
-                  value={helpOff ? "off" : spillUseOf(d)}
-                  onValueChange={(use) => save({ id: d.id, spill: spillOfUse(use) })}
-                  options={SPILL_USES.map((use) => ({ value: use, label: t(`devices.helpUses.${use}`) }))}
-                />
-              }
-            />
+            >
+              <Select
+                size="sm"
+                align="end"
+                aria-label={t("devices.helpUse")}
+                disabled={helpOff}
+                value={helpOff ? "off" : spillUseOf(d)}
+                onValueChange={(use) => save({ id: d.id, spill: spillOfUse(use) })}
+                options={SPILL_USES.map((use) => ({ value: use, label: t(`devices.helpUses.${use}`) }))}
+              />
+            </SettingRow>
           )}
           {/* Someone else's computer: an admin may only turn its help off. */}
           {!owner && d.mayManage && d.machineKind === "connected" && !d.systemMode && (
-            <PrefRow
+            <SettingRow
               id="dv-pc-spill"
-              icon="bolt"
-              label={t("devices.spillOwn")}
+              title={t("devices.spillOwn")}
               hint={t(d.belongsToWorkspace ? "devices.spillTeamHint" : "devices.spillOwnHint")}
               status={helpOff ? t("devices.spillWorkspaceOff") : undefined}
-              control={
-                <Switch
-                  id="dv-pc-spill-switch"
-                  checked={d.spill.own && !helpOff}
-                  disabled={helpOff || !d.spill.own}
-                  onCheckedChange={(own) => save({ id: d.id, spill: { own } })}
-                />
-              }
-            />
+            >
+              <Switch
+                id="dv-pc-spill-switch"
+                checked={d.spill.own && !helpOff}
+                disabled={helpOff || !d.spill.own}
+                onCheckedChange={(own) => save({ id: d.id, spill: { own } })}
+              />
+            </SettingRow>
           )}
           {/* Its owner lends its internet to the workspace's computer; an admin may only stop it (ADR 0237). */}
           {internet && (d.mayManage || internet.on) && (
-            <PrefRow
+            <SettingRow
               id="dv-pc-internet"
-              icon="globe"
-              label={t("devices.shareInternet")}
+              title={t("devices.shareInternet")}
               hint={shareInternetHint(t, auth.data)}
               status={shareInternetText(t, d, lending)}
-              {...(mayPick
-                ? {
-                    // Beside a button the row's words are no label: the switch names itself.
-                    actions: (
-                      <>
-                        <Button size="sm" onClick={() => save({ id: d.id, shareInternet: true })}>
-                          {t("devices.shareInternetPick")}
-                        </Button>
-                        <Switch
-                          id="dv-pc-internet-switch"
-                          aria-label={t("devices.shareInternet")}
-                          checked
-                          onCheckedChange={(on) => save({ id: d.id, shareInternet: on })}
-                        />
-                      </>
-                    ),
-                  }
-                : {
-                    control: (
-                      <Switch
-                        id="dv-pc-internet-switch"
-                        checked={internet.on}
-                        disabled={!d.mayManage || (!owner && !internet.on)}
-                        onCheckedChange={(on) => save({ id: d.id, shareInternet: on })}
-                      />
-                    ),
-                  })}
-            />
+            >
+              {mayPick ? (
+                <>
+                  <Button size="sm" onClick={() => save({ id: d.id, shareInternet: true })}>
+                    {t("devices.shareInternetPick")}
+                  </Button>
+                  <Switch
+                    id="dv-pc-internet-switch"
+                    aria-label={t("devices.shareInternet")}
+                    checked
+                    onCheckedChange={(on) => save({ id: d.id, shareInternet: on })}
+                  />
+                </>
+              ) : (
+                <Switch
+                  id="dv-pc-internet-switch"
+                  checked={internet.on}
+                  disabled={!d.mayManage || (!owner && !internet.on)}
+                  onCheckedChange={(on) => save({ id: d.id, shareInternet: on })}
+                />
+              )}
+            </SettingRow>
           )}
           {/* Under the switch while it lends: nothing of the agents' goes their usual way, AI calls included. Its
               owner's to turn on, as the switch is; an admin may only turn it off. */}
           {internet?.on && internet.only !== undefined && (d.mayManage || internet.only) && (
-            <PrefRow
+            <SettingRow
               id="dv-pc-internet-only"
               nested
-              label={t("devices.shareInternetOnly")}
+              title={t("devices.shareInternetOnly")}
               hint={t("devices.shareInternetOnlyHint")}
-              control={
-                <Switch
-                  id="dv-pc-internet-only-switch"
-                  checked={internet.only}
-                  disabled={!d.mayManage || (!owner && !internet.only)}
-                  onCheckedChange={(on) => save({ id: d.id, internetOnly: on })}
-                />
-              }
-            />
+            >
+              <Switch
+                id="dv-pc-internet-only-switch"
+                checked={internet.only}
+                disabled={!d.mayManage || (!owner && !internet.only)}
+                onCheckedChange={(on) => save({ id: d.id, internetOnly: on })}
+              />
+            </SettingRow>
           )}
           {admin && d.machineKind === "connected" && (
-            <PrefRow
+            <SettingRow
               id="dv-pc-belongs"
-              icon="members"
-              label={t("devices.belongs")}
+              title={t("devices.belongs")}
               hint={t("devices.belongsHint")}
               status={<ConnectedBy userId={d.ownerUserId} />}
-              control={
-                <Switch
-                  id="dv-pc-belongs-switch"
-                  checked={d.belongsToWorkspace}
-                  onCheckedChange={(on) => save({ id: d.id, belongsToWorkspace: on })}
-                />
-              }
-            />
+            >
+              <Switch
+                id="dv-pc-belongs-switch"
+                checked={d.belongsToWorkspace}
+                onCheckedChange={(on) => save({ id: d.id, belongsToWorkspace: on })}
+              />
+            </SettingRow>
           )}
-        </div>
+        </SettingRows>
       </Card>
       {d.phones.length > 0 ? (
         <Card aria-labelledby="dv-pc-phones">
-          <CardHeader id="dv-pc-phones" icon="phone" title={t("devices.phonesHere")} />
+          <CardHeader id="dv-pc-phones" title={t("devices.phonesHere")} />
           <List className="dv-list" role="list" aria-label={t("devices.phonesHere")}>
             {d.phones.map((p) => (
               <DeviceRowView
@@ -843,19 +811,7 @@ function PhonePage({ phoneId }: { phoneId: string }) {
           onRename={p.mayManage ? () => setRenaming(target) : undefined}
           menu={
             p.mayManage && (
-              <Menu
-                align="end"
-                label={t("devices.menu", { name: p.name })}
-                trigger={
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    iconOnly
-                    icon="more"
-                    aria-label={t("devices.menu", { name: p.name })}
-                  />
-                }
-              >
+              <MoreMenu label={t("devices.menu", { name: p.name })}>
                 <MenuItem icon="edit" onSelect={() => setRenaming(target)}>
                   {t("devices.rename")}
                 </MenuItem>
@@ -863,7 +819,7 @@ function PhonePage({ phoneId }: { phoneId: string }) {
                 <MenuItem icon="trash" danger onSelect={() => setRemoving(target)}>
                   {forgetWords}
                 </MenuItem>
-              </Menu>
+              </MoreMenu>
             )
           }
         />
@@ -872,7 +828,7 @@ function PhonePage({ phoneId }: { phoneId: string }) {
       </Card>
       <PhoneLive key={p.id} phone={p} host={host.name} />
       <Card aria-label={t("devices.sharing")}>
-        <div className="settings-rows">
+        <SettingRows>
           {p.audience ? (
             <WhoCanUseRow
               key={p.id}
@@ -887,10 +843,9 @@ function PhonePage({ phoneId }: { phoneId: string }) {
               }
             />
           ) : (
-            <PrefRow
+            <SettingRow
               id="dv-phone-who"
-              icon="link"
-              label={t("devices.who.title")}
+              title={t("devices.who.title")}
               hint={t("devices.who.followsHint")}
               value={
                 <Link
@@ -903,7 +858,7 @@ function PhonePage({ phoneId }: { phoneId: string }) {
               }
             />
           )}
-        </div>
+        </SettingRows>
       </Card>
       {p.mayManage && (
         <div>

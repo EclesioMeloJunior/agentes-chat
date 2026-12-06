@@ -35,6 +35,12 @@ export const targetOptions = (orgId: string, target: OpenTarget, replace = false
     replace,
   }) as never;
 
+/**
+ * Asks the conversation on screen to scroll to a message and light it (`detail`: its id): what opening a notification
+ * of that same conversation does, where moving to its address would change nothing.
+ */
+export const JUMP_TO_MESSAGE = "agentes:jump-to-message";
+
 /** Moves to where a notification opens, in its workspace (`replace`: instead of the page this tab is on). */
 export function goToTarget(navigate: Navigate, orgId: string, target: OpenTarget, replace = false) {
   void navigate(targetOptions(orgId, target, replace));
@@ -68,6 +74,7 @@ export type Opened = "page" | "dialog" | null;
  */
 export function useNotificationOpener() {
   const navigate = useNavigate();
+  const router = useRouter();
   const qc = useQueryClient();
   const connect = useConnectAi();
   const openDetails = useContext(OpenDetailsContext);
@@ -108,10 +115,17 @@ export function useNotificationOpener() {
       }
       // An agent asked for help in its browser: its card opens there, in control (no page of its own).
       if (n.kind === "browser_handoff" && n.source.handoffId) requestBrowserCard({ handoffId: n.source.handoffId });
+      // Its message in the conversation already on screen: the address wouldn't change, so nothing would happen.
+      const search: Record<string, unknown> | undefined = "search" in target ? target.search : undefined;
+      const at = typeof search?.m === "string" ? search.m : undefined;
+      if (at && router.buildLocation(targetOptions(orgId, target)).pathname === router.state.location.pathname) {
+        window.dispatchEvent(new CustomEvent(JUMP_TO_MESSAGE, { detail: at }));
+        return "page";
+      }
       goToTarget(navigate, orgId, target, options.replace ?? false);
       return "page";
     },
-    [navigate, qc, connect, openDetails, openComputer],
+    [navigate, router, qc, connect, openDetails, openComputer],
   );
 }
 

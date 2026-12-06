@@ -17,6 +17,7 @@ import {
   gitPushes,
   heldForPerson,
   heldPush,
+  homeSecretBashRules,
   INLINE_CODE_DENY_RULES,
   inlineCode,
   isProxyUrl,
@@ -37,6 +38,7 @@ import {
   secretRead,
   shellWords,
   simpleCommands,
+  TOOL_OUTPUT_MESSAGE,
   textVerdict,
   unaskedMessage,
 } from "../src/command-policy";
@@ -531,6 +533,49 @@ describe("secrets are refused to every read tool", () => {
     expect(SECRET_READ_DENY_RULES).not.toContain("Read(**/.agentes/**)");
   });
 
+  test("the person's own Claude Code (`~/.claude`, `~/.claude.json`) is read by no tool and no command; a repository's `.claude` is", () => {
+    // A turn on the computer's own sign-in: no account folder, the CLI's home is the person's.
+    const transcript = "/Users/w/.claude/projects/-Users-w-code-acme/0a1b2c3d-1111-4222-8333-444455556666.jsonl";
+    const secret = { behavior: "deny" as const, message: SECRET_MESSAGE, code: "secret" };
+    for (const [tool, input] of [
+      ["Read", { file_path: transcript }],
+      ["Read", { file_path: "~/.claude/projects/-Users-w-code-acme/x.jsonl" }],
+      ["Read", { file_path: "/Users/w/.claude/.credentials.json" }],
+      ["Read", { file_path: "/Users/w/.claude/settings.json" }],
+      ["Read", { file_path: "/Users/w/.claude/history.jsonl" }],
+      ["Read", { file_path: "/Users/w/.claude.json" }],
+      ["Grep", { pattern: "password", path: "/Users/w/.claude/projects" }],
+      ["Glob", { pattern: "**/*.jsonl", path: "~/.claude" }],
+      ["Bash", { command: `cat ${transcript}` }],
+      ["Bash", { command: "head -n 50 ~/.claude/history.jsonl" }],
+      ["Bash", { command: "grep -r token /Users/w/.claude/projects" }],
+      ["Bash", { command: "ls ~/.claude/projects" }],
+      ["Bash", { command: "cat ../../../../../.claude.json" }],
+    ] as const) {
+      expect([tool, input, localVerdict(tool, input, scope, "work")]).toEqual([tool, input, secret]);
+    }
+    // A tool's output the CLI saved there: refused all the same, said as asking for less.
+    const spilled =
+      "/Users/w/.claude/projects/-Users-w-code-acme/0a1b2c3d-1111-4222-8333-444455556666/tool-results/a.txt";
+    expect(localVerdict("Read", { file_path: spilled }, scope, "work")).toMatchObject({ code: "secret" });
+    // Claude Code refuses it itself too, also where a mission's settings allow `cat`.
+    expect(SECRET_READ_DENY_RULES).toEqual(expect.arrayContaining(["Read(~/.claude/**)", "Read(~/.claude.json)"]));
+    const hit = (command: string, rules: readonly string[]) => rules.some((r) => ruleMatches(r, "Bash", { command }));
+    expect(hit("cat ~/.claude/history.jsonl", SECRET_BASH_DENY_RULES)).toBe(true);
+    expect(hit(`cat ${transcript}`, homeSecretBashRules("/Users/w"))).toBe(true);
+    expect(hit("cat /Users/w/code/acme/.claude/settings.json", homeSecretBashRules("/Users/w"))).toBe(false);
+    // The agent's own folders, a repository's `.claude` among them, stay its to read.
+    for (const file of [
+      "/Users/w/agentes/ada/mission-1/work/fonts/.claude/settings.json",
+      ".claude/commands/release.md",
+      "/Users/w/agentes/ada/mission-1/notes.md",
+    ]) {
+      expect([file, localVerdict("Read", { file_path: file }, scope, "work")]).toEqual([file, { behavior: "allow" }]);
+      expect([file, bash(`cat ${file}`)]).toEqual([file, true]);
+    }
+    expect(SECRET_READ_DENY_RULES).not.toContain("Read(**/.claude/**)");
+  });
+
   test("the agent's browser profile (its logins) stays out of its commands; its mission files don't", () => {
     const agentScope = { cwd: "/Users/w/agentes/ada", folders: ["/Users/w/agentes/ada"], home: "/Users/w" };
     const cookies = ".agentes/browser/Default/Cookies";
@@ -739,6 +784,25 @@ describe("what the computer decides by itself (`localVerdict`)", () => {
     // Without a scope nothing is a plain read: the server (or a plan turn's refusal) decides.
     expect(localVerdict("Bash", { command: "ls" }, undefined, "work")).toBeNull();
     expect(localVerdict("Bash", { command: "ls" }, undefined, "plan")).toEqual(planned);
+  });
+
+  test("a tool's output Claude Code saved in a sign-in's folder: refused, and told plainly to ask for less", () => {
+    const account = "/Users/w/.agentes-runner/accounts/claude_code/acct-1";
+    const own = `${account}/projects/-Users-w-agentes-ada/0a1b2c3d-1111-4222-8333-444455556666/tool-results`;
+    const other = `${account}/projects/-Users-w-agentes-bob/9f8e7d6c-1111-4222-8333-444455556666/tool-results`;
+    const spilled = { behavior: "deny" as const, message: TOOL_OUTPUT_MESSAGE, code: "secret" };
+    expect(localVerdict("Read", { file_path: `${own}/mcp-tickets-list-1.txt` }, scope, "work")).toEqual(spilled);
+    expect(localVerdict("Grep", { pattern: "id", path: own }, scope, "work")).toEqual(spilled);
+    expect(verdict(`head -c 2000 ${own}/mcp-tickets-list-1.txt`)).toEqual(spilled);
+    // Another session's, any agent's: refused the same way.
+    expect(localVerdict("Read", { file_path: `${other}/mcp-x.txt` }, scope, "work")).toEqual(spilled);
+    // The sign-in's own files stay secrets, said as such.
+    const secret = { behavior: "deny" as const, message: SECRET_MESSAGE, code: "secret" };
+    expect(localVerdict("Read", { file_path: `${account}/.credentials.json` }, scope, "work")).toEqual(secret);
+    expect(localVerdict("Read", { file_path: `${account}/settings.json` }, scope, "work")).toEqual(secret);
+    expect(
+      localVerdict("Read", { file_path: `${account}/projects/-Users-w-agentes-ada/x.jsonl` }, scope, "work"),
+    ).toEqual(secret);
   });
 
   test("an inline script with a reversed bracket range (`rows[n-1]`) is decided, not an error", () => {

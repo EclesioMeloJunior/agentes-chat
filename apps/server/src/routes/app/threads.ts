@@ -2,6 +2,7 @@ import {
   archiveThread,
   closeThread,
   countUnreadThreads,
+  countWaitingThreads,
   createThreadFromRange,
   deleteThread,
   getThread,
@@ -328,13 +329,20 @@ export function threadRoutes(deps: AppDeps) {
       path: "/organizations/{orgId}/unread-threads",
       tags,
       security,
-      summary: "How many threads you follow have a reply you haven't read (at most 100)",
+      summary: "How many threads you follow have a reply you haven't read, and how many wait on you (at most 100 each)",
+      description:
+        "`waiting`: a question for you, an approval you may decide or an unread mention of you, outside missions' threads.",
       request: { params: OrgParams },
-      responses: { 200: json(z.object({ count: z.number().int() })), ...errors },
+      responses: { 200: json(z.object({ count: z.number().int(), waiting: z.number().int() })), ...errors },
     }),
     async (c) => {
       const { orgId } = c.req.valid("param");
-      return c.json({ count: await countUnreadThreads(db, c.get("user").id, orgId) }, 200);
+      const userId = c.get("user").id;
+      const [count, waiting] = await Promise.all([
+        countUnreadThreads(db, userId, orgId),
+        countWaitingThreads(db, userId, orgId),
+      ]);
+      return c.json({ count, waiting }, 200);
     },
   );
 

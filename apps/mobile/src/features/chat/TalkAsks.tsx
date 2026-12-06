@@ -18,6 +18,7 @@ import { Button, LineIcon, ROW_CARD_INSET, RowAction, Text, useTheme, useToast }
 import { useOrgId } from "../shared/hooks";
 import { tapHaptic } from "../shared/parts";
 import { useCardTop, useMessageCardFrame } from "./look";
+import { usePlanShare } from "./PlanOwnerOnly";
 import { useWidenAsk } from "./ReachLines";
 import { useRowDirectory, useRowMeId } from "./row-data";
 
@@ -53,20 +54,24 @@ function TalkRow({ line, message }: { line: TalkLine; message: Message }) {
   const ask = useAskToTalk(orgId, message.channelId);
   const agent = dir.agentById.get(line.agentId);
   const name = agent?.name ?? t("channel.unknownAgent");
-  if (line.kind === "decide" && !agent) return null;
+  const share = usePlanShare(line.kind === "plan" ? agent : undefined, { resend: true });
+  if ((line.kind === "decide" || line.kind === "plan") && !agent) return null;
+  if (line.kind === "plan" && !share) return null;
   const decide = line.kind === "decide" && agent ? <DecideActions agent={agent} ask={line.ask} /> : null;
   const person =
     line.kind === "decide" ? (dir.memberById.get(line.ask.requesterUserId)?.name ?? t("channel.unknownPerson")) : "";
   const sentence =
-    line.kind === "decide"
-      ? t("talkAsk.requestTitle", { person, name })
-      : line.kind === "locked"
-        ? t("talkAsk.locked", { name })
-        : line.kind === "denied"
-          ? t("talkAsk.denied", { name })
-          : line.ask.sentTo.length === 1
-            ? t("talkAsk.sent", { name, person: dir.memberById.get(line.ask.sentTo[0] ?? "")?.name ?? name })
-            : t("talkAsk.sentTeam", { name });
+    line.kind === "plan"
+      ? (share?.text ?? "")
+      : line.kind === "decide"
+        ? t("talkAsk.requestTitle", { person, name })
+        : line.kind === "locked"
+          ? t("talkAsk.locked", { name })
+          : line.kind === "denied"
+            ? t("talkAsk.denied", { name })
+            : line.ask.sentTo.length === 1
+              ? t("talkAsk.sent", { name, person: dir.memberById.get(line.ask.sentTo[0] ?? "")?.name ?? name })
+              : t("talkAsk.sentTeam", { name });
   return (
     <View style={[styles.one, card.style]} accessibilityLiveRegion="polite">
       <View style={styles.head}>
@@ -86,6 +91,13 @@ function TalkRow({ line, message }: { line: TalkLine; message: Message }) {
           ) : null}
         </View>
       </View>
+      {share && share.actions.length > 0 ? (
+        <View style={[styles.act, styles.acts]}>
+          {share.actions.map((a) => (
+            <RowAction key={a.label} label={a.label} strong={a.primary} disabled={share.busy} onPress={a.onPress} />
+          ))}
+        </View>
+      ) : null}
       {line.kind === "locked" ? (
         <View style={styles.act}>
           <RowAction
@@ -188,19 +200,36 @@ export function lockedIn(text: string, agents: readonly Agent[], talks: boolean)
 
 /** Over the field while the draft names agents that don't answer me: said before sending, one line each. */
 export function TalkComposerHint({ agents }: { agents: readonly Agent[] }) {
-  const { t } = useTranslation();
-  const { colors } = useTheme();
   if (agents.length === 0) return null;
   return (
     <View style={styles.hint} accessibilityLiveRegion="polite">
       {agents.map((a) => (
-        <View key={a.id} style={styles.hintRow}>
-          <LineIcon name="lock" size={13} color={colors.muted} variant="footnote" />
-          <Text variant="footnote" tone="muted" style={styles.grow}>
-            {t("talkAsk.composer", { name: a.name })}
-          </Text>
-        </View>
+        <HintLine key={a.id} agent={a} />
       ))}
+    </View>
+  );
+}
+
+/** One agent's line: its plan's, with the way out (`usePlanShare`), else that I may ask after sending. */
+function HintLine({ agent }: { agent: Agent }) {
+  const { t } = useTranslation();
+  const { colors } = useTheme();
+  const share = usePlanShare(agent);
+  return (
+    <View style={styles.hintRow}>
+      <LineIcon name="lock" size={13} color={colors.muted} variant="footnote" />
+      <View style={styles.grow}>
+        <Text variant="footnote" tone="muted">
+          {share ? share.text : t("talkAsk.composer", { name: agent.name })}
+        </Text>
+        {share && share.actions.length > 0 ? (
+          <View style={styles.acts}>
+            {share.actions.map((a) => (
+              <RowAction key={a.label} label={a.label} strong={a.primary} disabled={share.busy} onPress={a.onPress} />
+            ))}
+          </View>
+        ) : null}
+      </View>
     </View>
   );
 }

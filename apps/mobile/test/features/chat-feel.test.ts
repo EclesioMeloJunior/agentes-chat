@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { ORBIT_LIGHT, ORBIT_RINGS } from "@agenteschat/ui/agent/orbit";
+import { workAuraWidth } from "@agenteschat/ui/agent/aura";
 import { keepSameRows, sameItems } from "../../src/features/chat/logic";
+import { weightOn, weights } from "../../src/ui/type-scale";
 import { chatScreenSource } from "./chat-screen-source";
 
 const src = (file: string) => readFileSync(join(import.meta.dir, "../../src", file), "utf8");
@@ -43,8 +44,9 @@ describe("swiping a message to answer it", () => {
     expect(chat).not.toContain("NATIVE_MENU && !m.local");
     // Its menu then holds what works before the server has it: no reactions, no empty palette.
     const menu = src("features/chat/MessageMenu.tsx");
-    expect(menu).toContain("reactions={context.message.local ? NO_REACTIONS : QUICK_REACTIONS}");
-    expect(menu).toContain("{reactions.length > 0 ? (");
+    expect(menu).toContain("items: context.message.local ? NO_REACTIONS : QUICK_REACTIONS,");
+    const system = src("ui/SystemMenu.tsx");
+    expect(system).toContain("{palette && palette.items.length > 0 ? (");
     // Built once a finger lands on the row (or with a screen reader on), never for every row a scroll mounts: until
     // then the row has the menu's frame and none of its views, nor what they read.
     expect(menu).toContain("onArm={armed ? undefined : arm}");
@@ -54,8 +56,9 @@ describe("swiping a message to answer it", () => {
       expect({ read, beforeTouch: shell.includes(read) }).toEqual({ read, beforeTouch: false });
     // A plain box around the row, never expo-router's Link: its native view takes `display: contents`, and in there the
     // row's frames went stale as its words changed size (a long message's bubble drew empty space under its words).
-    expect(menu).toContain("<NativeLinkPreview previewActivationPath={undefined}>");
-    expect(menu).not.toMatch(/<Link[\s.>]/);
+    expect(menu).toContain("<SystemMenu actions=");
+    expect(system).toContain("<NativeLinkPreview previewActivationPath={undefined}>");
+    for (const file of [menu, system]) expect(file).not.toMatch(/<Link[\s.>]/);
   });
 });
 
@@ -64,7 +67,9 @@ describe("the conversation's rows", () => {
     const chat = chatScreenSource();
     // Each message row is one memoized piece, handed what is its own and callbacks that keep their identity.
     expect(chat).toContain("const ChatMessage = memo(function ChatMessage({");
-    expect(chat).toMatch(/const hands = useMemo<RowHands>\(\s*\(\) => \(\{ onReply, onMission, onRemind, onLongPress,/);
+    expect(chat).toMatch(
+      /const hands = useMemo<RowHands>\(\s*\(\) => \(\{\s*onReply,\s*onSelectText,\s*onMission,\s*onRemind,\s*onLongPress,/,
+    );
     expect(chat).toContain("lit={item.message.id === flashId}");
     expect(chat).toContain("markReceipt={item.message.id === markAt ? receipt : undefined}");
     expect(chat).toContain("lineReceipt={item.message.id === receiptId ? receipt : undefined}");
@@ -274,52 +279,56 @@ describe("the working line", () => {
     expect(pop).toContain("initialValues: { opacity: 0, transform: [{ scale: 0.9 }] },");
   });
 
-  test("whoever does the work leads with its orbit (the web's), what it did so far under the words, paced", () => {
+  test("whoever works leads in its aura (the web's), the app it is in on its face, only what it does now", () => {
     // The agent at work, or the one a question or hand-off went to; the stack's small faces are the others, never a
     // face twice.
     expect(lines).toContain("const worker = asking ? { id: asking.to, name: asking.toName } : lead;");
-    expect(lines).toContain("<OrbitFace color={agentLook(dir.agentById.get(worker.id)).color} size={ORBIT_FACE}>");
+    // At work its face wears its aura (`AgentFace` in "run" or "think"), sized for it so the face keeps one frame.
+    expect(lines).toContain('mode={atWork ? (asking ? "think" : "run") : "idle"}');
+    expect(lines).toContain("auraSize={LEAD_FACE}");
     expect(lines).toContain("const faces = barFaces(entries).filter((e) => e !== lead);");
-    expect(lines).toContain("usePacedTrail(trailRun ? workTrail(t, trailRun, i18n.language) : NO_TRAIL)");
-    // The folded steps in words ("3 earlier steps"), never a bare "+3".
-    expect(lines).toContain('{t("chat.trail.earlier", { count: trail.earlier })}');
-    expect(lines).not.toContain("+{trail.earlier}");
-    const orbit = src("agent/OrbitFace.tsx");
-    // The web's rings, light and colours, drawn on the UI thread from a clock that runs only while it moves: still
-    // with Reduce Motion and on a screen that isn't showing.
-    expect(orbit).toContain('} from "@agenteschat/ui/agent/orbit";');
-    expect(orbit).toContain("const clock = useOrbitClock(!reduced && !paused);");
-    expect(orbit).not.toMatch(/requestAnimationFrame|setInterval/);
-    // Paced: a step 30 times a second, not at the display's rate, and held on the UI thread while a list moves (or a
-    // screen slides in, or the app is away), carrying on from where it was.
-    expect(orbit).toContain("const ORBIT_FPS = 30;");
-    expect(orbit).toContain("if (livingStill.value) return;");
-    expect(orbit).toContain("const next = Math.floor(exact.value / ORBIT_STEP_MS) * ORBIT_STEP_MS;");
-    // One value per layer, the whole layer recorded in one picture, its paints made once on the JS thread.
-    expect(orbit.match(/useDerivedValue\(/g)).toHaveLength(1);
-    expect(orbit).toContain("return createPicture((canvas) => drawLayer(canvas, rings, c, back, still, ms), bounds);");
-    expect(orbit).not.toMatch(/<(Path|Circle|Oval|Group)\b/);
-    // The rings themselves turn round the face on that clock (the web's `ac-orbit__roll`), their light riding them.
-    // With Reduce Motion each rests at its tilt whatever the clock reached before the setting came on.
-    expect(orbit).toContain("canvas.rotate(ringDegrees(ring, r.roll, ms, still), 0, 0);");
-    expect(orbit).toContain("return still ? ring.tilt : ring.tilt + (360 * (ms / 1000 + roll)) / ring.spin;");
-    expect(orbit).toContain("still={reduced}");
+    // The app it is in now on its face's corner; no trail of what it did, no pixel per call: its reply's block says so.
+    expect(lines).toContain("const app = away && step !== null ? barApp(away, now) : null;");
+    expect(lines).toContain("{app ? <AppBadge key={app.service ?? app.app} app={app} reduced={reduced} /> : null}");
+    expect(lines).not.toMatch(/workTrail|usePacedTrail|chat\.trail|StepPixels|OrbitFace/);
+    const aura = src("agent/AuraFace.tsx");
+    // The web's aura and colours, drawn on the UI thread from a clock that runs only while it moves: still with Reduce
+    // Motion and on a screen that isn't showing, and stopped while a face keeps its frame with none drawn (`on`).
+    expect(aura).toContain('} from "@agenteschat/ui/agent/aura";');
+    expect(aura).toContain("const clock = useAuraClock(on && !reduced && !paused);");
+    expect(aura).not.toMatch(/requestAnimationFrame|setInterval/);
+    // Paced: a step 30 times a second, not at the display's rate, and held on the UI thread while a screen slides in or
+    // the app is away (never while a list moves: the sign of work keeps going), carrying on from where it was.
+    expect(aura).toContain("const AURA_FPS = 30;");
+    expect(aura).toContain("if (workStill.value) return;");
+    expect(aura).toContain("const next = Math.floor(exact.value / AURA_STEP_MS) * AURA_STEP_MS;");
+    // One value for the aura, recorded in one picture, what it is drawn with made once on the JS thread.
+    expect(aura.match(/useDerivedValue\(/g)).toHaveLength(1);
+    expect(aura).toContain("return createPicture((canvas) => drawAura(canvas, aura, phase, reduced, ms), bounds);");
+    expect(aura).not.toMatch(/<(Path|Circle|Oval|Group)\b/);
+    // Drawn under the face: a crisp line right outside it (the tile and the tile grown by the line's width, no blur),
+    // the light a sweep turned round the face on it (the web's conic); with Reduce Motion the line alone, stronger.
+    expect(aura).toContain("Skia.Shader.MakeSweepGradient(");
+    expect(aura).toContain("canvas.drawDRRect(a.outer, a.inner, light);");
+    expect(aura).toContain("outer: tile(width),");
+    expect(aura).not.toContain("MaskFilter");
+    expect(aura).toContain("glow.setAlphaf(WORK_AURA.stillGlow);");
+    expect(aura.indexOf("<Canvas")).toBeLessThan(aura.indexOf("{children}"));
   });
 
-  test("a ring turned upright is never clipped or into a name: the line and the pinned strip have room", () => {
-    // How far past the face a ring stands upright, in faces: its radius and the dot at its head.
-    const reach = Math.max(...ORBIT_RINGS.map((r) => r.r / 2)) - 0.5 + ORBIT_LIGHT.dot / 100;
+  test("the aura is never clipped or into a name: the line and the pinned strip have room", () => {
     // The working line clips nothing (its 24-point face in a 28-point line).
     const pill = between(lines, "  pill: {", "},");
     expect(pill).not.toContain("overflow");
     // The pinned strip scrolls (it clips at its top) and its names sit under the faces.
     const strip = src("features/chats/PinnedStrip.tsx");
     const num = (re: RegExp) => Number(strip.match(re)?.[1]);
-    const face = num(/const FACE = (\d+);/) - 2;
+    // How far past the face its aura reaches: its line's width.
+    const width = workAuraWidth(num(/const FACE = (\d+);/));
     const above = num(/strip: \{[^}]*paddingTop: (\d+)/) + num(/itemIn: \{[^}]*paddingVertical: (\d+)/);
-    expect(above).toBeGreaterThanOrEqual(reach * face);
-    // Under the face: the gap and the footnote's room over its capitals (18-point line, 13-point text) clear the tip.
-    expect(num(/itemIn: \{[^}]*gap: (\d+)/) + 4).toBeGreaterThanOrEqual(reach * face);
+    expect(above).toBeGreaterThanOrEqual(width);
+    // Under the face: the gap and the footnote's room over its capitals (18-point line, 13-point text) clear it.
+    expect(num(/itemIn: \{[^}]*gap: (\d+)/) + 4).toBeGreaterThanOrEqual(width);
   });
 
   test('"View" reaches 44 points', () => {
@@ -328,15 +337,44 @@ describe("the working line", () => {
     );
     expect(lines).toContain("const SEE_LINE = 16;");
   });
+
+  test("on Android the line and the return resting in its place are one 48-point row: the dock never jumps", () => {
+    // The 28-point line in the middle of a finger's row on Android; iOS keeps 6 under it. Both the same, so the dock
+    // above the composer keeps its height as one replaces the other.
+    const row = 'dock: Platform.OS === "android" ? { paddingVertical: (TOUCH - 28) / 2 } : { paddingBottom: 6 },';
+    expect(lines).toContain(row);
+    const returns = src("features/chat/Returns.tsx");
+    expect(returns).toContain(row);
+    for (const file of [lines, returns]) expect(file).toContain("<View style={[styles.dock, style]}>");
+  });
+
+  test("its names in ink are semibold on iOS and Material's medium on Android, inside a caption's raw text too", () => {
+    // A name in the line is raw text inside the kit's caption, which the kit's own weight never reaches: the style
+    // says the platform's weight itself.
+    expect(lines).toContain("<RNText key={i} style={[styles.ink, { color: c.ink }]}>");
+    expect(lines).toContain("ink: { fontWeight: weightOn(os, weights.semibold) },");
+    expect(lines).not.toContain('ink: { fontWeight: "600" }');
+    expect([weightOn("ios", weights.semibold), weightOn("android", weights.semibold)]).toEqual(["600", "500"]);
+  });
 });
 
 describe("small targets", () => {
-  test("the reply bar's × and the quote's line reach 44 points", () => {
+  test("the reply bar's × and the quote's line reach a finger's target", () => {
     const quote = src("features/chat/QuoteLine.tsx");
-    expect(quote).toContain("hitSlop={(TOUCH - X) / 2}");
+    // iOS: the × reaches it with slop.
+    expect(quote).toContain("hitSlop={ANDROID ? undefined : (TOUCH - X) / 2}");
     expect(quote).toContain("hitSlop={{ top: (TOUCH - LINE) / 2, bottom: (TOUCH - LINE) / 2 }}");
     expect(quote).toContain("const LINE = 20;");
     expect(quote).toContain("const X = 16;");
+    // Android: slop past the bar never reached the ×, so the bar is a finger's target tall and the × a square of it at
+    // the bar's end, pressed with Material's round ripple instead of a fade.
+    expect(quote).toContain("<View style={[styles.bar, ANDROID && styles.barTall, linePlate(c, glass)]}>");
+    expect(quote).toContain("barTall: { minHeight: TOUCH },");
+    expect(quote).toContain(
+      'xBox: { width: TOUCH, height: TOUCH, marginRight: -BAR_X, alignItems: "center", justifyContent: "center" },',
+    );
+    expect(quote).toContain("android_ripple={rippleOf(c.ripple, { borderless: true, radius: 20 })}");
+    expect(quote).toContain("style={({ pressed }) => (ANDROID ? styles.xBox : pressed && styles.pressed)}");
   });
 });
 

@@ -3,7 +3,7 @@ import { users } from "./auth";
 import { organizations } from "./tenancy";
 
 /**
- * A workspace's WhatsApp accounts (ADR 0274, addendum on several accounts): each row is one phone linked as a
+ * A workspace's WhatsApp accounts (ADR 0900, addendum on several accounts): each row is one phone linked as a
  * companion device. Its `id` is the name of its session in the WhatsApp service, which keeps the keys; nothing of the
  * phone is stored here but the name a person gave it. The account a workspace linked before this table has its
  * workspace's id as its own (the session's name then), so it stays paired.

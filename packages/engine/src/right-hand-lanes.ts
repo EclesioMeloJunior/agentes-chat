@@ -1,4 +1,5 @@
 import type { Database } from "@agenteschat/db";
+import { enqueueAgentQuality } from "./agent-quality";
 import type { JobDeps } from "./jobs";
 import { type JobHandlers, PermanentJobError } from "./outbox";
 import { lodiLanes } from "./right-hand-lane";
@@ -6,6 +7,7 @@ import { enqueueTeamWeeks } from "./team-week";
 // Each lane adds itself to the list as its file loads.
 import "./approvals-digest";
 import "./right-hand-follow";
+import "./right-hand-rules";
 import "./right-hand-welcome";
 import "./team-watch";
 
@@ -32,11 +34,12 @@ export function lodiLaneHandlers(deps: JobDeps, lanes = lodiLanes()): JobHandler
 }
 
 /**
- * What the right hand has due everywhere: the day's and the week's cards, then each lane's sweep. One failing does not
- * hold the others back: it is thrown once all ran. Returns how many jobs were queued.
+ * What the right hand has due everywhere: the day's and the week's cards, each agent's week measured, then each
+ * lane's sweep. One failing does not hold the others back: it is thrown once all ran. Returns how many jobs were
+ * queued.
  */
 export async function enqueueRightHandChecks(db: Database, now = new Date(), lanes = lodiLanes()): Promise<number> {
-  const sweeps = [enqueueTeamWeeks, ...lanes.flatMap((l) => (l.sweep ? [l.sweep] : []))];
+  const sweeps = [enqueueTeamWeeks, enqueueAgentQuality, ...lanes.flatMap((l) => (l.sweep ? [l.sweep] : []))];
   const results = await Promise.allSettled(sweeps.map((sweep) => sweep(db, now)));
   const failed = results.find((r) => r.status === "rejected");
   if (failed) throw failed.reason;

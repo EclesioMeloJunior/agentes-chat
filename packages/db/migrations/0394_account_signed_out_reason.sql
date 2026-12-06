@@ -1,0 +1,1 @@
+ALTER TABLE "machine_accounts" ADD COLUMN "signed_out" jsonb;

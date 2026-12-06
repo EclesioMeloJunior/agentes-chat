@@ -22,7 +22,7 @@ export function SeriesPrompt({
       title={action === "edit" ? t("calendar.series.editTitle") : t("calendar.series.deleteTitle")}
       description={t("calendar.series.body")}
       closeLabel={t("common.close")}
-      width={420}
+      size="sm"
     >
       <DialogBody className="cal-series">
         {(["this", "following", "all"] as const).map((scope) => (

@@ -40,6 +40,8 @@ const PLACED_BY_HAND: Record<string, string> = {
     "menu items are one line (no wrapping) of 14px text on their own 20px line, which the 16px icon sits on",
   "apps/web/src/components/import-flow.css .imp-row__mark":
     "an import plan row's 18px check column centres on the row's 26px lead tile (.imp-row__lead), not on its text",
+  "apps/web/src/layout.css .sidebar__tile > .sidebar__tile-dot":
+    "the Threads tile's unread dot is a corner badge on a text-less icon tile, anchored like .sidebar__tile-count",
 };
 
 /** Where the opening tag that starts at `start` ends: braces are skipped, so an `=>` in an attribute doesn't end it. */

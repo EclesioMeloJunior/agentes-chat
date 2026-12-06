@@ -83,7 +83,7 @@ test("a thread floats over a scrim: everything behind it is out of reach, the to
   // No page of its own: wherever its link is followed, it opens right here.
   expect(within(side).queryByRole("button", { name: "Abrir em tela cheia" })).toBeNull();
 
-  await click(within(side).getByRole("button", { name: "Fechar a thread" }));
+  await click(within(side).getByRole("button", { name: "Fechar painel" }));
   await settle(3);
   expect(thread()).toBeNull();
   expect(document.querySelector(".thread-panel__scrim")).toBeNull();

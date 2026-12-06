@@ -46,7 +46,7 @@ import {
   hiddenAgentIds,
   listsAllAgents,
   managesAgent,
-  opensDm,
+  startsDm,
 } from "@agenteschat/client/lib/audience";
 import { agentListOf, type ChatListStyle, listStyleOf } from "@agenteschat/client/lib/chat-look";
 import { workspaceNotes } from "@agenteschat/client/lib/deletion";
@@ -100,9 +100,9 @@ import {
   MenuRadioGroup,
   MenuSeparator,
   MenuSub,
+  MoreMenu,
   modKey,
   OPEN_LAYER,
-  OrbitGlyph,
   Popover,
   PresenceBadge,
   ProviderLogo,
@@ -147,7 +147,6 @@ import { desktopHasSettingsLayer, onPhoneAsk, openThisDeviceSettings, takePhoneA
 import { entityMenu } from "@/lib/entity-menu";
 import { keysInTurn, moveStep } from "@/lib/keys";
 import { lazyDialog } from "@/lib/lazy-dialog";
-import { lookOf } from "@/lib/look";
 import { navigateAway } from "@/lib/navigate";
 import { useOpenParam } from "@/lib/open-param";
 import { markOpen } from "@/lib/perf";
@@ -234,10 +233,10 @@ export function channelInitials(name: string) {
 }
 
 /**
- * The workspace sidebar. A team's (ADR 0260) is a tool column at its left edge (Ir para…, Início, the tools in sight,
+ * The workspace sidebar. A team's (ADR 0260) is a tool column at its left edge (Ir para, Início, the tools in sight,
  * Mais; Agora and the collapse at its foot) and the list beside it: Inbox, Favoritos, Canais with the
  * person's own sections, Mensagens diretas with people and agents together. A personal workspace (ADR 0159) has the
- * person on top (their menu, the bell and the collapse beside it), Go to… as the list's first row and no foot; what
+ * person on top (their menu, the bell and the collapse beside it), Go to as the list's first row and no foot; what
  * sits in sight changes, never what can be reached.
  */
 export function Sidebar() {
@@ -273,13 +272,16 @@ export function Sidebar() {
   const missionsWaiting = missionList.data?.counts.waitingYou ?? 0;
   // Tarefas: bold (a dot in the column) for a reply I haven't read in a task's conversation, red for a mention of me.
   const { unread: unreadTasks, mentions: taskMentions } = useTasksUnread(orgId);
-  // …and whether a thread I follow has a reply I haven't read: the entry lights like an unread channel.
-  const unreadThreads = useUnreadThreads(orgId).data ?? 0;
+  // …and the threads: those that wait on me (a question, an approval, a mention of me) are its red count with the
+  // missions waiting for me; a thread I follow with a reply I haven't read only lights the entry (a dot on the tile).
+  const threadMarks = useUnreadThreads(orgId).data;
+  const unreadThreads = threadMarks?.count ?? 0;
+  const threadsWaiting = (threadMarks?.waiting ?? 0) + missionsWaiting;
   // The tools, each where I put it (the rest in More); one there "when there's something" while its count is.
   const sidebarItems = useSidebarItems(orgId).data;
   const counts: Partial<Record<SidebarItem, number>> = {
     waiting: waitingOnMe,
-    threads: missionsWaiting + unreadThreads,
+    threads: threadsWaiting + unreadThreads,
   };
   // The mode's defaults and order (ADR 0159). Code only where it has anything for me (ADR 0215 §12). A team's column
   // holds every tool but the inbox, the first row of its list.
@@ -293,15 +295,10 @@ export function Sidebar() {
       <CountBadge aria-label={t("notifications.summaryWaiting", { count: waitingOnMe })}>
         {badgeCount(waitingOnMe)}
       </CountBadge>
-    ) : id === "threads" && missionsWaiting > 0 ? (
-      // Missões is a tab of Threads: the missions waiting for me as a neutral count.
-      <CountChip
-        className="sidebar__count"
-        role="img"
-        aria-label={t("shell.missionsWaiting", { count: missionsWaiting })}
-      >
-        {missionsWaiting}
-      </CountChip>
+    ) : id === "threads" && threadsWaiting > 0 ? (
+      <CountBadge aria-label={t("notifications.summaryWaiting", { count: threadsWaiting })}>
+        {badgeCount(threadsWaiting)}
+      </CountBadge>
     ) : id === "issues" && taskMentions > 0 ? (
       <UnreadCount count={taskMentions} mentions />
     ) : null;
@@ -327,18 +324,12 @@ export function Sidebar() {
   );
   // A tile of the column: its name in the tip, and on its corner how many wait, as the list counts them: red for what
   // is for me (a mention, something waiting on me), neutral for what is only unread. Said in its label.
-  // Threads: the threads I follow with an unread reply and the missions waiting for me.
-  const markOf = (id: SidebarItem): { kind: "you" | "unread"; count: number } | undefined => {
-    const you = id === "issues" ? taskMentions : id === "waiting" ? waitingOnMe : 0;
+  // Threads: red for the threads and missions waiting on me, a dot alone for followed threads with an unread reply.
+  const markOf = (id: SidebarItem): { kind: "you" | "unread" | "dot"; count: number } | undefined => {
+    const you = id === "issues" ? taskMentions : id === "waiting" ? waitingOnMe : id === "threads" ? threadsWaiting : 0;
     if (you > 0) return { kind: "you", count: you };
-    const unread =
-      id === "issues"
-        ? unreadTasks
-        : id === "waiting"
-          ? unreadNotifications
-          : id === "threads"
-            ? unreadThreads + missionsWaiting
-            : 0;
+    if (id === "threads") return unreadThreads > 0 ? { kind: "dot", count: unreadThreads } : undefined;
+    const unread = id === "issues" ? unreadTasks : id === "waiting" ? unreadNotifications : 0;
     return unread > 0 ? { kind: "unread", count: unread } : undefined;
   };
   const toolTile = (id: SidebarItem) => {
@@ -350,12 +341,18 @@ export function Sidebar() {
         to={SIDEBAR_TOOLS[id].to}
         params={{ orgId }}
         className="sidebar__tile"
-        aria-label={mark ? t(`sidebarColumn.${mark.kind}Count`, { name, count: mark.count }) : name}
+        aria-label={
+          mark
+            ? t(`sidebarColumn.${mark.kind === "dot" ? "unread" : mark.kind}Count`, { name, count: mark.count })
+            : name
+        }
         data-mark={mark?.kind}
       >
         <Icon name={SIDEBAR_TOOLS[id].icon} />
         {mark &&
-          (mark.kind === "you" ? (
+          (mark.kind === "dot" ? (
+            <span className="sidebar__tile-dot" aria-hidden="true" />
+          ) : mark.kind === "you" ? (
             <CountBadge className="sidebar__tile-count" aria-hidden="true">
               {badgeCount(mark.count)}
             </CountBadge>
@@ -432,6 +429,7 @@ export function Sidebar() {
   const arrivedAgents = useArrived(
     team.map((a) => a.id),
     !dir.loading,
+    orgId,
   );
   const shownAgents = [...dir.agentById.values()].filter(
     (a) => !isRightHand(a) && (canTalk(a) || dmHoldsMessages(dmOf.get(a.id) ?? {})),
@@ -655,7 +653,7 @@ export function Sidebar() {
         const move = favoriteDrag.row(key);
         if (f.kind === "agent") {
           const a = dir.agentById.get(f.id);
-          return a && (opensDm(a) || dmHoldsMessages(dmOf.get(a.id) ?? {})) ? [agentRow(a, { move })] : [];
+          return a && (startsDm(org, a) || dmHoldsMessages(dmOf.get(a.id) ?? {})) ? [agentRow(a, { move })] : [];
         }
         if (f.kind === "person") {
           const m = f.id === me.user.id ? undefined : dir.memberById.get(f.id);
@@ -751,13 +749,7 @@ export function Sidebar() {
   );
   // Its one choice, "Mostrar", filters agents and people alike (apart, the Agentes part has it too).
   const listMenu = (label: string) => (
-    <Menu
-      align="end"
-      label={label}
-      trigger={
-        <Button variant="ghost" size="sm" iconOnly icon="more" className="sidebar__section-add" aria-label={label} />
-      }
-    >
+    <MoreMenu label={label} className="sidebar__section-add">
       <MenuRadioGroup
         label={t("sidebarDms.show")}
         value={view.dms ?? "all"}
@@ -767,7 +759,7 @@ export function Sidebar() {
           label: t(`sidebarDms.shows.${value}`),
         }))}
       />
-    </Menu>
+    </MoreMenu>
   );
   // Apart (`agentsApart`): the agents in no sector, the right hand first, then each sector's, as Mensagens diretas
   // orders them; Novo agente closes Agentes.
@@ -837,7 +829,7 @@ export function Sidebar() {
           action={
             <>
               {listMenu(t("sidebarDms.options"))}
-              {/* "Nova mensagem" is Ir para…, which finds anyone (people and agents). */}
+              {/* "Nova mensagem" is Ir para, which finds anyone (people and agents). */}
               <Button
                 variant="ghost"
                 size="sm"
@@ -927,7 +919,7 @@ export function Sidebar() {
           </div>
         )}
       </div>
-      {/* A personal workspace's search, over the list; the rail keeps ⌘K and More's Go to…. */}
+      {/* A personal workspace's search, over the list; the rail keeps ⌘K and More's Go to. */}
       {personal && !rail && <SidebarFind />}
 
       {/* A right click on the space between the rows (not on a row or a header, which have their own) opens the
@@ -948,7 +940,7 @@ export function Sidebar() {
           : teamList}
       </div>
 
-      {/* A personal workspace's end (ADR 0159): one More, holding Início, Go to… and every tool not in sight. */}
+      {/* A personal workspace's end (ADR 0159): one More, holding Início, Go to and every tool not in sight. */}
       {personal && (
         <div className="sidebar__end">
           <MoreTools items={inMore} row={toolRow} countOf={countOf} onCustomize={() => setCustomizing(true)} home />
@@ -1302,6 +1294,7 @@ function useChannelSections({
   const arrived = useArrived(
     channels.map((c) => c.id),
     !loading,
+    orgId,
   );
   useArrivals();
   const byId = new Map(channels.map((c) => [c.id, c]));
@@ -1727,7 +1720,7 @@ function MoreTools({
   row: (id: SidebarItem) => ReactNode;
   countOf: (id: SidebarItem) => ReactNode;
   onCustomize: () => void;
-  /** At a personal workspace's end (ADR 0159): Início and Go to… open its list, and it opens upward. */
+  /** At a personal workspace's end (ADR 0159): Início and Go to open its list, and it opens upward. */
   home?: boolean;
   /** A tile of a team's tool column (ADR 0260). */
   tile?: boolean;
@@ -1841,7 +1834,7 @@ function PinnedMark() {
 }
 
 /**
- * An agent's row (its row is its DM). While it works its face moves and wears the orbit, and nothing else on the row
+ * An agent's row (its row is its DM). While it works its face moves and wears its aura, and nothing else on the row
  * changes (ADR 0260 §7): what it is on, for whom and how long is in the row's title, workspace-wide (its work for me,
  * ADR 0084 addendum of 2026-11-13). The person's list style (`listStyleOf`): `detailed`, the phone's home, its role as a
  * tag and the time over its last message (or what it is on, why it is out, what it waits for); `compact`, one line, its
@@ -1902,8 +1895,8 @@ function AgentRow({
   const rowMenu = entityMenu(() => agentEntries(a));
   // Its owner and who manages it (ADR 0085 addendum of 2026-11-17): its settings on hover, like a channel's.
   const edits = managesAgent(a) || ownsAgentAs(a, me.user.id, dir.rolesOf(me.user.id));
-  // Working: its face wears the orbit (what it is on is in the row's title), so the row never changes height; the
-  // orbit says it, so the face's "working" badge steps aside.
+  // Working: its face wears its aura (what it is on is in the row's title), so the row never changes height; the aura
+  // says it, so the face's "working" badge steps aside.
   const working = busy || shown?.line?.kind === "work" || shown?.presence === "working";
   const now = busy
     ? here
@@ -1945,6 +1938,7 @@ function AgentRow({
       agentId={a.id}
       name={a.name}
       size="sm"
+      running={working}
       presence={working && shown?.presence === "working" ? null : (shown?.presence ?? null)}
       presenceLabel={word ?? undefined}
       badge={count.badge}
@@ -1975,7 +1969,7 @@ function AgentRow({
         {...drag}
         onKeyDown={keysInTurn(drag?.onKeyDown, rowMenu.onKeyDown)}
       >
-        {working ? <OrbitGlyph appearance={lookOf(a)}>{face}</OrbitGlyph> : face}
+        {face}
         {list === "detailed" ? (
           <ListLines
             name={a.name}
@@ -1999,7 +1993,7 @@ function AgentRow({
             {count.end}
           </>
         )}
-        {/* What it is on, for screen readers, after its name (the orbit before it says it to the eye). */}
+        {/* What it is on, for screen readers, after its name (the aura before it says it to the eye). */}
         {working && (state === "idle" && doingTitle ? doingTitle : now) && (
           <span className="ac-visually-hidden">{state === "idle" && doingTitle ? doingTitle : now}</span>
         )}
@@ -2061,7 +2055,15 @@ function RightHandRow({
       data-unread={unread > 0}
       data-right-hand=""
     >
-      <AgentAvatar agentId={a.id} name={a.name} size="sm" presence={shown?.presence ?? null} badge={count.badge} />
+      {/* At work, in its aura (ADR 0084 §26): its "working" badge steps aside for it. */}
+      <AgentAvatar
+        agentId={a.id}
+        name={a.name}
+        size="sm"
+        running={shown?.presence === "working"}
+        presence={shown?.presence === "working" ? null : (shown?.presence ?? null)}
+        badge={count.badge}
+      />
       {list === "detailed" ? (
         <ListLines name={a.name} tag={tag} time={lastLine?.time} line={<LastLine last={lastLine} />} />
       ) : (
@@ -2703,17 +2705,14 @@ function WorkspaceMenu({ summary }: { summary: string | null }) {
         <OrgMark logo={org.logo} className="sidebar__org-mark" />
         <span className="sidebar__org-text">
           <span className="sidebar__org-name">{org.name}</span>
-          {(place || summary) && (
-            <span className="sidebar__org-line">
-              {/* Where it lives, before its counts: the Cloud, this computer or one's own server. */}
-              {place && (
-                <span className="sidebar__org-where">
-                  <Icon name={SERVER_PLACE_ICON[place]} size={14} />
-                  {t(`hosting.badge.${place}`)}
-                </span>
-              )}
-              {summary && <span className="sidebar__org-meta">{summary}</span>}
+          {/* One fact, whole: where it lives (the Cloud, this computer or one's own server), else its counts. */}
+          {place ? (
+            <span className="sidebar__org-line sidebar__org-where">
+              <Icon name={SERVER_PLACE_ICON[place]} size={14} />
+              {t(`hosting.badge.${place}`)}
             </span>
+          ) : (
+            summary && <span className="sidebar__org-line sidebar__org-meta">{summary}</span>
           )}
         </span>
         <Icon name="chevronDown" size={16} />
@@ -3043,7 +3042,7 @@ function SettingsEntry({ inline = false }: { inline?: boolean }) {
 
 /**
  * A personal workspace's search (ADR 0159), under the person and over the list (the inbox first): the kit's search
- * field, quiet on the sidebar, opening Go to… (⌘K), which finds conversations, agents and pages and searches the
+ * field, quiet on the sidebar, opening Go to (⌘K), which finds conversations, agents and pages and searches the
  * workspace. A button, so the typing happens in the palette's own field.
  */
 function SidebarFind() {

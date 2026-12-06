@@ -8,7 +8,7 @@ import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { createI18n } from "@/i18n";
 import { ADA_ID, createFakeApi, ENG_ID, type FakeState, NOW, ORG_ID, seedState } from "./fake-api";
 import { notification } from "./fakes/notifications";
-import { renderApp, screen, settle } from "./render";
+import { onScreen, renderApp, screen, settle } from "./render";
 
 afterEach(() => {
   cleanup();
@@ -29,9 +29,20 @@ const click = (el: Element) => act(async () => fireEvent.click(el));
 const row = (id: string) => document.querySelector(`article[data-message-id="${id}"]`) as HTMLElement;
 const minutesAgo = (m: number) => new Date(NOW.getTime() - m * 60_000).toISOString();
 
-/** The composer's one picker (ADR 0091), opened from its button. */
+/** The composer's "+" menu, opened with the keys as a person would. */
+const openAdd = async () => {
+  const plus = screen().getByRole("button", { name: "Adicionar" });
+  plus.focus();
+  await act(async () => {
+    fireEvent.keyDown(plus, { key: "Enter" });
+    fireEvent.keyUp(plus, { key: "Enter" });
+  });
+  await settle(1);
+  return screen().getByRole("menu", { name: "Adicionar" });
+};
+/** The composer's one picker (ADR 0091), opened from its "+" menu. */
 const openPicker = async () => {
-  await click(screen().getByRole("button", { name: "Emojis, GIFs e figurinhas" }));
+  await click(within(await openAdd()).getByRole("menuitem", { name: /^Emojis, GIFs e figurinhas/ }));
   await settle(3);
   return screen().getByRole("dialog", { name: "Emojis, GIFs e figurinhas" });
 };
@@ -102,7 +113,7 @@ describe("the composer's picker: Emojis, GIFs and Figurinhas (ADR 0091)", () => 
     const empty = seedState({ media: { gifs: false } });
     empty.agents = [];
     await open(empty);
-    await click(screen().getByRole("button", { name: "Emoji" }));
+    await click(within(await openAdd()).getByRole("menuitem", { name: /^Emoji/ }));
     await settle(3);
     const plain = screen().getByRole("dialog", { name: "Emojis" });
     expect(within(plain).queryByRole("tablist")).toBeNull();
@@ -319,12 +330,13 @@ describe("where a message's words would show", () => {
 });
 
 describe("a message with many files", () => {
-  test("shows six tiles and '+ N arquivos', which shows the rest in place", async () => {
+  /** A message of `files` (name, type) from João, and the details its tiles asked for. */
+  const withFiles = async (files: [string, string][]) => {
     const state = seedState();
     const api = createFakeApi(state);
     const ids = [];
-    for (let i = 1; i <= 9; i++)
-      ids.push((await api.artifacts.upload(ORG_ID, new File([new Uint8Array([1])], `notas-${i}.txt`))).id);
+    for (const [name, type] of files)
+      ids.push((await api.artifacts.upload(ORG_ID, new File([new Uint8Array([1])], name, { type }))).id);
     state.messages.push({
       id: "m-files",
       channelId: ENG_ID,
@@ -336,13 +348,60 @@ describe("a message with many files", () => {
       meta: { artifacts: ids.map((id) => ({ id, version: 1 })) },
       createdAt: minutesAgo(1),
     });
-    await open(state);
-    await settle(4);
-    const tiles = () => row("m-files").querySelectorAll(".artifact-cards > *").length;
+    const asked = new Set<string>();
+    const get = api.artifacts.get;
+    api.artifacts.get = (orgId, id, version) => {
+      asked.add(id);
+      return get(orgId, id, version);
+    };
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+    await settle(10);
+    return { ids, asked };
+  };
+  const tiles = () => row("m-files").querySelectorAll(".artifact-cards > *").length;
+
+  test("past six: five tiles and a '+ N arquivos' tile, which opens the viewer on the sixth, to page through all", async () => {
+    const { ids } = await withFiles(Array.from({ length: 9 }, (_, i) => [`notas-${i + 1}.txt`, "text/plain"]));
     expect(tiles()).toBe(6);
-    await click(within(row("m-files")).getByRole("button", { name: "+ 3 arquivos" }));
-    await settle(4);
-    expect(tiles()).toBe(9);
-    expect(within(row("m-files")).queryByRole("button", { name: "+ 3 arquivos" })).toBeNull();
+    await click(within(row("m-files")).getByRole("button", { name: "+ 4 arquivos" }));
+    await settle(6);
+    const viewer = screen().getByRole("dialog", { name: /notas-6\.txt/ });
+    expect(within(viewer).getByText("6 de 9")).toBeTruthy();
+    // The message itself keeps its fold.
+    expect(tiles()).toBe(6);
+    expect(ids).toHaveLength(9);
+  });
+
+  test("six files show all six; no '+ 1'", async () => {
+    await withFiles(Array.from({ length: 6 }, (_, i) => [`notas-${i + 1}.txt`, "text/plain"]));
+    expect(tiles()).toBe(6);
+    expect(within(row("m-files")).queryByRole("button", { name: /arquivo/ })).toBeNull();
+  });
+
+  test("97 videos: five tiles ask for their details, and no video loads until it comes near the screen", async () => {
+    const { ids, asked } = await withFiles(Array.from({ length: 97 }, (_, i) => [`clip-${i + 1}.mp4`, "video/mp4"]));
+    expect(tiles()).toBe(6);
+    expect([...asked].sort()).toEqual(ids.slice(0, 5).sort());
+    const videos = () => [...row("m-files").querySelectorAll("video")];
+    // happy-dom never says a tile is in sight: none has a source yet.
+    expect(videos().length).toBeLessThanOrEqual(5);
+    expect(videos().filter((v) => v.getAttribute("src"))).toHaveLength(0);
+    expect(within(row("m-files")).getByRole("button", { name: "+ 92 arquivos" })).toBeTruthy();
+  });
+
+  test("in sight, each of the five reads only its first frame, never the video", async () => {
+    const undo = onScreen(".ac-video");
+    try {
+      await withFiles(Array.from({ length: 97 }, (_, i) => [`clip-${i + 1}.mp4`, "video/mp4"]));
+      const videos = [...row("m-files").querySelectorAll("video")];
+      expect(videos).toHaveLength(5);
+      for (const v of videos) {
+        expect(v.getAttribute("src")).toEndWith("#t=0.001");
+        expect(v.getAttribute("preload")).toBe("metadata");
+        expect(v.autoplay).toBe(false);
+      }
+    } finally {
+      undo();
+    }
   });
 });

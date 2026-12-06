@@ -1,5 +1,5 @@
 import { fileIcon } from "@agenteschat/client/lib/files";
-import { Button, Icon, Spinner } from "@agenteschat/ui";
+import { CloseButton, Icon, Spinner } from "@agenteschat/ui";
 import { useTranslation } from "react-i18next";
 import type { UploadItem } from "@/components/artifacts/Upload";
 
@@ -33,15 +33,7 @@ export function UploadProgress({ queue, onHide }: { queue: UploadItem[]; onHide:
       <div className="drive-uploads__head">
         <Spinner />
         <b>{t("drive.uploading", { count: queue.length })}</b>
-        <Button
-          size="sm"
-          variant="ghost"
-          iconOnly
-          icon="close"
-          aria-label={t("drive.hideUploads")}
-          title={t("drive.hideUploads")}
-          onClick={onHide}
-        />
+        <CloseButton label={t("drive.hideUploads")} onClick={onHide} />
       </div>
       <ul>
         {queue.map((item, i) => (

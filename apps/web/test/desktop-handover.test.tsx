@@ -7,6 +7,7 @@ import type { AppNotification } from "@agenteschat/client";
 import { act, cleanup, fireEvent } from "@testing-library/react";
 import { createI18n } from "@/i18n";
 import { desktopNotice } from "@/lib/desktop";
+import { HANDOVER_WAIT_MS } from "@/pages/DesktopHandoverPage";
 import { createFakeApi, seedState } from "./fake-api";
 import { createFakeAuth } from "./fake-auth";
 import { renderApp, screen, settle } from "./render";
@@ -114,6 +115,95 @@ describe("/desktop/handover", () => {
     } finally {
       assign.restore();
       sessionStorage.clear();
+    }
+  });
+
+  test("the server not answering: what didn't finish, and Try again trades the code again; Back goes back", async () => {
+    const to = "/api/app/github-app/link/start?state=s";
+    const url = `/desktop/handover?${new URLSearchParams({ to })}#token=${TOKEN}`;
+    const assign = recordAssign();
+    const back = spyOn(window.history, "back").mockImplementation(() => {});
+    const { auth, calls } = createFakeAuth();
+    const once = auth.signInOneTime;
+    let down = true;
+    auth.signInOneTime = (token) => (down ? Promise.reject(new TypeError("Failed to fetch")) : once(token));
+    try {
+      window.history.replaceState(null, "", url);
+      window.history.pushState(null, "", url);
+      await renderApp(url, { api: createFakeApi(seedState({ me: null })), auth });
+      await settle(6);
+      expect(screen().getByRole("heading").textContent).toBe("GitHub não terminou");
+      expect(screen().getByText("O servidor não respondeu.")).toBeTruthy();
+      await act(async () => fireEvent.click(screen().getByRole("button", { name: "Voltar" })));
+      expect(back).toHaveBeenCalledTimes(1);
+      down = false;
+      await act(async () => fireEvent.click(screen().getByRole("button", { name: "Tentar de novo" })));
+      await settle(6);
+      expect(calls.filter((c) => c.method === "signInOneTime")).toHaveLength(1);
+      expect(assign.urls).toEqual([to]);
+    } finally {
+      assign.restore();
+      back.mockRestore();
+    }
+  });
+
+  test("nothing leaves the page in 3 minutes (the window handed it to the browser): it says so; Cancel while it waits", async () => {
+    const to = "/api/app/github-app/link/start?state=s";
+    const url = `/desktop/handover?${new URLSearchParams({ to })}#token=${TOKEN}`;
+    const assign = recordAssign();
+    const back = spyOn(window.history, "back").mockImplementation(() => {});
+    const waits: (() => void)[] = [];
+    const real = globalThis.setTimeout;
+    const timers = spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void, ms?: number) => {
+      if (ms === HANDOVER_WAIT_MS) waits.push(fn);
+      return real(fn, ms === HANDOVER_WAIT_MS ? 1e9 : ms);
+    }) as typeof setTimeout);
+    try {
+      window.history.replaceState(null, "", url);
+      window.history.pushState(null, "", url);
+      await renderApp(url, { api: createFakeApi(seedState({ me: null })), auth: createFakeAuth().auth });
+      await settle(6);
+      expect(assign.urls).toEqual([to]);
+      expect(screen().getByRole("heading").textContent).toBe("Entrando com a sua conta do outro aparelho…");
+      await act(async () => fireEvent.click(screen().getByRole("button", { name: "Cancelar" })));
+      expect(back).toHaveBeenCalledTimes(1);
+      await act(async () => waits.at(-1)?.());
+      expect(screen().getByRole("heading").textContent).toBe("GitHub não terminou");
+      expect(screen().getByText("Nada voltou em 3 minutos.")).toBeTruthy();
+      // Signed in already: Try again goes on to GitHub's page once more.
+      await act(async () => fireEvent.click(screen().getByRole("button", { name: "Tentar de novo" })));
+      expect(assign.urls).toEqual([to, to]);
+    } finally {
+      timers.mockRestore();
+      assign.restore();
+      back.mockRestore();
+    }
+  });
+
+  test("a sign-in that finishes after Cancel leaves the page where the person went", async () => {
+    const to = "/api/app/github-app/link/start?state=s";
+    const url = `/desktop/handover?${new URLSearchParams({ to })}#token=${TOKEN}`;
+    const assign = recordAssign();
+    const back = spyOn(window.history, "back").mockImplementation(() => {});
+    const { auth } = createFakeAuth();
+    let finish: (r: { ok: true }) => void = () => {};
+    auth.signInOneTime = () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      });
+    try {
+      window.history.replaceState(null, "", url);
+      window.history.pushState(null, "", url);
+      await renderApp(url, { api: createFakeApi(seedState({ me: null })), auth });
+      await settle(6);
+      await act(async () => fireEvent.click(screen().getByRole("button", { name: "Cancelar" })));
+      expect(back).toHaveBeenCalledTimes(1);
+      await act(async () => finish({ ok: true }));
+      await settle(6);
+      expect(assign.urls).toEqual([]);
+    } finally {
+      assign.restore();
+      back.mockRestore();
     }
   });
 

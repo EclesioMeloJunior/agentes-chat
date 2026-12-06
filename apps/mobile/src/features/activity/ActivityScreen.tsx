@@ -25,7 +25,7 @@ import { useLocalSearchParams } from "expo-router";
 import type { TFunction } from "i18next";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 import Animated, {
   type EntryExitAnimationFunction,
   FadeIn,
@@ -163,7 +163,7 @@ export function ActivityScreen() {
       : []),
   ];
   const filters: HeaderAction = {
-    icon: "list",
+    icon: FILTERS_ICON,
     sf: "line.3.horizontal.decrease",
     label: t("notifications.filters"),
     menu,
@@ -288,6 +288,14 @@ export function ActivityScreen() {
   );
 }
 
+const ANDROID = Platform.OS === "android";
+
+/**
+ * The filters' button in the bar: Material's filter mark on Android (the bulleted list read as "show as a list"), the
+ * list's own glyph where iOS draws it in a pane (its bar's button is the system's symbol).
+ */
+const FILTERS_ICON = Platform.OS === "android" ? "filter" : "list";
+
 /** Each filter's mark in the bar's menu (the chosen one shows the check instead). */
 const FILTER_ICON: Record<ActivityFilter, { icon: IconName; sf: HeaderMenuItem["sf"] }> = {
   all: { icon: "list", sf: "tray" },
@@ -366,7 +374,7 @@ function WaitingRow({ item: n, divider }: { item: AppNotification; divider: bool
       {join.faces.map((face, i) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: two names at most, and two people can share one
         <View key={`${i}-${face}`} style={i > 0 ? styles.overlap : undefined}>
-          <PersonAvatar name={face} size={30} />
+          <PersonAvatar name={face} size={JOIN_FACE} />
         </View>
       ))}
     </View>
@@ -382,6 +390,7 @@ function WaitingRow({ item: n, divider }: { item: AppNotification; divider: bool
         accessibilityLabel={[wants?.whole ?? name, wants ? placeOf(n) : sub].filter(Boolean).join(", ")}
         unread={unread}
         leading={leading}
+        {...(!who && join ? { leadingSize: JOIN_FACE } : {})}
         title={wants?.title || name || title}
         time={when.short(asked)}
         sub={name ? sub || null : placeOf(n) || null}
@@ -392,7 +401,8 @@ function WaitingRow({ item: n, divider }: { item: AppNotification; divider: bool
           <UsageLimitActions n={n} />
         </View>
       ) : null}
-      {divider ? <View style={[styles.divider, { backgroundColor: c.separator }]} /> : null}
+      {/* The list's hairline on iOS; Material's full-width lists draw none (as `ListRow`). */}
+      {divider && !ANDROID ? <View style={[styles.divider, { backgroundColor: c.separator }]} /> : null}
     </View>
   );
 }
@@ -559,9 +569,9 @@ function useClearAll(
 /**
  * One item, in Conversas' row: the faces, who did what (the names bold)
  * and when, the snippet and where; a red dot on the right while unread. Swipe right to mark read or unread,
- * left for "Feito"; tapping opens where it happened.
+ * left for "Feito"; tapping opens where it happened. Exported for the preview's rows (`app/preview/kit/rows`).
  */
-const ActivityRow = memo(function ActivityRow({
+export const ActivityRow = memo(function ActivityRow({
   item: n,
   approval,
   divider,
@@ -764,7 +774,8 @@ const ActivityRow = memo(function ActivityRow({
           <UsageLimitActions n={n} />
         </View>
       ) : null}
-      {divider ? <View style={[styles.divider, { backgroundColor: c.separator }]} /> : null}
+      {/* The list's hairline on iOS; Material's full-width lists draw none (as `ListRow`). */}
+      {divider && !ANDROID ? <View style={[styles.divider, { backgroundColor: c.separator }]} /> : null}
     </View>
   );
 });
@@ -784,6 +795,8 @@ function deviceActionable(n: AppNotification): boolean {
 
 /** Two faces share the avatar box (grouped items: reactions, replies). */
 const STACKED = 36;
+/** The faces of who asks to join, side by side, overlapping (their initials). */
+const JOIN_FACE = 30;
 const faceOf = (a: AppNotification["actors"][number] | undefined) =>
   a ? { type: a.type === "agent" ? "agent" : "person", id: a.id } : null;
 

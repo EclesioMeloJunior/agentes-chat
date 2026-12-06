@@ -13,9 +13,11 @@ test("the one tap approves only what the server calls routine, and the card work
   // One summary: the pill's words count what waits, as the web's first line does.
   expect(source).toContain("words={digestLine(t, digestCounts(listed))}");
   // Its rows are the web's (the same requests of one agent on one row, the first three until asked for the rest),
-  // with the agent that asked and what the calls hold under each name.
+  // with the agent that asked and where the calls act under each name: a connector's place in words, else its
+  // service's name (the pill draws no mark), never the values they run with.
   expect(source).toContain("digestRows(");
-  expect(source).toContain("(a) => approvalDetail(a, i18n.language),");
+  expect(source).toContain("const sourceOf = useApprovalSources(routine);");
+  expect(source).toContain("(a) => approvalDetail(a, { title: approvalTitleText(t, a), service: sourceOf(a).name }),");
   expect(source).toContain("[dir.anyAgent(row.agentId)?.name, row.detail]");
   expect(source).toContain("{row.count > 1 ? `");
   expect(source).toContain(" × ");

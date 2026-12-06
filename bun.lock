@@ -12,7 +12,7 @@
     },
     "apps/desktop": {
       "name": "@agenteschat/desktop",
-      "version": "0.9.2",
+      "version": "0.9.7",
       "dependencies": {
         "@agenteschat/adapters": "workspace:*",
         "@agenteschat/client": "workspace:*",
@@ -40,6 +40,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@agenteschat/adapters": "workspace:*",
+        "@agenteschat/analytics": "workspace:*",
         "@agenteschat/client": "workspace:*",
         "@agenteschat/i18n": "workspace:*",
         "@agenteschat/live": "workspace:*",
@@ -119,9 +120,10 @@
     },
     "apps/server": {
       "name": "@agenteschat/server",
-      "version": "0.1.22",
+      "version": "0.1.26",
       "dependencies": {
         "@agenteschat/adapters": "workspace:*",
+        "@agenteschat/analytics": "workspace:*",
         "@agenteschat/client": "workspace:*",
         "@agenteschat/config": "workspace:*",
         "@agenteschat/db": "workspace:*",
@@ -154,6 +156,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@agenteschat/adapters": "workspace:*",
+        "@agenteschat/analytics": "workspace:*",
         "@agenteschat/client": "workspace:*",
         "@agenteschat/i18n": "workspace:*",
         "@agenteschat/live": "workspace:*",
@@ -231,10 +234,15 @@
         "@types/nodemailer": "^8.0.2",
       },
     },
+    "packages/analytics": {
+      "name": "@agenteschat/analytics",
+      "version": "0.0.0",
+    },
     "packages/client": {
       "name": "@agenteschat/client",
       "version": "0.0.0",
       "dependencies": {
+        "@agenteschat/analytics": "workspace:*",
         "@agenteschat/i18n": "workspace:*",
         "@agenteschat/live": "workspace:*",
         "@agenteschat/providers": "workspace:*",
@@ -401,6 +409,8 @@
     "@1password/sdk-core": ["@1password/sdk-core@0.5.0", "", {}, "sha512-9g7LWOKRKdePZ85evVgE9xEom3DAg3hRIyQdOwLPvpL/F7KpDXmUHMi72rsqJxKaDbWApXmrYjDExMSPqUg7xw=="],
 
     "@agenteschat/adapters": ["@agenteschat/adapters@workspace:packages/adapters"],
+
+    "@agenteschat/analytics": ["@agenteschat/analytics@workspace:packages/analytics"],
 
     "@agenteschat/client": ["@agenteschat/client@workspace:packages/client"],
 

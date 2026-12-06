@@ -1,10 +1,16 @@
 import type { ReactNode } from "react";
-import { Platform, StyleSheet, View } from "react-native";
-import { Glass } from "./Glass";
+import { Platform, Pressable, StyleSheet, View } from "react-native";
+import { BarButton, drawsBarButton } from "./BarButton";
+import { BAR_BUTTON, barGlassTint } from "./bar-button";
+import { Glass, liquidHere } from "./Glass";
 import { Icon, type IconName } from "./Icon";
 import { PressScale } from "./PressScale";
 import { TOOL_H, TOUCH } from "./rhythm";
 import { useTheme } from "./theme";
+
+const ANDROID = Platform.OS === "android";
+/** A bar button's glass on this system (`barGlassTint`), for the small plate's. */
+const GLASS_TINT = barGlassTint(Platform.OS, Platform.Version);
 
 export interface IconButtonProps {
   icon: IconName;
@@ -13,22 +19,39 @@ export interface IconButtonProps {
   onPress: () => void;
   /** For screen readers (always required: the button has no visible text). */
   label: string;
-  /** A floating button (close, back, more over a sheet or the sky): a glass circle. */
+  /**
+   * A floating button (over a sheet's content, a picture or the sky): on iOS 26 the system's bar button (`BarButton`:
+   * its glass circle and symbol, as `bar`; `small`, that glass and press at the toolbar's 32); before iOS 26 a blurred
+   * circle; on Android an opaque one.
+   */
   plate?: boolean;
-  /** In a row or a list's heading: the toolbar's 32, its target still a finger's 44. */
+  /**
+   * The close or back of a sheet's own bar (`SheetBar`): the system's bar button on iOS (`BarButton`: the glass circle
+   * on iOS 26, the symbol alone before it, as a native bar draws its buttons); a plain icon button on Android.
+   */
+  bar?: boolean;
+  /** In a row or a list's heading: the toolbar's 32, its target still a finger's (`TOUCH`). */
   small?: boolean;
   disabled?: boolean;
 }
 
-/** Its side: a bar that holds more of them on one side than the other balances with an empty one this wide. */
-export const ICON_BUTTON_SIZE = 40;
-const SIZE = ICON_BUTTON_SIZE;
+/** The round button's circle: 40, Material 3's icon button container on Android too (32 `small`, its extra small). */
+const CIRCLE = 40;
+/**
+ * Its side: a bar that holds more of them on one side than the other balances with an empty one this wide. On Android
+ * the 48 target Material lays every icon button out in, its circle in the middle; on iOS the circle itself.
+ */
+export const ICON_BUTTON_SIZE = ANDROID ? TOUCH : CIRCLE;
 
 /**
- * A 40-point icon button (32 in a row, `small`): transparent, or a floating glass circle (`plate`), round like the
- * system's own sheet and bar buttons: Liquid Glass on iOS 26, the blur before it, an opaque plate on Android (with a
- * hairline and a short shadow, `usePlateEdge`, so it floats over the sky or the conversation as the glass does). One
- * press on every system: the kit's scale, never the glass's own answer on top of it.
+ * A 40-point icon button (32 in a row, `small`): transparent, a floating circle (`plate`) or a sheet bar's button
+ * (`bar`). On iOS a plate and a bar's button are the system's own bar button (`BarButton`), drawn by the system: the
+ * same 44 glass circle, symbol, tint and press as a native bar's on iOS 26, so a sheet's × or a plate over the sky is
+ * the one a section sheet's bar shows (a small plate keeps the toolbar's 32 in that glass); before iOS 26 a bar's
+ * button is the symbol alone, as a native bar draws it, and a plate the blur circle. Otherwise one press on every
+ * system: the kit's scale on iOS. On Android it is Material 3's standard icon button: laid out in its 48 target (no slop
+ * for a clipping parent to cut), a 24 glyph (20 `small`) in Material's icon color, the press a ripple circle as wide as
+ * the button, and a disabled glyph at 38%.
  */
 export function IconButton({
   icon,
@@ -36,13 +59,66 @@ export function IconButton({
   onPress,
   label,
   plate = false,
+  bar = false,
   small = false,
   disabled = false,
 }: IconButtonProps) {
-  const { colors } = useTheme();
-  const edge = usePlateEdge();
-  const side = small ? TOOL_H : SIZE;
+  const { colors, scheme } = useTheme();
+  const side = small ? TOOL_H : CIRCLE;
+  if (ANDROID) {
+    // Material's icon color (OnSurfaceVariant), the theme's nearest: `muted` in light, `ink2` in dark.
+    const glyph = mark ?? (
+      <Icon name={icon} size={small ? 20 : 24} color={scheme === "dark" ? colors.ink2 : colors.muted} />
+    );
+    const content = disabled ? <View style={styles.off}>{glyph}</View> : glyph;
+    return (
+      <PressScale
+        onPress={onPress}
+        disabled={disabled}
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        ripple={{ borderless: true, radius: side / 2 }}
+        style={styles.target}
+        contentStyle={styles.middle}
+      >
+        {plate ? (
+          <Glass
+            liquid
+            interactive={false}
+            style={[styles.middle, { width: side, height: side, borderRadius: side / 2 }]}
+          >
+            {content}
+          </Glass>
+        ) : (
+          content
+        )}
+      </PressScale>
+    );
+  }
+  // The system's bar button: a sheet bar's always, a plate where the system draws its glass (iOS 26).
+  if ((bar || (plate && liquidHere)) && !small && !mark && drawsBarButton(icon)) {
+    return <BarButton icon={icon} label={label} onPress={onPress} disabled={disabled} />;
+  }
   const glyph = small ? 18 : 20;
+  // A small plate on iOS 26 (a card's tool over a picture, in the toolbar's 32): the bar buttons' glass (tinted as
+  // theirs), whose own answer is the press's only one, and their ink and weight on the kit's small glyph; its target
+  // still a finger's.
+  if (plate && small && liquidHere) {
+    return (
+      <Pressable
+        onPress={onPress}
+        disabled={disabled}
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        hitSlop={(TOUCH - TOOL_H) / 2}
+        style={[styles.small, disabled ? styles.dim : null]}
+      >
+        <Glass liquid tint={GLASS_TINT} style={styles.smallGlass}>
+          {mark ?? <Icon name={icon} size={glyph} color={colors.ink} weight={BAR_BUTTON.symbol.weight} />}
+        </Glass>
+      </Pressable>
+    );
+  }
   return (
     <PressScale
       to={0.9}
@@ -58,7 +134,7 @@ export function IconButton({
           liquid
           interactive={false}
           intensity={40}
-          style={[{ flexGrow: 1, borderRadius: side / 2, alignItems: "center", justifyContent: "center" }, edge]}
+          style={{ flexGrow: 1, borderRadius: side / 2, alignItems: "center", justifyContent: "center" }}
         >
           {mark ?? <Icon name={icon} size={glyph} color={colors.ink2} />}
         </Glass>
@@ -71,16 +147,13 @@ export function IconButton({
   );
 }
 
-/** The edge of an opaque plate on Android (a hairline and a short shadow); nothing on iOS, where it is glass. */
-export function usePlateEdge() {
-  const { colors, shadows } = useTheme();
-  if (Platform.OS === "ios") return null;
-  return { borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line2, boxShadow: shadows.e1 };
-}
-
-/**
- * Room around a plate for its edge, which `usePlateEdge` draws outside it: e1's one-point ring and its two-point blur,
- * one point down. Android hosts a native bar's React views in a view that clips each to its own box, so a plate in a
- * bar wrapped in this keeps its ring and shadow whole instead of cut flat at its top, bottom and sides.
- */
-export const PLATE_EDGE_ROOM = { paddingHorizontal: 2, paddingVertical: 3 } as const;
+const styles = StyleSheet.create({
+  target: { width: TOUCH, height: TOUCH },
+  middle: { alignItems: "center", justifyContent: "center" },
+  small: { width: TOOL_H, height: TOOL_H },
+  smallGlass: { flexGrow: 1, borderRadius: TOOL_H / 2, alignItems: "center", justifyContent: "center" },
+  // Disabled: faded, as the system fades a disabled bar button.
+  dim: { opacity: 0.35 },
+  // Material's disabled icon (DisabledOpacity 0.38).
+  off: { opacity: 0.38 },
+});

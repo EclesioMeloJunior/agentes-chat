@@ -56,6 +56,7 @@ test("the agent's browser: unavailable without a connected computer; its sites a
     detail: null,
     machine: null,
     profileId: null,
+    chromeMissing: false,
   });
   const bad = await api(`/agents/${agentId}/browser`, { method: "PUT", json: { allowedDomains: ["not a site"] } });
   expect(bad.status).toBe(400);

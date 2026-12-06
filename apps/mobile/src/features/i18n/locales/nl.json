@@ -105,6 +105,10 @@
     "search": "Zoeken",
     "withCount": "{{label}}, {{count}}"
   },
+  "dock": {
+    "goTo": "Ga naar",
+    "goToWaiting": "{{label}}, {{waiting}}"
+  },
   "home": {
     "greeting": {
       "morning": "Goedemorgen, {{name}}",
@@ -287,7 +291,7 @@
   },
   "new": {
     "title": "Nieuw",
-    "chat": "Gesprek met…",
+    "chat": "Gesprek met",
     "name": "Naam",
     "channelFine": "Voor een team of een onderwerp.",
     "channelPersonal": "Groepsgesprek",
@@ -603,7 +607,7 @@
       "tonight": "Vanavond",
       "tomorrowMorning": "Morgenochtend"
     },
-    "custom": "Kies een tijd…",
+    "custom": "Kies een tijd",
     "tomorrow": "Morgen",
     "todayAt": "Vandaag, {{time}}",
     "tomorrowAt": "Morgen, {{time}}",
@@ -1033,8 +1037,9 @@
     "title": "Zoeken",
     "short": "Zoeken",
     "recent": "Recent",
-    "placeholder": "Zoek gesprekken, agents, berichten",
+    "placeholder": "Zoek mensen, agents, berichten",
     "actions": "Acties",
+    "people": "Mensen",
     "agents": "Agents",
     "conversations": "Gesprekken",
     "messages": "Berichten",
@@ -1086,6 +1091,7 @@
       "notifications": "meldingen, push, badges",
       "approvals": "goedkeuren, delegeren",
       "start": "openen, start, eerste scherm",
+      "homeLayout": "start, secties, verbergen, volgorde, widgets, favorieten",
       "activity": "tools, wat agents deden",
       "chatLook": "ballonnen, berichten, gesprek",
       "wallpaper": "achtergrond, wallpaper, foto",
@@ -1112,6 +1118,21 @@
       "import": "exporteren, importeren, migreren",
       "audit": "logboek, geschiedenis"
     }
+  },
+  "homeLayout": {
+    "title": "Gesprekken aanpassen",
+    "top": "Bovenaan",
+    "field": "Veld voor {{name}}",
+    "fieldHint": "Om met {{name}} te praten onder de titel",
+    "parts": "Wat er staat",
+    "widgetsHint": "De widgets van je agents",
+    "always": "Altijd",
+    "hint": "Houd de greep vast en sleep om de volgorde te wijzigen. De lijst met gesprekken staat er altijd. Geldt voor deze telefoon.",
+    "reset": "Terug naar standaard",
+    "move": "{{name}} verplaatsen",
+    "hide": "Verbergen in Gesprekken",
+    "hidden": "{{name}} staat niet meer in Gesprekken",
+    "options": "Opties voor {{name}}"
   },
   "me": {
     "title": "Jij",
@@ -1312,7 +1333,11 @@
       "unmute": "Geluid aan",
       "fullscreen": "Volledig scherm",
       "open": "Openen",
-      "cantPlay": "Deze video kan niet op deze telefoon worden afgespeeld."
+      "cantPlay": "Deze video kan niet op deze telefoon worden afgespeeld.",
+      "at": "{{time}} van {{length}}",
+      "playing": "Speelt af",
+      "paused": "Gepauzeerd",
+      "ended": "Afgelopen"
     },
     "talk": {
       "hint": {
@@ -1345,7 +1370,7 @@
       "canceled": "Geannuleerd"
     },
     "columnEmpty": "Hier is nu niets.",
-    "commentHere": "Reageren…",
+    "commentHere": "Reageren",
     "state": {
       "running": "Aan het werk",
       "waiting": "Wacht op jou",
@@ -1521,7 +1546,7 @@
     "create": "Aanmaken",
     "when": {
       "custom": "Op jouw manier",
-      "write": "Schrijf het op jouw manier…",
+      "write": "Schrijf het op jouw manier",
       "day": "Dag",
       "monthDay": "Dag {{day}}",
       "lastDay": "Laatste dag"
@@ -1736,7 +1761,6 @@
       "forgotten": "Vergeten"
     },
     "thinks": "Denkt met",
-    "asksApproval": "Vraagt je goedkeuring",
     "uses": {
       "title": "Wat hij kan gebruiken",
       "title_female": "Wat zij kan gebruiken",
@@ -2890,6 +2914,28 @@
       "titlePlaceholder": "Een korte naam voor de widget",
       "titleSaved": "Titel opgeslagen"
     },
+    "example": {
+      "stats1": "Bezoekers",
+      "stats2": "Weergaven",
+      "stats3": "Sessies",
+      "rank1": "Direct",
+      "rank2": "Zoeken",
+      "rank3": "Social",
+      "rank4": "E-mail",
+      "rank5": "Advertenties",
+      "status1": "Website",
+      "status2": "Inloggen",
+      "status3": "Betalingen",
+      "statusSlow": "al 10 min traag",
+      "funnel1": "Bezocht",
+      "funnel2": "Aangemeld",
+      "funnel3": "Geprobeerd",
+      "funnel4": "Betaald",
+      "share1": "Team",
+      "share2": "Persoonlijk",
+      "share3": "Bedrijf",
+      "share4": "Gratis"
+    },
     "formatAuto": "{{name}} kiest de beste",
     "newWidget": {
       "realData": "Echte gegevens",
@@ -3301,6 +3347,7 @@
     "keyFallbackHint": "Na het laatste account gaan de agents verder met de API-sleutel van de workspace, die per gebruik betaald wordt. Missies stappen nooit over op de sleutel.",
     "keyFallbackLocked": "Alleen een admin wijzigt dit.",
     "limits": "Limieten",
+    "usage": "Gebruik per agent",
     "permissions": "Rechten",
     "manage": "Beheren",
     "manageSub": "Hernoemen, opnieuw inloggen, verwijderen",
@@ -3316,8 +3363,8 @@
       "ownerOf": "Alleen {{name}}",
       "admins": "Jij en admins",
       "adminsOf": "{{name}} en admins",
-      "roles": "Rollen…",
-      "people": "Personen…",
+      "roles": "Rollen",
+      "people": "Personen",
       "everyone": "Iedereen",
       "agentOwner": "Alleen de eigenaar van de agent",
       "rolesCount_one": "{{count}} rol",

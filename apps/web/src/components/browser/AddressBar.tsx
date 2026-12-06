@@ -1,6 +1,7 @@
+import { CHROME_DOWNLOAD_URL } from "@agenteschat/adapters/machine-protocol";
 import { ApiError, type PageTarget } from "@agenteschat/client";
 import type { agentGrammar } from "@agenteschat/client/lib/grammar";
-import { isBlankPage, openRefusalKey, shownAddress } from "@agenteschat/client/lib/sites";
+import { isBlankPage, openRefusalKey, refusalGetsChrome, shownAddress } from "@agenteschat/client/lib/sites";
 import { Button, Icon, Locked } from "@agenteschat/ui";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
@@ -17,7 +18,7 @@ const NAV = [
  * The address bar of the agent's browser (ADR 0040 §7), always at the page's top like a browser's own: the page's
  * address, which the person in control edits (Enter opens it, Esc puts it back), with back, forward and reload.
  * Watching, the address alone, read only. A refusal (outside the agent's sites, not an address, a page that didn't
- * load) is said under it.
+ * load, a computer without Google Chrome, with the link to get it) is said under it.
  */
 export function AddressBar({
   grammar,
@@ -27,6 +28,7 @@ export function AddressBar({
   readOnly = false,
   focus = false,
   cloud = false,
+  computer,
   end,
 }: {
   grammar: ReturnType<typeof agentGrammar>;
@@ -41,6 +43,8 @@ export function AddressBar({
   focus?: boolean;
   /** The workspace's own computer: its refusals never say it is off. */
   cloud?: boolean;
+  /** The computer the browser runs on, as people call it: a refusal about its Chrome names it. */
+  computer: string;
   /** At the bar's end (the page's Colar). */
   end?: ReactNode;
 }) {
@@ -49,6 +53,7 @@ export function AddressBar({
   const [draft, setDraft] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [getChrome, setGetChrome] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const errorId = useId();
   useEffect(() => {
@@ -65,7 +70,9 @@ export function AddressBar({
       flushSync(() => setBusy(false));
       input.current?.blur();
     } catch (e) {
-      setError(t(openRefusalKey(e instanceof ApiError ? e.code : undefined, cloud), grammar));
+      const code = e instanceof ApiError ? e.code : undefined;
+      setError(t(openRefusalKey(code, cloud), { ...grammar, computer }));
+      setGetChrome(refusalGetsChrome(code));
       setBusy(false);
     }
   };
@@ -142,6 +149,14 @@ export function AddressBar({
       {error && (
         <p id={errorId} className="brw-go__error" role="alert">
           {error}
+          {getChrome && (
+            <>
+              {" "}
+              <a className="ac-link" href={CHROME_DOWNLOAD_URL} target="_blank" rel="noopener noreferrer">
+                {t("browser.chrome.get")}
+              </a>
+            </>
+          )}
         </p>
       )}
     </form>

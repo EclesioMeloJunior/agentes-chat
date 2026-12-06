@@ -141,7 +141,7 @@ export function QueueDialog({
         </>
       }
       closeLabel={t("common.close")}
-      width={440}
+      size="sm"
       className="cq-dialog"
       subtitle={queue ? queueStatusText(t, queueView(queue, names.viewerId), queue) : undefined}
     >

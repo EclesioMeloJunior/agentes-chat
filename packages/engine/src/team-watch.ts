@@ -1,11 +1,26 @@
-import { and, type Database, desc, eq, gt, inArray, isNull, lt, rowsOf, type SQL, schema, sql } from "@agenteschat/db";
+import {
+  and,
+  type Database,
+  desc,
+  type Executor,
+  eq,
+  gt,
+  inArray,
+  isNull,
+  lt,
+  rowsOf,
+  type SQL,
+  schema,
+  sql,
+} from "@agenteschat/db";
 import { serverText } from "@agenteschat/i18n";
 import { formatList } from "@agenteschat/i18n/format";
 import type { AppLocale } from "@agenteschat/i18n/locale";
 import type { Agent } from "./agents";
-import { backgroundAiState } from "./ai-status";
+import { type AccountNameRow, accountDisplayName } from "./ai-accounts/name";
+import { agentAiState, backgroundAiState } from "./ai-status";
 import { postApprovalsDigest } from "./approvals-digest";
-import { agentOwnerIds, managesAgentSql } from "./audience";
+import { agentOwnerIds, canTalkTo, managesAgentSql, speakerFor } from "./audience";
 import type { JobDeps } from "./jobs";
 import {
   inboxVisible,
@@ -18,16 +33,24 @@ import {
   rewriteNotification,
 } from "./notifications";
 import { can, getMembership, type Membership } from "./organizations";
+import { enqueue } from "./outbox";
 import { maySql, type RolePermission } from "./permissions";
 import { personLocale } from "./requester";
 import { defineLodiLane, liveLodiSwitches } from "./right-hand-lane";
 import { knownZoneNames, knownZonesSql, lodiPrefsSql, zoneSql } from "./right-hand-prefs";
-import { lodiFor, lodiSwitches, saidKey, saidOnce } from "./right-hand-proactive";
+import { lodiFor, lodiSwitches, postFromLodi, saidKey, saidOnce } from "./right-hand-proactive";
 import { lastGoodRun, outsideRoutineFailure, routineResumeKey } from "./routine-ledger";
 import { ROUTINE_FATIGUE_LIMIT } from "./routine-state";
 import { resumeRoutineBySystem } from "./routines";
 import { openOrg } from "./standing";
-import { DEFAULT_AGENT_BUDGET_NANO_USD, monthStartUtc, budgetPeriodOf as periodOf } from "./usage";
+import { answeredSql } from "./team-week";
+import {
+  agentBudgetState,
+  DEFAULT_AGENT_BUDGET_NANO_USD,
+  effectiveAgentBudget,
+  monthStartUtc,
+  budgetPeriodOf as periodOf,
+} from "./usage";
 
 /**
  * "Cuidar da equipe": the right hand looks for what stops the team and acts. It calls no model.
@@ -38,10 +61,13 @@ import { DEFAULT_AGENT_BUDGET_NANO_USD, monthStartUtc, budgetPeriodOf as periodO
  * - It tells the one person who can fix the rest, through "Esperando você" (`team_watch`), once, with the cause and
  *   the one way out: an AI sign-in that ended, an app, a mailbox or a database to reconnect, a budget used up or
  *   about to be, a computer gone while agents wait for it (`tellProblems`).
- * - A computer's own CLI sign-in that ended is told whatever the switch says and with no right hand (ADR 0177
- *   addendum): an agent nobody messages would otherwise stay broken without a word.
+ * - An AI sign-in that ended (a plan's or a computer's own CLI's) is told whatever the switch says and with no right
+ *   hand (ADR 0177 addendum): an agent nobody messages would otherwise stay broken without a word. A plan's is told at
+ *   once (`queueTeamWatch` when it signs out), and a Claude token that is about to end is told ahead of time.
  * - It reminds a person, once a day and never twice of the same thing, of what they left unread there for hours
  *   (`remindUnread`).
+ * - It tells a person whose messages in a channel with a responsible agent got no answer twice in a day why, in one
+ *   line in their DM with it, with a card that opens where the fix is (`tellNoReply`, cause `no_reply`).
  *
  * What was already old when it first looked (`OLD_NEWS_MS`) is nobody's news: it is neither told nor reminded of, so
  * the day it starts in a workspace is as quiet as any other.
@@ -61,6 +87,8 @@ export const TEAM_WATCH_JOB = "team_watch.check";
 /** What it tells, by cause (`latest.reason`, worded by `notifications.teamWatch.<cause>`). */
 export const TEAM_WATCH_CAUSES = [
   "sign_in",
+  "sign_in_soon",
+  "sign_in_hold",
   "connector",
   "mailbox",
   "database",
@@ -71,10 +99,18 @@ export const TEAM_WATCH_CAUSES = [
 export type TeamWatchCause = (typeof TEAM_WATCH_CAUSES)[number];
 
 /**
- * A sign-in, an app or a mailbox is told once it stayed wrong this long: a blip tells nobody. Counted from the plan's
- * last turn, and from the last change of an app's or a mailbox's row.
+ * A computer's own sign-in, an app or a mailbox is told once it stayed wrong this long: a blip tells nobody. Counted
+ * from when the sign-in was first reported out, and from the last change of an app's or a mailbox's row. A plan's
+ * sign-in needs none: the runner says signed out only on a conclusive look (`statusUnknown` otherwise).
  */
 export const TELL_GRACE_MS = 20 * 60_000;
+/**
+ * How long `claude setup-token`'s token lasts from when it was made (Claude Code documents it as valid for one year),
+ * and how long before that its owner is told. The CLI's own sign-in keeps no end date anywhere the runner could read
+ * without the secret (its files hold only the access token's, renewed by itself every few hours).
+ */
+export const SETUP_TOKEN_LIFE_MS = 365 * 24 * 3600_000;
+export const SIGN_IN_SOON_MS = 3 * 24 * 3600_000;
 /** A brought computer is told once it has been gone this long with work waiting for it. */
 export const OFFLINE_GRACE_MS = 30 * 60_000;
 /** The share of a month's budget from which it is "about to end", when the month's pace would end it early. */
@@ -107,9 +143,10 @@ const {
   agentBudgetPeriods,
   agentRuns,
   agents,
+  channelMembers,
+  channels,
   connectorConnections,
   dbConnections,
-  machineAccounts,
   machines,
   mailAccounts,
   notifications,
@@ -117,6 +154,7 @@ const {
   outbox,
   routineRuns,
   routines,
+  routingDecisions,
 } = schema;
 
 // ── The sweep ─────────────────────────────────────────────────────────────────
@@ -134,6 +172,28 @@ const ownSignInOut = (at: SQL) => sql`m.kind in ('connected', 'managed') and m.d
   and m.executors->k.cli->>'loggedIn' = 'false' and m.executors->k.cli->>'outSince' is not null
   and exists (select 1 from agents a where a.org_id = m.org_id and a.machine_id = m.id and a.brain = k.brain
     and a.brain_account_id is null and a.builtin is null and a.archived_at is null and a.deleted_at is null)`;
+
+/** `machine_accounts ma` thought with: for all its owner's agents there, or by an agent of the team. */
+const planInUse = sql`(ma.shared or exists (select 1 from agents a where a.org_id = ma.org_id
+  and a.brain_account_id = ma.id and a.archived_at is null))`;
+/**
+ * `ma` can't think: signed out, or its status can't be read while its turns are refused for their sign-in since it
+ * last worked (a status check that keeps failing).
+ */
+const planOut = sql`(ma.status = 'signed_out' or (ma.status = 'active' and ma.status_unknown
+  and ma.last_failure_cause = 'auth_rejected'
+  and ma.last_failure_at > coalesce(ma.last_success_at, ma.signed_in_at, ma.created_at)))`;
+/** `ma` is held by its provider (`provider_hold`) and still signed in: a signed-out one is told as `sign_in`. */
+const planHeld = sql`(ma.provider_hold is not null and ma.status = 'active' and not ${planOut})`;
+/** Since when `ma` is held. */
+const heldSince = sql`(ma.provider_hold->>'at')::timestamptz`;
+/** Since when `ma` is in its state: its last sign-in or turn (a usage report rewrites the row, not these). */
+const planSince = sql`greatest(ma.created_at, ma.signed_in_at, ma.last_used_at, ma.last_success_at)`;
+/** When `ma`'s `claude setup-token` token ends (`SETUP_TOKEN_LIFE_MS`). */
+const tokenEnds = sql`(coalesce(ma.signed_in_at, ma.created_at) + make_interval(secs => ${SETUP_TOKEN_LIFE_MS / 1000}))`;
+/** `ma` signs in with a token that ends within `SIGN_IN_SOON_MS` of `at`, still signed in. */
+const tokenEndsSoon = (at: SQL) => sql`ma.status = 'active' and ma.auth_method = 'setup_token'
+  and ${tokenEnds} > ${at} and ${tokenEnds} < (${at} + make_interval(secs => ${SIGN_IN_SOON_MS / 1000}))`;
 
 /** An ask left unread for hours and not reminded yet, over `notifications n`. */
 const unreadAsk = (at: SQL) => sql`n.waiting and n.done_at is null and n.read_at is null
@@ -166,7 +226,7 @@ const monthShare = (now: Date) => {
  * would act on: an open row of its own (to close once fixed), a problem as `problemsOf` reads it, a routine it may
  * resume, an ask to remind of today. A workspace with something new (`NEW_FOR_MS`) gets one check per 10-minute
  * window. One where everything only stands as it was, one an hour. With the switch off or the right hand gone, a check
- * every 10 minutes while a row of its own stays open (to close it), and for a computer's own CLI sign-in that ended,
+ * every 10 minutes while a row of its own stays open (to close it), and for an AI sign-in that ended or is about to,
  * which is told whatever the switch says. Returns how many it queued.
  */
 export async function enqueueTeamWatches(db: Database, now: Date = new Date()): Promise<number> {
@@ -175,7 +235,6 @@ export async function enqueueTeamWatches(db: Database, now: Date = new Date()): 
   const isNew = (since: SQL) => sql`${since} > ${ago(NEW_FOR_MS)}`;
   const budget = sql`coalesce(a.monthly_budget_nano_usd, s.default_agent_budget_nano_usd,
     ${DEFAULT_AGENT_BUDGET_NANO_USD}::bigint)`;
-  const planSince = sql`greatest(ma.created_at, ma.last_used_at, ma.last_success_at)`;
   const lastSeen = sql`coalesce(mc.last_seen_at, mc.updated_at)`;
   const ownRows = sql`notifications n where n.org_id = organizations.id and n.kind = 'team_watch'
     and n.done_at is null`;
@@ -184,19 +243,26 @@ export async function enqueueTeamWatches(db: Database, now: Date = new Date()): 
       and ${ownOutSince} < ${ago(TELL_GRACE_MS)}`,
     fresh: isNew(ownOutSince),
   };
+  const planSignIn = {
+    from: sql`machine_accounts ma where ma.org_id = organizations.id and ${planOut} and ${planInUse}`,
+    fresh: isNew(planSince),
+  };
+  const planSoon = {
+    from: sql`machine_accounts ma where ma.org_id = organizations.id and ${tokenEndsSoon(at)} and ${planInUse}`,
+    fresh: isNew(sql`(${tokenEnds} - make_interval(secs => ${SIGN_IN_SOON_MS / 1000}))`),
+  };
+  const planHold = {
+    from: sql`machine_accounts ma where ma.org_id = organizations.id and ${planHeld} and ${planInUse}`,
+    fresh: isNew(heldSince),
+  };
+  // Told whatever the switch says and with no right hand (`Problem.always`).
+  const always = [ownSignIn, planSignIn, planSoon, planHold];
   // What there is to look at, each as rows under the workspace, and which of them are new. The conditions are the
   // check's own (`problemsOf`, `resumeCleared`, `remindUnread`): a row here that the check would pass over costs a
   // job each time.
   const reasons: { from: SQL; fresh?: SQL }[] = [
     { from: ownRows, fresh: isNew(sql`n.updated_at`) },
-    {
-      from: sql`machine_accounts ma where ma.org_id = organizations.id and ma.status = 'signed_out'
-        and ma.created_by is not null and ${planSince} < ${ago(TELL_GRACE_MS)}
-        and (ma.shared or exists (select 1 from agents a where a.org_id = ma.org_id
-          and a.brain_account_id = ma.id and a.archived_at is null))`,
-      fresh: isNew(planSince),
-    },
-    ownSignIn,
+    ...always,
     {
       from: sql`connector_connections c where c.org_id = organizations.id and c.status = 'needs_reconnect'
         and c.revoked_at is null and c.updated_at < ${ago(TELL_GRACE_MS)}`,
@@ -231,6 +297,13 @@ export async function enqueueTeamWatches(db: Database, now: Date = new Date()): 
         and rt.updated_at < ${ago(ROUTINE_RESUME_AFTER_MS)} and rt.updated_at > ${ago(RESUME_WITHIN_MS)}`,
     },
     {
+      // A person's message nobody was given to, just now, in a channel with a responsible agent (`tellNoReply`).
+      // Hourly: a day's pattern told an hour later is as useful, and room talk nobody routes is common.
+      from: sql`routing_decisions rd join channels c on c.id = rd.channel_id
+        where rd.org_id = organizations.id and rd.created_at > ${ago(WINDOW_MS * WINDOWS_AN_HOUR)}
+          and cardinality(rd.selected_agent_ids) = 0 and c.lead_agent_id is not null`,
+    },
+    {
       // Nobody is reminded twice a day: the key is `saidKey(orgId, remindKey(userId, day))`, as `remindUnread` writes it.
       from: sql`notifications n join organization_members m on m.org_id = n.org_id and m.user_id = n.user_id
         where n.org_id = organizations.id and ${unreadAsk(at)} and ${daytime(at)}
@@ -249,7 +322,8 @@ export async function enqueueTeamWatches(db: Database, now: Date = new Date()): 
         select organizations.id, case
           when coalesce(s.team_watch, true) and exists (select 1 from agents a where a.org_id = organizations.id
             and a.builtin = 'right_hand' and a.archived_at is null) then ${level}
-          else greatest(case when exists (select 1 from ${ownRows}) then 2 else 0 end, ${levelOf(ownSignIn)})
+          else greatest(case when exists (select 1 from ${ownRows}) then 2 else 0 end,
+            ${sql.join(always.map(levelOf), sql`, `)})
           end as level
         from organizations
         left join organization_settings s on s.org_id = organizations.id
@@ -277,6 +351,19 @@ export async function enqueueTeamWatches(db: Database, now: Date = new Date()): 
 // ── The job ───────────────────────────────────────────────────────────────────
 
 /**
+ * A look at the workspace now, before the sweep's next one: an AI sign-in just ended or was refused, which is told at
+ * once. `key` names that event, so one event queues one look.
+ */
+export const queueTeamWatch = (db: Executor, orgId: string, key: string) =>
+  enqueue(db, {
+    orgId,
+    kind: TEAM_WATCH_JOB,
+    payload: {},
+    dedupeKey: `${TEAM_WATCH_JOB}:${orgId}:${key}`,
+    maxAttempts: 3,
+  });
+
+/**
  * One look at a workspace: what it may fix, what it tells, what it reminds of. With the switch off or the right hand
  * gone it closes the rows it had open (nobody is left with a notice that nothing will ever close) and tells only a
  * computer's own sign-in that ended (`Problem.always`).
@@ -293,6 +380,7 @@ export async function runTeamWatch(deps: JobDeps, orgId: string, now: Date = new
   await resumeCleared(deps, orgId, lodi, now);
   await tellProblems(inbox, orgId, lodi, now);
   await remindUnread(inbox, orgId, now);
+  await tellNoReply(deps, orgId, now);
 }
 
 // ── Fixes ─────────────────────────────────────────────────────────────────────
@@ -385,6 +473,8 @@ interface Problem {
   elsewhere?: SQL;
   /** Told with the switch off or no right hand too. */
   always?: true;
+  /** Its name in the row of the person `to` names alone, where that says more than `name` (an AI account's email). */
+  ownName?: string;
   /** Its name in the person's language, where `name` is only its computer's. */
   label?: (locale: AppLocale) => string;
   /** What a row about it alone points at, where its `id` is no row's of its cause. */
@@ -433,37 +523,75 @@ async function problemsOf(db: Database, orgId: string, now: Date): Promise<Probl
   const out: Problem[] = [];
   const at = (d: Date) => String(d.getTime());
 
-  // A plan's sign-in ended while an agent thinks with it: only whose plan it is hears it. Since its last turn, not
-  // since its row last moved: every usage report of its computer rewrites the row of a plan that is still signed out.
-  const accounts = await db
-    .select({
-      id: machineAccounts.id,
-      name: machineAccounts.label,
-      by: machineAccounts.createdBy,
-      createdAt: machineAccounts.createdAt,
-      usedAt: machineAccounts.lastUsedAt,
-      workedAt: machineAccounts.lastSuccessAt,
-    })
-    .from(machineAccounts)
-    .where(
-      and(
-        eq(machineAccounts.orgId, orgId),
-        eq(machineAccounts.status, "signed_out"),
-        sql`(${machineAccounts.shared} or exists (select 1 from agents a where a.org_id = ${orgId}
-          and a.brain_account_id = ${machineAccounts.id} and a.archived_at is null))`,
-      ),
+  // A plan's sign-in ended while an agent thinks with it, or a token of one ends soon: whose plan it is hears it, else
+  // (they left) whoever may set the workspace up. Since its last sign-in or turn, not since its row last moved: every
+  // usage report of its computer rewrites the row of a plan that is still signed out.
+  const plans = rowsOf<AccountNameRow & { id: string; by: string | null; since: string; ends: string | null }>(
+    await db.execute(sql`select ma.id, ma.kind, ma.label, ma.provider, ma.plan, ma.email, ma.created_by as "ownerId",
+        ma.created_by as by, ${planSince} as since,
+        case when ${planOut} then null else ${tokenEnds} end as ends
+      from machine_accounts ma
+      where ma.org_id = ${orgId} and ${planInUse}
+        and (${planOut} or ${tokenEndsSoon(sql`${now.toISOString()}::timestamptz`)})`),
+  );
+  for (const a of plans) {
+    const since = new Date(a.since);
+    // By its email only in its owner's own row (`ownName`): whoever else is told never reads it.
+    const name = accountDisplayName(a);
+    const ownName = accountDisplayName(a, a.by);
+    out.push(
+      a.ends
+        ? {
+            cause: "sign_in_soon",
+            id: a.id,
+            name,
+            ownName,
+            episode: at(new Date(a.ends)),
+            since: new Date(new Date(a.ends).getTime() - SIGN_IN_SOON_MS),
+            ripe: true,
+            to: a.by,
+            orElse: "configure",
+            always: true,
+          }
+        : {
+            cause: "sign_in",
+            id: a.id,
+            name,
+            ownName,
+            episode: at(since),
+            since,
+            ripe: recent(since),
+            to: a.by,
+            orElse: "configure",
+            elsewhere: saidElsewhere.signIn(orgId, a.id),
+            always: true,
+          },
     );
-  for (const a of accounts) {
-    const since = new Date(Math.max(a.createdAt.getTime(), a.usedAt?.getTime() ?? 0, a.workedAt?.getTime() ?? 0));
+  }
+
+  // A plan its provider holds (on hold, restricted) while an agent thinks with it: whose plan it is and the owners of
+  // the agents on it hear it, each able to do one of the ways out (appeal, or switch the agents to another account).
+  const held = rowsOf<AccountNameRow & { id: string; by: string | null; since: string; owners: string[] | null }>(
+    await db.execute(sql`select ma.id, ma.kind, ma.label, ma.provider, ma.plan, ma.email, ma.created_by as "ownerId",
+        ma.created_by as by, ${heldSince} as since,
+        array(select distinct a.owner_user_id from agents a where a.org_id = ma.org_id and a.brain_account_id = ma.id
+          and a.archived_at is null and a.owner_user_id is not null) as owners
+      from machine_accounts ma
+      where ma.org_id = ${orgId} and ${planHeld} and ${planInUse}`),
+  );
+  for (const a of held) {
+    const since = new Date(a.since);
     out.push({
-      cause: "sign_in",
+      cause: "sign_in_hold",
       id: a.id,
-      name: a.name,
+      name: accountDisplayName(a),
+      ownName: accountDisplayName(a, a.by),
       episode: at(since),
       since,
-      ripe: since < stale && recent(since),
-      to: a.by,
-      elsewhere: saidElsewhere.signIn(orgId, a.id),
+      ripe: recent(since),
+      to: [...new Set([...(a.by ? [a.by] : []), ...(a.owners ?? [])])],
+      orElse: "configure",
+      always: true,
     });
   }
 
@@ -772,12 +900,12 @@ async function tellProblems(deps: NotificationDeps, orgId: string, lodi: Agent |
     );
     const fresh = g.problems.filter((p, i) => p.ripe && !told.has(keys[i] as string));
     const locale = await personLocale(db, g.userId);
-    const names = g.problems.map((p) => p.label?.(locale) ?? p.name);
+    const names = g.problems.map((p) => p.label?.(locale) ?? (p.ownName && p.to === g.userId ? p.ownName : p.name));
     const only = g.problems.length === 1 ? g.problems[0] : undefined;
     const source: NotificationSource = only?.source ?? {
       ...(only && g.cause.startsWith("budget_") ? { agentId: only.id } : {}),
       ...(only && g.cause === "computer" ? { machineId: only.id } : {}),
-      ...(only && g.cause === "sign_in" ? { accountId: only.id } : {}),
+      ...(only && g.cause.startsWith("sign_in") ? { accountId: only.id } : {}),
     };
     const latest = {
       reason: g.cause,
@@ -824,6 +952,163 @@ async function tellProblems(deps: NotificationDeps, orgId: string, lodi: Agent |
     if (made && names.length > 1) await rewriteNotification(deps, made.id, { count: names.length, source, latest });
     await markTold(g.userId, fresh);
   }
+}
+
+// ── Messages nobody answered ─────────────────────────────────────────────────
+
+/** How many of a person's messages in one channel, within a day, went unanswered before they are told why. */
+export const NO_REPLY_TIMES = 2;
+/** How many unanswered messages of the workspace's last day are looked at, newest first. */
+const NO_REPLY_READ = 200;
+/** Routing markers of a message that was not for an agent: for people, an ok or a thanks, or answered already. */
+const NOT_FOR_AGENTS = ["for people", "held back", "already answered by another agent"];
+/** The router's `DEFAULT_CAP` marker, written out: importing the router here would close an import cycle. */
+const DEFAULT_CAP_MARKER = "default cap";
+
+/** Why the channel's responsible agent did not answer, as `chat.body.no_reply_<reason>` says it. */
+export const NO_REPLY_REASONS = ["mention_only", "may_not_talk", "no_ai", "budget", "cap", "not_needed"] as const;
+export type NoReplyReason = (typeof NO_REPLY_REASONS)[number];
+
+/** The reasons whose fix is on the agent's page; the others' is in the channel. */
+const FIX_ON_AGENT: ReadonlySet<NoReplyReason> = new Set(["may_not_talk", "no_ai", "budget"]);
+
+/**
+ * Cause `no_reply`: a person whose messages in a channel with a responsible agent got no answer from anyone at least
+ * `NO_REPLY_TIMES` times in the last day hears why from the right hand, once, in their DM with it: one line naming the
+ * agent and the channel with the reason as things are now (`NoReplyReason`), and a card that opens where the fix is
+ * (the channel, or the agent's page). Messages for people, an ok, and ones another agent answered don't count. Once
+ * for each person, channel and reason, and one such line a person a day.
+ */
+async function tellNoReply(deps: JobDeps, orgId: string, now: Date): Promise<number> {
+  const { db } = deps;
+  // Loaded here: at load time it would close an import cycle through the router.
+  const { operatorUnanswered } = await import("./operator-runs");
+  const found = await operatorUnanswered(
+    db,
+    orgId,
+    { from: new Date(now.getTime() - DAY_MS), to: now, limit: NO_REPLY_READ },
+    now,
+  );
+  const unrouted = (found?.messages ?? []).filter(
+    (m) => m.authorUserId && (m.outcome === "nobody_picked" || m.outcome === "no_ai"),
+  );
+  if (unrouted.length === 0) return 0;
+  // What someone else, a person included, answered is no unanswered message.
+  const answered = new Set(
+    rowsOf<{ id: string }>(
+      await db.execute(sql`select q.id from messages q where q.org_id = ${orgId}
+        and q.created_at >= ${new Date(now.getTime() - DAY_MS).toISOString()}::timestamptz
+        and q.id = any(${`{${unrouted.map((m) => m.id).join(",")}}`}::uuid[]) and ${answeredSql}`),
+    ).map((r) => r.id),
+  );
+  const messages = unrouted.filter((m) => !answered.has(m.id));
+  if (messages.length === 0) return 0;
+  const [decisions, leads] = await Promise.all([
+    db
+      .select({ messageId: routingDecisions.messageId, reason: routingDecisions.reason })
+      .from(routingDecisions)
+      .where(
+        and(
+          eq(routingDecisions.orgId, orgId),
+          inArray(
+            routingDecisions.messageId,
+            messages.map((m) => m.id),
+          ),
+        ),
+      ),
+    db
+      .select({ id: channels.id, name: channels.name, leadId: channels.leadAgentId })
+      .from(channels)
+      .where(
+        and(
+          eq(channels.orgId, orgId),
+          eq(channels.kind, "channel"),
+          isNull(channels.archivedAt),
+          sql`${channels.leadAgentId} is not null`,
+          inArray(channels.id, [...new Set(messages.map((m) => m.channelId))]),
+        ),
+      ),
+  ]);
+  const markersOf = new Map(decisions.map((d) => [d.messageId, (d.reason ?? "").split("; ")]));
+  const groups = new Map<string, { userId: string; channelId: string; count: number; capped: boolean }>();
+  for (const m of messages) {
+    const markers = markersOf.get(m.id) ?? [];
+    if (!leads.some((c) => c.id === m.channelId) || markers.some((k) => NOT_FOR_AGENTS.includes(k))) continue;
+    const key = `${m.authorUserId}:${m.channelId}`;
+    const g = groups.get(key) ?? { userId: m.authorUserId as string, channelId: m.channelId, count: 0, capped: false };
+    g.count++;
+    g.capped ||= markers.includes(DEFAULT_CAP_MARKER);
+    groups.set(key, g);
+  }
+  const day = now.toISOString().slice(0, 10);
+  let told = 0;
+  for (const g of [...groups.values()].sort((a, b) => b.count - a.count)) {
+    if (g.count < NO_REPLY_TIMES) continue;
+    const channel = leads.find((c) => c.id === g.channelId);
+    const [lead] = channel?.leadId
+      ? await db
+          .select()
+          .from(agents)
+          .where(and(eq(agents.orgId, orgId), eq(agents.id, channel.leadId), isNull(agents.archivedAt)))
+      : [];
+    if (!channel || !lead) continue;
+    const reason = await noReplyReason(deps, lead, g.channelId, g.userId, g.capped);
+    if (!reason) continue;
+    const key = `team_watch.no_reply:${g.userId}:${g.channelId}:${reason}`;
+    const [said] = await db
+      .select({ id: outbox.id })
+      .from(outbox)
+      .where(eq(outbox.dedupeKey, saidKey(orgId, key)));
+    if (said) continue;
+    if (!(await saidOnce(db, orgId, `team_watch.no_reply:${g.userId}:${day}`))) continue;
+    await saidOnce(db, orgId, key);
+    const posted = await postFromLodi(deps, orgId, g.userId, {
+      bodyCode: `no_reply_${reason}`,
+      bodyParams: { agent: lead.name, channel: channel.name },
+      meta: {
+        actionCard: {
+          kind: "open_page",
+          forUserId: g.userId,
+          params: FIX_ON_AGENT.has(reason)
+            ? { page: "agent", agentId: lead.id, why: "" }
+            : { page: "channel", channelId: channel.id, why: "" },
+        },
+      },
+      push: false,
+    });
+    if (posted) told++;
+  }
+  return told;
+}
+
+/**
+ * Why `lead` doesn't answer this person's messages in the channel, as things are now: it answers there only when
+ * mentioned, may not talk to them, has no AI, or spent its month's budget; else the hour's cap held it (`capped`), or
+ * the router read the messages as needing no agent. Null: it is no longer in the channel.
+ */
+async function noReplyReason(
+  deps: JobDeps,
+  lead: Agent,
+  channelId: string,
+  userId: string,
+  capped: boolean,
+): Promise<NoReplyReason | null> {
+  const { db } = deps;
+  const [seat] = await db
+    .select({ autoReply: channelMembers.autoReply })
+    .from(channelMembers)
+    .where(and(eq(channelMembers.channelId, channelId), eq(channelMembers.agentId, lead.id)));
+  if (!seat) return null;
+  if (!seat.autoReply) return "mention_only";
+  if (!canTalkTo(lead, userId, await speakerFor(db, lead.orgId, userId))) return "may_not_talk";
+  const ai = await agentAiState({ db, gateway: deps.gateway, machines: deps.machines ?? null }, lead);
+  if (ai.state === "no_ai") return "no_ai";
+  const [budget, spent] = await Promise.all([
+    effectiveAgentBudget(db, lead),
+    agentBudgetState(db, lead.orgId, lead.id),
+  ]);
+  if (budget > 0 && spent.spentNanoUsd >= budget) return "budget";
+  return capped ? "cap" : "not_needed";
 }
 
 // ── Reminders ─────────────────────────────────────────────────────────────────

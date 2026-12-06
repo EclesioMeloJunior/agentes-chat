@@ -1,37 +1,50 @@
-import { type ReactNode, useId } from "react";
+import { Children, cloneElement, isValidElement, type ReactElement, type ReactNode, useId } from "react";
 import { cx } from "../cx";
 import { Icon, type IconName } from "../icons/Icon";
+import { Switch } from "./Checkbox";
 import { InfoHint } from "./InfoHint";
+import { useKitWords } from "./KitWords";
 
 /**
- * Settings in a dialog: sections with a title and
- * one line, rows with a control on the right, quiet notes under a list, a
- * grouped list with hairline rows, and "Mais opções" folded by default. One
- * rhythm (8/12/16/24), body 14px, meta 13px, few boxes.
+ * Settings in a dialog or a page: sections grouped by space, rows with a control at the end and quiet notes under a
+ * list ("Advanced" is the `Disclosure`). One rhythm (8/12/16/24), body 14px, meta 13px, few boxes.
  */
 
-export function SettingsSection({
+/**
+ * A group of settings or content: a title (an ⓘ and an action on its line, optional), then what it holds 12 under it.
+ * Sections stand 24 apart, grouped by space alone; `divider` adds a hairline with 16 on each side. Lays out the same in
+ * a card, a page or a dialog.
+ */
+export function Section({
   title,
-  description,
+  info,
+  action,
+  divider = false,
   className,
   children,
 }: {
   title?: ReactNode;
-  description?: ReactNode;
+  /** What the section is for, behind an ⓘ beside its title. */
+  info?: { name: string; text: ReactNode };
+  /** One action at the end of the title's line ("Add", "Edit"). */
+  action?: ReactNode;
+  divider?: boolean;
   className?: string;
   children: ReactNode;
 }) {
   const id = useId();
   return (
-    <section className={cx("ac-setsec", className)} aria-labelledby={title ? id : undefined}>
-      {(title || description) && (
-        <div className="ac-setsec__head">
-          {title && (
-            <h3 className="ac-setsec__title" id={id}>
-              {title}
-            </h3>
-          )}
-          {description && <p className="ac-setsec__desc">{description}</p>}
+    <section
+      className={cx("ac-section", divider && "ac-section--divider", className)}
+      aria-labelledby={title ? id : undefined}
+    >
+      {title && (
+        <div className="ac-section__head ac-actline">
+          <h3 className="ac-section__title ac-hintline" id={id}>
+            <span>{title}</span>
+            {info && <InfoHint name={info.name}>{info.text}</InfoHint>}
+          </h3>
+          {action && <span className="ac-section__action ac-acts">{action}</span>}
         </div>
       )}
       {children}
@@ -78,85 +91,163 @@ export function SettingNote({
   );
 }
 
+type SettingRowHelp =
+  | {
+      /**
+       * What the setting does, behind an ⓘ beside the title: plain sentences only. Its name is "About <title>" in the
+       * person's language, or `name` when given.
+       */
+      hint?: ReactNode | { name: string; text: ReactNode };
+      sub?: never;
+    }
+  | {
+      /** A line under the title that must stay in sight (what a choice is): never with a `hint` too. */
+      sub: ReactNode;
+      hint?: never;
+    };
+
+export type SettingRowProps = SettingRowHelp & {
+  title: ReactNode;
+  /** The row's own id, the base of its ⓘ's and status's ids (default: generated). */
+  id?: string;
+  /** A face or a maker's logo before the title. Never an icon tile. */
+  lead?: ReactNode;
+  /** Why the control is off, what it waits on, what the row opens to: stays in sight under the title. */
+  status?: ReactNode;
+  /** A value before the control (the plan a row uses, a card's day and hour, who a switch is for). */
+  value?: ReactNode;
+  /** The control's id: the title becomes its label. A `Switch` needs none: the row is its label. */
+  htmlFor?: string;
+  /** What opens under the row (a list, a field), at the row's full width from its own start edge. */
+  under?: ReactNode;
+  /** The whole row is a button that opens something, a chevron at its end. It takes no ⓘ (a button can't hold one). */
+  onOpen?: () => void;
+  /** A setting that only applies while the row above is on: in from that row's words, no hairline between them. */
+  nested?: boolean;
+  className?: string;
+  /** The control (a switch, a select) or the row's actions, at its end; several wrap rather than squeeze. */
+  children?: ReactNode;
+};
+
+const ENGLISH_ABOUT = (label: string) => `About ${label}`;
+
+const isHintNamed = (h: unknown): h is { name: string; text: ReactNode } =>
+  typeof h === "object" && h !== null && !isValidElement(h) && !Array.isArray(h) && "text" in h;
+
 /**
- * A setting without a box: its title (and an ⓘ with what it does) at the start, its control (a switch, a button) at
- * the end, centred on each other. A line under the title only for what must stay in sight (`status`).
+ * The one settings row of web and desktop: an optional face or logo, its title (with an ⓘ, or a line under it), a
+ * state line, a value, and its control or actions at the end, centred on each other. Too narrow for both, the end goes
+ * under the words on the same side. A row with a `Switch` is the switch's label: a press anywhere on it toggles. With
+ * `onOpen` the row is a button with a chevron. `under` holds what belongs to the row at its full width. In a card,
+ * rows go in `SettingRows` (hairlines between, each the card's width).
  */
 export function SettingRow({
+  id,
   title,
   hint,
+  sub,
+  lead,
   status,
+  value,
   htmlFor,
+  under,
+  onOpen,
+  nested = false,
+  className,
   children,
-}: {
-  title: ReactNode;
-  /** What the setting does, behind an ⓘ beside the title: plain sentences only. */
-  hint?: { name: string; text: ReactNode };
-  /** Why the control is off or what it waits on: stays in sight under the title. */
-  status?: ReactNode;
-  /** The control's id: the title becomes its label. */
-  htmlFor?: string;
-  children?: ReactNode;
-}) {
-  const label = htmlFor ? (
-    <label className="ac-setrow__title" htmlFor={htmlFor}>
+}: SettingRowProps) {
+  const words = useKitWords();
+  const generated = useId();
+  const base = id ?? `setrow${generated.replace(/[^\w-]/g, "")}`;
+  // A switch among the row's controls makes the row its label.
+  const isSwitch = (c: unknown): c is ReactElement<{ id?: string; "aria-describedby"?: string }> =>
+    isValidElement(c) && c.type === Switch;
+  const controls = Children.toArray(children);
+  const sw = controls.find(isSwitch);
+  const toggle = sw !== undefined;
+  const switchId = sw ? (sw.props.id ?? `${base}-switch`) : undefined;
+  const help = onOpen ? undefined : hint;
+  const statusId = status ? `${base}-status` : undefined;
+  const helpId = help ? `${base}-help` : undefined;
+  const described = [helpId, statusId].filter(Boolean).join(" ") || undefined;
+  const end = sw
+    ? Children.map(children, (c) =>
+        isSwitch(c) ? cloneElement(c, { id: switchId, "aria-describedby": described }) : c,
+      )
+    : children;
+  const labelFor = switchId ?? htmlFor;
+  const label = labelFor ? (
+    <label className={cx("ac-setrow__title", toggle && "ac-setrow__hit")} htmlFor={labelFor}>
       {title}
     </label>
   ) : (
     <b className="ac-setrow__title">{title}</b>
   );
-  return (
-    <div className="ac-setrow">
+  const named = isHintNamed(help)
+    ? help
+    : help
+      ? { name: (words.about ?? ENGLISH_ABOUT)(typeof title === "string" ? title : ""), text: help }
+      : null;
+  const heading = named ? (
+    // The ⓘ sits outside the <label>: pressing it never reaches the control.
+    <span className="ac-hintline">
+      {label}
+      <InfoHint id={helpId} name={named.name}>
+        {named.text}
+      </InfoHint>
+    </span>
+  ) : (
+    label
+  );
+  const body = (
+    <>
       <span className="ac-setrow__text">
-        {hint ? (
-          // The ⓘ sits outside the <label>: pressing it never reaches the control.
-          <span className="ac-hintline">
-            {label}
-            <InfoHint name={hint.name}>{hint.text}</InfoHint>
+        {lead != null ? (
+          // The face or logo and the title share one line; what goes under the title starts at the face's edge.
+          <span className="ac-setrow__head">
+            <span className="ac-setrow__lead">{lead}</span>
+            {heading}
           </span>
         ) : (
-          label
+          heading
         )}
-        {status && <small className="ac-setrow__status">{status}</small>}
+        {sub && <small className="ac-setrow__sub">{sub}</small>}
+        {status && (
+          <small className="ac-setrow__status" id={statusId}>
+            {status}
+          </small>
+        )}
       </span>
-      {children && <span className="ac-setrow__end">{children}</span>}
-    </div>
+      {(Boolean(value) || controls.length > 0 || onOpen) && (
+        <span className="ac-setrow__end">
+          {Boolean(value) && <span className="ac-setrow__value">{value}</span>}
+          {onOpen ? <Icon name="chevronRight" size={16} className="ac-setrow__chevron" /> : end}
+        </span>
+      )}
+      {under && <div className="ac-setrow__under">{under}</div>}
+    </>
   );
+  const classes = cx(
+    "ac-setrow",
+    lead != null && "ac-setrow--lead",
+    toggle && "ac-setrow--toggle",
+    onOpen && "ac-setrow--open",
+    nested && "ac-setrow--nested",
+    className,
+  );
+  if (onOpen)
+    return (
+      <button type="button" className={classes} onClick={onOpen} aria-describedby={statusId}>
+        {body}
+      </button>
+    );
+  return <div className={classes}>{body}</div>;
 }
 
-/** "Mais opções": a toggle that shows the advanced sections. */
-export function SettingsMore({
-  title,
-  description,
-  open,
-  onOpenChange,
-  children,
-}: {
-  title: ReactNode;
-  description?: ReactNode;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  children: ReactNode;
-}) {
-  const id = useId();
-  return (
-    <section className="ac-setsec ac-setmore">
-      <button
-        type="button"
-        className="ac-setmore__toggle"
-        aria-expanded={open}
-        aria-controls={id}
-        onClick={() => onOpenChange(!open)}
-      >
-        <span className="ac-setmore__text">
-          <b className="ac-setmore__title">{title}</b>
-          {description && <small className="ac-setmore__desc">{description}</small>}
-        </span>
-        <Icon name="chevronDown" size={16} className="ac-setmore__chev" />
-      </button>
-      <div className="ac-setmore__body" id={id} hidden={!open}>
-        {open && children}
-      </div>
-    </section>
-  );
+/**
+ * Settings rows in a card: hairlines between them, each the card's full width, so a row's hover reaches the card's
+ * edges. Under a card's head the rows start below it; over its foot the last ends on the foot's hairline.
+ */
+export function SettingRows({ className, children }: { className?: string; children: ReactNode }) {
+  return <div className={cx("ac-setrows", className)}>{children}</div>;
 }

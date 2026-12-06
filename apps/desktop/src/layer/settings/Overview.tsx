@@ -3,7 +3,7 @@
  * workspace), whether something needs the person, the workspaces whose agents use it and the app's version; then
  * "Always ready", what keeps agents working here without anyone looking, and "Who uses this computer".
  */
-import { Button, Input } from "@agenteschat/ui";
+import { Button, Input, Section, useUnsavedInDialog } from "@agenteschat/ui";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSnapshot, useStore } from "../../app";
@@ -12,7 +12,6 @@ import { orgName } from "../../control/store";
 import { macStateOf } from "../../control/tray";
 import { useWorkspaces } from "../../hooks";
 import { MacPortrait } from "../../ui/bits";
-import { CardTitle } from "../../ui/settings";
 import { useToast } from "../../ui/Toast";
 import { listNames } from "../../ui/time";
 import { AlwaysOn, rowsNeedingYou } from "./AlwaysOn";
@@ -30,6 +29,8 @@ export function Overview({ ctx }: { ctx: SettingsContext }) {
   const current = homes.find((h) => h.status?.machine)?.status?.machine?.name ?? "";
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState(current);
+  // A name typed and not saved: a press outside asks before the dialog closes.
+  useUnsavedInDialog(renaming && name.trim() !== current);
   const [saving, setSaving] = useState(false);
   // The name arrives with the first status.
   useEffect(() => {
@@ -80,6 +81,8 @@ export function Overview({ ctx }: { ctx: SettingsContext }) {
           {renaming ? (
             <form
               className="dk-inline-form dk-sx__rename"
+              // Esc ends the renaming, not the dialog.
+              data-own-escape
               onSubmit={(e) => {
                 e.preventDefault();
                 void saveName();
@@ -127,12 +130,14 @@ export function Overview({ ctx }: { ctx: SettingsContext }) {
         </div>
       </div>
 
-      <CardTitle>{t("desktop.settings.overview.always")}</CardTitle>
-      <AlwaysOn essentials={essentials} chooseReach={() => ctx.show("server", "reach")} />
+      <Section title={t("desktop.settings.overview.always")}>
+        <AlwaysOn essentials={essentials} chooseReach={() => ctx.show("server", "reach")} />
+      </Section>
 
-      <CardTitle>{t("desktop.settings.overview.who")}</CardTitle>
-      {/* The screen's one filled button: a fix above while something needs the person, else the first Allow. */}
-      <WhoUses homes={homes} offers={offers} primary={needs === 0} />
+      <Section title={t("desktop.settings.overview.who")}>
+        {/* The screen's one filled button: a fix above while something needs the person, else the first Allow. */}
+        <WhoUses homes={homes} offers={offers} primary={needs === 0} />
+      </Section>
     </>
   );
 }

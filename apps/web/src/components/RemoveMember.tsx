@@ -67,7 +67,7 @@ export function RemoveMemberDialog({
         mine ? t("members.remove.leaveTitle", { org: org.name }) : t("members.remove.title", { name, org: org.name })
       }
       closeLabel={t("common.close")}
-      width={480}
+      size="sm"
     >
       <DialogBody>
         {preview.isLoading && <LoadingList count={3} />}

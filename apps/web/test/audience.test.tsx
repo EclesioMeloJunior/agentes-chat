@@ -175,6 +175,23 @@ describe("Quem pode falar com a Ada", () => {
     expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/dm/person/u-joao`);
   });
 
+  test("my roles don't write to agents in DMs: the history stays, the cause and its channel replace the composer", async () => {
+    const state = seedState();
+    seedDm(state, { type: "agent", id: ADA_ID }, { body: "Aviso: deploy às 18h." });
+    const org = state.me?.organizations[0];
+    if (org) Object.assign(org, { role: "member", permissions: ["read", "post", "talk_to_agents"] });
+    await go(`dm/agent/${ADA_ID}`, state);
+    expect(screen().getByText("Aviso: deploy às 18h.", { selector: "p" })).toBeTruthy();
+    expect(screen().queryByRole("combobox", { name: /Mensagem para Ada/ })).toBeNull();
+    const note = screen().getByRole("note");
+    expect(note.textContent).toContain(
+      "Seus cargos não incluem conversa direta com agentes. Chame a Ada num canal, onde o time acompanha.",
+    );
+    await click(within(note).getByRole("button", { name: "Ir para #eng" }));
+    await settle(4);
+    expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/c/${ENG_ID}`);
+  });
+
   test("Criar agente: everyone by default, sent with the new agent", async () => {
     const state = await go("agents/new");
     await startAs("PM");

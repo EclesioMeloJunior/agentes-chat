@@ -23,6 +23,8 @@ export type AgentBrowserStatus =
       /** The runner's protocol (17 and later: batched commands and images, ADR 0054). */
       protocol: number;
       kind: MachineStatus["kind"];
+      /** It found no Google Chrome there, nor its own Chrome for Testing: each command fails saying so (ADR 0133). */
+      chromeMissing?: boolean;
     }
   | {
       available: false;
@@ -76,6 +78,7 @@ export async function agentBrowserStatus(
     online: status.online,
     protocol: status.protocol,
     kind: status.kind,
+    ...(info.chromeMissing ? { chromeMissing: true } : {}),
   };
 }
 

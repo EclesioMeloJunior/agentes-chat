@@ -16,10 +16,6 @@
   cursor: col-resize;
   touch-action: none;
 }
-/* Beside a file docked by a conversation (`FilePanel`): the same gap, at that panel's edge. */
-.lf-talk-grip--side {
-  right: calc(var(--lf-side-w) + 6px);
-}
 .lf-talk-grip::after {
   content: "";
   position: absolute;
@@ -53,9 +49,6 @@ html:not([data-pointer]) .lf-talk-grip:focus-visible::after {
   .lf-talk-grip {
     right: var(--lf-talk-w);
     width: var(--space-6);
-  }
-  .lf-talk-grip--side {
-    right: var(--lf-side-w);
   }
   .lf-talk-grip::after {
     background: color-mix(in srgb, var(--ink) 18%, transparent);

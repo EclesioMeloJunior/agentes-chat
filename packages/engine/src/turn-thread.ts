@@ -1,58 +1,55 @@
+import type { PubSub } from "@agenteschat/adapters";
 import { type Executor, rowsOf, sql } from "@agenteschat/db";
-import { inChannelRun } from "./run-scope";
+import { publishChannelEvent } from "./events";
+import { FOLLOW_UP_JOB } from "./follow-through";
 
 /**
- * A run a person asked in a regular channel's main timeline posts its first words there ("Vou levantar os números
- * agora."); everything it posts after them goes in the thread under that message (ADR 0261). From the post on, the
- * message is the run's thread root and the run answers under it (`reply_in_thread`, ADR 0214), so its later messages,
- * cards, files and live events land there by `replyThreadOf`. The message keeps who asked (`meta.turnThread.askedBy`,
- * read by `askedBy`): their next messages in the main timeline still reach the run. They follow the thread, so its
- * replies count as unread for them. DMs, task, file and code conversations, threads, long work and background runs are
- * never moved. Returns whether it moved.
+ * A run that answered in a thread of its own (`reply_in_thread`: under the message that asked it in a channel that
+ * replies in threads, ADR 0214) ended done, and nothing there waits: no run at work or waiting, no open question, no
+ * pending approval, no open request to another agent, no return (`follow_up`) still to come. The thread closes itself,
+ * as "Fechar" does but by nobody (`closed_by` null), and anyone's reply reopens it. A thread a person started with
+ * "Responder" is never the run's own (its runs answer there without `reply_in_thread`), nor is a mission's, a work's or
+ * a background run's. The apps hear it at once. Returns the thread that closed.
  */
-export async function openTurnThread(tx: Executor, runId: string, messageId: string): Promise<boolean> {
-  const rows = rowsOf<{ asker: string }>(
-    await tx.execute(sql`with moved as (
-        update agent_runs r set thread_root_id = m.id, reply_in_thread = true, updated_at = now()
-        from messages m, messages q, channels c
-        where r.id = ${runId}::uuid and r.status in ('queued', 'running') and r.work_id is null and not r.background
-          and ${inChannelRun(sql`r`)}
-          and m.org_id = r.org_id and m.id = ${messageId}::uuid
-          and m.channel_id = r.channel_id and m.thread_id is null
-          and q.org_id = r.org_id and q.id = r.trigger_message_id and q.author_type = 'person'
-          and c.id = r.channel_id and c.kind = 'channel'
-        returning r.org_id, r.channel_id, q.author_user_id as asker
-      ), marked as (
-        update messages mm set meta = mm.meta || jsonb_build_object('turnThread', jsonb_build_object('askedBy', mv.asker))
-        from moved mv
-        where mm.org_id = mv.org_id and mm.id = ${messageId}::uuid
-        returning mm.id
-      ), followed as (
-        insert into thread_follows (org_id, channel_id, root_message_id, user_id, following)
-        select org_id, channel_id, ${messageId}::uuid, asker, true from moved
-        on conflict do nothing
-        returning user_id
+export async function closeDoneTurnThread(
+  db: Executor,
+  pubsub: PubSub | undefined,
+  runId: string,
+): Promise<{ channelId: string; threadId: string } | null> {
+  const [row] = rowsOf<{ channel_id: string; root_message_id: string }>(
+    await db.execute(sql`with r as (
+        select r.org_id, r.channel_id, r.thread_root_id from agent_runs r
+        join channels c on c.id = r.channel_id and c.kind = 'channel'
+        where r.id = ${runId}::uuid and r.status = 'done' and r.reply_in_thread and r.work_id is null
+          and not r.background
+      ), quiet as (
+        select r.* from r
+        where exists (select 1 from messages t where t.org_id = r.org_id and t.channel_id = r.channel_id
+            and t.thread_id = r.thread_root_id and t.deleted_at is null)
+          and not exists (select 1 from agent_runs o where o.org_id = r.org_id and o.thread_root_id = r.thread_root_id
+            and o.id <> ${runId}::uuid and o.status in ('queued', 'running', 'waiting_approval', 'waiting_input'))
+          and not exists (select 1 from agent_questions q where q.org_id = r.org_id and q.thread_id = r.thread_root_id
+            and q.status = 'open' and q.expires_at > now())
+          and not exists (select 1 from approvals a where a.org_id = r.org_id and a.thread_root_id = r.thread_root_id
+            and a.status = 'pending')
+          and not exists (select 1 from agent_consultations hc join agent_runs ar on ar.id = hc.asker_run_id
+            where hc.org_id = r.org_id and hc.status = 'open' and ar.org_id = r.org_id
+              and ar.thread_root_id = r.thread_root_id)
+          and not exists (select 1 from messages fm where fm.org_id = r.org_id and fm.channel_id = r.channel_id
+            and fm.thread_id = r.thread_root_id and fm.meta->'notice'->>'kind' = 'follow_up'
+            and exists (select 1 from outbox o where o.kind = ${FOLLOW_UP_JOB} and o.status in ('pending', 'processing')
+              and o.payload->>'messageId' = fm.id::text))
       )
-      select asker from moved`),
+      insert into threads (id, org_id, channel_id, root_message_id, state, closed_at)
+      select gen_random_uuid(), org_id, channel_id, thread_root_id, 'closed', now() from quiet
+      on conflict (org_id, root_message_id) do update set state = 'closed', closed_by = null, closed_at = now(),
+        resolved_suggested_at = null, updated_at = now()
+        where threads.state = 'open'
+      returning channel_id, root_message_id`),
   );
-  return rows.length > 0;
-}
-
-/**
- * A run that moved under its first message and posted nothing more there goes back to answering in the main timeline
- * when it ends: a run whose one message was its answer ends as it always did, so Continuar, a retry or a hand-on from
- * it is placed in the main timeline. Returns whether it went back.
- */
-export async function closeEmptyTurnThread(tx: Executor, runId: string): Promise<boolean> {
-  const rows = rowsOf<{ id: string }>(
-    await tx.execute(sql`update agent_runs r set thread_root_id = r.trigger_message_id, reply_in_thread = false,
-        updated_at = now()
-      where r.id = ${runId}::uuid and r.reply_in_thread and r.thread_root_id <> r.trigger_message_id
-        and exists (select 1 from messages root where root.org_id = r.org_id and root.id = r.thread_root_id
-          and root.meta ? 'turnThread')
-        and not exists (select 1 from messages t where t.org_id = r.org_id and t.channel_id = r.channel_id
-          and t.thread_id = r.thread_root_id)
-      returning r.id`),
-  );
-  return rows.length > 0;
+  if (!row) return null;
+  const closed = { channelId: row.channel_id, threadId: row.root_message_id };
+  if (pubsub)
+    await publishChannelEvent(pubsub, { type: "thread.updated", ...closed, change: "closed", state: "closed" });
+  return closed;
 }

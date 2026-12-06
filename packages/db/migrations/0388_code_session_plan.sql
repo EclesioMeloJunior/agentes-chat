@@ -1,0 +1,1 @@
+ALTER TABLE "code_sessions" ADD COLUMN "plan" jsonb;

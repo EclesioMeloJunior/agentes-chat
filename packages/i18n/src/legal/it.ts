@@ -176,7 +176,7 @@ export const legalIt: Partial<Record<LegalKind, LegalDocument>> = {
       "Quali dati raccogliamo, che cosa gli agenti inviano e dove, chi può vedere il tuo workspace e quali diritti hai.",
     courtesy:
       "La presente è una traduzione di cortesia. In caso di divergenza rispetto alla versione inglese, prevale la versione inglese.",
-    updated: "2026-11-20",
+    updated: "2026-12-04",
     sections: [
       {
         id: "overview",
@@ -217,6 +217,7 @@ export const legalIt: Partial<Record<LegalKind, LegalDocument>> = {
           "Per fornire e proteggere il Servizio (compresi l'individuazione e il contrasto degli abusi), fatturare i piani, applicare budget e limiti, rispondere alle richieste di assistenza, adempiere agli obblighi di legge e inviare messaggi di servizio quali conferme dell'indirizzo e-mail, inviti, reimpostazioni della password, richieste di approvazione e le notifiche che hai attivato. Scriviamo agli iscritti alla lista d'attesa solo per confermare l'indirizzo e per invitarli.",
           "Per rispondere alle richieste di assistenza e per esaminare guasti e sospetti abusi, utilizziamo assistenti di IA che lavorano per il nostro team. Pensano con modelli Claude. Il fornitore di tali modelli è Anthropic, che sviluppa Claude: gli assistenti la raggiungono tramite la sua API, in base ai suoi termini commerciali, che non le consentono di addestrare i propri modelli su ciò che riceve. Leggono registri dell'account e di utilizzo: identificativi, stati e orari, il testo degli errori registrati dai nostri sistemi (con credenziali e indirizzi mascherati) e un nome laddove un caso ne richieda uno. Possono cercare sul web un errore di questo tipo. Una persona del nostro team può inoltre esaminare un caso con uno strumento di IA che utilizza lei stessa, che pensa anch'esso con modelli Claude: tale strumento riceve ciò che la persona legge, e ciò può includere l'indirizzo e-mail di una persona.",
           "Quando viene creato un workspace, controlliamo la sua iscrizione alla ricerca di abusi: il dominio dell'e-mail va al registro del dominio, la rete del primo accesso (mai l'indirizzo) a Team Cymru e il nome del workspace a TypeSafe. Nelle pagine di iscrizione e di accesso, un controllo anti-bot eseguito dal nostro fornitore di rete legge segnali dal tuo browser.",
+          "**Referral:** se crei un workspace con il link o il codice di affiliato di un'altra persona, quella persona lo vede solo come un codice e una data. Se il workspace sottoscrive un piano, vede anche il piano, il suo stato, quanto guadagna da ciascuno dei suoi pagamenti e, per i 12 mesi in cui riceve una commissione sui suoi pagamenti, l'indirizzo e-mail di chi paga, in parte nascosto (ad esempio r•••••@g•••.com). Non vede mai un nome, il nome del workspace né un indirizzo e-mail completo. Gli affiliati vedono anche i totali delle visite arrivate tramite il loro link: quante, e da quali siti e paesi. Per mostrare l'icona di ciascun sito, inviamo al servizio favicon di Google il nome del sito, mai chi l'ha visitato.",
           "Non vendiamo dati personali, non utilizziamo il Contenuto del Workspace per addestrare modelli di apprendimento automatico e non consentiamo ai nostri sub-responsabili del trattamento di farlo.",
         ],
       },
@@ -354,7 +355,7 @@ export const legalIt: Partial<Record<LegalKind, LegalDocument>> = {
         heading: "14. Cookie e archiviazione locale",
         blocks: [
           "Il workspace utilizza solo i cookie e l'archiviazione locale necessari per mantenere l'accesso, proteggere i moduli e ricordare preferenze quali il tema e la lingua. Il sito pubblico agentes.chat ricorda la lingua che hai scelto e utilizza le analisi di Himetrica (Sezione 2). Non utilizziamo cookie pubblicitari né cookie di tracciamento tra siti.",
-          "**Cookie di referral:** quando apri un link di referral verso agentes.chat, il nostro servizio di fatturazione conserva il referral in un cookie nel tuo browser per 60 giorni, così chi ha inviato il link riceve il credito se ti abboni. Nello Spazio economico europeo, nel Regno Unito e in Svizzera lo impostiamo solo dopo che hai dato il consenso su agentes.chat. Per dimenticare il referral su questo dispositivo, apri https://agentes.chat/it/privacy?forget-referral#cookies.",
+          "**Cookie di referral:** quando apri un link di referral verso agentes.chat, il nostro servizio di fatturazione conserva il referral in un cookie nel tuo browser per 60 giorni, così la persona a cui appartiene il link riceve il credito se ti abboni. Nello Spazio economico europeo, nel Regno Unito e in Svizzera lo impostiamo solo dopo che hai dato il consenso su agentes.chat. Finché quel cookie è attivo, il sito conserva anche sul tuo dispositivo lo sconto del link, per mostrarti i prezzi scontati. Dimenticare il referral li rimuove entrambi. Per dimenticare il referral su questo dispositivo, apri https://agentes.chat/it/privacy?forget-referral#cookies.",
         ],
       },
       {
@@ -368,7 +369,7 @@ export const legalIt: Partial<Record<LegalKind, LegalDocument>> = {
         id: "changes",
         heading: "16. Modifiche alla presente informativa",
         blocks: [
-          "Possiamo aggiornare la presente informativa. Le modifiche sostanziali saranno annunciate via e-mail o nell'app prima della loro entrata in vigore. La versione vigente è sempre disponibile in questa pagina. In caso di divergenza tra una traduzione e la versione inglese, prevale la versione inglese, salvo diversa disposizione di legge.",
+          "Possiamo aggiornare la presente informativa. La versione vigente è sempre disponibile in questa pagina. In caso di divergenza tra una traduzione e la versione inglese, prevale la versione inglese, salvo diversa disposizione di legge.",
         ],
       },
       {

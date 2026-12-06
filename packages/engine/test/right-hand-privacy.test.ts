@@ -19,7 +19,6 @@ import {
   type RoutineDeps,
   releaseVaultKeys,
   releaseVaultLogin,
-  saveMadePassword,
   setAgentAccess,
   setAgentMail,
   setAgentScopes,
@@ -193,7 +192,7 @@ describe("the Vault", () => {
     expect(await titles(own)).toEqual(["Fornecedor"]);
   });
 
-  test("its shared seat never types or hands out a person's own login or key; the team's open to everyone, yes", async () => {
+  test("a person's routine works in their own seat with what is theirs; the shared seat gets only the team's open to everyone", async () => {
     v = await vaultSetup();
     open = v.f;
     const lodi = await lodiOf(v.f);
@@ -233,46 +232,29 @@ describe("the Vault", () => {
     const asRun = (ctx: ToolContext): VaultRun => ({ orgId: ctx.orgId, agentId: ctx.agentId, runId: ctx.runId });
     const refusal = (work: Promise<unknown>) => work.then(() => null).catch((e: unknown) => e as VaultRefusal);
 
-    // A routine Bruno made that reports in his own DM reads for him, but works in the workspace's shared seat.
-    const routine = asRun(await lodiRoutineRun(v.f, v.bruno.id));
-    for (const refused of [
-      await refusal(checkVaultLogin(v.deps, routine, mine.id, null)),
-      await refusal(releaseVaultLogin(v.deps, routine, mine.id, null)),
-    ]) {
-      expect(refused).toBeInstanceOf(VaultRefusal);
-      expect(refused?.code).toBe("not_allowed");
-      expect(refused?.message).toStartWith(`The login ${mine.id} for mail.example.com is a personal login, and`);
-      expect(refused?.message).toContain("shared computer");
+    // A routine Bruno made that reports in his own DM is his: it works in his own seat, with what is his, as what he
+    // asks there himself does.
+    for (const run of [asRun(await lodiRoutineRun(v.f, v.bruno.id)), asRun(await lodiRun(v.f, v.bruno.id))]) {
+      expect(await checkVaultLogin(v.deps, run, mine.id, null)).toBeUndefined();
+      expect(await releaseVaultLogin(v.deps, run, mine.id, null)).toMatchObject({
+        password: "fake-mail-password-0001",
+      });
+      expect((await releaseVaultKeys(v.deps, run, ["DEPLOY_TOKEN"]))[0]?.value).toBe("fake-own-0004");
     }
-    const key = await refusal(releaseVaultKeys(v.deps, routine, ["BRUNO_TOKEN"]));
-    expect(key?.code).toBe("not_allowed");
-    expect(key?.message).toContain("is a personal key");
+    // A channel's run works in the workspace's shared seat: nothing of his, the team's open to everyone, yes.
+    const channel = asRun(await lodiRun(v.f, v.bruno.id, v.f.general.id));
+    const refused = await refusal(releaseVaultLogin(v.deps, channel, mine.id, null));
+    expect(refused).toBeInstanceOf(VaultRefusal);
+    expect(refused?.message).not.toContain("fake-mail-password-0001");
+    const key = await refusal(releaseVaultKeys(v.deps, channel, ["BRUNO_TOKEN"]));
+    expect(key).toBeInstanceOf(VaultRefusal);
     expect(key?.message).not.toContain("fake-bruno-key-0003");
-    // The team's login and key open to everyone work there, the team's winning over his own of the same name.
-    expect(await checkVaultLogin(v.deps, routine, team.id, null)).toBeUndefined();
-    expect(await releaseVaultLogin(v.deps, routine, team.id, null)).toMatchObject({
+    expect(await releaseVaultLogin(v.deps, channel, team.id, null)).toMatchObject({
       password: "fake-status-password-0002",
     });
-    expect(await releaseVaultKeys(v.deps, routine, ["DEPLOY_TOKEN"])).toEqual([
+    expect(await releaseVaultKeys(v.deps, channel, ["DEPLOY_TOKEN"])).toEqual([
       { name: "DEPLOY_TOKEN", value: "fake-team-0005", itemId: teamDeploy.id },
     ]);
-    // A password made there for his account doesn't replace his own login: a new one of the team's keeps it.
-    const made = await saveMadePassword(
-      v.deps,
-      routine,
-      { website: "https://mail.example.com", username: "bruno" },
-      "fake-made-password-0006",
-    );
-    expect(made.outcome).toBe("created");
-    expect(made.item.id).not.toBe(mine.id);
-
-    // What Bruno asks himself in his own DM works in his own seat, with what is his.
-    const asked = asRun(await lodiRun(v.f, v.bruno.id));
-    expect(await checkVaultLogin(v.deps, asked, mine.id, null)).toBeUndefined();
-    expect(await releaseVaultLogin(v.deps, asked, mine.id, null)).toMatchObject({
-      password: "fake-mail-password-0001",
-    });
-    expect((await releaseVaultKeys(v.deps, asked, ["DEPLOY_TOKEN"]))[0]?.value).toBe("fake-own-0004");
   });
 });
 

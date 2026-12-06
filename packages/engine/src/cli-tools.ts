@@ -1,4 +1,5 @@
 import { BRAIN_LIMITS, PERMISSION_TOOL } from "@agenteschat/adapters";
+import type { schema } from "@agenteschat/db";
 import { cutMarked, cutText, isJsonObject } from "./format";
 import { redactCredentials } from "./tool-detail";
 
@@ -331,6 +332,34 @@ function todoAtWork(input: Record<string, unknown>): string {
   const todos = Array.isArray(input.todos) ? input.todos.filter(isJsonObject) : [];
   const now = todos.find((t) => t.status === "in_progress");
   return now ? str(now.activeForm) || str(now.content) : "";
+}
+
+/** Most items a code session's plan keeps, and of each item's title. */
+const PLAN_ITEMS_MAX = 50;
+const PLAN_TITLE_MAX = 200;
+const PLAN_STATUS: Record<string, schema.CodeSessionPlanItem["status"]> = {
+  pending: "todo",
+  in_progress: "doing",
+  completed: "done",
+};
+
+/**
+ * A CLI's own plan (Claude Code's `TodoWrite`, Grok's `todo_write`: the whole list each time) as a code session keeps
+ * it (ADR 0215 §14), or null for any other call. A cancelled item leaves the plan.
+ */
+export function cliPlanOf(name: string, input: unknown): schema.CodeSessionPlanItem[] | null {
+  const key = name.trim().toLowerCase();
+  if (key !== "todowrite" && key !== "todo_write") return null;
+  const todos = inputOf(input).todos;
+  if (!Array.isArray(todos)) return null;
+  return todos
+    .filter(isJsonObject)
+    .flatMap((t) => {
+      const title = cutText(str(t.content).trim(), PLAN_TITLE_MAX);
+      const status = PLAN_STATUS[str(t.status)];
+      return title && status ? [{ title, status }] : [];
+    })
+    .slice(0, PLAN_ITEMS_MAX);
 }
 
 const masked = (text: string, max: number) => cutMarked(redactCredentials(text), max);

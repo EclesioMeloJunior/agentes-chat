@@ -16,3 +16,12 @@ export function freshLink(
   if (!link || now - link.readAt >= TILE_LINK_MS) return null;
   return link.headers ? { uri: link.uri, headers: link.headers } : { uri: link.uri };
 }
+
+/**
+ * Whether a tile can start its own player from the link it holds: a file on the phone always, a server's link while it
+ * has life ahead (a tile that plays in place reads a new one first, so its player never outlives its link).
+ */
+export function playableNow(link: TileLink, now: number): boolean {
+  if (!/^https?:/i.test(link.uri)) return true;
+  return now - link.readAt < TILE_LINK_MS;
+}

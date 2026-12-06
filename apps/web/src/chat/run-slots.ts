@@ -5,9 +5,9 @@ import { makingImage } from "@agenteschat/client/lib/work";
 
 /**
  * One block per agent answer, from "pensando" to the final message, at the end of the conversation, where its message
- * is posted. Each lives under a key that never changes. A "pensando…" guessed on send hands its key to the real run that
- * replaces it, and the final message is rendered under the same key, so React keeps a drawn block's element: no
- * remount, no flash, no height jump.
+ * is posted (one showing its browser card stays where the card showed, `browserCardAt`). Each lives under a key that
+ * never changes. A "pensando…" guessed on send hands its key to the real run that replaces it, and the final message
+ * is rendered under the same key, so React keeps a drawn block's element: no remount, no flash, no height jump.
  */
 export interface RunSlot {
   key: string;

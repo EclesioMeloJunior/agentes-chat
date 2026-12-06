@@ -162,7 +162,7 @@ export function FontPicker({
   label?: string;
   /** "Fontes da apresentação…": the file's heading and text fonts. */
   onFileFonts?: () => void;
-  /** "Trazer fonte do Drive…". */
+  /** "Trazer fonte do Drive". */
   onBring?: () => void;
   disabled?: boolean;
 }) {

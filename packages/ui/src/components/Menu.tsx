@@ -3,6 +3,8 @@ import { type ReactNode, useEffect, useState } from "react";
 import { cx } from "../cx";
 import { EDGE_ROOM } from "../floating";
 import { Icon, type IconName } from "../icons/Icon";
+import { Button } from "./Button";
+import { useKitWords } from "./KitWords";
 
 /** Dropdown menu (Radix DropdownMenu: arrow keys, typeahead, Esc, focus return). */
 export function Menu({
@@ -45,6 +47,67 @@ export function Menu({
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
+  );
+}
+
+/**
+ * The ⋯ of a row, a card or a head: a 32 ghost icon trigger at the end of its line, its menu aligned to the trigger's
+ * end. Long lists of choices inside go in a `MenuSub` ("Department ▸").
+ */
+export function MoreMenu({
+  label,
+  children,
+  disabled,
+  loading,
+  plain,
+  tabIndex,
+  title,
+  className,
+  side,
+  onClosed,
+}: {
+  /** The trigger's and the menu's name ("Actions for Ada"); "More options" in the person's language by default. */
+  label?: string;
+  /** The trigger's hover words when shorter than its name ("More actions" for "More actions: Fix the link"). */
+  title?: string;
+  children: ReactNode;
+  disabled?: boolean;
+  /** What one of its entries started is still running (the trigger keeps its size). */
+  loading?: boolean;
+  /** A bordered trigger at the size of the plain buttons beside it (a details pane's actions). */
+  plain?: boolean;
+  /** -1 in a list whose rows take the keys (a slide rail): the row reaches it, Tab skips it. */
+  tabIndex?: number;
+  /** On the trigger (a row's place for it). */
+  className?: string;
+  side?: "top" | "bottom" | "left" | "right";
+  onClosed?: () => void;
+}) {
+  const words = useKitWords();
+  const name = label ?? words.more;
+  return (
+    <Menu
+      align="end"
+      side={side}
+      label={name}
+      onClosed={onClosed}
+      trigger={
+        <Button
+          variant={plain ? undefined : "ghost"}
+          size={plain ? undefined : "sm"}
+          iconOnly
+          icon="more"
+          className={cx("ac-more", className)}
+          disabled={disabled}
+          loading={loading}
+          tabIndex={tabIndex}
+          aria-label={name}
+          title={title ?? name}
+        />
+      }
+    >
+      {children}
+    </Menu>
   );
 }
 

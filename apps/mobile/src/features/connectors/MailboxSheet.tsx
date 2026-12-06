@@ -201,7 +201,7 @@ function AgentMailLevel({ agentId, accountId, leading }: { agentId: string; acco
     <GroupedRow
       leading={leading}
       label={agent?.name ?? ""}
-      {...(agent?.role ? { sub: agent.role } : {})}
+      {...(agent?.role ? { status: agent.role } : {})}
       {...(account && onlyForOwner(account, agent, meId)
         ? {
             hint: {

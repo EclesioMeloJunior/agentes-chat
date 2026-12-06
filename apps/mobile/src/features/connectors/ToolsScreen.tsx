@@ -9,10 +9,11 @@ import { RowBones } from "../roles/parts";
 import { SettingsPage } from "../settings/parts";
 import { useOrgId } from "../shared/hooks";
 import { goBack, Loaded } from "../shared/parts";
+import { connectorsHref } from "./nav";
 import { ReviewStep, type SaveBar } from "./ToolReview";
 
 /** Opens a connection's Ferramentas (from its sheet, or the gallery when its tools wait for a review). */
-export const openTools = (id: string) => router.push({ pathname: "/connectors/tools", params: { id } });
+export const openTools = (id: string) => router.push(connectorsHref("/tools", { id }) as never);
 
 /**
  * Ferramentas, a screen pushed over Conectores (the web's "Ferramentas", "Revisar" while some wait): what each

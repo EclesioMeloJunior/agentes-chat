@@ -90,11 +90,6 @@
 .ac-msg[data-look="bubbles"] .ac-msg__gutter-time {
   display: none;
 }
-/* The pair row before a reply ("Theo ⇄ Iris"): its 18px first face centred over the bubbles' face (the row's 8px and
-   half of what the face has over 18, less the button's own 10px). A reach line's pair row keeps its place in the line. */
-.channel__messages[data-look="bubbles"] .consult-pair:not(.ag-rc--talk > .consult-pair) {
-  padding-left: calc(8px + (var(--name-face) - 18px) / 2 - 10px);
-}
 /* Everyone's words in a bubble, as wide as what they say, up to 76% of the column; cards stay out, on its left edge. */
 .ac-msg[data-look="bubbles"] .ac-msg__text {
   --bubble-w: min(76%, 680px);
@@ -155,6 +150,11 @@
 .ac-msg--own[data-look="bubbles"] > .ac-msg__body,
 .ac-msg--own.ac-msg--wide[data-look="bubbles"] > .ac-msg__body {
   --own-max: min(76%, 680px);
+}
+/* My voice message: its player takes the card width as anyone's does (an own body is as wide as what it holds, and a
+   wave has no width of its own to hold it open). */
+.ac-msg--own > .ac-msg__body:has(> .ac-voice) {
+  width: min(var(--own-max), var(--msg-card-w));
 }
 .ac-msg--own[data-look="bubbles"][data-tone="strong"] .ac-msg__text {
   color: var(--on-dark);
@@ -336,23 +336,8 @@
   width: auto;
   max-width: var(--bubble-w, 76%);
 }
-/*
- * The cards under someone else's words are bubbles of the same message (as on the phone): the bubble's fill instead of
- * the raised face and its hairline or shadow, the bubbles' 18px with the run's joined corner at the top left and the cut
- * one at the bottom left, 3px under the bubble. A request that stands as a line (`.rq-open`, `.rq-done`) keeps its line,
- * and the agents' line (`.ag-rc--talk`) its own.
- */
-.ac-msg[data-look="bubbles"]:not(.ac-msg--own) .ac-msg__body :is(.ag-rc:not(.ag-rc--talk), .ag-rcg, .rq) {
-  background: var(--msg-bubble);
-  box-shadow: none;
-  border-radius: 6px 18px 18px 6px;
-}
-.ac-msg[data-look="bubbles"]:not(.ac-msg--own) .rq > .ac-approval__sky {
-  display: none;
-}
-.ac-msg.ac-msg[data-look="bubbles"]:not(.ac-msg--own) .ac-msg__body > .ac-msg__text ~ :is(.ag-rcs, .rq) {
-  margin-top: 3px;
-}
+/* The cards under someone else's words are bubbles of the same message: in over-pages.css, as the cards' own sheets
+   are unlayered. */
 /* The body's rule in this look: a tab stands on its bubble, not a part's gap off it. */
 .ac-msg.ac-msg[data-look="bubbles"] .ac-msg__body > .ac-msg__text + .ac-eventpill {
   margin-top: 1px;
@@ -483,10 +468,6 @@
 .ac-msg[data-look="compact"] .ac-msg__body {
   display: block;
 }
-/* The pair row before a reply: its first face on the small face's column (62px, less the button's own 10px). */
-.channel__messages[data-look="compact"] .consult-pair:not(.ag-rc--talk > .consult-pair) {
-  padding-left: 52px;
-}
 .ac-msg[data-look="compact"] .ac-msg__head {
   display: inline;
   margin-right: 6px;
@@ -593,43 +574,29 @@
 }
 
 /* ── Sua conta › Conversa: each choice is its picture, the conversation's own rows scaled down. ── */
-.chat-look__group {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 14px var(--card-pad) 18px;
-  border-top: 1px solid var(--line);
-}
-/* The setting's name and its Canais | DMs in an `.ac-actline`: under the name when they don't fit beside it. */
-.chat-look__top {
-  align-items: center;
-}
 .chat-look__cards {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+  gap: var(--space-3);
 }
+/* Four in a row only where each keeps a readable sample; else two rows of two (or one column on a phone), by the
+   column's own width, not the window's. */
 .chat-look__cards--styles {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-@media (max-width: 760px) {
-  .chat-look__cards--styles {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
 }
 .ac-option.chat-look__card {
   position: relative;
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 8px;
-  padding: 8px;
+  gap: var(--space-2);
+  padding: var(--space-2);
 }
 .chat-look__foot {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding-inline: 4px;
+  gap: var(--space-2);
+  padding-inline: var(--space-1);
 }
 .chat-look__foot .ac-radio {
   margin: 0;
@@ -654,15 +621,14 @@
   flex-direction: column;
   box-sizing: border-box;
   height: 100%;
-  padding: 8px 2px;
+  padding: var(--space-2) var(--space-3);
   overflow: hidden;
   zoom: 0.58;
+  /* A turn's cut corner stays the conversation's 5px: zoomed with the rest it drops under 3px and reads as clipped. */
+  --own-cut: calc(5px / 0.58);
 }
 .chat-look__mini .ac-msg {
   content-visibility: visible;
-}
-.chat-look__mini .ac-msg__text {
-  white-space: nowrap;
 }
 .chat-look__mini .ac-msg--own > .ac-msg__body {
   max-width: none;
@@ -727,6 +693,7 @@
   height: auto;
   padding-block: 10px;
   zoom: 1;
+  --own-cut: inherit;
 }
 .chat-look__mini--end .channel__messages {
   position: absolute;

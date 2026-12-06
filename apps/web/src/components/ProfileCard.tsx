@@ -23,7 +23,9 @@ import {
   canEditAudience,
   canTalk,
   modeOf,
+  planKeepsOut,
   seesDetails,
+  writesDm,
 } from "@agenteschat/client/lib/audience";
 import { brainLine, engineOfBrain } from "@agenteschat/client/lib/brain";
 import { errorText } from "@agenteschat/client/lib/errors";
@@ -43,8 +45,8 @@ import {
   EmojiPickerPopover,
   Icon,
   Locked,
-  Menu,
   Meter,
+  MoreMenu,
   PlanMeter,
   Popover,
   ProviderLogo,
@@ -66,7 +68,8 @@ import { MenuEntries } from "@/components/DesktopMenus";
 import { NoAiChip } from "@/components/NoAi";
 import { OpensAgent } from "@/components/OpensAgent";
 import { useOrg } from "@/components/org-context";
-import { LetMeTalkButton, useWidenAsk } from "@/components/ReachLines";
+import { PlanOwnerOnlyNote } from "@/components/PlanOwnerOnly";
+import { LetMeTalkButton, NoDmNote, useWidenAsk } from "@/components/ReachLines";
 import { useEmojiLabels } from "@/components/Reactions";
 import { RolesPicker } from "@/components/roles/RolesPicker";
 import { colorOf, ProfileSky } from "@/components/Sky";
@@ -228,23 +231,9 @@ function CardShell({
         <div className="mcard__acts">
           {act}
           {entries.length > 0 && (
-            <Menu
-              label={t("profile.more")}
-              side="right"
-              align="start"
-              trigger={
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  iconOnly
-                  icon="more"
-                  className="mcard__act"
-                  aria-label={t("profile.more")}
-                />
-              }
-            >
+            <MoreMenu label={t("profile.more")} className="mcard__act" side="right">
               <MenuEntries entries={entries} onRun={onDone} />
-            </Menu>
+            </MoreMenu>
           )}
         </div>
       )}
@@ -651,12 +640,14 @@ function AgentCardBody({ agent, onDone }: { agent: Agent; onDone: () => void }) 
     <CardShell
       agent
       sky={<ProfileSky color={colorOf(agent)} busy={busy} />}
+      // At work here or anywhere, in its aura (ADR 0084 §26): its "working" badge steps aside for it.
       face={
         <OpensAgent agentId={agent.id} onOpen={onDone}>
           <AgentAvatar
             agentId={agent.id}
             size="lg"
             name={agent.name}
+            running={busy || shown?.presence === "working"}
             presence={shown?.presence ?? null}
             presenceLabel={shown ? agentFaceWord(t, shown.presence) : undefined}
             asleep={isOutOfOffice(shown?.line)}
@@ -782,7 +773,11 @@ function AgentCardBody({ agent, onDone }: { agent: Agent; onDone: () => void }) 
           {seesSpend && <Spend agent={agent} locale={i18n.language} />}
         </Disclosure>
       )}
-      {canTalk(agent) ? (
+      {canTalk(agent) && !writesDm(org, agent) ? (
+        <NoDmNote agent={agent} />
+      ) : planKeepsOut(agent) ? (
+        <PlanOwnerOnlyNote agent={agent} />
+      ) : canTalk(agent) ? (
         <MessageBox target={{ agentId: agent.id }} label={t("home.ask.label", g)} onSent={onDone} />
       ) : (
         <>

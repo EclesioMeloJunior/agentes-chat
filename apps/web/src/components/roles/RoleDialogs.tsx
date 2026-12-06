@@ -131,13 +131,7 @@ export function LookDialog({
   // Whose name the preview paints: someone who holds it, else the viewer.
   const sample = (isEveryone(role) ? undefined : peopleWith(role, people)[0]?.name) ?? me.user.name;
   return (
-    <Dialog
-      open={open}
-      onOpenChange={close}
-      title={t("rolesPage.lookTitle")}
-      closeLabel={t("common.close")}
-      width={440}
-    >
+    <Dialog open={open} onOpenChange={close} title={t("rolesPage.lookTitle")} closeLabel={t("common.close")} size="sm">
       <Locked when={update.isPending}>
         <DialogBody>
           {/* The mark is a word of the name's line, on its capitals' middle; a long name wraps under it. */}
@@ -314,7 +308,7 @@ export function NewRoleDialog({
       ? t("rolesPage.full", { max: ROLES_MAX })
       : errorText(t, create.error));
   return (
-    <Dialog open={open} onOpenChange={close} title={t("rolesPage.newTitle")} closeLabel={t("common.close")} width={440}>
+    <Dialog open={open} onOpenChange={close} title={t("rolesPage.newTitle")} closeLabel={t("common.close")} size="sm">
       <Locked when={create.isPending}>
         <DialogBody>
           <Field
@@ -394,7 +388,7 @@ export function DeleteRoleDialog({
       title={t("rolesPage.deleteTitle", { name })}
       description={t("common.joinSentences", { a: t("rolesPage.deleteText"), b: t("common.cantUndo") })}
       closeLabel={t("common.close")}
-      width={440}
+      size="sm"
     >
       {(reading || leaving.length > 0) && (
         <DialogBody>

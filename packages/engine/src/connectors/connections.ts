@@ -12,6 +12,7 @@ import { gitHostOf, tokenOfSecret } from "../git/hosts";
 import { assertPublicHttpsUrl, outboundFetch, type ResolveHost } from "../net-guard";
 import { can, requireChangePermission, requirePermission } from "../organizations";
 import { enqueue } from "../outbox";
+import { firstIn, productEvent } from "../product-events";
 import { CONNECTOR_ALL } from "../tools/scopes";
 import { CONNECTOR_CATALOG, type ConnectorDefinition } from "./catalog";
 import { type ComposioConnectors, completeComposioOAuth, forgetComposioAccount } from "./composio";
@@ -418,6 +419,15 @@ async function storeConnection(
     };
   });
   if (!input.connector.startsWith("custom:")) deps.onConnected?.(stored.connection);
+  // Product analytics: a new app, not the same one again.
+  if (stored.outcome === "connected")
+    await productEvent(deps.db, {
+      orgId: input.orgId,
+      userId: input.actorId,
+      event: "connector_connected",
+      props: { app: input.connector, auth: input.authType, personal: owner !== null },
+      first: { event: "first_connector_connected", is: firstIn.connector(input.orgId) },
+    });
   return stored;
 }
 
@@ -877,6 +887,14 @@ export async function syncGitHubAppConnection(
       details: { connector: def.id, label: row.label, auth: GITHUB_APP_AUTH },
     });
     await grantToEveryAgent(tx, orgId, actor.id, row);
+    // Product analytics, in the install's transaction: the team's GitHub through the app.
+    await productEvent(tx, {
+      orgId,
+      userId: actor.id,
+      event: "connector_connected",
+      props: { app: def.id, auth: GITHUB_APP_AUTH, personal: false },
+      first: { event: "first_connector_connected", is: firstIn.connector(orgId) },
+    });
   } else return;
   caches.connections.delete(`${orgId}:active`);
   caches.scopes.deletePrefix(`${orgId}:`);

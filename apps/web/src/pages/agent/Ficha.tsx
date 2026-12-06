@@ -258,7 +258,6 @@ export function Ficha() {
         onOpenChange={(o) => !o && setOpen(null)}
         title={t("agentPage.tabs.usage")}
         closeLabel={t("common.close")}
-        width={520}
       >
         <DialogBody>
           <UsageBody />
@@ -315,7 +314,6 @@ export function Ficha() {
         onOpenChange={(o) => !o && setOpen(null)}
         title={t("agentPage.overview.routines")}
         closeLabel={t("common.close")}
-        width={520}
       >
         <DialogBody>
           <ul className="agp-list">
@@ -380,7 +378,7 @@ function EditDialog({
     onClose();
   };
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && cancel()} title={title} closeLabel={t("common.close")} width={520}>
+    <Dialog open={open} onOpenChange={(o) => !o && cancel()} title={title} closeLabel={t("common.close")}>
       <DialogBody>{children}</DialogBody>
       <DialogFooter>
         {editable ? (
@@ -428,7 +426,6 @@ function AccessDialog({ open, onClose }: { open: boolean; onClose: () => void })
       onOpenChange={(o) => !o && onClose()}
       title={t("agentPage.overview.uses")}
       closeLabel={t("common.close")}
-      width={560}
     >
       <DialogBody>
         <div className="agp-kv">

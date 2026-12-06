@@ -3,7 +3,7 @@ import { voiceClock } from "@agenteschat/client/lib/voice";
 import { gradientOf, mixHex } from "@agenteschat/ui/agent/engine";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { StyleSheet, View, type ViewStyle } from "react-native";
+import { Platform, StyleSheet, View, type ViewStyle } from "react-native";
 import { GestureDetector, useExclusiveGestures, usePanGesture, useTapGesture } from "react-native-gesture-handler";
 import Animated, {
   type CSSTransitionProperties,
@@ -29,6 +29,7 @@ import {
   useTheme,
   useToast,
 } from "@/ui";
+import { quietFill, takeSurface, useFieldGlass } from "@/ui/Composer";
 import { withOpacity } from "../chat/turn";
 import { Face } from "../shared/Face";
 import { useColors, useDirectory } from "../shared/hooks";
@@ -39,8 +40,8 @@ import { PixelWave } from "./VoiceBars";
 
 /*
  * The ruler of a take in the composer (the field's own numbers, `Composer`):
- *   capsule   48 tall, radius 24, the field's ring and shadow, the whole row's width, 8 above the "+" and the field,
- *             which stay usable under it; the field's own send sends the take, the words and the files.
+ *   capsule   48 tall, radius 24, the field's surface, the whole row's width, 8 above the "+" and the field, which
+ *             stay usable under it; the field's own send sends the take, the words and the files.
  *   inset     6 on every side: each 36 control sits 6 from the top, the bottom and the end it is near.
  *   controls  36 round, one size, the glyph alone (as the field's own sticker button); the trash in red.
  *   text      the clock starts 14 from the capsule's left edge (6 inset + 8), where the field's words start.
@@ -48,15 +49,22 @@ import { PixelWave } from "./VoiceBars";
  *   times     15/20 (subhead), muted, tabular figures; "0:04" until listened to, then "0:02 / 0:04".
  *   hands free  [ 6 | 8 clock | 12 | wave | 12 | pause 36 | 8 | trash 36 | 6 ]
  *   paused      [ 6 | play 36 | 12 | wave | 12 | time | 8 | trash 36 | 6 ]
+ * Android, as the field's buttons there: controls are Material's 40dp icon buttons with 24dp glyphs, 4 from the
+ * capsule's edges, the clock still 14 from its left edge.
  * Holding the mic keeps the field (the gesture lives on its mic) with the live wave drawn over it.
  */
-const MIC = 36;
-/** The microphone under the finger grows to 44 (the ruler's next size up), in ink. */
-const HELD = 44 / MIC;
-/** The 36 microphone takes a finger's 44 from the start, before it grows. */
-const MIC_SLOP = (TOUCH - MIC) / 2;
+const ANDROID = Platform.OS === "android";
+const MIC = ANDROID ? 40 : 36;
+/** The controls' glyph: Material's 24dp icon on Android (IconButtonSmallTokens). */
+const GLYPH = ANDROID ? 24 : 20;
 /** The "+" plate's size, and the field's height. */
 const LEAD = 48;
+/** Each control's room inside the capsule: centered in its 48, which its slop reaches. */
+const INSET = (LEAD - MIC) / 2;
+/** The microphone under the finger grows to 44 (the ruler's next size up), in ink. */
+const HELD = 44 / MIC;
+/** The microphone takes a finger's target (`TOUCH`) from the start, before it grows. */
+const MIC_SLOP = (TOUCH - MIC) / 2;
 /** How far past the cancel and lock lines the finger still moves the button, less and less. */
 const OVERSHOOT = 80;
 /** A flick toward a line, from past half way, counts as crossing it (points per second). */
@@ -167,6 +175,10 @@ export function useVoiceComposer(
   const binned = useSharedValue(0);
 
   const agent = agentId ? dir.agentById.get(agentId) : undefined;
+  // What the take is drawn on: the field's own surface (`Composer`), raised on iOS, Android's tonal fill there; none on
+  // iOS 26's glass, which shows through it (the field's words go out of sight under it, `takeSurface`).
+  const glass = useFieldGlass();
+  const surface = takeSurface(c, glass);
   // The agent's sky, deep inside and light at the ends; in the dark the light tone and a paler one. Ink without one.
   const tones: readonly [string, string] = (() => {
     if (!agent) return [c.ink, c.ink];
@@ -303,11 +315,12 @@ export function useVoiceComposer(
           accessibilityLabel={t("voice.holdToRecord")}
           // The gestures' slop counts only for a touch that reaches this view: on iOS the view's own takes it there.
           hitSlop={MIC_SLOP}
-          // At rest one of the capsule's quiet buttons (the neutral fill); held, ink, as the one that acts.
-          style={[styles.button, { backgroundColor: phase === "hold" ? c.ink : c.chip }, micStyle]}
+          // At rest one of the capsule's quiet buttons (the neutral fill, a plain glyph on iOS 26's glass); held, ink,
+          // as the one that acts.
+          style={[styles.button, { backgroundColor: phase === "hold" ? c.ink : quietFill(c, glass) }, micStyle]}
         >
           <View style={styles.center}>
-            <Icon name="mic" size={20} color={phase === "hold" ? c.bg : c.muted} />
+            <Icon name="mic" size={GLYPH} color={phase === "hold" ? c.bg : c.muted} />
           </View>
         </Animated.View>
       </GestureDetector>
@@ -323,7 +336,7 @@ export function useVoiceComposer(
       onWidth={take.setWidth}
       height={LIVE_WAVE}
       handle={handle}
-      {...(handle ? {} : { fade: c.raised })}
+      {...(handle ? {} : { fade: surface })}
     />
   );
   // The wave and the scrub on it, one piece for the held field and the bar; thrown away, it folds into the trash.
@@ -339,18 +352,18 @@ export function useVoiceComposer(
       </Animated.View>
     </GestureDetector>
   );
-  // One 36 control, the glyph alone, as the field's own sticker button.
+  // One control the mic's size, the glyph alone, as the field's own sticker button; its slop fills the capsule's 48.
   const control = (icon: "pause" | "play" | "trash", label: string, onPress: () => void) => (
     <PressScale
       to={0.9}
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={label}
-      hitSlop={6}
+      hitSlop={INSET}
       style={styles.button}
     >
       <View style={styles.center}>
-        <Icon name={icon} size={20} color={icon === "trash" ? c.danger : icon === "play" ? c.ink2 : c.muted} />
+        <Icon name={icon} size={GLYPH} color={icon === "trash" ? c.danger : icon === "play" ? c.ink2 : c.muted} />
       </View>
     </PressScale>
   );
@@ -366,7 +379,7 @@ export function useVoiceComposer(
     <Animated.View
       entering={reducedMotion ? undefined : FADE_IN}
       exiting={reducedMotion ? undefined : FADE_OUT}
-      style={[styles.overlay, styles.overlayLive, { backgroundColor: c.raised }]}
+      style={[styles.overlay, styles.overlayLive, surface ? { backgroundColor: surface } : null]}
     >
       {folding ? null : (
         <Animated.View
@@ -376,7 +389,8 @@ export function useVoiceComposer(
           pointerEvents="none"
         >
           <Animated.View style={lockStyle}>
-            <Glass style={styles.capsule} intensity={50}>
+            {/* The system's glass where the field is (`useFieldGlass`), the blur elsewhere on iOS. */}
+            <Glass liquid={glass} interactive={false} style={styles.capsule} intensity={50}>
               <Icon name="lock" size={14} color={c.muted} />
               <Text variant="footnote" tone="muted" numberOfLines={1}>
                 {t("mobile.voice.slideUpToLock")}
@@ -468,7 +482,7 @@ export function useVoiceComposer(
       pointerEvents="none"
       accessibilityLiveRegion="polite"
     >
-      <Glass style={styles.lineGlass} intensity={50}>
+      <Glass liquid={glass} interactive={false} style={styles.lineGlass} intensity={50}>
         <View style={[styles.dot, { backgroundColor: c.danger }]} />
         <Text variant="footnote" numberOfLines={1} style={styles.lineText}>
           <Text variant="footnote" style={styles.lineBold}>
@@ -511,16 +525,17 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 12,
   },
-  // Held: the text starts where the field's words do (14); the mic's slot (6 + 36) and a 12 gap stay free at the end.
-  overlayLive: { paddingLeft: 14, paddingRight: 6 + MIC + 12 },
+  // Held: the text starts where the field's words do (14); the mic's slot (its inset and size) and a 12 gap stay free at
+  // the end.
+  overlayLive: { paddingLeft: 14, paddingRight: INSET + MIC + 12 },
   face: { width: 22, height: 22 },
   time: { flexShrink: 0, fontVariant: ["tabular-nums"] },
   // The clock and the trash that takes its place on the way to the cancel line, at its start.
   clockBox: { flexShrink: 0, justifyContent: "center" },
   trash: { position: "absolute", left: 0 },
   foldOrigin: { transformOrigin: "left center" },
-  // In the bar, the clock starts 14 from the capsule's edge, as the field's words: its 6 inset and 8 more.
-  timeLead: { marginLeft: 8 },
+  // In the bar, the clock starts 14 from the capsule's edge, as the field's words: its inset and the rest.
+  timeLead: { marginLeft: 14 - INSET },
   gap: { width: 8 },
   gapWide: { width: 12 },
   wave: { flex: 1, minWidth: 0, height: LIVE_WAVE, flexDirection: "row", alignItems: "center" },

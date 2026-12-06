@@ -2,7 +2,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import type { KeyWrapper } from "@agenteschat/adapters";
 import { type Database, type Executor, eq, schema } from "@agenteschat/db";
 import { type AuditEntry, auditEveryOrg } from "../audit";
-import { deriveSecret, openSecret, sealSecret } from "../crypto";
+import { deriveSecret, type KeyPurpose, openSecret, sealSecret } from "../crypto";
 import { ConflictError, ValidationError } from "../errors";
 import {
   appRegistration,
@@ -37,6 +37,11 @@ export interface GitHubAppSettings {
   /** Keeps the app GitHub made from the manifest (`github_app_env` while the env vars are set). */
   save(app: GitHubAppConfig, userId: string): Promise<GitHubAppSetupView>;
   remove(userId: string): Promise<GitHubAppSetupView>;
+  /**
+   * Keeps callback URLs the saved app has on GitHub (`callbackUrls`): GitHub can't be asked, so its owner says they
+   * added one. False without a saved app that opens here.
+   */
+  addCallbacks(urls: string[], userId: string | null): Promise<boolean>;
 }
 
 const NAME = "github_app";
@@ -156,6 +161,24 @@ export function createGitHubAppSettings(deps: {
       changed({ app, slug: values.keyHint, at: values.updatedAt.getTime() });
       return snapshot();
     },
+    async addCallbacks(urls, userId) {
+      if (env) throw envError();
+      await refresh();
+      const app = saved?.app;
+      if (!saved || !app) return false;
+      const next = { ...app, callbackUrls: [...new Set([...(app.callbackUrls ?? []), ...urls])] };
+      const updatedAt = new Date(now());
+      const sealed = await sealSecret(deps.keyWrapper, JSON.stringify(next), AAD);
+      await deps.db
+        .update(instanceSecrets)
+        .set({ ...sealed, ...(userId ? { updatedBy: userId } : {}), updatedAt })
+        .where(eq(instanceSecrets.name, NAME));
+      // The same app: its installation tokens stay good.
+      saved = { app: next, slug: saved.slug, at: updatedAt.getTime() };
+      readAt = now();
+      changes++;
+      return true;
+    },
     async remove(userId) {
       if (env) throw envError();
       await deps.db.transaction((tx) => deleteGitHubAppSettings(tx, { type: "person", id: userId }));
@@ -226,34 +249,44 @@ export const GITHUB_APP_EVENTS = [
   "check_run",
 ] as const;
 
+/** The app's settings page on GitHub, under the account that owns it (a person's, or an organization's). */
+export const githubAppSettingsUrl = (slug: string, owner: { login: string; type: string } | null) =>
+  owner?.type === "Organization"
+    ? `https://github.com/organizations/${encodeURIComponent(owner.login)}/settings/apps/${encodeURIComponent(slug)}`
+    : `https://github.com/settings/apps/${encodeURIComponent(slug)}`;
+
 /**
- * The events an app lacks (GitHub keeps the events an app was made with: one made from an older manifest, or by hand,
- * has none), and its page on GitHub where they're ticked. Null when it has them all, or GitHub didn't answer.
+ * What GitHub says of the app (`GET /app`): the account that owns it, its settings page, and the events it lacks
+ * (GitHub keeps the events an app was made with: one made from an older manifest, or by hand, has none) with the page
+ * where they're ticked, null when it has them all. Null when GitHub didn't answer.
  */
-export async function missingGitHubAppEvents(app: GitHubAppConfig, http: GitHubHttp) {
+export async function githubAppFacts(app: GitHubAppConfig, http: GitHubHttp) {
   const registered = await appRegistration(app, http);
   if (!registered) return null;
+  const settingsUrl = githubAppSettingsUrl(registered.slug, registered.owner);
   const missing = GITHUB_APP_EVENTS.filter((e) => !registered.events.includes(e));
-  if (missing.length === 0) return null;
-  const slug = encodeURIComponent(registered.slug);
-  const url =
-    registered.owner?.type === "Organization"
-      ? `https://github.com/organizations/${encodeURIComponent(registered.owner.login)}/settings/apps/${slug}/permissions`
-      : `https://github.com/settings/apps/${slug}/permissions`;
-  return { missing: [...missing], url };
+  return {
+    owner: registered.owner,
+    settingsUrl,
+    events: missing.length > 0 ? { missing: [...missing], url: `${settingsUrl}/permissions` } : null,
+  };
 }
+
+/** The events an app lacks and the page where they're ticked; null when it has them all, or GitHub didn't answer. */
+export const missingGitHubAppEvents = async (app: GitHubAppConfig, http: GitHubHttp) =>
+  (await githubAppFacts(app, http))?.events ?? null;
 
 /**
  * The app a server's owner creates on GitHub: the permissions, events and addresses agentes.chat's own app is
  * registered with, at this server's `PUBLIC_URL`. A webhook GitHub can't deliver to (no https) is left off: reading the
  * GitHub panel reconciles installations instead.
  */
-export function githubAppManifest(publicUrl: string) {
+export function githubAppManifest(publicUrl: string, name?: string) {
   const base = publicUrl.replace(/\/$/, "");
   const host = new URL(base).host;
   const room = APP_NAME_MAX - "agentes.chat ()".length;
   return {
-    name: `agentes.chat (${host.slice(0, room)})`,
+    name: name?.trim().slice(0, APP_NAME_MAX) || `agentes.chat (${host.slice(0, room)})`,
     url: base,
     redirect_url: githubAppManifestCallbackUri(base),
     callback_urls: [githubAppCallbackUri(base)],
@@ -268,36 +301,76 @@ export function githubAppManifest(publicUrl: string) {
 
 /** GitHub's manifest code lasts an hour: so does the state that comes back with it. */
 const MANIFEST_STATE_SECONDS = 3600;
+/** Linking a GitHub account is one trip to GitHub's authorize page and back. */
+const LINK_STATE_SECONDS = 600;
 
-const manifestMac = (secret: string, body: string) =>
-  createHmac("sha256", Buffer.from(deriveSecret(secret, "github-app-manifest"), "hex"))
+const stateMac = (secret: string, purpose: KeyPurpose, body: string) =>
+  createHmac("sha256", Buffer.from(deriveSecret(secret, purpose), "hex"))
     .update(body)
     .digest();
 
+function issueState(
+  secret: string,
+  purpose: KeyPurpose,
+  claims: Record<string, unknown>,
+  seconds: number,
+  now: number,
+) {
+  const body = Buffer.from(JSON.stringify({ ...claims, e: Math.floor(now / 1000) + seconds })).toString("base64url");
+  return `${body}.${stateMac(secret, purpose, body).toString("base64url")}`;
+}
+
+function readState(secret: string, purpose: KeyPurpose, state: string, now: number) {
+  const [body = "", mac = "", ...rest] = state.split(".");
+  const given = Buffer.from(mac, "base64url");
+  const expected = stateMac(secret, purpose, body);
+  if (rest.length > 0 || given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
+  try {
+    const c = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as Record<string, unknown>;
+    if (typeof c.u !== "string" || typeof c.r !== "string" || typeof c.e !== "number") return null;
+    return c.e * 1000 > now ? c : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Where the manifest goes: the person's own GitHub account, or an organization they own there. */
+export const manifestTarget = (state: string, org?: string) =>
+  `${org ? `https://github.com/organizations/${encodeURIComponent(org)}` : "https://github.com"}/settings/apps/new?state=${encodeURIComponent(state)}`;
+
 /**
- * The manifest flow's `state`: who started it and where they land, signed (HMAC of `AGENTES_SECRET`), one hour. The
- * callback needs the same person's session: a leaked state with someone else's code can't plant their app here.
+ * The manifest flow's `state`: who started it, where they land, the GitHub organization that will own the app (none:
+ * their own account) and its name, signed (HMAC of `AGENTES_SECRET`), one hour. The callback needs the same person's
+ * session: a leaked state with someone else's code can't plant their app here.
  */
-export function issueManifestState(secret: string, claims: { userId: string; returnTo: string }, now = Date.now()) {
-  const body = Buffer.from(
-    JSON.stringify({ u: claims.userId, r: claims.returnTo, e: Math.floor(now / 1000) + MANIFEST_STATE_SECONDS }),
-  ).toString("base64url");
-  return `${body}.${manifestMac(secret, body).toString("base64url")}`;
+export function issueManifestState(
+  secret: string,
+  claims: { userId: string; returnTo: string; org?: string; name?: string },
+  now = Date.now(),
+) {
+  const { userId: u, returnTo: r, org: o, name: n } = claims;
+  return issueState(secret, "github-app-manifest", { u, r, o, n }, MANIFEST_STATE_SECONDS, now);
 }
 
 /** The claims of a valid, unexpired state; null otherwise. */
 export function readManifestState(secret: string, state: string, now = Date.now()) {
-  const [body = "", mac = "", ...rest] = state.split(".");
-  const given = Buffer.from(mac, "base64url");
-  const expected = manifestMac(secret, body);
-  if (rest.length > 0 || given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
-  try {
-    const c = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as { u?: unknown; r?: unknown; e?: unknown };
-    if (typeof c.u !== "string" || typeof c.r !== "string" || typeof c.e !== "number") return null;
-    return c.e * 1000 > now ? { userId: c.u, returnTo: c.r } : null;
-  } catch {
-    return null;
-  }
+  const c = readState(secret, "github-app-manifest", state, now);
+  if (!c) return null;
+  return {
+    userId: c.u as string,
+    returnTo: c.r as string,
+    ...(typeof c.o === "string" ? { org: c.o } : {}),
+    ...(typeof c.n === "string" ? { name: c.n } : {}),
+  };
+}
+
+/** The `state` of linking a person's GitHub account through the app's own sign-in: who, and where they land. */
+export const issueGitHubLinkState = (secret: string, claims: { userId: string; returnTo: string }, now = Date.now()) =>
+  issueState(secret, "github-account-link", { u: claims.userId, r: claims.returnTo }, LINK_STATE_SECONDS, now);
+
+export function readGitHubLinkState(secret: string, state: string, now = Date.now()) {
+  const c = readState(secret, "github-account-link", state, now);
+  return c ? { userId: c.u as string, returnTo: c.r as string } : null;
 }
 
 /** GitHub's app for a manifest code (`POST /app-manifests/{code}/conversions`): its id, keys and secrets. */

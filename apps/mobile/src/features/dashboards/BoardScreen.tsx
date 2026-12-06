@@ -1,13 +1,15 @@
-import { busyWidgets } from "@agenteschat/client";
-import { useEffect } from "react";
+import { busyWidgets, type Widget } from "@agenteschat/client";
+import { type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { RefreshControl, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
+import { RefreshControl } from "@/ui";
 import { router } from "@/ui/navigation";
 import { FirstUse } from "../shared/FirstUse";
 import { usePullRefresh } from "../shared/hooks";
 import { PushedLargeTitle } from "../shared/PushedLargeTitle";
 import { useBoard } from "./hooks";
-import { HOME, phoneRows, widgetsInOrder } from "./logic";
+import { mosaicRuns, snapHeight } from "./kinds";
+import { HOME, widgetsInOrder } from "./logic";
 import { useBoardMenu } from "./menu";
 import { AudienceLine, MissingScreen, ProposalBanner, useBoardByline } from "./parts";
 import { WidgetPeek } from "./WidgetPeek";
@@ -53,7 +55,12 @@ export function BoardScreen({ id }: { id: string }) {
   const add = () => router.push(newWidgetHref(home ? HOME : board.id));
   const share = () => router.push(`/board-share/${board.id}`);
   const widgets = widgetsInOrder(board.widgets);
-  const rows = phoneRows(widgets.map((w) => ({ w: w.layout.w, widget: w })));
+  const runs = mosaicRuns(widgets.map((w) => ({ w: w.layout.w, widget: w })));
+  const cell = (w: Widget) => (
+    <MosaicCell key={w.id} widget={w}>
+      <WidgetPeek widget={w} canEdit={board.canEdit} board={{ id: home ? HOME : board.id, home }} />
+    </MosaicCell>
+  );
   return (
     <PushedLargeTitle
       title={title}
@@ -88,15 +95,16 @@ export function BoardScreen({ id }: { id: string }) {
           <FirstUse place="board" size="panel" acts={board.canEdit} label={t("widgets.add.label")} onPress={add} />
         ) : (
           <View style={styles.grid}>
-            {rows.map((items) => (
-              <View key={items.map((x) => x.widget.id).join("+")} style={styles.row}>
-                {items.map(({ widget: w }) => (
-                  <View key={w.id} style={items.length === 1 && w.layout.w < 2 ? styles.half : styles.cell}>
-                    <WidgetPeek widget={w} canEdit={board.canEdit} board={{ id: home ? HOME : board.id, home }} />
-                  </View>
-                ))}
-              </View>
-            ))}
+            {runs.map((run) =>
+              "wide" in run ? (
+                cell(run.wide.widget)
+              ) : (
+                <View key={[...run.left, ...run.right].map((x) => x.widget.id).join("+")} style={styles.row}>
+                  <View style={styles.column}>{run.left.map((x) => cell(x.widget))}</View>
+                  <View style={styles.column}>{run.right.map((x) => cell(x.widget))}</View>
+                </View>
+              ),
+            )}
           </View>
         )}
       </View>
@@ -107,12 +115,34 @@ export function BoardScreen({ id }: { id: string }) {
 /** Between the widgets, across and down. */
 const GAP = 10;
 
+/**
+ * A widget on the board's mosaic: as tall as what it shows, up to the board's next step, so neighbors that nearly
+ * match end on one line (their agent's feet side by side). Measured once as it is, then held at its step; measured
+ * again when what it shows changes.
+ */
+function MosaicCell({ widget: w, children }: { widget: Widget; children: ReactNode }) {
+  const key = `${w.status}|${w.refreshedAt ?? ""}|${w.layout.w}|${w.layout.h}`;
+  const [snap, setSnap] = useState<{ key: string; height: number } | null>(null);
+  const held = snap?.key === key ? snap.height : undefined;
+  return (
+    <View
+      style={held ? { minHeight: held } : null}
+      onLayout={(e) => {
+        if (held) return;
+        const height = snapHeight(Math.round(e.nativeEvent.layout.height), GAP);
+        setSnap((was) => (was?.key === key && was.height === height ? was : { key, height }));
+      }}
+    >
+      {children}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   in: { paddingHorizontal: 16, gap: 10 },
   meta: { paddingHorizontal: 4 },
   grid: { gap: GAP },
-  row: { flexDirection: "row", gap: GAP },
-  cell: { flex: 1, minWidth: 0 },
-  // A lone half widget as wide as one in a row of two: half the row, less half the gap between them.
-  half: { width: "50%", paddingRight: GAP / 2 },
+  // Two columns of half widgets, each as tall as its own widgets: a mosaic, never a row stretched to its tallest.
+  row: { flexDirection: "row", alignItems: "flex-start", gap: GAP },
+  column: { flex: 1, minWidth: 0, gap: GAP },
 });

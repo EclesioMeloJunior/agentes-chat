@@ -7,6 +7,7 @@ import {
   engineOfExecutor,
   engineStateOfOption,
   runCodeLocksShell,
+  runCodeNote,
   thinksWith,
 } from "../src/lib/brain";
 import {
@@ -14,10 +15,14 @@ import {
   advancedContents,
   advancedDefaults,
   advancedParts,
+  effortChoiceOf,
+  effortChoices,
   effortLevelsFor,
   effortLevelsOf,
   effortOf,
   effortTextOf,
+  effortToSave,
+  effortWithModel,
   isAdvancedDefault,
   shownEffort,
   viewSpeedFits,
@@ -193,6 +198,27 @@ describe("Velocidade (ADR 0149)", () => {
     expect(advancedParts(t, "pt-BR", { kind: "claude_code", autoModel: false, now: medium })).toEqual([]);
   });
 
+  test("Esforço's choices: Automático leads on a plan whatever the model; a key's empty value is the model's own", () => {
+    const levels = ["low", "medium", "high"] as const;
+    expect(effortChoices("claude_code", false, levels)).toEqual(["auto", "low", "medium", "high"]);
+    expect(effortChoices("model", false, levels)).toEqual(["", "low", "medium", "high"]);
+    // The Automático model picks it; a model with no level has none: one read-only choice, the field stays.
+    expect(effortChoices("claude_code", true, levels)).toEqual(["auto"]);
+    expect(effortChoices("cursor", false, [])).toEqual([""]);
+    // As stored: automatic stays Automático, nothing stored on a plan is the CLI's own (never shown as Médio).
+    expect(effortChoiceOf("claude_code", false, levels, "auto")).toBe("auto");
+    expect(effortChoiceOf("claude_code", false, levels, null)).toBeNull();
+    expect(effortChoiceOf("claude_code", false, levels, "max")).toBe("high");
+    expect(effortChoiceOf("model", false, levels, null)).toBe("");
+    expect(effortChoiceOf("model", false, levels, "auto")).toBe("");
+    expect(effortToSave("")).toBe("auto");
+    expect(effortToSave("high")).toBe("high");
+    // A model change keeps the effort, Automático included; the Automático model takes Automático.
+    expect(effortWithModel("opus", "auto")).toBe("auto");
+    expect(effortWithModel("opus", "high")).toBe("high");
+    expect(effortWithModel("auto", "high")).toBe("auto");
+  });
+
   test("each model offers the levels its catalog row lists, else up to high; a stored level shows as stored", () => {
     expect(effortLevelsOf("model", "claude-sonnet-5-5")).toEqual(["low", "medium", "high", "xhigh", "max"]);
     expect(effortLevelsOf("claude_code", "claude-opus-5-5[1m]")).toEqual(["low", "medium", "high", "xhigh", "max"]);
@@ -262,5 +288,16 @@ describe("Run code on a computer brain (ADR 0252 addendum)", () => {
     for (const kind of ["model", null, undefined]) expect(runCodeLocksShell("sandbox", kind)).toBe(false);
     expect(runCodeLocksShell("browser", "claude_code")).toBe(false);
     expect(runCodeLocksShell(undefined, "claude_code")).toBe(false);
+  });
+
+  test("at Files only, Claude Code keeps its own file tools; any other CLI says plainly it works through ours", () => {
+    const say = (key: string) => key;
+    const tt = say as unknown as Parameters<typeof runCodeNote>[0];
+    expect(runCodeNote(tt, "sandbox", "claude_code", "read")).toBe("access.filesOnlyShell");
+    for (const kind of ["codex", "cursor", "opencode", "grok", "antigravity", "devin"])
+      expect(runCodeNote(tt, "sandbox", kind, "read")).toBe("access.filesOnlyLocked");
+    expect(runCodeNote(tt, "sandbox", "codex", "none")).toBe("access.lockedShell");
+    expect(runCodeNote(tt, "sandbox", "model", "read")).toBeNull();
+    expect(runCodeNote(tt, "drive", "claude_code", "read")).toBeNull();
   });
 });

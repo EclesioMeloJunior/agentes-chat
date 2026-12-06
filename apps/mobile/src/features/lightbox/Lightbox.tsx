@@ -4,9 +4,9 @@ import { Image } from "expo-image";
 import { useRootNavigationState } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import type { VideoThumbnail } from "expo-video";
-import { type MutableRefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type MutableRefObject, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BackHandler, type LayoutChangeEvent, Platform, StyleSheet, useWindowDimensions, View } from "react-native";
-import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
+import { GestureDetector, useExclusiveGestures, usePanGesture, useTapGesture } from "react-native-gesture-handler";
 import PagerView from "react-native-pager-view";
 import Animated, {
   measure,
@@ -26,6 +26,7 @@ import { haptics, useReducedMotion } from "@/ui";
 import { GAP, PageVideo, PLAYED_S, ViewerBars, viewerStyles } from "../files/ImageViewer";
 import { pictureKey, pictureWasDrawn, standInOf, usePicture } from "../files/source";
 import { keptStill } from "../files/VideoPlayer";
+import type { VideoMoment } from "../files/video-controls";
 import { PageWait, ZoomPicture } from "../files/ZoomPicture";
 import type { PictureTap } from "../files/zoom";
 import { useMediaPins, useOpenFileTalk } from "../live-files/talk/hooks";
@@ -76,7 +77,9 @@ import {
  * and the picture lands back in it from wherever it is, the tile showing it again in the frame it lands. A tile out of
  * sight (scrolled away) has nothing to land in: the picture fades where it is. The bars, paging, zooming, the file's
  * conversation (ADR 0208: its line, its pins, a touch held to mark a point, a played video's moment) and its actions
- * are the viewer's own (`ViewerBars`, `ZoomPicture`, `PageVideo`). With reduced motion it fades in and out instead.
+ * are the viewer's own (`ViewerBars`, `ZoomPicture`, `PageVideo`). A video grows into the whole screen, under the bars,
+ * going on from its tile's moment, and gives its own moment back to the tile as it lands there. With reduced motion it
+ * fades in and out instead.
  */
 export function Lightbox() {
   const host = useLightboxHost();
@@ -115,7 +118,7 @@ const ASIDE_OUT = { duration: 120, reduceMotion: ReduceMotion.Never };
 const ASIDE_IN = { duration: 220, reduceMotion: ReduceMotion.Never };
 /** How the bars' fade follows the opening (`Chrome`'s drag: gone at 80, so they come in over the spring's last 20%). */
 const BARS_FOLLOW = 400;
-/** The bars' heights, kept for the next opening: a video's room between them is right from its first frame. */
+/** The bars' heights, kept for the next opening: a video's controls sit over the bottom one from its first frame. */
 let lastBars = { top: 0, bottom: 0 };
 
 // The worklets below run on the UI thread. Each helper is declared above the worklets that call it (a module's worklet
@@ -222,6 +225,11 @@ function LightboxView({
   const [paging, setPaging] = useState(false);
   const [chrome, setChrome] = useState(true);
   const [bars, setBars] = useState(lastBars);
+  // A finger on a video's timeline: the pages hold still under it.
+  const [holding, setHolding] = useState(false);
+  // Any touch on the bars starts a playing video's rest over (`ViewerVideo`): they go together.
+  const [restTick, setRestTick] = useState(0);
+  const touched = useCallback(() => setRestTick((n) => n + 1), []);
   useEffect(() => {
     lastBars = bars;
   }, [bars]);
@@ -395,22 +403,11 @@ function LightboxView({
     if (now) setChrome(false);
   }, []);
   const onTap = useCallback(() => setChrome((v) => !v), []);
-  // A video's page keeps the bars: its taps are its own controls'.
-  const showChrome = useCallback(() => setChrome(true), []);
   const turn = (to: number) => {
     if (reduced) pager.current?.setPageWithoutAnimation(to);
     else pager.current?.setPage(to);
   };
   const full = useMemo(() => ({ x: 0, y: 0, width: screen.width, height: screen.height }), [screen]);
-  const between = useMemo(
-    () => ({
-      x: 0,
-      y: bars.top,
-      width: screen.width,
-      height: Math.max(1, screen.height - bars.top - bars.bottom),
-    }),
-    [screen, bars],
-  );
 
   return (
     <Animated.View style={[StyleSheet.absoluteFill, showing]} pointerEvents={hidden ? "none" : "box-none"}>
@@ -422,7 +419,7 @@ function LightboxView({
         // either side, seen only as they slide.
         style={[styles.pager, { width: screen.width + GAP, marginLeft: -GAP / 2 }]}
         initialPage={open.index}
-        scrollEnabled={!zoomed && items.length > 1}
+        scrollEnabled={!zoomed && !holding && items.length > 1}
         overdrag
         offscreenPageLimit={1}
         onPageSelected={(e) => {
@@ -441,7 +438,7 @@ function LightboxView({
                 pageIndex={i}
                 active={i === index && !aside}
                 screen={screen}
-                area={it.kind === "video" ? between : full}
+                area={full}
                 paging={paging}
                 openProgress={openProgress}
                 closing={closing}
@@ -454,9 +451,14 @@ function LightboxView({
                 draft={i === index ? draft : null}
                 pins={i === index && it.kind === "image" ? pins : NO_PINS}
                 videoClock={videoClock}
+                chrome={chrome}
+                restTick={restTick}
+                barsBottom={bars.bottom}
+                drag={drag}
+                onChrome={setChrome}
+                onHold={setHolding}
                 onTap={onTap}
                 onZoom={onZoom}
-                onVideo={showChrome}
                 onPin={openPin}
                 onMark={markHere}
               />
@@ -477,6 +479,7 @@ function LightboxView({
         onLine={openLine}
         onDrive={leave}
         onBars={setBars}
+        onTouch={touched}
       />
     </Animated.View>
   );
@@ -487,8 +490,9 @@ function LightboxView({
  * enough, it closes from where it is. Its frame (`frameAt`): growing out of its tile or landing back in it while the
  * spring runs, at rest or under the pull once open. While the spring runs the picture is drawn in the window that
  * crops it as its tile did (the tile's pixels); once open, the viewer's own picture (`ZoomPicture`) or video
- * (`PageVideo`) takes its place at the same pixels, the window under it until it has drawn. A video's room is between
- * the bars (`area`), its own controls clear of ours.
+ * (`PageVideo`) takes its place at the same pixels, the window under it until it has drawn. A video's room is the
+ * whole screen too, under the bars: the whole page takes its pull and its taps (a tap goes to its player), and its
+ * controls sit over it with the bars, fading as they do.
  */
 function Page({
   item,
@@ -508,9 +512,14 @@ function Page({
   draft,
   pins,
   videoClock,
+  chrome,
+  restTick,
+  barsBottom,
+  drag,
+  onChrome,
+  onHold,
   onTap,
   onZoom,
-  onVideo,
   onPin,
   onMark,
 }: {
@@ -531,9 +540,15 @@ function Page({
   draft: MediaPin | null;
   pins: MediaPin[];
   videoClock: MutableRefObject<(() => number) | null>;
+  /** The bars show: a video's controls show and rest with them. */
+  chrome: boolean;
+  restTick: number;
+  barsBottom: number;
+  drag: Readonly<SharedValue<number>>;
+  onChrome: (shown: boolean) => void;
+  onHold: (holding: boolean) => void;
   onTap: () => void;
   onZoom: (zoomed: boolean) => void;
-  onVideo: () => void;
   onPin: (messageId: string) => void;
   onMark: (where: { mark: Mark; time?: number }) => void;
 }) {
@@ -547,14 +562,27 @@ function Page({
   const [zoomed, setZoomed] = useState(false);
   const [aspect, setAspect] = useState<number | null>(tile?.aspect ?? null);
   const picture = usePicture(orgId, video ? null : file.id, version);
-  // A video's cover (what its tile showed, else the one read for it before) and its tile's link while it has life.
+  // A video's cover (what its tile showed, else the one read for it before), its tile's link while it has life, and
+  // the moment the tile was at (its player goes on from there).
   const [handed] = useState(() =>
     video
       ? {
           source: freshLink(tile?.video, Date.now()),
           frame: (tile?.image as VideoThumbnail | null | undefined) ?? keptStill(pictureKey(file.id, version)),
+          moment: tile?.handOff?.() ?? null,
         }
       : undefined,
+  );
+  // The moment its video is at: given back to its tile as the page goes (the lightbox closed, or paged far from it).
+  const moment = useRef<VideoMoment | null>(null);
+  const keepMoment = useCallback((m: VideoMoment) => {
+    moment.current = m;
+  }, []);
+  useEffect(
+    () => () => {
+      if (moment.current) tile?.handBack?.(moment.current.time);
+    },
+    [tile],
   );
   // A picture's tile shows the server's small copy (`useTilePicture`), or one a tile drew before (its tile out of
   // sight): the lightbox opens on it, and once that is drawn already, the whole picture takes its place as soon as
@@ -575,9 +603,6 @@ function Page({
     },
     [drawn],
   );
-  useEffect(() => {
-    if (active && video) onVideo();
-  }, [active, video, onVideo]);
   const shownPins = useMemo(() => picturePins(pins), [pins]);
   // A comment's line about a moment of this video opened it: it starts there, once.
   const waiting = useRevealFor(file.id);
@@ -611,6 +636,22 @@ function Page({
       pullY.value = withSpring(0, { ...BACK_SPRING, velocity: e.velocityY });
     },
   });
+  // A video's page: a tap goes to its player (`ViewerVideo`: the controls, then pause), else the bars come and go.
+  const videoTap = useRef<(() => void) | null>(null);
+  const tappedVideo = useCallback(() => {
+    if (videoTap.current) videoTap.current();
+    else onTap();
+  }, [onTap]);
+  const tap = useTapGesture({
+    enabled: active && !paging,
+    onDeactivate: (e) => {
+      "worklet";
+      if (e.canceled || openProgress.value !== 1 || closing.value) return;
+      scheduleOnRN(tappedVideo);
+    },
+  });
+  // A finger that moves first is the pull; one lifted before it moved, the tap.
+  const pullOrTap = useExclusiveGestures(pull, tap);
 
   // Its frame this moment: growing or landing (the window crops it), or at rest or under the pull.
   const frame = useDerivedValue<Frame & { growing: boolean; fades: boolean }>(() => {
@@ -680,54 +721,81 @@ function Page({
     [active, onZoom],
   );
 
+  // Its frame (growing or landing, else at rest or under the pull) around what the page shows once open.
+  const moved = (content: ReactNode) => (
+    <Animated.View
+      style={[styles.area, { left: area.x, top: area.y, width: area.width, height: area.height }, moving]}
+      pointerEvents="box-none"
+    >
+      {/* Growing or landing: the picture in the window that crops it as its tile did. */}
+      <Animated.View
+        pointerEvents="none"
+        style={[styles.window, { left: whole.x, top: whole.y, width: whole.width, height: whole.height }, cropping]}
+      >
+        <Animated.View style={[StyleSheet.absoluteFill, uncropping]}>
+          {still ? (
+            <Image
+              source={still}
+              contentFit="contain"
+              transition={0}
+              accessible={false}
+              style={StyleSheet.absoluteFill}
+            />
+          ) : null}
+        </Animated.View>
+      </Animated.View>
+      {/* Open: the viewer's own page, at the same pixels. */}
+      <Animated.View style={[StyleSheet.absoluteFill, resting]} pointerEvents="box-none">
+        {content}
+      </Animated.View>
+    </Animated.View>
+  );
+
   return (
     <View style={{ width: screen.width, height: screen.height }}>
-      <Animated.View
-        style={[styles.area, { left: area.x, top: area.y, width: area.width, height: area.height }, moving]}
-        pointerEvents="box-none"
-      >
-        {/* Growing or landing: the picture in the window that crops it as its tile did. */}
-        <Animated.View
-          pointerEvents="none"
-          style={[styles.window, { left: whole.x, top: whole.y, width: whole.width, height: whole.height }, cropping]}
-        >
-          <Animated.View style={[StyleSheet.absoluteFill, uncropping]}>
-            {still ? (
-              <Image
-                source={still}
-                contentFit="contain"
-                transition={0}
-                accessible={false}
-                style={StyleSheet.absoluteFill}
-              />
-            ) : null}
-          </Animated.View>
-        </Animated.View>
-        {/* Open: the viewer's own page, at the same pixels. */}
-        <Animated.View style={[StyleSheet.absoluteFill, resting]} pointerEvents="box-none">
-          {video ? (
-            <GestureDetector gesture={pull}>
-              <Animated.View
-                style={[
-                  styles.window,
-                  { left: whole.x, top: whole.y, width: whole.width, height: whole.height },
-                  videoCorners,
-                ]}
-                collapsable={false}
-              >
-                <PageVideo
-                  id={file.id}
-                  version={version}
-                  name={file.title ?? ""}
-                  active={active}
-                  bars={NO_BARS}
-                  startAt={startAt}
-                  videoClock={videoClock}
-                  handed={handed}
-                />
-              </Animated.View>
-            </GestureDetector>
-          ) : picture.source ? (
+      {video ? (
+        <PageVideo
+          id={file.id}
+          version={version}
+          name={file.title ?? ""}
+          active={active}
+          startAt={startAt}
+          videoClock={videoClock}
+          handed={handed}
+          chrome={chrome}
+          restTick={restTick}
+          barsBottom={barsBottom}
+          drag={drag}
+          tapRef={videoTap}
+          onChrome={onChrome}
+          onHold={onHold}
+          onMoment={keepMoment}
+          layout={(surface, controls) => (
+            <>
+              {/* The whole page takes the pull and the taps, the black around the picture too. */}
+              <GestureDetector gesture={pullOrTap}>
+                <View style={StyleSheet.absoluteFill} collapsable={false}>
+                  {moved(
+                    <Animated.View
+                      style={[
+                        styles.window,
+                        { left: whole.x, top: whole.y, width: whole.width, height: whole.height },
+                        videoCorners,
+                      ]}
+                      collapsable={false}
+                    >
+                      {surface}
+                    </Animated.View>,
+                  )}
+                </View>
+              </GestureDetector>
+              {controls}
+            </>
+          )}
+        />
+      ) : (
+        moved(
+          picture.source ? (
             <ZoomPicture
               source={picture.source}
               cacheKey={picture.key}
@@ -759,15 +827,13 @@ function Page({
                 />
               </View>
             </GestureDetector>
-          )}
-        </Animated.View>
-      </Animated.View>
+          ),
+        )
+      )}
     </View>
   );
 }
 
-/** A video's page fills its room: the bars are already around it. */
-const NO_BARS = { top: 0, bottom: 0 };
 const NO_PINS: MediaPin[] = [];
 
 const styles = StyleSheet.create({

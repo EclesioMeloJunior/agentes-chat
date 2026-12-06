@@ -74,6 +74,7 @@ const byReview = (over: Partial<Proposal> = {}): Partial<Proposal> => ({
   reviewed: true,
   decidedByAgent: { agentId: LODI_ID, name: "Lodi" },
   review: "Pedido por quem cuida da Ada.",
+  reviewLocale: "pt-BR",
   undoable: true,
   decidedAt: NOW.toISOString(),
   ...over,

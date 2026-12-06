@@ -68,6 +68,12 @@ export const isServerUrl = (v: string) => /^https?:\/\/[^\s/]+/i.test(v.trim());
 export const sameServer = (a: string | null | undefined, b: string | null | undefined) =>
   Boolean(a && b) && (a ?? "").replace(/\/+$/, "").toLowerCase() === (b ?? "").replace(/\/+$/, "").toLowerCase();
 
+/** One-click servers whose key takes steps at the vendor (`connectFlow.keyGuide.<id>`), and where those steps start. */
+export const KEY_GUIDES = { planetscale: "https://app.planetscale.com" } as const;
+export type KeyGuideId = keyof typeof KEY_GUIDES;
+export const keyGuideOf = (id: string | null | undefined): KeyGuideId | null =>
+  id && Object.hasOwn(KEY_GUIDES, id) ? (id as KeyGuideId) : null;
+
 /**
  * Whether a listed server is the one at `url`. Who can't manage connectors is told only a server's origin, so a
  * listed address with no path or query also stands for any address on that host.

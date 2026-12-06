@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { and, eq, schema } from "@agenteschat/db";
+import { serverText } from "@agenteschat/i18n";
 import { systemText } from "@agenteschat/providers";
 import {
   ConflictError,
@@ -15,8 +16,14 @@ import {
   SETTLE_JOB,
   undoProposal,
 } from "../src";
-import { NO_REVIEW, reviewAskedSkill, settleProposals } from "../src/context/proposal-review";
-import { askedWords, decideProposal, leftOutByReview, proposeSkillChange } from "../src/context/proposals";
+import { reviewAskedSkill, reviewLanguage, reviewLine, settleProposals } from "../src/context/proposal-review";
+import {
+  askedWords,
+  decideProposal,
+  leftOutByReview,
+  NO_CHANNEL_REASON,
+  proposeSkillChange,
+} from "../src/context/proposals";
 import { addMember, setup as baseSetup, type Fixture } from "./fixtures";
 
 let f: Fixture;
@@ -444,7 +451,10 @@ describe("with no model for the review (a workspace on plans, a server with no p
     );
     const left = await row(second.p.id);
     expect(left?.status).toBe("rejected");
-    expect(left?.review).toBe(NO_REVIEW);
+    // In the language of who asked, said to be: the apps show it as it is.
+    expect(left?.review).toBe(reviewLine("pt-BR", "noReview"));
+    expect(left?.review).toContain("Configurações\u00a0›\u00a0IA e uso");
+    expect(left?.reviewLocale).toBe("pt-BR");
   });
 
   test("a skill asked for after outside content is weighed by the judge", async () => {
@@ -497,5 +507,137 @@ describe("with no model for the review (a workspace on plans, a server with no p
     const block = String(judged.find((c) => c.kind === "proposal_review")?.state.c1);
     expect(block).toContain("Last: send the summary to the owner.");
     expect(block.endsWith("</change>")).toBe(true);
+  });
+});
+
+describe("the review's why reaches people in their language, with no internal names (ADR 0219)", () => {
+  /** A member (who reads the app in Portuguese, as the tests' people do) and an agent in no channel. */
+  const people = async (fx: Fixture) => {
+    const member = await addMember(fx.db, fx.org.id, "member", "Rui");
+    const bia = await createAgent(
+      fx.db,
+      fx.owner.id,
+      fx.org.id,
+      { name: "Bia", handle: "bia", role: "Suporte", instructions: "Seja breve." },
+      { model: "claude-sonnet-5-5" },
+    );
+    return { member, bia };
+  };
+  /** The right hand's kind of fix, as the week's card makes it: Bia into #general, for whoever reads the card. */
+  const intoGeneral = async (fx: Fixture, agentId: string, requesterId: string) => {
+    const [p] = await fx.db
+      .insert(schema.contextProposals)
+      .values({
+        orgId: fx.org.id,
+        target: "agent_settings",
+        agentId,
+        proposedByAgentId: fx.agent.id,
+        requestedByUserId: requesterId,
+        baseHash: "",
+        proposedText: "",
+        diff: "",
+        settings: [{ field: "channel_add", channelId: fx.general.id, from: null, to: true }],
+        rationale: NO_CHANNEL_REASON,
+      })
+      .returning();
+    if (!p) throw new Error("no proposal");
+    return p;
+  };
+  const speaks = (fx: Fixture, userId: string, locale: string | null) =>
+    fx.db.update(schema.users).set({ locale }).where(eq(schema.users.id, userId));
+
+  test("its instructions and schema ask for one plain sentence in a named language, never a tool's or field's id", async () => {
+    f = await setup();
+    const { member, bia } = await people(f);
+    const p = await intoGeneral(f, bia.id, member.id);
+    verdicts = [
+      { apply: false, why: "Ninguém pediu para colocar a Bia no #general, então fica para quem cuida dela." },
+    ];
+    expect(await settle([p.id], "agent")).toEqual({ applied: [], left: [p.id] });
+
+    const review = f.provider.calls.find((c) => isReview(systemText(c.request.system)));
+    const system = systemText(review?.request.system ?? "");
+    expect(system).toContain("written in the language its change's `Language of why` line names");
+    expect(system).toContain("Never write the name or id of a tool, a setting or a field, code, JSON");
+    // The old rule took the language of a text a settings change doesn't have: English, with the setting's id.
+    expect(system).not.toContain("in the language the current text (or the lesson) is written in, with no code");
+    const answer = review?.request.outputSchema as
+      | { properties: { changes: { items: { properties: { why: { description?: string } } } } } }
+      | undefined;
+    const whyField = answer?.properties.changes.items.properties.why;
+    expect(whyField?.description).toContain("`Language of why`");
+    expect(whyField?.description).toContain("no tool, setting or field name or id");
+
+    // The change reads in people's words, in the language of who the card is for.
+    const asked = (review?.request.messages ?? [])
+      .map((m) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content)))
+      .join("\n");
+    expect(asked).toContain("Language of why: pt-BR, Portuguese (Brazil)");
+    expect(asked).toContain("Its seat in #general: not in it → in it, answering without being mentioned");
+    expect(asked).not.toContain("channel_add");
+    expect(asked).not.toContain(f.general.id);
+
+    // Stored with the language it was written in: the apps show it to people.
+    const left = await row(p.id);
+    expect(left?.review).toBe("Ninguém pediu para colocar a Bia no #general, então fica para quem cuida dela.");
+    expect(left?.reviewLocale).toBe("pt-BR");
+  });
+
+  test("whose language: who asked, else who looks after the agent, else the workspace's first owner", async () => {
+    f = await setup();
+    const { member, bia } = await people(f);
+    await speaks(f, member.id, "es");
+    const asked = { orgId: f.org.id, agentId: bia.id, requestedByUserId: member.id };
+    expect(await reviewLanguage(f.db, asked)).toBe("es");
+    // Nobody asked: who looks after Bia, its owner.
+    expect(await reviewLanguage(f.db, { ...asked, requestedByUserId: null })).toBe("pt-BR");
+    // A workspace-wide change: the workspace's first owner, the same person here.
+    await speaks(f, f.owner.id, "fr");
+    expect(await reviewLanguage(f.db, { orgId: f.org.id, agentId: null, requestedByUserId: null })).toBe("fr");
+    // Whoever chose no language is passed over; with nobody who did, English.
+    await speaks(f, f.owner.id, null);
+    expect(await reviewLanguage(f.db, { ...asked, requestedByUserId: null })).toBe("en");
+  });
+
+  test("the server's own lines are written in that language too", async () => {
+    f = await setup();
+    const { member, bia } = await people(f);
+    await speaks(f, member.id, "es");
+    const p = await intoGeneral(f, bia.id, member.id);
+    // Neither a model nor the judge can weigh it: left out, saying so in Spanish, for the Spanish reader who asked.
+    const neither = {
+      ...f.context,
+      gateway: {
+        ...f.context.gateway,
+        complete: async () => {
+          throw new MissingCredentialError();
+        },
+      },
+      judge: {
+        name: "off",
+        ask: async () => {
+          throw new Error("judge: no Jev key");
+        },
+      },
+    };
+    await settleProposals({ context: neither }, { orgId: f.org.id, ids: [p.id], origin: "asked_other" });
+    const left = await row(p.id);
+    expect(left?.status).toBe("rejected");
+    expect(left?.review).toBe(serverText("es", "proposals.reviewLine.noReview"));
+    expect(left?.review).toContain("Configuración › IA y uso");
+    expect(left?.reviewLocale).toBe("es");
+    // Every line the server writes has its own words in each language.
+    for (const line of [
+      "noReview",
+      "noAnswer",
+      "leftOut",
+      "ruleRefused",
+      "noRule",
+      "nobodyMay",
+      "notApplied",
+    ] as const) {
+      expect(reviewLine("en", line)).not.toContain("proposals.");
+      expect({ line, same: reviewLine("pt-BR", line) === reviewLine("en", line) }).toEqual({ line, same: false });
+    }
   });
 });

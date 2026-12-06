@@ -99,6 +99,8 @@ export interface AgentTaskView {
   working: number;
   /** How many wait on a person. */
   waiting: number;
+  /** How many wait on the reader (`taskSection` "you"): what a count in amber says. */
+  you: number;
   /** "Parar todas": every task one may stop that isn't stopping yet. */
   stoppable: string[];
 }
@@ -116,6 +118,7 @@ export function agentTasksOf(
     rows: mine.map((task) => ({ task, here: here !== null && isHere(task, here) })),
     working: mine.filter((task) => taskState(task) === "working").length,
     waiting: mine.filter((task) => waitsOnPerson(task)).length,
+    you: mine.filter((task) => taskSection(task) === "you").length,
     stoppable: mine.filter((task) => task.canStop && !stopping.has(task.runId)).map((task) => task.runId),
   };
 }
@@ -148,8 +151,8 @@ export function taskHref(
 
 /**
  * What an agent's DM header shows of its tasks: how many there are, and how many wait on you when some also work; its
- * mark is the orbit while some work, else the waiting mark (or queued). `room` is its width in the bar's buttons (44
- * points each), which the conversation's title gives up.
+ * mark is the list's glyph while some work (its face wears its aura), else the waiting mark (or queued). `room` is its
+ * width in the bar's buttons (44 points each), which the conversation's title gives up.
  */
 export function tasksBadge(view: Pick<AgentTaskView, "rows" | "working" | "waiting">) {
   const both = view.working > 0 && view.waiting > 0;

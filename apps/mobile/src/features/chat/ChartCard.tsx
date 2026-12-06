@@ -9,9 +9,9 @@ import {
 import type { AgentColorName } from "@agenteschat/ui/agent/engine";
 import {
   areaCells,
+  areaClip,
   barCells,
   CHART_CELL,
-  cellPaths,
   chartAreaTones,
   chartInk,
   chartRamp,
@@ -40,6 +40,7 @@ import {
   useTheme,
 } from "@/ui";
 import { router } from "@/ui/navigation";
+import { CellImage } from "../dashboards/cell-image";
 import { useColors } from "../shared/hooks";
 import { keepOpen, keptOpen } from "./kept-sizes";
 import type { Inline } from "./logic";
@@ -235,26 +236,6 @@ function useWidth(): [number, (e: LayoutChangeEvent) => void] {
   return [width, (e) => setWidth(Math.round(e.nativeEvent.layout.width))];
 }
 
-/** Cells drawn as one Skia path per tone. */
-function Cells({ paths, tone }: { paths: Map<number, string>; tone: (v: number) => string | undefined }) {
-  const drawn = useMemo(
-    () =>
-      [...paths].flatMap(([v, d]) => {
-        const path = Skia.Path.MakeFromSVGString(d);
-        const color = tone(v);
-        return path && color ? [{ v, path, color }] : [];
-      }),
-    [paths, tone],
-  );
-  return (
-    <>
-      {drawn.map((p) => (
-        <Path key={p.v} path={p.path} color={p.color} />
-      ))}
-    </>
-  );
-}
-
 /** What was tapped, under the chart ("first_trip_soft · 15%"). */
 export function Picked({ text }: { text: string | null }) {
   const reduced = useReducedMotion();
@@ -350,14 +331,13 @@ function Bar({
   const cols = Math.max(1, Math.round(width / CHART_CELL));
   const rows = Math.max(1, Math.round(height / CHART_CELL));
   const ramp = useMemo(() => chartRamp(accent), [accent]);
-  const paths = useMemo(() => cellPaths(barCells(cols, rows, lead), cols, rows), [cols, rows, lead]);
-  const tone = useMemo(() => (v: number) => ramp[v], [ramp]);
+  const cells = useMemo(() => barCells(cols, rows, lead), [cols, rows, lead]);
   return (
     <View style={[StyleSheet.absoluteFill, styles.railTrack, { backgroundColor: c.plate }]}>
       {width > 0 ? (
         <Canvas style={{ width, height }}>
           <Group clip={clip}>
-            <Cells paths={paths} tone={tone} />
+            <CellImage cells={cells} cols={cols} rows={rows} tones={ramp} cell={CHART_CELL} />
           </Group>
         </Canvas>
       ) : null}
@@ -569,15 +549,19 @@ export function Line({
   );
   const slices = useMemo(() => chartSlices(accent, dark), [accent, dark]);
   const several = spec.series.length > 1;
-  const area = useMemo(() => {
-    const cols = Math.round(width / CHART_CELL);
-    const rows = Math.round(h / CHART_CELL);
-    return points.length
-      ? cellPaths(areaCells(cols, rows, lineTops(points, cols)), cols, rows, CHART_CELL, true)
-      : new Map();
-  }, [points, width, h]);
+  const cols = Math.round(width / CHART_CELL);
+  const rows = Math.round(h / CHART_CELL);
+  const area = useMemo(
+    () => (points.length ? areaCells(cols, rows, lineTops(points, cols)) : new Uint8Array(0)),
+    [points, cols, rows],
+  );
+  // The dither cut on the curve itself, so it meets the stroke with no gap and no steps.
+  const clip = useMemo(
+    () => (points.length > 1 ? Skia.Path.MakeFromSVGString(areaClip(points, width, h)) : null),
+    [points, width, h],
+  );
   const [near, far] = chartAreaTones(accent, dark);
-  const tone = useMemo(() => (v: number) => (v === 1 ? near : far), [near, far]);
+  const tones = useMemo(() => [null, near, far], [near, far]);
   const ink = chartInk(accent, dark);
   const drawn = useSharedValue(reduced ? 1 : 0);
   useEffect(() => {
@@ -601,7 +585,9 @@ export function Line({
       >
         {width > 0 && stroke ? (
           <Canvas style={{ width, height: h }}>
-            <Cells paths={area} tone={tone} />
+            <Group clip={clip ?? undefined}>
+              <CellImage cells={area} cols={cols} rows={rows} tones={tones} cell={CHART_CELL} />
+            </Group>
             {others.map((path, k) =>
               path ? (
                 <Path
@@ -617,7 +603,14 @@ export function Line({
                 </Path>
               ) : null,
             )}
-            <Path path={stroke} color={ink} style="stroke" strokeWidth={big ? 3 : 2.4} strokeCap="round" end={drawn} />
+            <Path
+              path={stroke}
+              color={ink}
+              style="stroke"
+              strokeWidth={big ? 2.4 : 1.8}
+              strokeCap="round"
+              end={drawn}
+            />
             {!spark &&
               points.map(([x, y], i) => (
                 // biome-ignore lint/suspicious/noArrayIndexKey: the points, in order
@@ -667,9 +660,10 @@ function Pie({ spec, accent, big }: { spec: ChartSpec; accent: AgentColorName; b
   const values = spec.series[0]?.values ?? [];
   const total = values.reduce((a, b) => a + b, 0);
   const [picked, setPicked] = useState<number | null>(null);
-  const cells = Math.round(size / CHART_CELL);
-  const paths = useMemo(() => cellPaths(ringCells(cells, shares), cells, cells), [cells, shares]);
-  const tone = useMemo(() => (v: number) => slices[v % slices.length], [slices]);
+  const side = Math.round(size / CHART_CELL);
+  const cells = useMemo(() => ringCells(side, shares), [side, shares]);
+  // A slice's tone by its place, round the palette again past its end.
+  const tones = useMemo(() => shares.map((_, i) => slices[i % slices.length]), [shares, slices]);
   // The ring's clean edges as the clip: the outer circle clockwise, the inner one the other way (a hole).
   const ring = useMemo(() => {
     const c = size / 2;
@@ -686,10 +680,10 @@ function Pie({ spec, accent, big }: { spec: ChartSpec; accent: AgentColorName; b
           <Canvas style={{ width: size, height: size }}>
             {ring ? (
               <Group clip={ring}>
-                <Cells paths={paths} tone={tone} />
+                <CellImage cells={cells} cols={side} rows={side} tones={tones} cell={CHART_CELL} />
               </Group>
             ) : (
-              <Cells paths={paths} tone={tone} />
+              <CellImage cells={cells} cols={side} rows={side} tones={tones} cell={CHART_CELL} />
             )}
           </Canvas>
           <View style={[StyleSheet.absoluteFill, styles.pieCenter]} pointerEvents="none">

@@ -6,11 +6,11 @@ import type { ArtifactActor, ArtifactDeps } from "../../artifacts";
 import { TextMeasurer } from "../../fonts/library";
 import { outboundRefusal } from "../../outbound";
 import type { ToolContext } from "../../tools/types";
-import { copyAssetFrom, type LiveAsset, putAsset } from "../assets";
+import { copyAssetFrom, type LiveAsset, putAsset, SCREEN_SOURCE_TYPE } from "../assets";
 import { SVG_TYPE, sanitizeSvg } from "../svg";
 import { fetchWebPicture, type WebPictureDeps } from "../web-pictures";
 import { layoutHtml, type ParsedHtml, parseHtml, pictureInks } from "./html";
-import type { LayoutResult, PictureSize, Piece, PieceTextStyle } from "./types";
+import type { LayoutResult, PictureRequest, PictureSize, Piece, PieceTextStyle } from "./types";
 
 /**
  * Where `add_html` (ADR 0220 §4) meets the files: the pictures the markup names become assets of the file (the same
@@ -48,11 +48,27 @@ export async function resolveHtmlPictures(
   parsed: ParsedHtml,
   ink = DEFAULT_INK,
 ): Promise<HtmlPictures> {
-  const out: HtmlPictures = { assets: new Map(), sizes: new Map(), notes: [] };
-  const bySource = new Map<string, LiveAsset>();
   const inks = parsed.pictures.some((p) => p.kind === "src" && /^icon:/i.test(p.src.trim()))
     ? pictureInks(parsed, { size: 16, color: ink })
     : new Map<string, string>();
+  return resolvePictureRequests(deps, ctx, actor, fileId, parsed.pictures, inks, ink);
+}
+
+/**
+ * The pictures of a list of requests, as `resolveHtmlPictures` brings them in: `inks` are the icons' colors by request
+ * key (else `ink`).
+ */
+export async function resolvePictureRequests(
+  deps: { artifacts: ArtifactDeps; web?: WebPictureDeps },
+  ctx: ToolContext,
+  actor: ArtifactActor,
+  fileId: string,
+  requests: readonly PictureRequest[],
+  inks: ReadonlyMap<string, string> = new Map(),
+  ink = DEFAULT_INK,
+): Promise<HtmlPictures> {
+  const out: HtmlPictures = { assets: new Map(), sizes: new Map(), notes: [] };
+  const bySource = new Map<string, LiveAsset>();
   const drawn = async (svg: string): Promise<LiveAsset> => {
     const clean = sanitizeSvg(svg);
     const key = `svg:${clean.svg}`;
@@ -68,7 +84,7 @@ export async function resolveHtmlPictures(
     return asset;
   };
   const own = new Set(
-    parsed.pictures.map((p) => (p.kind === "src" ? p.src.replace(/^asset:/, "") : "")).filter((id) => UUID.test(id)),
+    requests.map((p) => (p.kind === "src" ? p.src.replace(/^asset:/, "") : "")).filter((id) => UUID.test(id)),
   );
   const ownRows =
     own.size === 0
@@ -83,7 +99,7 @@ export async function resolveHtmlPictures(
               inArray(schema.liveAssets.id, [...own]),
             ),
           );
-  for (const request of parsed.pictures) {
+  for (const request of requests) {
     try {
       let asset: LiveAsset | undefined;
       if (request.kind === "svg") {
@@ -98,7 +114,8 @@ export async function resolveHtmlPictures(
         asset = bySource.get(src);
         if (!asset) {
           const id = src.replace(/^(asset|file):/, "");
-          const mine = ownRows.find((row) => row.id === id);
+          // A screen's markup is an asset of the file too, never a picture (ADR 0276 §2).
+          const mine = ownRows.find((row) => row.id === id && row.contentType !== SCREEN_SOURCE_TYPE);
           if (mine) {
             asset = {
               id: mine.id,
@@ -192,11 +209,20 @@ export function slideHtmlLayout(
   return { layout, at: { x: area.x, y: area.y } };
 }
 
-/** Lays markup out for a canvas: `width` wide (1200 when not given), the canvas's own text look as the root's. */
-export function canvasHtmlLayout(parsed: ParsedHtml, input: HtmlLayoutInput, width = 1200): LayoutResult {
+/**
+ * Lays markup out for a canvas: `width` wide (1200 when not given), `height` tall as its viewport when given, the
+ * canvas's own text look as the root's (`base` its size: a screen's is a browser's 16, ADR 0276 §1).
+ */
+export function canvasHtmlLayout(
+  parsed: ParsedHtml,
+  input: HtmlLayoutInput,
+  width = 1200,
+  opts: { height?: number; base?: number } = {},
+): LayoutResult {
   return layoutHtml(parsed, {
     width,
-    base: { size: 24 },
+    ...(opts.height !== undefined ? { height: opts.height } : {}),
+    base: { size: opts.base ?? 24 },
     fontNamed: fontResolver(input.fonts?.byFamily ?? new Map()),
     measurer: new TextMeasurer(input.fonts?.bytes),
     pictures: input.pictures.sizes,
@@ -362,6 +388,36 @@ function textOf(piece: Piece): PieceTextStyle | undefined {
   return piece.kind === "text" ? piece.style : piece.kind === "box" ? piece.textStyle : undefined;
 }
 
+/** A text as a screen compares it (ADR 0276 §5): its words with their spacing evened out. */
+export function screenText(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
+}
+
+/** A short hash of a screen piece's text as placed (FNV-1a), to tell later whether a person changed it. */
+export function screenTextHash(text: string): string {
+  let h = 0x811c9dc5;
+  for (const ch of screenText(text)) {
+    h ^= ch.codePointAt(0) ?? 0;
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(16).padStart(8, "0");
+}
+
+/** What a screen's piece records of where it came from and what was placed (ADR 0276 §2). */
+function srcRecord(piece: Piece, el: number): live.ShapeSrc {
+  const src: live.ShapeSrc = { el };
+  const rich = piece.kind === "text" ? piece.text : piece.kind === "box" ? piece.text : undefined;
+  if (rich) src.t = screenTextHash(live.richText(rich));
+  if (piece.kind === "box") {
+    src.fill = piece.fill ?? "none";
+    src.stroke = piece.stroke ?? "none";
+  }
+  if (piece.kind === "line") src.stroke = piece.stroke;
+  const color = textOf(piece)?.color;
+  if (color) src.color = color;
+  return src;
+}
+
 /** Puts a layout on a canvas at a point (inside `frame` when given), with its groups. Returns the shapes made. */
 export function placeOnCanvas(
   doc: Y.Doc,
@@ -376,6 +432,7 @@ export function placeOnCanvas(
   const common = (piece: Piece) => ({
     ...(piece.group ? { group: piece.group } : {}),
     ...(frame ? { parent: frame } : {}),
+    ...(piece.src !== undefined ? { src: srcRecord(piece, piece.src) } : {}),
   });
   const shapeOf = new Map<number, string>();
   for (const [index, piece] of layout.pieces.entries()) {
@@ -393,7 +450,8 @@ export function placeOnCanvas(
           ...(piece.strokeWidth ? { strokeWidth: Math.max(1, Math.min(24, piece.strokeWidth)) } : {}),
           ...(piece.gradient ? { gradient: piece.gradient } : {}),
           ...(piece.dash ? { dash: piece.dash } : {}),
-          ...(piece.radius ? { radius: Math.min(200, piece.radius) } : {}),
+          // A rectangle that names no radius is drawn rounded: a screen's square corner is said (ADR 0276 §1).
+          ...(piece.radius ? { radius: Math.min(200, piece.radius) } : piece.src !== undefined ? { radius: 0 } : {}),
           ...(piece.shadow ? { shadow: piece.shadow } : {}),
           ...(piece.text ? { text: piece.text } : {}),
           ...(text

@@ -38,8 +38,8 @@ function pathD(name: "chat" | "bell" | "drive", index = 0): string {
   return shape.d;
 }
 
-const line = (d: string, color: string) =>
-  `<path d="${d}" fill="none" stroke="${color}" stroke-width="${STROKE}" stroke-linecap="round" stroke-linejoin="round"/>`;
+const line = (d: string, color: string, width = STROKE) =>
+  `<path d="${d}" fill="none" stroke="${color}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round"/>`;
 /** Filled and stroked with the same color: the solid shape keeps the outline's outer edge. */
 const solid = (d: string, color: string) =>
   `<path d="${d}" fill="${color}" stroke="${color}" stroke-width="${STROKE}" stroke-linecap="round" stroke-linejoin="round"/>`;
@@ -59,9 +59,15 @@ function pill(cx: number, cy: number, w: number, h: number): string {
   ].join("");
 }
 
-/** Body side and origin of the agent glyph in the 24 grid (the stroke's center line). */
-const AGENT_SIDE = 15.4;
-const AGENT_AT = (24 - AGENT_SIDE) / 2;
+/**
+ * The agent glyph in the 24 grid: its stroke, its body's side (the stroke's center line) and its eyes' least widths
+ * (outline, filled), legible at 24. Ours beside our line icons (1.7). Beside Google's symbols on Android it takes their
+ * weight: a 2dp stroke and an 18dp body, inside the symbols' 20dp live area (Material's system icons).
+ */
+const AGENT = {
+  ours: { stroke: STROKE, side: 15.4, eyes: [1.8, 2.1] },
+  material: { stroke: 2, side: 16, eyes: [2.1, 2.4] },
+} as const;
 
 /** The agent's two eyes for a body at `at` with side `side`; never thinner than `minW` (legible at 24pt). */
 function agentEyes(at: number, side: number, minW: number): string {
@@ -72,16 +78,18 @@ function agentEyes(at: number, side: number, minW: number): string {
   return EYE_X.map((x) => pill(at + x * side, cy, w, h)).join("");
 }
 
-function agentGlyph(selected: boolean, color: string): string {
+function agentGlyph(selected: boolean, color: string, material: boolean): string {
+  const { stroke, side, eyes } = material ? AGENT.material : AGENT.ours;
+  const at = (24 - side) / 2;
   if (!selected) {
     // The outline body, the eyes filled.
-    return `${line(bodyPath(AGENT_AT, AGENT_AT, AGENT_SIDE), color)}<path d="${agentEyes(AGENT_AT, AGENT_SIDE, 1.8)}" fill="${color}"/>`;
+    return `${line(bodyPath(at, at, side), color, stroke)}<path d="${agentEyes(at, side, eyes[0])}" fill="${color}"/>`;
   }
   // The solid body out to the outline's outer edge, the eyes cut out (even-odd), so the bar's tint
   // shows a filled agent with see-through eyes.
-  const at = AGENT_AT - STROKE / 2;
-  const side = AGENT_SIDE + STROKE;
-  return `<path d="${bodyPath(at, at, side)}${agentEyes(at, side, 2.1)}" fill="${color}" fill-rule="evenodd"/>`;
+  const outer = at - stroke / 2;
+  const whole = side + stroke;
+  return `<path d="${bodyPath(outer, outer, whole)}${agentEyes(outer, whole, eyes[1])}" fill="${color}" fill-rule="evenodd"/>`;
 }
 
 /** Buscar: the magnifier of the line icons (`search`), with a heavier stroke when selected. */
@@ -94,7 +102,8 @@ const SEARCH_SELECTED_STROKE = 2.3;
 
 /**
  * The SVG document of a tab glyph in a state, drawn in `color` (any opaque color: it is a template). With `material`
- * (Android), Google's symbol where it has one (`TAB_MATERIAL`): outline, filled when selected; Agentes keeps ours.
+ * (Android), Google's symbol where it has one (`TAB_MATERIAL`: Caixa is the inbox): outline, filled when selected;
+ * Agentes keeps ours, at the symbols' weight.
  */
 export function tabGlyphSvg(glyph: TabGlyph, selected: boolean, color = "#000000", material = false): string {
   const symbol = material ? materialTabPathOf(glyph, selected) : null;
@@ -113,7 +122,7 @@ export function tabGlyphSvg(glyph: TabGlyph, selected: boolean, color = "#000000
       body = selected ? solid(pathD("drive"), color) : line(pathD("drive"), color);
       break;
     case "agents":
-      body = agentGlyph(selected, color);
+      body = agentGlyph(selected, color, material);
       break;
     case "search":
       body = searchGlyph(selected, color);

@@ -1721,9 +1721,11 @@ describe("why a task waits", () => {
       expect(row.dataset.look).toBe("flat");
       expect(row.querySelector(".tm-cell--name .tm-mark")).toBeNull();
     }
-    // A wait on you and work under way read apart: the waiting square, the orbit.
+    // A wait on you and work under way read apart: the waiting square; at work, the face leading the row wears its
+    // aura and no mark repeats it (ADR 0084 §26).
     expect(asks.querySelector(".tm-cell--state > .tm-mark .rq-wait")).not.toBeNull();
-    expect(works.querySelector(".tm-cell--state > .tm-mark .ac-pixspin")).not.toBeNull();
+    expect(works.querySelector(".tm-cell--state > .tm-mark")).toBeNull();
+    expect(works.querySelector(".tm-cell--name .ac-avatar--running")).not.toBeNull();
     const css = readFileSync(join(import.meta.dir, "../src/pages/task-manager.css"), "utf8");
     const narrow = css.slice(css.indexOf("@container tm (max-width: 760px)"));
     expect(narrow).toContain('.tm-row:not(.tm-row--agent, .tm-row--ended, [data-look="flat"]) > .tm-cell--state,');

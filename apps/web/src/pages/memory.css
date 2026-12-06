@@ -1,0 +1,17 @@
+/* An agent's memory page (`MemoryPage`); the rows' rhythm is layout.css's `.memory-item`. */
+/* Its states read as quiet marks beside the kind's pill, the agent page's size, never louder than the pill. */
+.memory-item .agp-mem__state {
+  font-size: 13px;
+  line-height: 18px;
+}
+/* The pill, marks and use wrap among themselves; the ⋯ keeps the first line's end on the row's padding line. */
+.memory-item__top {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+.memory-item__top > .ac-tailrow {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--control-h-sm);
+}

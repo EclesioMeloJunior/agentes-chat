@@ -23,7 +23,7 @@ import { settingsFallback, settingsSplit } from "./split";
 import { WorkspaceScreen } from "./WorkspaceScreen";
 
 /**
- * Each page a row of the settings opens, drawn as its route draws it (`app/(app)/(main)/settings/*`, `usage`,
+ * Each page a row of the settings opens, drawn as its route draws it (`app/(app)/(main,sheet)/settings/*`, `usage`,
  * `connectors`, `me/members`, `me/account`), so it can stand beside the list (`SETTINGS_PAGES` names them).
  */
 const SETTINGS_PAGE_VIEWS = {

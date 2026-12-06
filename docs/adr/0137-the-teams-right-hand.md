@@ -719,3 +719,19 @@ ships (`@agenteschat/i18n/help`), not from facts copied into prompts.
   thinks for several agents and how to switch come from the `ai-plans` page. Its old line "one sign-in thinks for every
   agent" was false for Cursor, Devin and OpenCode where each agent is its own OS user.
 - The right hand's own lines point at Settings › Devices, where computers moved.
+
+## Addendum (2026-12-04): every agent knows the app it works in
+
+The help pages answered product questions only for an agent that held `context:read`, and nothing told an agent what
+agentes.chat is beyond one line. An agent asked "where do I change this?" without the scope, or before it thought of the
+tool, answered from memory.
+
+- **`product_help` needs no scope**, like `web_search`: the pages are public, so every agent on every brain (API models,
+  the computer brains through the engine's MCP bridge, the right hand, routines) has it. A person can still take it away
+  (`deny:product_help`). A run an integration app's message started reads them unasked too, like the web (ADR 0252):
+  they hold nothing of the workspace and fetch nothing.
+- **A short map in the workspace block** (`PRODUCT_TOUR` in `context.ts`, in the cached prefix, about 260 characters): where
+  people reach agents, what the sidebar opens and what Settings holds. Details stay in the pages.
+- **A new page, `overview` ("agentes.chat at a glance")**, in all 14 languages: what agentes.chat is, every sidebar
+  tool and every Settings section with the app's own words for them in that language, agents' pages, and the usual
+  tasks. Its labels come from the app's strings, so the drift test on Settings paths covers it.

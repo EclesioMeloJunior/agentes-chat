@@ -395,8 +395,11 @@ function WallpaperBandView({
  */
 export const WallpaperBand = memo(WallpaperBandView);
 
-/** From clear to solid in the composer's box's first `DOCK_FADE` points, as the conversation's own fade under it. */
-const UNDER_ALPHA = ["rgba(0,0,0,0)", "rgba(0,0,0,1)", "rgba(0,0,0,1)"];
+/**
+ * From clear to solid in the first points of the composer's box's ground (`DOCK_FADE` from the box's top, or down the
+ * field's last line on iOS 26's glass: `DockBox`), as the conversation's own fade under it; solid past them.
+ */
+const UNDER_ALPHA = ["rgba(0,0,0,0)", "rgba(0,0,0,1)"];
 
 function WallpaperUnderView({
   wallpaper,
@@ -406,6 +409,8 @@ function WallpaperUnderView({
   box,
   keyboard,
   lift,
+  from,
+  fade,
 }: {
   wallpaper: Wallpaper;
   /** The screen's size: what shows under the box is the same picture, cut where the box is. */
@@ -418,6 +423,10 @@ function WallpaperUnderView({
   keyboard: { height: SharedValue<number>; progress: SharedValue<number> };
   /** How much of the box's bottom padding hides behind the open keyboard (the sticky view's offset). */
   lift: number;
+  /** Where the ground starts, in points from the box's top (`DockBox`); the box's top when not given. */
+  from?: SharedValue<number>;
+  /** How long it fades in from there (`DockBox`); `DOCK_FADE` when not given. */
+  fade?: SharedValue<number>;
 }) {
   const { scheme, colors } = useTheme();
   const picture = useWallpaperPicture(wallpaper, width, height, scheme === "dark", strength, false, AUTO_BANDS);
@@ -428,6 +437,8 @@ function WallpaperUnderView({
     () => [{ translateY: -(height - box.get() + keyboard.height.get() + keyboard.progress.get() * lift) }],
     [height, lift],
   );
+  const fadeFrom = useDerivedValue(() => vec(0, from ? from.get() : 0), [from]);
+  const fadeTo = useDerivedValue(() => vec(0, (from ? from.get() : 0) + (fade ? fade.get() : DOCK_FADE)), [from, fade]);
   return (
     <View
       pointerEvents="none"
@@ -442,12 +453,7 @@ function WallpaperUnderView({
             mode="alpha"
             mask={
               <Rect x={0} y={0} width={width} height={tall}>
-                <LinearGradient
-                  start={vec(0, 0)}
-                  end={vec(0, tall)}
-                  colors={UNDER_ALPHA}
-                  positions={[0, Math.min(1, DOCK_FADE / tall), 1]}
-                />
+                <LinearGradient start={fadeFrom} end={fadeTo} colors={UNDER_ALPHA} />
               </Rect>
             }
           >
@@ -468,7 +474,8 @@ function WallpaperUnderView({
 /**
  * Under the composer over a background: the background itself again, fading in down the box as the page's color does
  * without one, so a message passing under the box fades out there (the conversation's fade, in the background's
- * colors), lined up with the background behind as the keyboard moves the box.
+ * colors), lined up with the background behind as the keyboard moves the box. From the box's top, or from where the
+ * box says its ground starts (`from`).
  */
 export const WallpaperUnder = memo(WallpaperUnderView);
 

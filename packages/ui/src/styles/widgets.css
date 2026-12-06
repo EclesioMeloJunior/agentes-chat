@@ -1,7 +1,8 @@
 /*
  * Widgets and boards (ADR 0135). A widget is a neutral card (the cut corner, no tint) in its agent's tones: the
- * stroke `--wg-s` and the 2px dither tile `--wg-tile` (`widgetTileVars`). Numbers in the app's font, bold and
- * tabular; charts as the chat draws them. A board is a 4-column grid: S = 1×1, M = 2×1, L = 2×2.
+ * stroke `--wg-s` and the 1px dither tile `--wg-tile` (`widgetTileVars`). Numbers in the app's font, bold and
+ * tabular; charts as the chat draws them. A board is a 4-column mosaic: S one column, M and L two; every card as tall
+ * as what it holds, in steps of 24 (the web's `useMosaic` sets each cell's span over 1px rows).
  */
 
 /* ── The board ──────────────────────────────────────────────────────────── */
@@ -11,8 +12,17 @@
   grid-auto-flow: row dense;
   gap: 12px;
 }
+/* Once its cards are measured (`data-mosaic`): 1px rows, each cell spanning its card's step and the gap under it. The
+   last row's gap isn't the board's: what follows it starts from the cards. */
+.wgrid[data-mosaic] {
+  grid-auto-rows: 1px;
+  row-gap: 0;
+  margin-bottom: -12px;
+}
+/* The card keeps its own height (the mosaic stretches it to its step); the 12px under it is the row's gap. */
 .wgrid > .wb-cell {
   display: flex;
+  align-items: flex-start;
   min-width: 0;
 }
 .wgrid > .wb-cell[hidden] {
@@ -24,9 +34,6 @@
 }
 .wgrid > :is(.wb-cell, .wb-spot)[data-w="2"] {
   grid-column: span 2;
-}
-.wgrid > :is(.wb-cell, .wb-spot)[data-h="2"] {
-  grid-row: span 2;
 }
 @media (max-width: 980px) {
   .wgrid {
@@ -42,103 +49,36 @@
   }
 }
 
-/* A board's head: "Organize" and "+ Widget" as one raised bar, a hairline between them (gone under the pointer). */
-.wb-pill {
-  display: inline-flex;
-  align-items: center;
-  flex: none;
-  height: 32px;
-  box-sizing: border-box;
-  padding: 2px;
-  /* Buttons, not a label: the ruler's 30% corner (a pill is only for what you don't press), its two buttons inside
-     it concentric. */
-  border-radius: var(--control-r-sm);
-  background: var(--raised);
-  box-shadow: var(--e1), var(--top);
-}
-.wb-pill > button {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 28px;
-  box-sizing: border-box;
-  padding: 0 10px;
-  border: 0;
-  border-radius: calc(var(--control-r-sm) - 2px);
-  background: none;
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--ink2);
-  cursor: pointer;
-  transition:
-    background 0.15s,
-    color 0.15s;
-}
-.wb-pill > button + button::before {
-  content: "";
-  position: absolute;
-  top: 7px;
-  bottom: 7px;
-  left: -1px;
-  width: 1px;
-  background: var(--line2);
-  transition: opacity 0.15s;
-}
-.wb-pill > button:hover {
-  background: var(--plate);
-  color: var(--ink);
-}
-.wb-pill > button:hover::before,
-.wb-pill > button:hover + button::before,
-.wb-pill > button[aria-pressed="true"]::before,
-.wb-pill > button[aria-pressed="true"] + button::before {
-  opacity: 0;
-}
-.wb-pill > button:active {
-  background: color-mix(in srgb, var(--ink) 12%, transparent);
-}
-.wb-pill > button[aria-pressed="true"] {
-  background: var(--ink);
-  color: var(--bg);
-}
-html:not([data-pointer]) .wb-pill > button:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
-}
-
 /*
  * ── The widget ─────────────────────────────────────────────────────────
- * A soft surface, a shade off the page and no border (a hairline only under the pointer); 20px inside. The agent's
- * face leads the small muted title; a chart's unit is a tag above it; a note is a quiet caption under a hairline;
- * the footer only says who and when, lighter still.
+ * The app's raised card (white, its fine edge and short shadow, as every card in the app), and every card on Home
+ * is one: widgets, the mural's tiles and Home's sections (ADR 0135); a hairline more under the pointer; 20px inside.
+ * The small muted title with when its data was read in its corner; how a number moved on its own line; a chart's unit
+ * a quiet word; what the agent says in a balloon after the block, its face inside; a number's trend edge to edge
+ * down to the card's bottom. The time, the numbers and the bars' ends close on one edge, 20px in.
  */
 .wg {
   position: relative;
   --card-pad: 0;
-  --wg-bg: color-mix(in srgb, var(--sunken) 70%, var(--raised));
+  /* What sits on the card and has to match it ("See more"'s fade, stacked faces' rings). */
+  --wg-bg: var(--surface-raised);
   padding: 0;
   gap: 0;
   min-height: 156px;
-  background: var(--wg-bg);
-  box-shadow: none;
-  transition:
-    box-shadow 0.2s,
-    transform 0.2s;
-}
-[data-theme="dark"] .wg {
-  --wg-bg: color-mix(in srgb, var(--raised) 78%, var(--bg));
+  transition: box-shadow 0.2s;
 }
 .wg:hover {
-  box-shadow: inset 0 0 0 1px var(--line);
+  box-shadow:
+    var(--card-shadow),
+    inset 0 0 0 1px var(--line);
 }
 .wg__head {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
   min-height: 30px;
-  padding: 16px 14px 0 20px;
+  padding: 16px 20px 0;
 }
 .wg__face {
   display: inline-flex;
@@ -152,7 +92,7 @@ html:not([data-pointer]) .wb-pill > button:focus-visible {
   border: 0;
   background: none;
   font: inherit;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   letter-spacing: 0.01em;
   line-height: 20px;
@@ -178,12 +118,29 @@ html:not([data-pointer]) button.wg__title:focus-visible {
   font-weight: 500;
   color: var(--faint);
 }
-/* Update now and the menu: shown on hover and focus, always on touch. */
+/* When its data was read, in the head's corner: it goes at once under the pointer, the buttons come in its place. */
+.wg__time {
+  flex: none;
+  font-size: 12px;
+  line-height: 20px;
+  color: var(--faint);
+  white-space: nowrap;
+}
+/* Its menu open, focus and the pointer are in the menu, off the card: the buttons stay, so the time stays away too. */
+.wg:is(:hover, :focus-within) .wg__time,
+.wg:has(.wg__acts [data-state="open"]) .wg__time {
+  visibility: hidden;
+}
+/* Update now and the menu: over the time's corner, shown on hover and focus (a moment after the time goes), always on
+   touch. */
 .wg__acts {
+  position: absolute;
+  top: 12px;
+  right: 12px;
   display: flex;
   gap: var(--space-2);
   opacity: 0;
-  transition: opacity 0.15s;
+  transition: opacity 0.15s 0.06s;
 }
 .wg:hover .wg__acts,
 .wg:focus-within .wg__acts,
@@ -194,11 +151,14 @@ html:not([data-pointer]) button.wg__title:focus-visible {
   .wg__acts {
     opacity: 1;
   }
+  .wg__time {
+    display: none;
+  }
 }
 .wg__body {
   flex: 1;
   min-width: 0;
-  padding: 12px 20px 8px;
+  padding: 12px 20px 10px;
   transition:
     opacity 0.25s,
     filter 0.25s;
@@ -213,6 +173,92 @@ html:not([data-pointer]) button.wg__title:focus-visible {
   line-height: 18px;
   color: var(--faint);
 }
+/*
+ * What the agent says about the data (ADR 0135 §22): a balloon right after the block, in the chat's bubble tone, its
+ * face in its tile inside, one line and the rest in "…" (the whole sentence on hover). Under a number it sits right
+ * under it and how it moved, its corner by the number tight, and the trend takes the rest of the card; after any other
+ * block it closes the card. With nothing to say, its face and name close the card; a failure or a wait says why in the
+ * same place. No hairline: the card is one surface.
+ */
+.wg__say {
+  /* The chat's bubble on the card: the ink at 6% (10% on dark), as `--own-bubble` takes it on the page. */
+  --wg-bub: color-mix(in srgb, var(--ink) 6%, var(--wg-bg));
+  display: flex;
+  flex: none;
+  min-width: 0;
+  padding: 0 20px 16px;
+}
+[data-theme="dark"] .wg__say {
+  --wg-bub: color-mix(in srgb, var(--ink) 10%, var(--wg-bg));
+}
+.wg[data-kind="kpi"] > .wg__body:has(+ .wg__say) {
+  flex: none;
+}
+/* Under a number with no trend, the balloon takes the card's free height so it stays right under the number; with a
+   trend after it, the trend takes that height and runs to the card's bottom. */
+.wg[data-kind="kpi"] > .wg__say {
+  align-items: flex-start;
+}
+.wg[data-kind="kpi"] > .wg__say:not(:has(+ .wg__bleed)) {
+  flex: 1 1 auto;
+}
+.wg__say:has(+ .wg__bleed) {
+  padding-bottom: 0;
+}
+.wg__saybub {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  max-width: 100%;
+  margin: 6px 0 0;
+  padding: 5px 12px 5px 6px;
+  border-radius: 12px;
+  background: var(--wg-bub);
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--ink2);
+}
+.wg[data-kind="kpi"] .wg__saybub {
+  border-top-left-radius: 4px;
+}
+.wg__sayface {
+  display: inline-flex;
+  flex: none;
+}
+.wg__line {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* At work, the step opens the balloon ("Reading GitHub"): its words are written to follow the agent's name. */
+.wg__say[data-busy] .wg__line::first-letter {
+  text-transform: uppercase;
+}
+/* Nothing to say: its face and its name close the card. A failure (with Resolve) or a wait in the same place, as tall
+   as its words need. */
+.wg__rest,
+.wg__foot--note {
+  flex: none;
+  box-sizing: border-box;
+  margin-top: auto;
+  padding: 6px 20px 16px;
+}
+.wg__rest {
+  gap: 7px;
+  font-size: 13px;
+  line-height: 18px;
+}
+.wg__rest .wg__name {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  color: var(--ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .wg__foot .ac-avatar {
   flex: none;
 }
@@ -221,25 +267,38 @@ html:not([data-pointer]) button.wg__title:focus-visible {
   color: var(--muted);
 }
 /*
- * A number's trend, edge to edge at the bottom under the footer (`WidgetBleed`): clipped by the card's lower
- * corners (the cut one included), its dither running out at the bottom edge.
+ * A number's trend, edge to edge under what the agent says (`WidgetBleed`), down to the card's bottom: it takes the
+ * card's free height (the number over it keeps its own), and its dither has thinned out to none by its bottom, 6 over
+ * the card's edge.
  */
+.wg__body:has(+ .wg__bleed) {
+  flex: none;
+}
 .wg__bleed {
-  --bleed-clip: inset(0 round 0 0 var(--radius-section) 4px);
-  margin-top: -6px;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  margin: 12px 0 6px;
   transition:
     opacity 0.25s,
     filter 0.25s;
 }
 .wg__bleed .wk-spark {
+  flex: 1 1 auto;
   margin: 0;
 }
-/* The line and its dither are clipped by the card's corners; the tip over them is not. */
-.wg__bleed :is(.ac-dline__area, svg) {
-  clip-path: var(--bleed-clip);
+/* The last point's square and its ring stay inside the card; the tip over them does not have to. */
+.wg__bleed svg {
+  clip-path: inset(0);
 }
-.wg[data-state="updating"] .wg__bleed {
-  opacity: 0.45;
+/* Updating: the last data stays readable; its trend breathes. */
+.wg[data-state="updating"] .wg__bleed .ac-dline__area {
+  animation: wk-breathe 1.6s ease-in-out infinite;
+}
+@keyframes wk-breathe {
+  50% {
+    opacity: 0.35;
+  }
 }
 .wg[data-state="failed"] .wg__bleed {
   opacity: 0.5;
@@ -294,14 +353,78 @@ html:not([data-pointer]) .wg__resolve:focus-visible {
   box-shadow: var(--focus-ring);
 }
 
-/* Updating: the last data dims under a dither sweep along the top edge. Failed: it greys out. */
-.wg[data-state="updating"] .wg__body {
-  opacity: 0.45;
-}
+/* Failed: the last data greys out. */
 .wg[data-state="failed"] .wg__body {
   opacity: 0.5;
   filter: grayscale(1);
 }
+/*
+ * Building or updating: a light in the agent's tone runs round the card's whole edge, a head and a fading trail as an
+ * agent's aura's light does, over a faint edge in its tone. Still under reduced motion: the faint edge alone.
+ */
+@property --wg-turn {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+.wg[data-state="building"]::after,
+.wg[data-state="updating"]::after {
+  content: "";
+  position: absolute;
+  z-index: 3;
+  inset: 0;
+  padding: 1.5px;
+  border-radius: inherit;
+  background:
+    conic-gradient(
+      from var(--wg-turn),
+      transparent 0deg 200deg,
+      color-mix(in srgb, var(--wg-s) 18%, transparent) 260deg,
+      color-mix(in srgb, var(--wg-s) 60%, transparent) 330deg,
+      var(--wg-s) 357deg,
+      transparent 360deg
+    ),
+    color-mix(in srgb, var(--wg-s) 14%, transparent);
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  animation: wg-turn 2.6s linear infinite;
+  pointer-events: none;
+}
+@keyframes wg-turn {
+  to {
+    --wg-turn: 360deg;
+  }
+}
+/*
+ * The agent peeks over the card's top edge under the pointer, from behind it. Its window ends a pixel over the card, so
+ * the card's hairline stays drawn across the agent, and is tall enough for what it wears: a face with no tile draws its
+ * accessories up to 9/16 of its side over its box (`.ac-avatar__canvas`), 14px at 24. At rest the whole drawing waits
+ * under the window's edge; under the pointer 14px of the face rise over the card, on the title's 20px inset.
+ */
+.wg__peek {
+  position: absolute;
+  z-index: 4;
+  bottom: calc(100% + 1px);
+  left: 16px;
+  width: 36px;
+  height: 40px;
+  overflow: hidden;
+  pointer-events: none;
+}
+.wg__peek > span {
+  position: absolute;
+  top: calc(100% + 14px);
+  left: 4px;
+  display: inline-flex;
+  transition: transform 0.45s var(--spring);
+}
+.wg[data-peek]:hover .wg__peek > span {
+  transform: translateY(-28px);
+}
+/* A new widget's first build (New widget's card): a dither sweep along its top edge. */
 .wg__sweep {
   position: absolute;
   top: 0;
@@ -376,6 +499,8 @@ html:not([data-pointer]) .wg__resolve:focus-visible {
   font-family: var(--font-sans);
   font-size: 18px;
   font-weight: 600;
+  /* A currency or unit takes no height of its own: every number line is as tall as its digits. */
+  line-height: 1;
   letter-spacing: 0;
   color: var(--ink2);
 }
@@ -487,24 +612,26 @@ html:not([data-pointer]) .wg__resolve:focus-visible {
 .wk-spark {
   margin-top: 8px;
 }
-/* A chart's unit, said once: a small tag above it. */
+/* A chart's unit, said once over it: a quiet word, never a tag. */
 .wk-cap {
-  display: inline-block;
+  display: block;
   max-width: 100%;
   margin: -4px 0 8px;
-  padding: 1px 8px;
-  border-radius: 999px;
-  background: var(--plate);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
   line-height: 16px;
-  color: var(--ink2);
+  color: var(--faint);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  vertical-align: top;
 }
-/* A chart's note: a quiet caption under a hairline, at most two lines (`wk-clamp`). */
+/* How a number moved: its own line under it, whole. */
+.wk-delta {
+  margin-top: 4px;
+  font-size: 13px;
+  line-height: 18px;
+}
+/* The agent's note in a preview (on a card its balloon says it): a quiet caption under a hairline. */
 /* As much room over its hairline as under it. */
 .wk-note {
   margin: var(--space-3) 0 0;
@@ -557,7 +684,7 @@ html:not([data-pointer]) .wg__resolve:focus-visible {
   width: 100%;
   max-width: 56px;
   box-sizing: border-box;
-  border: 1.5px solid var(--wg-s);
+  border: 1px solid var(--wg-s);
   border-bottom: 0;
   border-radius: 5px 5px 0 0;
   background: var(--wg-tile) 0 0 / 8px 8px;
@@ -681,6 +808,380 @@ html:not([data-pointer]) .wg__resolve:focus-visible {
   font-size: 13.5px;
   line-height: 19px;
   color: var(--ink2);
+}
+
+/* Being built on a card (its words are in the agent's balloon): the agent's dither wave, taller. */
+.wk-build:not(:has(p)) .wk-build__dither {
+  height: 104px;
+}
+
+/* Two to four numbers side by side, a hairline between them, each with its name, move and trend. */
+.wk-stats {
+  display: grid;
+  grid-template-columns: repeat(var(--n), minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 2px;
+}
+.wk-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.wk-stat + .wk-stat {
+  padding-left: 16px;
+  box-shadow: -1px 0 0 var(--line2);
+}
+.wk-stat__l {
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wk-stat__v {
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 36px;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums lining-nums;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.wk-stat__v small {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0;
+  color: var(--ink2);
+}
+.wk-stat__pre {
+  margin-right: 4px;
+}
+.wk-stat__suf {
+  margin-left: 4px;
+}
+.wk-stat__d {
+  font-size: 13px;
+  line-height: 18px;
+}
+.wk-stat__spark {
+  margin-top: 10px;
+}
+
+/* A ranking: name, bar, move and number in fixed columns, so every bar starts and ends at the same x. */
+.wk-rank__unit {
+  margin-bottom: 6px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--faint);
+  text-align: right;
+}
+.wk-rank ol {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.wk-rank li {
+  display: grid;
+  grid-template-columns: minmax(0, 7.5em) minmax(0, 1fr) 3.2em 3.6em;
+  align-items: center;
+  column-gap: 12px;
+  font-size: 14px;
+  line-height: 18px;
+}
+.wg[data-w="1"] .wk-rank li {
+  grid-template-columns: minmax(0, 1fr) 3.2em;
+  row-gap: 4px;
+}
+.wg[data-w="1"] .wk-rank__bar {
+  grid-row: 2;
+  grid-column: 1 / -1;
+}
+.wg[data-w="1"] .wk-rank__d {
+  display: none;
+}
+.wk-rank__l {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wk-rank__bar {
+  height: 10px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+}
+.wk-rank__bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--wg-tile) 0 0 / 8px 8px;
+  image-rendering: pixelated;
+  box-shadow: inset 0 0 0 1.5px var(--wg-s);
+}
+.wk-rank__d {
+  font-size: 12px;
+  text-align: right;
+}
+.wk-rank__v {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  text-align: right;
+}
+
+/* Days as pixels: a column per week, the months over them, the weekdays beside the rows, today outlined. */
+.wk-days {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.wk-days__months,
+.wk-days__grid {
+  display: grid;
+  grid-template-columns: 12px repeat(var(--weeks), minmax(0, 1fr));
+  column-gap: 3px;
+}
+.wk-days__months {
+  height: 14px;
+  font-size: 11px;
+  line-height: 14px;
+  color: var(--faint);
+  white-space: nowrap;
+}
+.wk-days__grid {
+  row-gap: 3px;
+}
+.wk-days__wd {
+  align-self: center;
+  font-size: 10px;
+  line-height: 1;
+  color: var(--faint);
+}
+.wk-days__c {
+  aspect-ratio: 1;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+  image-rendering: pixelated;
+}
+.wk-days__c[data-l="-2"] {
+  background: none;
+}
+.wk-days__c[data-today] {
+  box-shadow: inset 0 0 0 1.5px var(--ink);
+}
+.wk-days__key {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 3px;
+  font-size: 11px;
+  color: var(--faint);
+}
+.wk-days__key i {
+  width: 11px;
+  height: 11px;
+  border-radius: 2px;
+  image-rendering: pixelated;
+}
+.wk-days__key span:first-child {
+  margin-right: 4px;
+}
+.wk-days__key span:last-child {
+  margin-left: 4px;
+}
+
+/* Services' health: one grid for every row (subgrid), so every strip of checks starts and ends at the same x. */
+.wk-status {
+  display: grid;
+  grid-template-columns: 16px max-content minmax(0, 1fr) max-content;
+  column-gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.wk-status li {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  padding: 8px 0;
+  border-top: 1px solid var(--line2);
+  font-size: 14px;
+  line-height: 18px;
+}
+.wk-status li:first-child {
+  padding-top: 2px;
+  border-top: 0;
+}
+.wk-status .ac-icon {
+  color: var(--wg-s);
+}
+.wk-status li[data-state="warn"] .ac-icon {
+  color: var(--warn);
+}
+.wk-status li[data-state="down"] .ac-icon {
+  color: var(--danger);
+}
+.wk-status__l {
+  max-width: 12em;
+  overflow: hidden;
+  color: var(--ink2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wk-status__ticks {
+  display: flex;
+  gap: 2px;
+  min-width: 0;
+  height: 16px;
+}
+.wk-status__ticks i {
+  flex: 1;
+  border-radius: 1px;
+  background: var(--wg-s);
+  opacity: 0.55;
+}
+.wk-status__ticks i[data-c="slow"] {
+  background: var(--warn);
+}
+.wk-status__ticks i[data-c="down"] {
+  background: var(--danger);
+  opacity: 1;
+}
+.wk-status__v {
+  font-size: 13px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+.wk-status li[data-state="warn"] .wk-status__v {
+  font-weight: 600;
+  color: var(--warn);
+}
+.wk-status li[data-state="down"] .wk-status__v {
+  font-weight: 600;
+  color: var(--danger);
+}
+
+/* A funnel: the step and its share that went on, its number at the edge; under them its bar, the first step's width. */
+.wk-funnel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.wk-funnel li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  column-gap: 12px;
+  row-gap: 5px;
+  font-size: 14px;
+  line-height: 18px;
+}
+.wk-funnel__l {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wk-funnel__p {
+  margin-left: 8px;
+  font-size: 13px;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+.wk-funnel__v {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  text-align: right;
+}
+.wk-funnel__bar {
+  display: flex;
+  grid-column: 1 / -1;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+}
+.wk-funnel__kept {
+  flex: none;
+  /* A step that kept almost nobody still shows a sliver. */
+  min-width: 3px;
+  border-radius: 3px;
+  background: var(--wg-tile) 0 0 / 8px 8px;
+  image-rendering: pixelated;
+  box-shadow: inset 0 0 0 1.5px var(--wg-s);
+}
+.wk-funnel__lost {
+  flex: none;
+  image-rendering: pixelated;
+}
+
+/* Parts of a whole: one bar cut in the agent's dither, densest first, and the legend with each share. */
+.wk-share {
+  display: flex;
+  gap: 3px;
+  height: 30px;
+  margin-top: 6px;
+}
+.wk-share__seg {
+  min-width: 4px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1.5px var(--wg-s);
+  image-rendering: pixelated;
+}
+.wk-share__legend {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 24px;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+  line-height: 18px;
+}
+.wg[data-w="1"] .wk-share__legend {
+  grid-template-columns: minmax(0, 1fr);
+}
+.wk-share__legend li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--ink2);
+}
+.wk-share__legend li > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wk-share__legend i {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1.5px var(--wg-s);
+  image-rendering: pixelated;
+}
+.wk-share__legend b {
+  margin-left: auto;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
 }
 
 /*
@@ -808,10 +1309,16 @@ html:not([data-pointer]) :is(.wg__size, .wg__grip):focus-visible {
   box-shadow: var(--focus-ring);
 }
 
-/* A board's fixed tile (Home's "Waiting on you", "Working now"): rows from edge to edge, and its title on the rows'
-   16px inset, over their faces and its empty line. */
+/* A board's fixed tile (Home's "Waiting on you", "Working now"): rows from edge to edge, its title, its rows and its
+   empty line on the widgets' 20px inset (the app's rows take it from `--wg-inset`). As tall as what it holds: empty,
+   one line. */
+.wg--fixed {
+  --wg-inset: 20px;
+  min-height: 0;
+}
 .wg--fixed .wg__head {
-  padding-left: var(--space-4);
+  padding-right: var(--wg-inset);
+  padding-left: var(--wg-inset);
 }
 .wg--fixed .wg__body {
   padding: 4px 0 8px;
@@ -821,20 +1328,41 @@ html:not([data-pointer]) :is(.wg__size, .wg__grip):focus-visible {
   align-items: baseline;
   gap: 6px;
 }
+/* Nothing here: one quiet line, its mark (or the team's faces) 24 high, 10 from the words, on the words' middle. */
 .wg__empty {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   margin: 0;
-  padding: 8px 16px;
-  font-size: 13.5px;
+  padding: 4px var(--wg-inset, 20px) 8px;
+  font-size: 14px;
+  line-height: 20px;
   color: var(--muted);
+}
+.wg__empty-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-sm);
+  background: var(--plate);
+}
+.wg__empty-faces {
+  flex: none;
+}
+/* Faces stacked on a widget card are cut out of its own face, not the page's. */
+.wg {
+  --stack-ring: var(--wg-bg);
 }
 
 /*
- * On a board a card's height is capped (S and M one row, L two, the gap between): past it the body cuts, fades out
- * and "See more" opens it whole (`CardMore`). The horizon (`CardHorizon`) sits under the text, so the card is its
- * own stacking context.
+ * On a board a card is as tall as what it holds up to a cap (S and M 400, L twice that): past it the body cuts, fades
+ * out and "See more" opens it whole (`CardMore`). A fixed tile's horizon (`CardHorizon`) sits under the text, so the
+ * card is its own stacking context.
  */
 .wg {
-  --wg-max: 320px;
+  --wg-max: 400px;
   --card-more-bg: var(--wg-bg);
   isolation: isolate;
 }
@@ -845,7 +1373,8 @@ html:not([data-pointer]) :is(.wg__size, .wg__grip):focus-visible {
   max-height: calc(var(--wg-max) * 2 + 12px);
 }
 .wg[data-capped] > .wg__head,
-.wg[data-capped] > .wg__foot {
+.wg[data-capped] > .wg__foot,
+.wg[data-capped]:not([data-kind="kpi"]) > .wg__say {
   flex: none;
 }
 .wg[data-capped] > .wg__body {
@@ -888,12 +1417,21 @@ html:not([data-pointer]) :is(.wg__size, .wg__grip):focus-visible {
   .wg--new,
   .wg__flash,
   .wg__sweep::before,
-  .wg__arr {
+  .wg__arr,
+  .wg[data-state="updating"] .wg__bleed .ac-dline__area {
     animation: none;
+  }
+  .wg[data-state="building"]::after,
+  .wg[data-state="updating"]::after {
+    animation: none;
+    background: color-mix(in srgb, var(--wg-s) 30%, transparent);
   }
   .wb-cell.is-picked > *,
   .wg__size:active {
     transform: none;
+  }
+  .wg__peek > span {
+    transition: none;
   }
   .wk-bar,
   .wk-bar__b,

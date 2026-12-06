@@ -83,7 +83,7 @@ export function AppIconDialog({ open, onClose }: { open: boolean; onClose: () =>
       title={t("appIcon.title")}
       description={hint}
       closeLabel={t("common.close")}
-      width={440}
+      size="sm"
     >
       <DialogBody>
         <div role="radiogroup" aria-label={t("appIcon.title")}>

@@ -5,7 +5,7 @@ import { QueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
 import i18next from "i18next";
 import { ApiError, type Approval, type ApprovalEmail, cacheApproval, keys } from "../src/index";
-import { aheadPhase, approveAlwaysOffered, emailTitleWords } from "../src/lib/approval-kind";
+import { aheadPhase, approvalEndedAt, approveAlwaysOffered, emailTitleWords } from "../src/lib/approval-kind";
 import { approvalOriginShort } from "../src/lib/approval-origin";
 import {
   actionName,
@@ -18,7 +18,6 @@ import {
   approvalLetterTo,
   approvalRuleServer,
   approvalRuleWords,
-  approvalSummary,
   approvalTitle,
   approvalValues,
   approvalWaitsFor,
@@ -141,21 +140,25 @@ describe("Aprovar sempre in words", () => {
 });
 
 describe("an approval's values", () => {
-  test("its summary tells two requests for one tool apart: labeled values, numbers in the locale's format", () => {
+  test("labeled in words, numbers in the locale's format, the first ones only where a list asks for a few", () => {
     const goal = (month: string) => ({
       params: { role: "seller", month, revenue_goal: 97000.5, year: 2026 },
       connector: "panel",
       email: null,
     });
-    expect(approvalSummary(goal("2026-10"), "pt-BR")).toBe(
-      "Role: seller · Month: 2026-10 · Revenue goal: 97.000,5 · Year: 2026",
-    );
-    expect(approvalSummary(goal("2026-11"), "en")).toBe(
-      "Role: seller · Month: 2026-11 · Revenue goal: 97,000.5 · Year: 2026",
-    );
-    expect(approvalSummary({ params: { a: 1, b: 2, c: 3, d: 4, e: 5 }, connector: "x" }, "en")).toBe(
-      "A: 1 · B: 2 · C: 3 · D: 4",
-    );
+    expect(approvalValues(goal("2026-10"), { locale: "pt-BR" })).toEqual([
+      ["Role", "seller"],
+      ["Month", "2026-10"],
+      ["Revenue goal", "97.000,5"],
+      ["Year", "2026"],
+    ]);
+    expect(approvalValues(goal("2026-11"), { locale: "en" })[2]).toEqual(["Revenue goal", "97,000.5"]);
+    expect(approvalValues({ params: { a: 1, b: 2, c: 3, d: 4, e: 5 }, connector: "x" }, { max: 4 })).toEqual([
+      ["A", "1"],
+      ["B", "2"],
+      ["C", "3"],
+      ["D", "4"],
+    ]);
   });
 
   test("on an engine whose Intl takes useGrouping as a boolean (Hermes), a year still reads as is", () => {
@@ -165,9 +168,10 @@ describe("an approval's values", () => {
     }
     Intl.NumberFormat = hermes as unknown as typeof Intl.NumberFormat;
     try {
-      expect(approvalSummary({ params: { year: 2026, revenue: 97000 }, connector: "x" }, "pt-BR")).toBe(
-        "Year: 2026 · Revenue: 97.000",
-      );
+      expect(approvalValues({ params: { year: 2026, revenue: 97000 }, connector: "x" }, { locale: "pt-BR" })).toEqual([
+        ["Year", "2026"],
+        ["Revenue", "97.000"],
+      ]);
     } finally {
       Intl.NumberFormat = Real;
     }
@@ -264,6 +268,87 @@ describe("an approval's title", () => {
     expect(approvalTitle(pt, quirky)).toBe("Acme: Widgets");
     expect(approvalDoing(pt, quirky as never, "pt-BR")).toBe("acme widgets");
   });
+
+  test("never a bare verb: the agent's own request is titled by its summary, not by an empty 'Approve {{target}}'", () => {
+    // `request_approval` (ADR 0126): the summary is what to approve, in the approvers' language, and the server's title.
+    const summary = "Dar 15% de desconto na renovação anual da Loja Exemplo";
+    const asked = {
+      tool: "request_approval",
+      scope: "",
+      title: summary,
+      params: { summary, details: "Aplicar um cupom de 15% na fatura." },
+      email: null,
+      connector: null,
+    };
+    for (const t of [pt, en]) expect(approvalTitle(t, asked)).toBe(summary);
+    expect(approvalDoing(pt, asked, "pt-BR")).toBe("dar 15% de desconto na renovação anual da Loja Exemplo");
+    // A mission's names its action and target, in the person's words, as before.
+    const merge = { ...asked, title: "Merge PR #42", params: { action: "merge", target: "PR #42" } };
+    expect(approvalTitle(pt, merge)).toBe("Fazer merge de PR #42");
+  });
+
+  test("a title that says only the asking takes what the request carries: its details, the tool's words, its why", () => {
+    const bare = { tool: "request_approval", scope: "", params: {}, email: null, connector: null };
+    // Its details' first sentence, short: what will happen once approved.
+    const details = "Aplicar um cupom de 15% na fatura da renovação anual: de R$ 4.800 para R$ 4.080.";
+    expect(approvalTitle(pt, { ...bare, title: "Aprovar", params: { summary: "Aprovar", details } })).toBe(
+      "Aplicar um cupom de 15% na fatura da renovação anual",
+    );
+    // A mission's request with nothing to approve named: its detail, else the agent's why; never "Approve" alone.
+    expect(approvalTitle(en, { ...bare, title: "Approve ", params: { action: "x", detail: "Ship the fix." } })).toBe(
+      "Ship the fix",
+    );
+    const why = "The client asked for it twice. It renews tomorrow.";
+    for (const title of ["Aprovar", "Approve ", "aprovar.", ""])
+      expect([title, approvalTitle(pt, { ...bare, title, why })]).toEqual([title, "The client asked for it twice"]);
+    // A long one is cut on a word, on one line.
+    const long = "Trocar a página de preços do site pela versão revisada ontem pelo time de marketing e avisar";
+    const cut = approvalTitle(pt, { ...bare, title: "", params: { details: long } });
+    expect(cut.endsWith("…")).toBe(true);
+    expect(cut.length).toBeLessThanOrEqual(80);
+    expect(long.startsWith(cut.slice(0, -1))).toBe(true);
+    // "Publish" alone names no thing: the tool's own words do. A reason never follows "wants to".
+    const publish = { tool: "blog_publish_post", scope: "blog:write", title: "Blog: publish_post", params: {} };
+    expect(approvalTitle(pt, { ...publish, email: null, connector: "custom" })).not.toBe("Publicar");
+    expect(approvalDoing(pt, { ...bare, title: "Aprovar", why } as never, "pt-BR")).not.toContain("client");
+  });
+
+  test("another tool's own `details` is one of its inputs: what it does stays its name, never that text", () => {
+    // A connector's tool with no verb in its name, whose input is called `detail`: its name in words, as ever.
+    const ticket = {
+      tool: "acme_ticket",
+      scope: "acme:write",
+      title: "Acme: ticket",
+      params: { detail: "O cliente não consegue entrar. Passos: abrir o app." },
+      email: null,
+      connector: "custom",
+    };
+    expect(approvalDoing(pt, ticket, "pt-BR")).toBe("acme ticket");
+    expect(approvalTitle(pt, ticket)).toBe("Acme: ticket");
+    // A custom server's tool someone named on its review: the name its server says, and what it does by its own name.
+    const named = {
+      tool: "crm_widget_sync",
+      scope: "crm:write",
+      title: "CRM: Atualizar a base de clientes",
+      params: { details: "Linha 3 com erro de formato." },
+      email: null,
+      connector: "custom:0f8fad5b-d9cb-469f-a165-70867728950e",
+    };
+    expect(approvalDoing(pt, named, "pt-BR")).toBe("sincronizar crm widget");
+    expect(approvalTitle(pt, named)).toBe("CRM: Atualizar a base de clientes");
+    // Only an agent's own request reads its details where its title says just the asking.
+    const details = "Corrigir a linha 3 da planilha de clientes. Depois, avisar o time.";
+    const asked = {
+      ...named,
+      tool: "request_approval",
+      scope: "",
+      connector: null,
+      title: "Aprovar",
+      params: { details },
+    };
+    expect(approvalTitle(pt, asked)).toBe("Corrigir a linha 3 da planilha de clientes");
+    expect(approvalDoing(pt, asked, "pt-BR")).toBe("corrigir a linha 3 da planilha de clientes");
+  });
 });
 
 describe("an action prepared ahead", () => {
@@ -285,6 +370,22 @@ describe("an action prepared ahead", () => {
     expect(at("refused", { decidedAt })).toBeNull();
     expect(aheadPhase({ runAt: null, status: "approved", executedAt: null, decidedAt })).toBeNull();
     expect(aheadPhase({ status: "pending", executedAt: null, decidedAt: null })).toBeNull();
+  });
+
+  test("a decided request is dated when it ended: its decision, else (expiring records none) its deadline or its time", () => {
+    const expiresAt = "2026-11-03T09:30:00.000Z";
+    const decidedAt = "2026-11-02T18:00:00.000Z";
+    const runAt = "2026-11-03T13:00:00.000Z";
+    const ended = (status: Approval["status"], over: Partial<Approval> = {}) =>
+      approvalEndedAt({ status, expiresAt, decidedAt: null, runAt: null, executedAt: null, ...over });
+    expect(ended("pending")).toBeNull();
+    for (const status of ["approved", "refused", "canceled"] as const)
+      expect([status, ended(status, { decidedAt })]).toEqual([status, decidedAt]);
+    // Nobody decided it before its deadline: the deadline, never no time at all.
+    expect(ended("expired")).toBe(expiresAt);
+    // Approved ahead, and its run never did it: when it was due, not when it was approved.
+    expect(ended("expired", { decidedAt, runAt })).toBe(runAt);
+    expect(ended("expired", { runAt })).toBe(expiresAt);
   });
 
   test("news about one (it ran, it was withdrawn) makes its routine's page read again", () => {

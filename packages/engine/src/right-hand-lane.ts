@@ -51,8 +51,10 @@ export function defineLodiLane(lane: LodiLane): LodiLane {
 export const lodiLanes = (): LodiLane[] =>
   [...lanes].sort((a, b) => LODI_SWITCHES.indexOf(a.switch) - LODI_SWITCHES.indexOf(b.switch));
 
-/** The switches whose feature is built: the ones the right hand's page shows and its tools offer. */
-export const liveLodiSwitches = (among = lodiLanes()): LodiSwitch[] => among.filter((l) => l.live).map((l) => l.switch);
+/** The switches whose feature is built: the ones the right hand's page shows and its tools offer. Lanes may share one. */
+export const liveLodiSwitches = (among = lodiLanes()): LodiSwitch[] => [
+  ...new Set(among.filter((l) => l.live).map((l) => l.switch)),
+];
 
 /** Where a lane's failure is told. The server points it at its log and error reports when it starts. */
 let report: (lane: LodiSwitch, error: unknown) => void = () => {};

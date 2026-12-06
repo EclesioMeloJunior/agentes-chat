@@ -1,5 +1,5 @@
 import { type Approval, type EndedTask, type ManagedTask, useTaskSteps } from "@agenteschat/client";
-import { approvalDetail } from "@agenteschat/client/lib/approval-words";
+import { approvalDetail } from "@agenteschat/client/lib/approval-review";
 import { opensDetails } from "@agenteschat/client/lib/audience";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { endedState, endedText, linePlace, taskTitle } from "@agenteschat/client/lib/task-manager";
@@ -7,7 +7,7 @@ import { formatDuration, toolPhrase } from "@agenteschat/client/lib/work";
 import type { AgentColorName } from "@agenteschat/ui/agent/engine";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
+import { type LayoutChangeEvent, Platform, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   Button,
@@ -19,20 +19,28 @@ import {
   GroupedHeader,
   GroupedList,
   GroupedRow,
-  HoldButton,
   Icon,
   PixelDone,
   PixelFail,
   PixelOrbit,
   PixelStopped,
+  RefreshControl,
+  ROW_MARK,
   RowPressable,
   SCREEN_X,
   SkeletonList,
   Text,
+  textLineOf,
 } from "@/ui";
+import { listRowBand, pastTwoLines } from "@/ui/list-row";
 import { router } from "@/ui/navigation";
+import { os } from "@/ui/Text";
+import { useFontScale } from "@/ui/text-scale";
+import { leadBox } from "@/ui/type-scale";
+import { ApprovalDecision, useApprovalEntries } from "../approvals/ApprovalDecision";
 import { approvalAction, approvalRisk } from "../approvals/logic";
-import { approvalHeadline, useApproveNow, useRefuseApproval } from "../approvals/parts";
+import { ApprovalMark, approvalHeadline, useApprovalWhere, useApproveNow, useRefuseApproval } from "../approvals/parts";
+import { WHERE_MARK, WhereLine } from "../chat/asks";
 import { chatHref } from "../links/logic";
 import { useOpenQueue } from "../queue/QueueSheet";
 import { AgentFace, Face, OpensAgent } from "../shared/Face";
@@ -45,9 +53,11 @@ import { askToStop, useStopper, useTasksToday } from "./hooks";
 import { requestWords, rowState, taskHref, taskNowWords, taskSection, taskStepLines } from "./logic";
 import { StateLine, useAgentColor } from "./parts";
 
+const ANDROID = Platform.OS === "android";
+
 /**
  * A task's screen (ADR 0128), pushed from the task manager or an agent's tasks: its title whole at the top; a group
- * with its agent (its face with its rings while it works, how it stands, a chevron to its profile), what it does now
+ * with its agent (its face in its aura while it works, how it stands, a chevron to its profile), what it does now
  * and how far its plan got; what it asks of you, with Aprovar and Recusar, while it waits on you; "Pedido", who asked
  * and where, opening the conversation; its steps; its place in its computer's line, when it waits for room; and
  * "Parar tarefa", a red row alone in its group, confirmed by a system alert that says what happens. Once it ended,
@@ -287,7 +297,7 @@ function Page({
         {stop ? (
           <View style={styles.apart}>
             <GroupedList>
-              <GroupedRow label={t("taskManager.actions.stopTask")} danger centered onPress={stop} />
+              <GroupedRow label={t("taskManager.actions.stopTask")} danger centered icon="stop" onPress={stop} />
             </GroupedList>
             {stopNote ? <GroupedFooter>{stopNote}</GroupedFooter> : null}
           </View>
@@ -297,12 +307,27 @@ function Page({
   );
 }
 
-/** The agent's row: its face (its rings while it works), its name, how the task stands; it opens the agent. */
-function WhoRow({ agentId, working, state }: { agentId: string; working: boolean; state: ReactNode }) {
+/**
+ * The agent's row: its face (in its aura while it works), its name, how the task stands; it opens the agent.
+ * Exported for the preview's rows (`app/preview/kit/rows`).
+ *
+ * Its words take two lines or more (the name over how the task stands, which wraps whole, with what comes next under
+ * it), so nothing stands on their middle: the face's top is with the name's line, as a list's rows have it
+ * (`listRowBand`), and the chevron is on the name's line, as a grouped row's beside more than one line. Android's face
+ * is centred on two lines and at the top past them, as Material's list item.
+ */
+export function WhoRow({ agentId, working, state }: { agentId: string; working: boolean; state: ReactNode }) {
   const { t } = useTranslation();
   const dir = useDirectory();
   const agent = dir.anyAgent(agentId);
   const opens = opensDetails(agent);
+  const fontScale = useFontScale();
+  const name = textLineOf("body", fontScale);
+  const stateLine = textLineOf("small", fontScale).height;
+  const twoLine = name.height + WHO_GAP + stateLine;
+  // Android reads how tall the words came out (a wait that wraps, what comes next under it).
+  const [pastTwo, setPastTwo] = useState(false);
+  const band = { maxHeight: listRowBand(os, WHO_FACE, { title: name, twoLine, lines: pastTwo ? 3 : 2 }) };
   return (
     <RowPressable
       hold={opens}
@@ -311,56 +336,79 @@ function WhoRow({ agentId, working, state }: { agentId: string; working: boolean
       accessibilityRole="button"
       style={styles.who}
     >
-      <AgentFace agentId={agentId} size={36} mode={working ? "run" : "idle"} orbit={working} />
-      <View style={styles.grow}>
+      <View style={[styles.whoFace, band]}>
+        <AgentFace agentId={agentId} size={WHO_FACE} mode={working ? "run" : "idle"} />
+      </View>
+      <View
+        style={styles.grow}
+        {...(ANDROID
+          ? {
+              onLayout: (e: LayoutChangeEvent) =>
+                setPastTwo(pastTwoLines(e.nativeEvent.layout.height, twoLine, stateLine)),
+            }
+          : {})}
+      >
         <Text variant="body" numberOfLines={1}>
           {agent?.name ?? t("channel.unknownAgent")}
         </Text>
         {state}
       </View>
-      {opens ? <Disclosure /> : null}
+      {/* iOS's chevron (Android marks none, and an empty box would still take the row's gap). */}
+      {opens && !ANDROID ? (
+        <View style={[styles.firstLine, leadBox(name, ROW_MARK.disclosure)]}>
+          <Disclosure />
+        </View>
+      ) : null}
     </RowPressable>
   );
 }
 
 /**
- * "O que a Iara pede": the request whole (what, its detail), Aprovar and Recusar as in the conversation's card (a
- * request that leaves the workspace is held to approve), and under them that the agent goes on once approved.
+ * "What Iara asks": the request whole (what, then where a connector's acts as the conversation's card says it, its mark
+ * at the text's size and the place in words, or any other's own detail; never the values it runs with, which its screen
+ * lists), Approve and Decline as in the conversation's card (a request that leaves the workspace is held to approve),
+ * and under them that the agent goes on once approved.
  */
 function AskOk({ approval: a, name }: { approval: Approval; name: string }) {
   const { t, i18n } = useTranslation();
   const { approve, pending } = useApproveNow(a);
   const { refuse, pending: refusing } = useRefuseApproval(a);
-  const detail = approvalDetail(a, i18n.language);
+  const more = useApprovalEntries(a, name, () => approve(true));
+  const title = approvalHeadline(t, a, i18n.language);
+  const where = useApprovalWhere(a, title);
+  const detail = a.connector ? null : approvalDetail(a);
   return (
     <>
       <GroupedHeader>{t("mobile.taskManager.asks", agentGrammar(name))}</GroupedHeader>
       <GroupedList>
         <View style={styles.ask}>
-          <Text variant="title">{approvalHeadline(t, a, i18n.language)}</Text>
-          {detail ? (
+          <Text variant="title">{title}</Text>
+          {where.card ? (
+            <WhereLine
+              where={where.card}
+              mark={where.marked ? <ApprovalMark approval={a} size={WHERE_MARK} bare /> : null}
+            />
+          ) : detail ? (
             <Text variant="small" tone="muted">
               {detail}
             </Text>
           ) : null}
-          <View style={styles.acts}>
-            {approvalRisk(a) === "high" ? (
-              <HoldButton size="card" label={t("mobile.approval.hold")} onConfirm={() => approve()} />
-            ) : (
-              <Button
-                variant="primary"
-                size="card"
-                label={approvalAction(a) === "draft" ? t("approval.approve.draft") : t("mobile.approval.approve")}
-                disabled={pending || refusing}
-                onPress={() => approve()}
-              />
-            )}
-            <Button
-              variant="secondary"
-              size="card"
-              label={t("mobile.approval.refuse")}
+          <View style={styles.decide}>
+            <ApprovalDecision
+              high={approvalRisk(a) === "high"}
+              label={
+                approvalRisk(a) === "high"
+                  ? t("mobile.approval.hold")
+                  : approvalAction(a) === "draft"
+                    ? t("approval.approve.draft")
+                    : t("mobile.approval.approve")
+              }
+              refuseLabel={t("mobile.approval.refuse")}
+              onApprove={() => approve()}
+              onRefuse={refuse}
               disabled={pending || refusing}
-              onPress={refuse}
+              more={more}
+              moreTitle={title}
             />
           </View>
         </View>
@@ -480,7 +528,7 @@ function TaskSteps({
 }
 
 /** A step's mark: done, the orbit while it runs, amber while it waits on you, stopped, or failed. */
-function StepMark({
+export function StepMark({
   state,
   held,
   color,
@@ -499,9 +547,12 @@ function StepMark({
 
 /**
  * A step as a row of its group: its mark in the rows' leading column (so the hairline under it starts at its words),
- * what it did (15) and when on the right.
+ * what it did (15) and when on the right. Exported for the preview's rows.
+ *
+ * What it did wraps whole: past one line its mark and its time stand on the first, never on the words' middle; one line
+ * stays centred in the row (Android: past two lines, as Material's list item).
  */
-function StepRow({
+export function StepRow({
   leading,
   label,
   time,
@@ -513,10 +564,23 @@ function StepRow({
   held: boolean;
 }) {
   const c = useColors();
+  // The mark's box: as tall as the words' line, the mark on its middle (the capitals', where a mark beside words sits).
+  const line = textLineOf("small", useFontScale()).height;
+  const [lines, setLines] = useState(1);
+  const top = lines > (ANDROID ? 2 : 1);
   return (
-    <View style={styles.step} accessible accessibilityLabel={[label, time].filter(Boolean).join(", ")}>
-      <View style={styles.lead}>{leading}</View>
-      <Text variant="small" tone="ink2" style={[styles.grow, held ? { color: c.amber } : null]}>
+    <View
+      style={[styles.step, top ? styles.stepTop : null]}
+      accessible
+      accessibilityLabel={[label, time].filter(Boolean).join(", ")}
+    >
+      <View style={[styles.lead, { height: line }]}>{leading}</View>
+      <Text
+        variant="small"
+        tone="ink2"
+        onTextLayout={(e) => setLines(Math.max(1, e.nativeEvent.lines.length))}
+        style={[styles.grow, held ? { color: c.amber } : null]}
+      >
         {label}
       </Text>
       {time ? (
@@ -546,7 +610,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: GROUPED_ROW.padX,
     paddingVertical: 12,
   },
+  // The face's column, down the words as far as its band, the face in the band's middle: their first lines.
+  whoFace: { alignSelf: "stretch", justifyContent: "center" },
+  // On the words' first line, not their middle.
+  firstLine: { alignSelf: "flex-start" },
   ask: { gap: 4, paddingHorizontal: GROUPED_ROW.padX, paddingTop: 14, paddingBottom: 16 },
+  // Its decision 12 under its words, as a card's foot.
+  decide: { marginTop: 8 },
   acts: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, marginTop: 8 },
   step: {
     flexDirection: "row",
@@ -556,5 +626,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: GROUPED_ROW.padX,
     paddingVertical: 10,
   },
-  lead: { width: GROUPED_ROW.lead, alignItems: "center" },
+  // Words past one line: the mark and the time on the first, the row's room unchanged.
+  stepTop: { alignItems: "flex-start" },
+  lead: { width: GROUPED_ROW.lead, alignItems: "center", justifyContent: "center" },
 });
+
+/** The agent's face on its row. */
+const WHO_FACE = 36;
+/** The gap between the agent's name and how the task stands (`styles.grow`). */
+const WHO_GAP = 2;

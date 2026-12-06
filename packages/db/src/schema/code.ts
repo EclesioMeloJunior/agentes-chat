@@ -16,6 +16,18 @@ import { channels } from "./chat";
 import { machines } from "./machines";
 import { organizations } from "./tenancy";
 
+/** One item of a code session's plan, in the mission plan's words (ADR 0215 §14). */
+export interface CodeSessionPlanItem {
+  title: string;
+  status: "todo" | "doing" | "done";
+}
+
+/** The plan its CLI keeps (`TodoWrite`), the boxes pinned on top of the session; `at`: when it last changed. */
+export interface CodeSessionPlan {
+  items: CodeSessionPlanItem[];
+  at: string;
+}
+
 /**
  * A code session (ADR 0215): one request worked on in its own git worktree on the agent's computer, with its own
  * conversation. The conversation is a channel of kind `code` (private, never listed) with one root message
@@ -68,6 +80,8 @@ export const codeSessions = pgTable(
     added: integer().notNull().default(0),
     removed: integer().notNull().default(0),
     statAt: timestamp({ withTimezone: true }),
+    /** The plan its CLI keeps, as the session pins it on top; null until it keeps one. */
+    plan: jsonb().$type<CodeSessionPlan>(),
     createdBy: text().references(() => users.id, { onDelete: "set null" }),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),

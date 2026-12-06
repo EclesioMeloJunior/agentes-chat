@@ -69,7 +69,12 @@ test("webhooks: signature checked; a GitHub PR opened fires the routine listenin
   const payload = JSON.stringify({
     action: "opened",
     repository: { full_name: "acme/app" },
-    pull_request: { number: 7, title: "Fix login", html_url: "https://github.com/acme/app/pull/7" },
+    pull_request: {
+      number: 7,
+      title: "Fix login",
+      html_url: "https://github.com/acme/app/pull/7",
+      head: { sha: "1a2b3c4d5e6f", ref: "fix-login", repo: { full_name: "acme/app" } },
+    },
   });
   const sign = (secret: string) => `sha256=${createHmac("sha256", secret).update(payload).digest("hex")}`;
   const send = (signature: string) =>

@@ -5,6 +5,8 @@ import { sourceFiles, withoutComments } from "../../../packages/i18n/test/maker-
 
 const APP = join(import.meta.dir, "..");
 const ROOTS = [join(APP, "src"), join(APP, "app")];
+/** Measuring builds' preview screens (`app/preview`, `PERF_BENCH`): stand-in words, never in a store build. */
+const MEASURING = [join(APP, "app", "preview"), join(APP, "src", "features", "preview")];
 /** Brand names, symbols and code that stay as they are. */
 const ALLOWED = [
   /^(agentes|chat|\.chat|agentes\.chat|GitHub|MCP|Drive|Claude Code|Codex|US\$|UTC|GIF|PDF)$/,
@@ -21,6 +23,7 @@ test("JSX text and accessibilityLabel / placeholder / title literals go through 
   const offenders: string[] = [];
   for (const root of ROOTS)
     for (const f of sourceFiles(root, /\.tsx$/)) {
+      if (MEASURING.some((dir) => f.startsWith(dir))) continue;
       const source = withoutComments(readFileSync(f, "utf8"));
       const where = (i: number) => `${relative(APP, f)}:${source.slice(0, i).split("\n").length}`;
       for (const m of source.matchAll(/>([^<>{}]*[A-Za-zÀ-ÿ][^<>{}]*)</g)) {

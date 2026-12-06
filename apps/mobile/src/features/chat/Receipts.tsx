@@ -1,5 +1,4 @@
 import { type AgentAction, type Message, useApi } from "@agenteschat/client";
-import { actionCardOf } from "@agenteschat/client/lib/action-cards";
 import {
   hookToCopy,
   type ReceiptRow,
@@ -9,10 +8,10 @@ import {
   receiptUnder,
 } from "@agenteschat/client/lib/actions";
 import { managesRoutinesOf } from "@agenteschat/client/lib/audience";
-import { handedTasksOf } from "@agenteschat/client/lib/issues";
+import { shownReceipts } from "@agenteschat/client/lib/shown-receipts";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { type GestureResponderEvent, Pressable, StyleSheet, View } from "react-native";
+import { type GestureResponderEvent, Platform, Pressable, StyleSheet, View } from "react-native";
 import Animated, { FadeIn, LayoutAnimationConfig } from "react-native-reanimated";
 import { Disclosure, GroupedFooter, LineIcon, MESSAGE_CARD_X, Text, useReducedMotion, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
@@ -51,13 +50,7 @@ export function Receipts({
   const meId = useRowMeId();
   const dir = useRowDirectory();
   const sheet = useSheetIfAny();
-  // A task the right hand handed on is its chip (`HandedTaskChips`): its agent is at work on it already.
-  const handed = new Set(handedTasksOf(m.meta).map((h) => h.issueId));
-  // A workspace change's card says what was applied and has its own Undo.
-  const onCard = actionCardOf(m.meta)?.kind === "workspace_action";
-  const list = (m.actions ?? []).filter(
-    (a) => !(a.kind === "issue.created" && handed.has(a.target.id)) && !(onCard && a.kind === "workspace.changed"),
-  );
+  const list = shownReceipts(m);
   const layout = receiptLayout(list);
   // A card under the message's words: the body's card gap above it, as every card in a message.
   const cardTop = useCardTop();
@@ -246,10 +239,11 @@ function ChangesSheet({
             icon: receiptIcon(l.action.kind),
             label: l.text,
             ...(l.files ? { hint: l.files } : {}),
-            // A change that opens its own thing says so with the chevron; one with nowhere to go is only read.
+            // A change that opens its own thing says so with the chevron on iOS (Android's rows open with no mark, so
+            // no room is kept for one); one with nowhere to go is only read.
             ...(href
               ? {
-                  trailing: <Disclosure />,
+                  ...(Platform.OS === "ios" ? { trailing: <Disclosure /> } : {}),
                   onPress: () => close(() => router.push(href)),
                 }
               : {}),
@@ -282,8 +276,11 @@ function CopyHook({ action: a }: { action: AgentAction }) {
     setBusy(true);
     try {
       const hook = await api.routines.hook(orgId, routineId);
-      const ok = await copyText(hook.url);
-      toast({ title: t(ok ? "routines.webhookCopied" : "agentActions.errors.generic"), icon: ok ? "check" : "x" });
+      // The copy's word is copyText's to say (Android 13 and later say it themselves); a refusal is said everywhere.
+      const ok = await copyText(hook.url, {
+        confirm: () => toast({ title: t("routines.webhookCopied"), icon: "check" }),
+      });
+      if (!ok) toast({ title: t("agentActions.errors.generic"), icon: "x" });
     } catch {
       toast({ title: t("agentActions.errors.generic"), icon: "x" });
     } finally {

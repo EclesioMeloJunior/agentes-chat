@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import { AppState } from "react-native";
 import { registerDeviceActions, runDeviceAction } from "@/features/devices/push";
 import { useAfterLaunch } from "@/features/launch/after-launch";
+import { landsOnRoot } from "@/features/links/landing";
 import { hrefForPush, notificationWebPath, pushAsNotification } from "@/features/links/logic";
 import { openWebPath } from "@/features/links/open-web";
 import { openWorkspace } from "@/features/server";
@@ -179,7 +180,12 @@ export function PushProvider({ children }: { children: ReactNode }) {
         const href = hrefForPush(data, status);
         // No screen of its own in the app (the workspace's billing hold): its page on the web, in the in-app browser.
         const web = href || !orgId ? null : notificationWebPath(pushAsNotification(data), orgId);
-        setTimeout(() => (web ? openWebPath(web) : router.push(href ?? "/activity")), 0);
+        const to = href ?? "/activity";
+        // A tap that launches the app pushes before the app's stacks are up, and expo-router builds a stack that
+        // isn't up yet with the pushed screen alone: no screen under it, no back button. With its anchor the screen
+        // comes with the tabs under it, as from a tap inside the app. A tab's root is its stack's bottom already.
+        const anchor = landsOnRoot(to) ? undefined : { withAnchor: true };
+        setTimeout(() => (web ? openWebPath(web) : router.push(to, anchor)), 0);
       });
     };
     if (afterSwitch) {

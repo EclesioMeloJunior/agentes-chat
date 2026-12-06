@@ -165,7 +165,7 @@ describe("the server's address and the QR scanner", () => {
     expect(scan).toContain("<Stack.Screen options={OVER_CAMERA} />");
     // Type the address: the address's screen is the one under the scanner.
     expect(scan).not.toContain('router.replace("/server")');
-    const main = read("app/(app)/(main)/_layout.tsx");
+    const main = read("app/(app)/(main,sheet)/_layout.tsx");
     expect(main).toContain('"me/team-server": cover,');
     expect(main).toContain('"me/scan": cover,');
     expect(read("src/features/me/WorkspacesPages.tsx")).not.toContain("onBack=");

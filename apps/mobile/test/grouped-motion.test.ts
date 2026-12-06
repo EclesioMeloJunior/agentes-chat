@@ -19,6 +19,6 @@ test("a pushed bar says whether its large title is on, and holds a word beside i
   // never folded the title away).
   expect(parts).toContain("...(IOS ? { headerLargeTitleEnabled: largeTitle } : null),");
   expect(parts).toContain(
-    "...(hasActions ? withWord(actionOptions, word, wordOff, wordOpens, () => press.current?.()) : null),",
+    "...(hasActions ? withWord(actionOptions, word, wordOff, wordOpens, wordBusy, () => press.current?.()) : null),",
   );
 });

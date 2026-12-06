@@ -2,7 +2,7 @@ import { useCallback, useRef, useState } from "react";
 import type { LayoutChangeEvent } from "react-native";
 
 /** A bubble's padding over and under what it holds (`lookRows.bubble`). */
-export const BUBBLE_PAD_V = 8;
+export const BUBBLE_PAD_V = 12;
 
 /** The room a cap leaves over the content: within it the content fits as it is; reaching it, the content grew. */
 export const BUBBLE_CAP_SLACK = 2;

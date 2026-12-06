@@ -1,6 +1,6 @@
 import { compareStack } from "@agenteschat/live";
 import type { ShapeView } from "@agenteschat/live/canvas";
-import { Button, cx, Icon, type IconName } from "@agenteschat/ui";
+import { Button, CloseButton, cx, Icon, type IconName } from "@agenteschat/ui";
 import type { TFunction } from "i18next";
 import { type CSSProperties, type MouseEvent, memo } from "react";
 import { useTranslation } from "react-i18next";
@@ -141,15 +141,7 @@ export const LayersPanel = memo(function LayersPanel({
     <aside className="cnv-layers ac-glass" aria-label={t("live.canvas.layers.title")}>
       <header className="cnv-layers__head">
         <h2 className="cnv-layers__title">{t("live.canvas.layers.title")}</h2>
-        <Button
-          size="sm"
-          variant="ghost"
-          iconOnly
-          icon="close"
-          aria-label={t("live.canvas.layers.close")}
-          title={t("live.canvas.layers.close")}
-          onClick={onClose}
-        />
+        <CloseButton label={t("live.canvas.layers.close")} onClick={onClose} />
       </header>
       {rows.length === 0 ? (
         <p className="cnv-layers__empty small muted">{t("live.canvas.layers.empty")}</p>

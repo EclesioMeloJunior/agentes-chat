@@ -1,12 +1,18 @@
-import { and, type Database, desc, eq, gte, isNull, schema } from "@agenteschat/db";
+import { and, type Database, desc, eq, gte, inArray, isNull, schema } from "@agenteschat/db";
 import { reachableFromInternet } from "../apps/urls";
+import { activeConnections, type ConnectorDeps } from "../connectors/connections";
+import { teamGitHub } from "../connectors/own-github";
 import type { ResolveHost } from "../net-guard";
+import { connectionToken } from "./branches";
 import { type AppPermissions, appRepoToken, type GitHubAppConfig, type GitHubHttp } from "./github-app";
 import type { GitHubAppAccess } from "./github-call";
 import { queueGitHubAppEvent } from "./github-events";
-import { parseRepo } from "./repos";
+import { GITHUB_PR_EVENTS, githubFilterOf, githubPrEventOf, queueGitHubRoutineEvent } from "./github-routines";
+import { refInList } from "./hosts";
+import { orgRepositories } from "./repo-listing";
+import { agentRepositoryList, parseRepo } from "./repos";
 
-const { codeSessions, githubAppInstallations, githubItems, githubPollCursors } = schema;
+const { codeSessions, githubAppInstallations, githubItems, githubPollCursors, routines } = schema;
 
 /**
  * GitHub on a server its webhook doesn't reach (ADR 0156 addendum of 2026-12-02): every minute the worker reads what
@@ -14,6 +20,11 @@ const { codeSessions, githubAppInstallations, githubItems, githubPollCursors } =
  * each new comment, review, close and opening as the webhook's payload, through `queueGitHubAppEvent`, so who hears it
  * and how is the webhook's. GitHub's own ids dedupe it against a webhook that does arrive. Mentions of the app on a
  * repository no agent worked on aren't heard.
+ * GitHub routines on pull requests (`github-routines.ts`) are fed the same way, from the repositories they name (else
+ * their agent's), with the app's token or, without one, the workspace's GitHub connection's: also on a server with no
+ * GitHub App, and also where the app's webhook reaches but isn't installed on that repository. Their repositories
+ * also get a stream of pull requests, for new commits (each one's head commit, kept as a `head:<number>` cursor)
+ * and closes.
  */
 
 /** Repositories read per installation each minute, the most recently worked on first. */
@@ -38,6 +49,8 @@ export interface GitHubPollDeps {
   github: GitHubAppAccess;
   publicUrl: string;
   resolveHost?: ResolveHost;
+  /** The workspace's GitHub connection's token reads a routine's repository the app isn't installed on. */
+  connectors?: ConnectorDeps;
 }
 
 interface Round {
@@ -53,19 +66,75 @@ interface Round {
   limited: boolean;
   /** A stream of this repository was refused (an installation without pull requests): its reviews aren't asked. */
   refused: boolean;
+  /** A GitHub routine watches the repository: its pull requests' commits and closes are read too. */
+  routines: boolean;
 }
 
 /** The events polled and queued this round (a duplicate of a webhook's counts too). */
 export async function pollGitHub(deps: GitHubPollDeps): Promise<number> {
   const app = deps.github.app();
-  if (!app || !(await githubPolls(app, deps.publicUrl, deps.resolveHost))) return 0;
-  const orgs = await deps.db
-    .selectDistinct({ orgId: githubAppInstallations.orgId })
-    .from(githubAppInstallations)
-    .where(isNull(githubAppInstallations.suspendedAt));
+  const polls = app ? await githubPolls(app, deps.publicUrl, deps.resolveHost) : false;
+  const installed = polls
+    ? await deps.db
+        .selectDistinct({ orgId: githubAppInstallations.orgId })
+        .from(githubAppInstallations)
+        .where(isNull(githubAppInstallations.suspendedAt))
+    : [];
+  const routined = await deps.db
+    .selectDistinct({ orgId: routines.orgId })
+    .from(routines)
+    .where(and(eq(routines.active, true), isNull(routines.deletedAt), inArray(routines.event, [...GITHUB_PR_EVENTS])));
+  const orgs = new Set([...installed, ...routined].map((o) => o.orgId));
   let queued = 0;
-  for (const { orgId } of orgs) queued += await pollOrg(deps, app, orgId).catch(() => 0);
+  for (const orgId of orgs) queued += await pollOrg(deps, app, polls, orgId).catch(() => 0);
   return queued;
+}
+
+/**
+ * The repositories GitHub routines watch (`owner/name`, lowercased): the ones they name, else their agent's. A scope
+ * that names no repository by itself (`owner/*`, or none: every repository) takes the workspace's listing, most
+ * recently pushed first.
+ */
+async function routineRepos(deps: GitHubPollDeps, app: GitHubAppConfig | null, orgId: string) {
+  const { db } = deps;
+  const rows = await db
+    .select({ agentId: routines.agentId, filter: routines.eventFilter })
+    .from(routines)
+    .where(
+      and(
+        eq(routines.orgId, orgId),
+        eq(routines.active, true),
+        isNull(routines.deletedAt),
+        inArray(routines.event, [...GITHUB_PR_EVENTS]),
+      ),
+    );
+  const repos = new Set<string>();
+  const scopes: { named: string[]; agent: string[] }[] = [];
+  for (const r of rows) {
+    const named = githubFilterOf(r.filter).repos;
+    const agent = await agentRepositoryList(db, orgId, r.agentId);
+    const list = named.length > 0 ? named : agent;
+    const exact = list.filter((entry) => !entry.endsWith("/*") && parseRepo(entry));
+    for (const entry of exact) repos.add(entry.toLowerCase());
+    if (list.length === 0 || list.some((e) => e.endsWith("/*") && !e.includes(":"))) scopes.push({ named, agent });
+  }
+  if (scopes.length === 0 || !deps.connectors) return repos;
+  const listing = await orgRepositories(
+    { db, connectors: deps.connectors, app, github: deps.github.http },
+    orgId,
+  ).catch(() => null);
+  // ponytail: only the most recently pushed ones (a round reads GITHUB_POLL_REPOS per token), so a repository pushed
+  // to less recently isn't read; naming repositories on the routine always reads them.
+  const listed = (listing?.accounts ?? [])
+    .flatMap((a) => a.repositories)
+    .sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""));
+  for (const { fullName } of listed) {
+    if (repos.size >= GITHUB_POLL_REPOS) break;
+    if (scopes.some((s) => refInList(s.named, fullName) && refInList(s.agent, fullName))) {
+      repos.add(fullName.toLowerCase());
+    }
+  }
+  return repos;
 }
 
 /** The repositories to read, most recent work first, the items agents opened in each, and those with a code session. */
@@ -93,33 +162,55 @@ async function watched(db: Database, orgId: string) {
   return { repos, withSession };
 }
 
-async function pollOrg(deps: GitHubPollDeps, app: GitHubAppConfig, orgId: string) {
+/**
+ * One workspace's round. `polls`: the app's webhook doesn't reach this server, so what agents worked on is read; else
+ * only routines' repositories the app isn't installed on are (the app's webhook brings the others).
+ */
+async function pollOrg(deps: GitHubPollDeps, app: GitHubAppConfig | null, polls: boolean, orgId: string) {
   const { db } = deps;
   const read = new Map<number, number>();
   let queued = 0;
-  const { repos, withSession } = await watched(db, orgId);
-  for (const [repo, authored] of repos) {
+  const { repos, withSession } = polls ? await watched(db, orgId) : { repos: new Map(), withSession: new Set() };
+  const forRoutines = await routineRepos(deps, app, orgId);
+  for (const repo of forRoutines) if (!repos.has(repo)) repos.set(repo, []);
+  let connection: Promise<string | null> | null = null;
+  for (const [repo, authored] of repos as Map<string, number[]>) {
     const named = parseRepo(repo);
     if (!named) continue;
-    const got = await appRepoToken(app, deps.github.http, { db, orgId }, named.owner, named.repo, PERMISSIONS);
-    if (!("token" in got)) continue;
-    const count = read.get(got.installationId) ?? 0;
+    const got = app
+      ? await appRepoToken(app, deps.github.http, { db, orgId }, named.owner, named.repo, PERMISSIONS)
+      : null;
+    if (got && "token" in got && !polls) continue;
+    const routined = forRoutines.has(repo);
+    if (!(got && "token" in got) && !routined) continue;
+    connection ??= connectionReader(deps, orgId);
+    const access = got && "token" in got ? got : { token: await connection, installationId: 0 };
+    if (!access.token) continue;
+    const count = read.get(access.installationId) ?? 0;
     if (count >= GITHUB_POLL_REPOS) continue;
-    read.set(got.installationId, count + 1);
+    read.set(access.installationId, count + 1);
     const round: Round = {
       db,
       orgId,
       http: deps.github.http,
-      ...got,
-      slug: app.slug,
+      token: access.token,
+      installationId: access.installationId,
+      ...(app ? { slug: app.slug } : {}),
       session: withSession.has(repo),
       limited: false,
       refused: false,
+      routines: routined,
     };
     queued += await pollRepo(round, repo, authored).catch(() => 0);
     if (round.limited) break;
   }
   return queued;
+}
+
+/** The workspace's GitHub connection's token, for routines' repositories the app can't read. */
+async function connectionReader(deps: GitHubPollDeps, orgId: string) {
+  const connection = deps.connectors ? teamGitHub(await activeConnections(deps.db, orgId)) : null;
+  return connection && deps.connectors ? connectionToken(deps.connectors, connection).catch(() => null) : null;
 }
 
 const obj = (v: unknown): Record<string, unknown> =>
@@ -195,7 +286,10 @@ async function pollRepo(r: Round, repo: string, authored: number[]) {
   let queued = 0;
   const queue = async (event: string, payload: Record<string, unknown>) => {
     const full = { ...payload, installation: { id: r.installationId }, repository: { full_name: repo } };
-    if (await queueGitHubAppEvent(r.db, { event, delivery: null, payload: full, slug: r.slug })) queued++;
+    const notice =
+      r.installationId > 0 && (await queueGitHubAppEvent(r.db, { event, delivery: null, payload: full, slug: r.slug }));
+    const routine = r.routines && (await queueGitHubRoutineEvent(r.db, r.orgId, githubPrEventOf(event, full)));
+    if (notice || routine) queued++;
   };
   const list = (path: string) => (since: Date) =>
     `/repos/${repo}/${path}?since=${sinceParam(since)}&sort=updated&direction=asc&per_page=100`;
@@ -211,7 +305,7 @@ async function pollRepo(r: Round, repo: string, authored: number[]) {
       action: "created",
       sender: c.user,
       issue: pr ? { ...issue, pull_request: {} } : issue,
-      comment: { id: c.id, body: c.body, html_url: c.html_url },
+      comment: { id: c.id, body: c.body, html_url: c.html_url, author_association: c.author_association },
     });
   }
   if (r.limited) return queued;
@@ -223,7 +317,7 @@ async function pollRepo(r: Round, repo: string, authored: number[]) {
       action: "created",
       sender: c.user,
       pull_request: { number: numberIn(c.pull_request_url, /\/pulls\/(\d+)$/), html_url: page(c.html_url) },
-      comment: { id: c.id, body: c.body, html_url: c.html_url },
+      comment: { id: c.id, body: c.body, html_url: c.html_url, author_association: c.author_association },
     });
   }
   if (r.limited) return queued;
@@ -255,6 +349,8 @@ async function pollRepo(r: Round, repo: string, authored: number[]) {
     await queue(event, { action: "closed", sender: closer, [event === "issues" ? "issue" : "pull_request"]: closed });
   }
 
+  if (r.routines && !r.limited) queued += await pollPulls(r, repo);
+
   for (const n of authored.slice(0, REVIEWED_ITEMS)) {
     if (r.limited || r.refused) break;
     const reviews = await readStream(
@@ -273,6 +369,53 @@ async function pollRepo(r: Round, repo: string, authored: number[]) {
         pull_request: { number: n, html_url: `https://github.com/${repo}/pull/${n}` },
       });
     }
+  }
+  return queued;
+}
+
+/**
+ * A routine repository's pull requests updated since the last look: a new head commit on an open one is `synchronize`
+ * (its first head seen is only kept: opening it is its own event), and a close is `closed`, as GitHub's webhook says
+ * them. The list has no `since`: the newest updated first, one page.
+ */
+async function pollPulls(r: Round, repo: string) {
+  const pulls = await readStream(
+    r,
+    repo,
+    "pulls",
+    () => `/repos/${repo}/pulls?state=all&sort=updated&direction=desc&per_page=50`,
+    (p) => p.updated_at,
+  );
+  let queued = 0;
+  const send = async (action: string, pr: Record<string, unknown>) => {
+    const payload = { action, pull_request: pr, repository: { full_name: repo } };
+    if (await queueGitHubRoutineEvent(r.db, r.orgId, githubPrEventOf("pull_request", payload))) queued++;
+  };
+  for (const p of pulls?.items ?? []) {
+    const since = pulls?.since ?? 0;
+    if (!after(p.updated_at, since)) continue;
+    const stream = `head:${Number(p.number)}`;
+    const where = and(
+      eq(githubPollCursors.orgId, r.orgId),
+      eq(githubPollCursors.repo, repo),
+      eq(githubPollCursors.stream, stream),
+    );
+    if (p.state === "closed") {
+      await r.db.delete(githubPollCursors).where(where);
+      if (after(p.closed_at, since)) await send("closed", p);
+      continue;
+    }
+    const sha = str(obj(p.head).sha);
+    const [seen] = await r.db.select({ etag: githubPollCursors.etag }).from(githubPollCursors).where(where);
+    if (seen?.etag === sha) continue;
+    if (seen) await r.db.update(githubPollCursors).set({ etag: sha, updatedAt: new Date() }).where(where);
+    else {
+      await r.db
+        .insert(githubPollCursors)
+        .values({ orgId: r.orgId, repo, stream, since: new Date(), etag: sha })
+        .onConflictDoNothing();
+    }
+    if (seen) await send("synchronize", p);
   }
   return queued;
 }

@@ -1,4 +1,4 @@
-import { Button, Dialog, DialogBody, DialogFooter } from "@agenteschat/ui";
+import { Button, CloseButton, Dialog, DialogBody, DialogFooter } from "@agenteschat/ui";
 import { type CSSProperties, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { CodeHomeSky } from "./CodeSky";
@@ -39,7 +39,7 @@ export function CodeBetaDialog() {
       onOpenChange={(next) => !next && close()}
       title={t("codeSessions.beta.title")}
       closeLabel={t("common.close")}
-      width={480}
+      size="sm"
       bare
       initialFocus={go}
       className="code-beta"
@@ -56,15 +56,7 @@ export function CodeBetaDialog() {
             <span className="code-mid__t code-mid__t--brand">{t("codeSessions.home.mode")}</span>
           </span>
         </span>
-        <Button
-          variant="ghost"
-          size="sm"
-          iconOnly
-          icon="close"
-          className="code-beta__close"
-          aria-label={t("common.close")}
-          onClick={close}
-        />
+        <CloseButton glass className="code-beta__close" onClick={close} />
       </div>
       {/* The dialog's name is its hidden title; this is the same sentence, drawn. */}
       <div className="code-beta__lede">

@@ -419,7 +419,7 @@ describe("the server here's Stop (ADR 0158)", () => {
       const stop = [...el.querySelectorAll(".dk-trayhere__more > button")].find((b) => b.textContent === "Stop");
       await act(async () => (stop as HTMLElement).click());
       const rows = [...el.querySelectorAll(".dk-trayhere__stop button")].map((b) => b.textContent);
-      expect(rows).toEqual(["Stop for 1 hour", "Stop until I start it", "Don't start it with the app…"]);
+      expect(rows).toEqual(["Stop for 1 hour", "Stop until I start it", "Don't start it with the app"]);
       expect(el.querySelector(".dk-trayhere__stop .dk-sub__hint")?.textContent).toBe(
         "Stopping cuts everyone off, the phone included.",
       );

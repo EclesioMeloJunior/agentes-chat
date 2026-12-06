@@ -21,6 +21,7 @@ import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { planLabel, planOfAccount } from "@agenteschat/client/lib/no-ai";
 import { can } from "@agenteschat/client/lib/permissions";
 import { isOutOfOffice } from "@agenteschat/client/lib/presence";
+import { reviewWords } from "@agenteschat/client/lib/proposals";
 import { isAuto, providerLabel } from "@agenteschat/client/lib/providers";
 import { splitPinned } from "@agenteschat/client/lib/sidebar-view";
 import { type WorkItem, workByAgent } from "@agenteschat/client/lib/working";
@@ -514,7 +515,10 @@ export interface ProposalOutcome {
   applied: boolean;
   /** "Reviewing…", or how it ended and who did it ("Applied by Lodi", "Undone by you"). */
   words: string;
-  /** The review's line: why it was applied or left out, in the language of the text it changed. */
+  /**
+   * The review's line: why it was applied or left out, as people read it (`reviewWords`): never one written for the
+   * agent or naming how the app stores a setting.
+   */
   why: string | null;
   /** When it ended, or was put back. */
   at: string | null;
@@ -529,11 +533,21 @@ export function proposalOutcome(
   t: TFunction,
   p: Pick<
     Proposal,
-    "status" | "stale" | "decidedBy" | "decidedByAgent" | "reviewed" | "review" | "undoneBy" | "undoneAt" | "decidedAt"
+    | "status"
+    | "stale"
+    | "decidedBy"
+    | "decidedByAgent"
+    | "reviewed"
+    | "review"
+    | "reviewLocale"
+    | "target"
+    | "undoneBy"
+    | "undoneAt"
+    | "decidedAt"
   >,
   meId: string | null,
 ): ProposalOutcome {
-  const why = p.review || null;
+  const why = reviewWords(t, p);
   const ended = (words: string, applied = false, at = p.decidedAt): ProposalOutcome => ({
     reviewing: false,
     applied,

@@ -64,7 +64,7 @@ export interface DocToolbarProps {
   onType(patch: TypePatch): void;
   /** "Fontes do documento…". */
   onFileFonts(): void;
-  /** "Trazer fonte do Drive…". */
+  /** "Trazer fonte do Drive". */
   onBringFont(): void;
 }
 

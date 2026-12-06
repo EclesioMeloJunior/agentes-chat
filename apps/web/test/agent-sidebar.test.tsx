@@ -191,7 +191,7 @@ describe("the toggle", () => {
 });
 
 describe("what the viewer sees", () => {
-  test("at work, heard here: the word under its name wears the face's badge, in the face's blue", async () => {
+  test("at work, heard here: its face wears its aura, the word under its name stands alone", async () => {
     widthIs(DM_SIDE_WIDE_QUERY);
     const state = seedState();
     state.agentStatuses = [{ agentId: ADA_ID, presence: "online", status: null, activeAt: null }];
@@ -215,10 +215,9 @@ describe("what the viewer sees", () => {
     await openDm({ state });
     const status = (side() as HTMLElement).querySelector("p.dm-side__status") as HTMLElement;
     expect(status.textContent).toBe("Trabalhando agora");
-    expect(status.querySelector(".ac-presence")?.getAttribute("data-presence")).toBe("working");
-    // The kit gives the working badge its blue on faces only: this line takes it too.
-    const css = await Bun.file(new URL("../src/components/agents/agent-sidebar.css", import.meta.url)).text();
-    expect(css).toMatch(/\.dm-side__status \.ac-presence\[data-presence="working"\] \{\s*--presence: var\(--agent\);/);
+    // One sign (ADR 0084 §26): the aura on its face, no "working" badge beside the word.
+    expect(status.querySelector(".ac-presence")).toBeNull();
+    expect((side() as HTMLElement).querySelector(".dm-side__face .ac-avatar--running .ac-aura")).not.toBeNull();
   });
 
   test("whoever may watch: the picture, Assumir o controle, the eye", async () => {

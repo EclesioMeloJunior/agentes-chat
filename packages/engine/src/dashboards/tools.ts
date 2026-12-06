@@ -1,8 +1,12 @@
 import { and, asc, eq, inArray, isNull, schema, sql } from "@agenteschat/db";
 import {
+  defaultSize,
   isWidgetFormat,
+  isWidgetKind,
   isWidgetSchedule,
   isWidgetSize,
+  noteLimitFor,
+  sizeToLayout,
   validateWidgetSpec,
   WIDGET_FORMATS,
   WIDGET_KINDS,
@@ -385,7 +389,7 @@ export function createDashboardToolSource(deps: DashboardDeps): ToolSource {
 
   const createWidget: ToolDefinition = {
     name: "create_widget",
-    description: `Add a widget: one number, goal, chart, list or short summary that you keep up to date on a dashboard (or the person's Home), redone in place on a schedule by your own background run, which posts nothing in the chat. Use it when someone asks to "keep this updated", "pin this chart", "put it on my Home", "add to the dashboard", "acompanhar", "fixar", or for a number they want to look at every day. \`prompt\` is what to show, in their words (it is your instructions on every update). \`schedule\`: half (every 30 min, the most often), hour, day (08:00), week (Monday 08:00) or manual (only when asked). \`alert\`: a condition in their words ("drops 20% below yesterday"; "" = when something is off) when they want to hear it: you judge it on each update and it goes to their Waiting on you, never the chat. Give \`data\` when you already have the numbers (it shows at once), else your first update builds it soon. Without \`dashboard_id\` it goes on their Home.`,
+    description: `Add a widget: one number, a few numbers side by side, a goal, a chart, a ranking, days, services' health, a funnel, parts of a whole, a list or a short summary that you keep up to date on a dashboard (or the person's Home), redone in place on a schedule by your own background run, which posts nothing in the chat. Use it when someone asks to "keep this updated", "pin this chart", "put it on my Home", "add to the dashboard", "acompanhar", "fixar", or for a number they want to look at every day. \`prompt\` is what to show, in their words (it is your instructions on every update). \`schedule\`: half (every 30 min, the most often), hour, day (08:00), week (Monday 08:00) or manual (only when asked). \`alert\`: a condition in their words ("drops 20% below yesterday"; "" = when something is off) when they want to hear it: you judge it on each update and it goes to their Waiting on you, never the chat. Give \`data\` when you already have the numbers (it shows at once), else your first update builds it soon. Without \`dashboard_id\` it goes on their Home.`,
     scope: "",
     inputSchema: {
       type: "object",
@@ -435,7 +439,13 @@ export function createDashboardToolSource(deps: DashboardDeps): ToolSource {
         const schedule: WidgetSchedule = isWidgetSchedule(input.schedule) ? input.schedule : "manual";
         let spec: WidgetSpec | null = null;
         if (input.data !== undefined) {
-          const check = validateWidgetSpec(input.data);
+          // The note is one line of the card's foot: its width (the size asked, else the kind's) sets how long.
+          const dataKind =
+            input.data && typeof input.data === "object" ? (input.data as { kind?: unknown }).kind : null;
+          const size = isWidgetSize(input.size)
+            ? input.size
+            : defaultSize(format !== "auto" ? format : isWidgetKind(dataKind) ? dataKind : null);
+          const check = validateWidgetSpec(input.data, { noteMax: noteLimitFor(sizeToLayout(size).w) });
           if (!check.ok) {
             return refusal(`The data isn't a widget's: ${check.error} Fix it and call create_widget again.`);
           }
@@ -573,7 +583,7 @@ export function createDashboardToolSource(deps: DashboardDeps): ToolSource {
   const updateWidget: ToolDefinition = {
     name: UPDATE_WIDGET_TOOL,
     description:
-      "Redo the widget this run keeps up to date, in place: its new `data` (one kind's shape, as this run's instructions say; every `note` one short sentence of at most 140 characters; a bars or line chart's unit, like \"runs per day\", goes once in its `unit`, never in each value or label), a one-line `summary` of what changed for its history, and the `sources` you read. Set `alert` (one sentence for the person) only when its alert condition is met. `title` is required on its first build (a short name of at most 40 characters, sentence case, in the person's language, no period at the end, never the ask itself) and allowed only then or when a person asked for a change, never over a title a person gave it; `prompt` only on a change. If you couldn't get the data, give `failed` with why, in the person's words, instead of `data`. Call it once; nothing goes to any chat.",
+      "Redo the widget this run keeps up to date, in place: its new `data` (one kind's shape, as this run's instructions say; every `note` one short sentence on one line, as long as this run's instructions allow for the widget's width; a chart's or ranking's unit, like \"runs per day\", goes once in its `unit`, never in each value or label), a one-line `summary` of what changed for its history, and the `sources` you read. Set `alert` (one sentence for the person) only when its alert condition is met. `title` is required on its first build (a short name of at most 40 characters, sentence case, in the person's language, no period at the end, never the ask itself) and allowed only then or when a person asked for a change, never over a title a person gave it; `prompt` only on a change. If you couldn't get the data, give `failed` with why, in the person's words, instead of `data`. Call it once; nothing goes to any chat.",
     scope: "",
     inputSchema: {
       type: "object",

@@ -98,6 +98,7 @@ export function AreaStep({
   eyebrow,
   busy,
   place,
+  note,
   onArea,
   onCustom,
   onProposal,
@@ -116,6 +117,8 @@ export function AreaStep({
    * a member.
    */
   place?: { name: string; zone: string; onSave: (next: { name: string; timezone: string }) => Promise<void> } | null;
+  /** The footer's note where there is no place to show (a member's first step). */
+  note?: ReactNode;
   onArea: (area: FirstArea) => void;
   onCustom: () => void;
   /** What the person's AI proposed: the page makes its top option, the task it found repeated most. */
@@ -164,7 +167,9 @@ export function AreaStep({
               </button>
             </span>
           </span>
-        ) : undefined
+        ) : (
+          note
+        )
       }
     >
       <Locked when={busy}>
@@ -355,7 +360,6 @@ function StartDialog({
         ) : undefined
       }
       closeLabel={t("common.close")}
-      width={asking ? 720 : 560}
       className="onb-askdlg"
     >
       <DialogBody>
@@ -420,7 +424,7 @@ function PlaceDialog({
       }}
       title={t("onboarding.areas.changeTitle")}
       closeLabel={t("common.close")}
-      width={460}
+      size="sm"
     >
       <DialogBody>
         <div className="onb-place-form">

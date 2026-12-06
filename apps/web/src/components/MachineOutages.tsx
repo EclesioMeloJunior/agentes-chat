@@ -22,6 +22,7 @@ import {
   Button,
   Checkbox,
   Chip,
+  CloseButton,
   ComputerIcon,
   Dialog,
   DialogBody,
@@ -168,15 +169,7 @@ function OutageNotice({
         )}
         <ReportProblem place="computer" code="computer.offline" context={{ machineId: o.machineId }} />
       </span>
-      <Button
-        variant="ghost"
-        size="sm"
-        iconOnly
-        icon="close"
-        className="outage__close"
-        aria-label={t("outage.dismiss")}
-        onClick={onDismiss}
-      />
+      <CloseButton label={t("outage.dismiss")} className="outage__close" onClick={onDismiss} />
       {open && <SwitchComputerDialog open={open} onOpenChange={setOpen} outage={o} data={data} />}
     </div>
   );
@@ -295,7 +288,6 @@ export function SwitchComputerDialog({
       title={t("outage.dialog.title")}
       description={t("outage.dialog.text", { count: o.agents.length, name: o.name, names })}
       closeLabel={t("outage.dialog.close")}
-      width={520}
       className="outage-dialog"
     >
       <Locked when={move.isPending}>

@@ -53,7 +53,6 @@ export function AgentPickerDialog({
       title={title}
       description={description}
       closeLabel={t("common.close")}
-      width={520}
       className="apk"
     >
       {open && <PickerList agents={agents} value={value} onPick={onPick} onClose={onClose} />}

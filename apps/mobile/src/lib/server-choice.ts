@@ -13,6 +13,27 @@ export const serverOf = (place: string): string => {
   return at < 0 ? place : place.slice(0, at);
 };
 
+/**
+ * What the phone keeps per place, with every place on `old` moved to `next` (the server answers at another port of its
+ * name now, `@agenteschat/client` `movedServer`): sessions, accounts and the place the app is on follow, so nobody is
+ * signed out (pure).
+ */
+export function movedSaved<A>(
+  saved: { place: string; signedIn: string[]; prefixes: Record<string, string>; accounts: Record<string, A> },
+  old: string,
+  next: string,
+) {
+  const move = (target: string) => (serverOf(target) === old ? next + target.slice(old.length) : target);
+  const rekey = <T>(byPlace: Record<string, T>) =>
+    Object.fromEntries(Object.entries(byPlace).map(([target, value]) => [move(target), value]));
+  return {
+    place: move(saved.place),
+    signedIn: [...new Set(saved.signedIn.map(move))],
+    prefixes: rekey(saved.prefixes),
+    accounts: rekey(saved.accounts),
+  };
+}
+
 /** Another account's place on `server` (pure). */
 export const placeFor = (server: string, id: string) => `${server}#${id}`;
 

@@ -19,6 +19,7 @@
     "./host-stats": "./src/host-stats.ts",
     "./in-flight": "./src/in-flight.ts",
     "./browser-start": "./src/browser-start.ts",
+    "./page-layout": "./src/page-layout.ts",
     "./vault/site": "./src/vault/site.ts"
   },
   "scripts": {

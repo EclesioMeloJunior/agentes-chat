@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { FILE_PULL_PROTOCOL, LOCAL_MCP_PROTOCOL, MAX_INLINE_FILE_BYTES, OWN_MCP_PROTOCOL } from "@agenteschat/adapters";
+import {
+  FILE_PULL_PROTOCOL,
+  LOCAL_MCP_PROTOCOL,
+  MAX_INLINE_FILE_BYTES,
+  OWN_MCP_PROTOCOL,
+  OWN_MCP_TOOLS_PROTOCOL,
+} from "@agenteschat/adapters";
 import {
   ASK_AGAIN,
   approvalMessage,
@@ -35,6 +41,7 @@ import {
   updateSandboxSettings,
   vaultUpdateText,
 } from "../src";
+import { runLabel } from "../src/sandbox-tools";
 import { addMember, addUser, type Fixture, setup } from "./fixtures";
 import { connectedComputer, pairMachine, RUNNER } from "./machine-fixtures";
 
@@ -158,6 +165,20 @@ describe("access", () => {
   });
 });
 
+describe("Files only (sandbox:files)", () => {
+  test("its file tools and the way to ask for a folder, never a command", async () => {
+    f = await setup({ machines: true, reply: () => ({ chunks: ["ok"] }) });
+    await connectedComputer(f, {});
+    await f.db.delete(schema.agentScopes).where(eq(schema.agentScopes.agentId, f.agent.id));
+    await grantScopes(f.db, f.org.id, f.agent.id, [{ connectionId: null, scope: "sandbox:files" }]);
+    const names = (await f.tools?.list(await runCtx()))?.map((t) => t.name) ?? [];
+    expect(names).toEqual(
+      expect.arrayContaining(["read_file", "write_file", "list_files", "review_media", "request_folder_access"]),
+    );
+    for (const off of ["run_code", "run_skill_script", "start_task", "keep_running"]) expect(names).not.toContain(off);
+  });
+});
+
 describe("limits", () => {
   test("a command the system killed (137) most likely ran out of memory; one a person stopped didn't", async () => {
     f = await setup({ machines: true, reply: () => ({ chunks: ["ok"] }) });
@@ -173,6 +194,21 @@ describe("limits", () => {
     expect(killed.content).toEndWith(`\n${KILLED_NOTE}`);
     const stopped = await call(ctx, "run_code", { language: "python", code: "import time; time.sleep(60)" });
     expect(stopped.content).not.toContain(KILLED_NOTE);
+  });
+
+  test("run_code labels its command for the computer's Activity: language and first line, past a shebang", async () => {
+    f = await setup({ machines: true, reply: () => ({ chunks: ["ok"] }) });
+    const labels: (string | undefined)[] = [];
+    await connectedComputer(f, {
+      exec: (req) => {
+        labels.push(req.label);
+        return { exitCode: 0, stdout: "", stderr: "" };
+      },
+    });
+    const ctx = await runCtx();
+    await call(ctx, "run_code", { language: "bash", code: "#!/bin/bash\n\n  ls -la\necho done" });
+    expect(labels).toEqual(["bash: ls -la"]);
+    expect(runLabel("python", "")).toBe("python");
   });
 
   test("timeouts and long output are cut; approval and the org's switch", async () => {
@@ -879,6 +915,10 @@ describe("the agent's computer API", () => {
     });
     expect(await view()).toEqual({ on: true, blocked: null });
     expect(await agentOwnMcp(f.db, turn)).toEqual({ personal: true });
+    // The right hand's locked turn loads nobody's servers (ADR 0137 §4); the brain asks this for every chat turn.
+    await set({ builtin: "right_hand" });
+    expect(await agentOwnMcp(f.db, turn)).toBeNull();
+    await set({ builtin: null });
     // A saved sign-in keeps its own folder there, another computer (lent) isn't the one it was turned on for.
     expect(await agentOwnMcp(f.db, { ...turn, account: { id: "a", label: "Max", status: "active" } })).toBeNull();
     const other = await pairMachine(deps, f.owner.id, f.org.id, { name: "Linux box", ...RUNNER });
@@ -1015,8 +1055,9 @@ describe("the agent's computer API", () => {
       })
       .returning();
     await set({ brainAccountId: account?.id ?? null });
+    // Its key comes back by itself: the shared Vault key is named as the variable it waits for.
     expect(await agentOwnMcp(f.db, { ...turn, account: { id: account?.id, label: "Max", status: "active" } })).toEqual({
-      servers: [{ name: "notes" }],
+      servers: [{ name: "notes", auto: ["NOTES_TOKEN"] }],
     });
     expect((await getAgentComputer(f.db, f.owner.id, f.org.id, f.agent.id)).ownMcp?.plan).toEqual({
       label: "Max",
@@ -1025,6 +1066,69 @@ describe("the agent's computer API", () => {
     // All off: anyone who manages the agent.
     expect(await setAgentOwnMcp(f.db, bia.id, f.org.id, f.agent.id, false)).toMatchObject({ on: false });
     expect(await agentOwnMcp(f.db, turn)).toBeNull();
+  });
+
+  test("own MCP servers: a key named as a variable links by itself, and hidden tools go with each turn", async () => {
+    f = await setup();
+    const deps = { db: f.db, pubsub: f.pubsub };
+    const bia = await addMember(f.db, f.org.id, "admin", "bia");
+    const mac = await pairMachine(deps, f.owner.id, f.org.id, { name: "Mac", ...RUNNER });
+    const notes = {
+      name: "notes",
+      type: "stdio" as const,
+      needs: ["NOTES_API_TOKEN"],
+      optional: ["NOTES_REGION"],
+      tools: ["delete_all", "search"],
+    };
+    const machine = (patch: Partial<typeof schema.machines.$inferInsert>) =>
+      f.db.update(schema.machines).set(patch).where(eq(schema.machines.id, mac.machineId));
+    await machine({ executors: { claude: { version: "2.1.0", mcpServers: [notes] } } });
+    await setAgentComputerTarget(deps, f.owner.id, f.org.id, f.agent.id, mac.machineId);
+    await f.db.update(schema.agents).set({ brain: "claude_code" }).where(eq(schema.agents.id, f.agent.id));
+    caches.agents.delete(`${f.org.id}:${f.agent.id}`);
+    await grantScopes(f.db, f.org.id, f.agent.id, [{ connectionId: null, scope: "vault:read" }]);
+    await f.db.insert(schema.vaultItems).values([
+      { orgId: f.org.id, kind: "key", title: "Notes", keyName: "NOTES_API_TOKEN", agentIds: [f.agent.id] },
+      { orgId: f.org.id, kind: "key", title: "Region", keyName: "NOTES_REGION", allAgents: true },
+    ]);
+    const turn = { orgId: f.org.id, agentId: f.agent.id, session: { machineId: mac.machineId } };
+    const put = (userId: string, servers: { name: string; keys?: string[]; hidden?: string[] }[]) =>
+      setAgentOwnMcp(f.db, userId, f.org.id, f.agent.id, { servers });
+    const view = async (userId = f.owner.id) =>
+      (await getAgentComputer(f.db, userId, f.org.id, f.agent.id)).ownMcp?.servers?.[0];
+
+    await put(f.owner.id, [{ name: "notes" }]);
+    // What it waits for is linked by name and it's ready; a variable with a default waits for a pick in Advanced.
+    expect(await view()).toMatchObject({ tools: ["delete_all", "search"], keys: [], auto: ["NOTES_API_TOKEN"] });
+    expect(await view()).toMatchObject({ missing: [], hidden: [] });
+    expect(await agentOwnMcp(f.db, turn)).toEqual({ servers: [{ name: "notes", auto: ["NOTES_API_TOKEN"] }] });
+    // Hiding a tool narrows: anyone who manages the agent. Each turn carries it.
+    expect((await put(bia.id, [{ name: "notes", hidden: ["delete_all"] }])).servers?.[0]?.hidden).toEqual([
+      "delete_all",
+    ]);
+    expect(await agentOwnMcp(f.db, turn)).toEqual({
+      servers: [{ name: "notes", auto: ["NOTES_API_TOKEN"], hidden: ["delete_all"] }],
+    });
+    // Showing it again widens: only whoever connected the computer.
+    await expect(put(bia.id, [{ name: "notes" }])).rejects.toMatchObject({ code: "machine.not_owner" });
+    await expect(put(f.owner.id, [{ name: "notes", hidden: ["not a tool"] }])).rejects.toMatchObject({
+      code: "machine.own_mcp_invalid",
+    });
+    // A runner that can't hide tools gets none of a server that hides some, and hiding there is refused.
+    await machine({ protocol: OWN_MCP_TOOLS_PROTOCOL - 1 });
+    expect(await agentOwnMcp(f.db, turn)).toBeNull();
+    await expect(put(f.owner.id, [{ name: "notes", hidden: ["delete_all", "search"] }])).rejects.toMatchObject({
+      code: "machine.own_mcp_blocked",
+    });
+    // What it already hid still saves there, so other changes aren't stuck behind it.
+    expect((await put(f.owner.id, [{ name: "notes", hidden: ["delete_all"] }])).servers?.[0]?.hidden).toEqual([
+      "delete_all",
+    ]);
+    await machine({ protocol: OWN_MCP_TOOLS_PROTOCOL });
+    // The key leaves the Vault: the server says what it needs.
+    await f.db.delete(schema.vaultItems).where(eq(schema.vaultItems.keyName, "NOTES_API_TOKEN"));
+    expect(await view()).toMatchObject({ auto: [], missing: ["NOTES_API_TOKEN"] });
+    expect(await agentOwnMcp(f.db, turn)).toEqual({ servers: [{ name: "notes", hidden: ["delete_all"] }] });
   });
 
   test("own MCP servers on the server's own computer: in single mode its pairer's, as one they connected", async () => {

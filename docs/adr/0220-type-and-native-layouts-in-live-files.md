@@ -1,6 +1,8 @@
 # 0220. Type, fonts and native layouts in live files
 
-- Status: Proposed
+- Status: Proposed. Amended by ADR 0276: `add_html` on a canvas places a screen, laid out by the agent's own
+  browser when it has one, that keeps its markup (`edit_html`, `capture_page`, `read_canvas {screen}`); this layout
+  is the one used where there is no browser, and gained ellipsis, line clamping and clipping
 - Date: 2026-11-24
 - Amends: 0196 (rich text marks, slide and canvas styles, groups, fonts as file assets), 0200 (document marks and
   fonts)

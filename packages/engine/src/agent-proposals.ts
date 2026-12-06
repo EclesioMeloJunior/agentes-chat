@@ -16,6 +16,7 @@ import { AUTO_MODEL } from "@agenteschat/providers";
 import { ROUTINE_PROMPT_MAX } from "@agenteschat/tokens/routines";
 import { orgToolCatalog, setAgentAccess } from "./access";
 import { type Agent, createAgent, getAgent, HANDLE_PATTERN, NEW_AGENT_DEFAULTS, takenHandles } from "./agents";
+import { accountDisplayName, accountNameColumns } from "./ai-accounts/name";
 import { type AiStatusDeps, agentAiState } from "./ai-status";
 import { type AgentAppearance, setAgentAppearance, validateAppearance } from "./appearance";
 import { reachesAgent } from "./audience";
@@ -586,8 +587,7 @@ export async function suggestAgentAi(
     const [free] = await deps.db
       .select({
         id: machineAccounts.id,
-        kind: machineAccounts.kind,
-        label: machineAccounts.label,
+        ...accountNameColumns,
         machineId: machineAccounts.machineId,
       })
       .from(machineAccounts)
@@ -609,7 +609,7 @@ export async function suggestAgentAi(
         brain: isAccountKind(free.kind) ? free.kind : "claude_code",
         machineId: free.machineId,
         accountId: free.id,
-        label: free.label,
+        label: accountDisplayName(free),
       };
     }
   }

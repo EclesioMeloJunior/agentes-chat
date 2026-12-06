@@ -1,6 +1,6 @@
 import type { ThreadInfo } from "@agenteschat/client";
 import { joinNames, relativeTime } from "@agenteschat/client/lib/format";
-import { AvatarStack, Button, cx, Icon } from "@agenteschat/ui";
+import { AvatarStack, CloseButton, cx, Icon } from "@agenteschat/ui";
 import { useTranslation } from "react-i18next";
 import { useActors } from "@/components/actors";
 import { MetaLine } from "@/components/MetaLine";
@@ -53,17 +53,7 @@ export function TaskConversationHeader({
           ]}
         />
       </div>
-      {onClose && (
-        <Button
-          size="sm"
-          variant="ghost"
-          iconOnly
-          icon="close"
-          aria-label={closeLabel ?? t("issues.conversation.close")}
-          title={closeLabel ?? t("issues.conversation.close")}
-          onClick={onClose}
-        />
-      )}
+      {onClose && <CloseButton label={closeLabel ?? t("issues.conversation.close")} onClick={onClose} />}
     </header>
   );
 }

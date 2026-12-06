@@ -67,7 +67,14 @@ import {
 import { CLAUDE_SILENCE, silenceLimit } from "../../runner/brain-silence";
 import { claudeAuth } from "../../runner/executors";
 import { handleRequest } from "../../runner/handlers";
-import { chatToolsBreach, delegatedToolsBreach, type IpcReply, McpBridge, McpToolCache } from "../../runner/mcp";
+import {
+  chatToolsBreach,
+  delegatedToolsBreach,
+  filesToolsBreach,
+  type IpcReply,
+  McpBridge,
+  McpToolCache,
+} from "../../runner/mcp";
 import { agentWorkspace } from "../../runner/paths";
 import { withRateLimit } from "../../runner/plan-usage";
 import { claudeSessionFile } from "../../runner/tasks";
@@ -621,6 +628,14 @@ test("parser: a failed turn says why the provider failed it, from Claude Code's 
   expect(
     fail(errorFrame("invalid_request", disabled), { type: "result", is_error: true, result: disabled }),
   ).toMatchObject({ code: "claude_failed", cause: "account_disabled", httpStatus: 400 });
+  // An account the provider put on hold: the same, never retried.
+  const held =
+    "Your account is on hold and can't use Claude Code. View details or appeal: https://claude.ai/restricted";
+  expect(fail({ type: "result", is_error: true, result: held })).toMatchObject({
+    code: "claude_failed",
+    cause: "account_disabled",
+    retryable: false,
+  });
   // A model the sign-in or its endpoint doesn't serve: the model's, never the sign-in's, and no retry on it.
   const noModel =
     "There's an issue with the selected model (claude-x). It may not exist or you may not have access to it.";
@@ -1670,9 +1685,12 @@ test.if(posix)(
       cwd: string;
       system: string | null;
       autoMemoryOff: string | null;
+      mcpResultFiles: string | null;
     };
     expect(spawn.cwd).toBe(folder);
     expect(spawn.autoMemoryOff).toBe("1");
+    // No Read here: an MCP result too large to keep inline is cut there, never saved to a file the turn can't open.
+    expect(spawn.mcpResultFiles).toBe("false");
     expect(spawn.args).not.toContain("--add-dir");
     expect(spawn.args[spawn.args.indexOf("--tools") + 1]).toBe("");
     expect(spawn.system ?? "").not.toContain("SECRET NOTES");
@@ -1697,6 +1715,26 @@ test("the chat guard reads Claude Code's init: our bridge's tools alone pass, an
     "MCP claude.ai Gmail",
   );
   expect(chatToolsBreach({ claude_code_version: "2.1.318" })).toContain("didn't list");
+  // The owner's servers the turn loads, by their name in its config, and their tools; no other server's.
+  const mail = {
+    ...locked,
+    tools: [...locked.tools, "mcp__my_mail__send"],
+    mcp_servers: [...locked.mcp_servers, { name: "my.mail" }],
+  };
+  expect(chatToolsBreach(mail, ["my.mail"])).toBeNull();
+  expect(chatToolsBreach(mail)).toContain("MCP my.mail");
+  expect(chatToolsBreach({ ...mail, tools: [...mail.tools, "mcp__notes__read"] }, ["my.mail"])).toContain("notes");
+});
+
+test("the files guard lets Claude Code's file tools through, never its shell", () => {
+  const files = {
+    tools: ["Read", "Edit", "Write", "Glob", "Grep", "ToolSearch", "mcp__agentes__post_message"],
+    mcp_servers: [{ name: "agentes" }],
+  };
+  expect(filesToolsBreach(files)).toBeNull();
+  expect(filesToolsBreach({ ...files, tools: [...files.tools, "Bash"] })).toContain("Bash");
+  expect(filesToolsBreach({ ...files, tools: [...files.tools, "NotebookEdit"] })).toContain("NotebookEdit");
+  expect(chatToolsBreach(files)).toContain("Read");
 });
 
 test.if(posix)(
@@ -2016,11 +2054,15 @@ test.if(posix)(
     const { spawns, turn } = setup({
       accounts: { accountDir: (kind, id) => (kind === "claude_code" && id === ACCOUNT ? accountDir : null) },
     });
-    const logged = () => spawns() as unknown as { args: string[]; configDir: string | null }[];
+    const logged = () =>
+      spawns() as unknown as { args: string[]; configDir: string | null; mcpResultFiles: string | null }[];
     // The conversation ran before in another home: in a fresh account folder it starts a new session.
     const a = await turn(1, "first", { account: ACCOUNT, session: { id: SESSION(1), resume: true } });
     expect(a.final).toMatchObject({ type: "done" });
     expect(logged()[0]?.configDir).toBe(accountDir);
+    // That folder is in the runner's home, which the turn's deny rules keep from its tools: an MCP result too large
+    // to keep inline is cut there, never saved in the folder (`projects/…/tool-results`) where Read is refused.
+    expect(logged()[0]?.mcpResultFiles).toBe("false");
     expect(logged()[0]?.args.slice(-2)).toEqual(["--session-id", SESSION(1)]);
     // Same account and effort: the same process.
     await turn(2, "second", { account: ACCOUNT });
@@ -3943,6 +3985,141 @@ test.if(posix)(
       const pconfig = readFileSync(pargs[pargs.indexOf("--mcp-config") + 1] as string, "utf8");
       expect(Object.keys((JSON.parse(pconfig) as { mcpServers: object }).mcpServers)).toEqual(["agentes"]);
     } finally {
+      if (before === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+      else process.env.CLAUDE_CONFIG_DIR = before;
+    }
+  },
+);
+
+test.if(posix)(
+  "a files turn: Claude Code's file tools in the agent's folders, no shell, and its picked servers",
+  async () => {
+    const owner = tempDir("owner-claude-");
+    dirs.push(owner);
+    writeFileSync(
+      path.join(owner, ".claude.json"),
+      JSON.stringify({ mcpServers: { mail: { command: "mail-server" } } }),
+    );
+    const before = process.env.CLAUDE_CONFIG_DIR;
+    process.env.CLAUDE_CONFIG_DIR = owner;
+    try {
+      const { spawns, turn } = setup();
+      const grant = tempDir("granted-");
+      dirs.push(grant);
+      const r = await turn(
+        1,
+        "edit",
+        { permissions: { mode: "files" }, localMcp: { servers: [{ name: "mail" }] } },
+        undefined,
+        { grants: [grant] },
+      );
+      // Its init listed the file tools and the picked server: the guard let the turn run.
+      expect(r.final).toMatchObject({ type: "done" });
+      const args = spawns()[0]?.args ?? [];
+      expect(args[args.indexOf("--tools") + 1]).toBe("Read,Edit,Write,Glob,Grep,ToolSearch");
+      expect(args[args.indexOf("--permission-mode") + 1]).toBe("acceptEdits");
+      expect(args).toContain("--permission-prompt-tool");
+      expect(args[args.indexOf("--add-dir") + 1]).toBe(grant);
+      expect(args[args.indexOf("--disallowedTools") + 1]?.split(",")).toContain("Bash");
+      expect(args[args.indexOf("--disallowedTools") + 1]?.split(",")).not.toContain("Read");
+      const settings = JSON.parse(readFileSync(args[args.indexOf("--settings") + 1] ?? "", "utf8"));
+      expect(settings.permissions.deny).toContain("Bash");
+      expect(settings.permissions.deny).not.toContain("Edit");
+      const config = JSON.parse(readFileSync(args[args.indexOf("--mcp-config") + 1] as string, "utf8"));
+      expect(Object.keys(config.mcpServers).sort()).toEqual(["agentes", "mail"]);
+      // The MCP process asks the server for what reaches its prompt (the owner's servers' tools), never answers alone.
+      expect(JSON.stringify(config.mcpServers.agentes)).not.toContain("AGENTES_MCP_PROFILE");
+      // A shell offered anyway stops the turn at its init.
+      process.env.FAKE_CLAUDE_EXTRA_TOOL = "Bash";
+      try {
+        const again = await turn(2, "edit", {
+          permissions: { mode: "files" },
+          session: { id: SESSION(2), resume: false },
+        });
+        expect(again.final).toMatchObject({ type: "error", code: "tools_not_locked" });
+      } finally {
+        delete process.env.FAKE_CLAUDE_EXTRA_TOOL;
+      }
+    } finally {
+      if (before === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+      else process.env.CLAUDE_CONFIG_DIR = before;
+    }
+  },
+);
+
+test.if(posix)(
+  "a chat turn keeps the agent's picked servers: their tools reach our prompt, nothing of Claude Code's own",
+  async () => {
+    const owner = tempDir("owner-claude-");
+    dirs.push(owner);
+    writeFileSync(
+      path.join(owner, ".claude.json"),
+      JSON.stringify({ mcpServers: { mail: { command: "mail-server" } } }),
+    );
+    const before = process.env.CLAUDE_CONFIG_DIR;
+    process.env.CLAUDE_CONFIG_DIR = owner;
+    try {
+      const { spawns, turn } = setup();
+      const r = await turn(1, "hi", { permissions: { mode: "chat" }, localMcp: { servers: [{ name: "mail" }] } });
+      expect(r.final).toMatchObject({ type: "done" });
+      const args = spawns()[0]?.args ?? [];
+      expect(args[args.indexOf("--tools") + 1]).toBe("");
+      expect(args[args.indexOf("--permission-mode") + 1]).toBe("default");
+      expect(args).toContain("--permission-prompt-tool");
+      const config = JSON.parse(readFileSync(args[args.indexOf("--mcp-config") + 1] as string, "utf8"));
+      expect(Object.keys(config.mcpServers).sort()).toEqual(["agentes", "mail"]);
+      // Without picked servers, as before: nothing can ask.
+      const plain = setup();
+      await plain.turn(1, "hi", { permissions: { mode: "chat" } });
+      const pargs = plain.spawns()[0]?.args ?? [];
+      expect(pargs[pargs.indexOf("--permission-mode") + 1]).toBe("dontAsk");
+      expect(pargs).not.toContain("--permission-prompt-tool");
+    } finally {
+      if (before === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+      else process.env.CLAUDE_CONFIG_DIR = before;
+    }
+  },
+);
+
+test.if(posix)(
+  "a tool hidden from the agent: denied in the turn's settings, never on the model's list, and reported back with the rest",
+  async () => {
+    const owner = tempDir("owner-claude-");
+    dirs.push(owner);
+    writeFileSync(
+      path.join(owner, ".claude.json"),
+      JSON.stringify({ mcpServers: { "team.notes": { command: "notes-server" } } }),
+    );
+    const before = process.env.CLAUDE_CONFIG_DIR;
+    process.env.CLAUDE_CONFIG_DIR = owner;
+    process.env.FAKE_CLAUDE_LOCAL_TOOLS = JSON.stringify({ "team.notes": ["search", "delete_all"] });
+    try {
+      const seen: Record<string, string[]>[] = [];
+      const { spawns, turn } = setup({ onLocalTools: (tools) => seen.push(tools) });
+      const localMcp = { servers: [{ name: "team.notes", hidden: ["delete_all"] }] };
+      for (const mode of ["work", "chat", "files"] as const) {
+        const r = await turn(1, "do", {
+          permissions: { mode },
+          localMcp,
+          session: { id: SESSION(mode === "work" ? 1 : mode === "chat" ? 2 : 3), resume: false },
+        });
+        // Its init listed the server's other tool only: the guard let the turn run.
+        expect(r.final).toMatchObject({ type: "done" });
+        const args = spawns().at(-1)?.args ?? [];
+        const settings = JSON.parse(readFileSync(args[args.indexOf("--settings") + 1] ?? "", "utf8"));
+        expect(settings.permissions.deny).toContain("mcp__team_notes__delete_all");
+        expect(settings.permissions.deny).not.toContain("mcp__team_notes__search");
+      }
+      // What the owner picks from: every tool the server has, the hidden one too, though the model never saw it.
+      expect(seen.at(-1)).toEqual({ "team.notes": ["delete_all", "search"] });
+      // A CLI that still offers a hidden tool stops the turn before it can use it.
+      process.env.FAKE_CLAUDE_KEEPS_DENIED = "1";
+      const breached = await turn(4, "do", { localMcp, session: { id: SESSION(4), resume: false } });
+      expect(breached.final).toMatchObject({ type: "error", code: "tools_not_locked" });
+      expect(JSON.stringify(breached.final)).toContain("mcp__team_notes__delete_all");
+    } finally {
+      delete process.env.FAKE_CLAUDE_KEEPS_DENIED;
+      delete process.env.FAKE_CLAUDE_LOCAL_TOOLS;
       if (before === undefined) delete process.env.CLAUDE_CONFIG_DIR;
       else process.env.CLAUDE_CONFIG_DIR = before;
     }

@@ -55,7 +55,7 @@ import { Image } from "expo-image";
 import { useNavigation } from "expo-router";
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ScrollView, StyleSheet, TextInput, type TextInputInstance, View } from "react-native";
+import { Platform, ScrollView, StyleSheet, TextInput, type TextInputInstance, View } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import Animated, { FadeIn, useAnimatedStyle, useSharedValue, withSequence, withSpring } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -353,8 +353,9 @@ function useMyChannels(from: AgentProposal | null) {
 }
 
 /**
- * A step's screen: the native bar ("Criar agente", where the step stands under it, the system's back) over the grouped
- * gray, and the step's one action pinned under its scroll, riding the keyboard.
+ * A step's screen: the native bar ("Create agent", where the step stands under it, the system's back) over the grouped
+ * gray, and the step's one action pinned under its scroll, riding the keyboard: the keyboard's padding raises it by the
+ * keyboard's whole height, and Android's snackbar keeps over it there too.
  */
 function StepPage({
   subtitle,
@@ -371,7 +372,7 @@ function StepPage({
   return (
     <View style={[styles.fill, { backgroundColor: c.grouped }]}>
       <PushedHeader title={t("newAgent.title")} subtitle={subtitle} solid={false} grouped />
-      <KeyboardAvoidingView behavior="padding" style={styles.fill}>
+      <KeyboardAvoidingView behavior="padding" automaticOffset={Platform.OS === "android"} style={styles.fill}>
         <ScrollView
           contentInsetAdjustmentBehavior="automatic"
           keyboardShouldPersistTaps="handled"
@@ -379,7 +380,11 @@ function StepPage({
         >
           {children}
         </ScrollView>
-        {bar ? <BottomBar bottom={insets.bottom}>{bar}</BottomBar> : null}
+        {bar ? (
+          <BottomBar bottom={insets.bottom} ridesKeyboard>
+            {bar}
+          </BottomBar>
+        ) : null}
       </KeyboardAvoidingView>
     </View>
   );

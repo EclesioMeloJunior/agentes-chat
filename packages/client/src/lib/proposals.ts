@@ -192,6 +192,51 @@ export function proposalWhy(t: TFunction, p: Pick<Proposal, "why" | "whyCode">):
   }
 }
 
+/**
+ * How the app stores things, as opposed to words: a tool's or a setting's id (`channel_add`, an `ENV_NAME`), a field's
+ * name (`channelId`), an id, JSON or code. A review's line from before the review wrote for people could carry one.
+ */
+const INTERNAL: readonly RegExp[] = [
+  /\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b/i,
+  /\b[a-z]{2,}[A-Z][A-Za-z0-9]*\b/,
+  /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i,
+  /[{}[\]`]|":|=>/,
+];
+
+/** Whether `text` names something by how the app stores it (`INTERNAL`), which people never read. */
+export const namesInternals = (text: string) => INTERNAL.some((re) => re.test(text));
+
+/**
+ * The review's lines the server wrote in English before it wrote them in each person's language
+ * (packages/engine/src/context/proposal-review.ts, `reviewLine` now): said in the reader's language instead.
+ */
+const OLD_SERVER_LINES: Record<string, string> = {
+  "Not applied: no AI account here could review it. Add one with an API key in Settings › AI and usage, or make the change yourself.":
+    "proposals.reviewLine.noReview",
+  "The review gave no answer.": "proposals.reviewLine.noAnswer",
+  "Left out after review.": "proposals.reviewLine.leftOut",
+  "The rule it made was refused by the content checks.": "proposals.reviewLine.ruleRefused",
+  "The lesson didn't make a rule that fits the current text.": "proposals.reviewLine.noRule",
+  "Nobody in the workspace may make this change.": "proposals.reviewLine.nobodyMay",
+};
+
+/**
+ * The review's line as people read it under how a change ended (ADR 0219), or null. Shown: a line the review wrote for
+ * people (`reviewLocale`), or one from before on a text change (instructions, the workspace's context), which took that
+ * text's language; one of the server's own lines from before, in the reader's language. Never one naming how the app
+ * stores things (`namesInternals`): the rest from before were written in English for the agent, a setting's line could
+ * name the setting by its id, and the row says only how it ended ("Left out by Lodi").
+ */
+export function reviewWords(t: TFunction, p: Pick<Proposal, "review" | "reviewLocale" | "target">): string | null {
+  const text = p.review?.trim();
+  if (!text) return null;
+  const old = p.reviewLocale ? undefined : OLD_SERVER_LINES[text];
+  if (old) return (t as unknown as (key: string) => string)(old);
+  if (namesInternals(text)) return null;
+  const ofText = p.target.type === "agent_instructions" || p.target.type === "org_context";
+  return p.reviewLocale || ofText ? text : null;
+}
+
 /** A memory's line: a lesson from a refusal or a correction says so, in the person's language. */
 export function memoryLine(t: TFunction, m: Pick<Memory, "text" | "how">): string {
   if (m.how === "refused") return t("memory.fromRefusal", { text: m.text });

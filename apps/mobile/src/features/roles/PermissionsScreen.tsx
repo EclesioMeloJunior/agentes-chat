@@ -118,7 +118,7 @@ export function RolePermissionsScreen({ roleId }: { roleId: string }) {
           label={r.title}
           labelLines={0}
           hint={{ name: t("common.about", { label: r.title }), text: r.desc }}
-          sub={r.fromEveryone ? `${step} · ${t("rolesPage.everyoneName")}` : !r.held ? sub : step}
+          status={r.fromEveryone ? `${step} · ${t("rolesPage.everyoneName")}` : !r.held ? sub : step}
           subLines={2}
           menu
           disabled={off}
@@ -132,7 +132,7 @@ export function RolePermissionsScreen({ roleId }: { roleId: string }) {
         label={r.title}
         labelLines={0}
         hint={{ name: t("common.about", { label: r.title }), text: r.desc }}
-        {...(sub ? { sub, subLines: 2 } : {})}
+        {...(sub ? { status: sub, subLines: 2 } : {})}
         toggle={r.level > 0}
         disabled={off}
         onPress={() => void flip(r)}

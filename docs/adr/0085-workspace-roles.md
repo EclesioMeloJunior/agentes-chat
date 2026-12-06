@@ -125,3 +125,27 @@ A teammate's private agent ("Só o responsável") sent someone what its owner as
 3. **Whose it is.** In the lists, a teammate's private agent (`othersPrivateAgent`: it answers only its owner, and that isn't the person) shows its owner's first name ("de João"; a role's name when a role answers for it) where its role goes (`agentListTag`). The sidebar rows carry no lock or globe, and the DM's header no "Pessoal" chip.
 4. **The way out.** In a teammate's private agent's DM, in place of the composer: "A Ada trabalha só para João. Para responder, fale com João." and "Abrir conversa com João", which opens the person's DM with the owner (web `WorksForNote`, phone `AgentLocked`). An agent a role answers for, and one kept to some people, keep the notice they had, with "Quero falar com ela" for who may let themselves in.
 5. **Still private.** The owner's own conversation with the agent is theirs alone: the recipient sees only what was sent to them. "Só o responsável" says what happens to what it sends (`audience.modeText.owner`).
+
+## Addendum (2026-12-02): writing to agents in DMs is its own key
+
+A company may want its people to talk to agents in channels, where the team sees who asked for what and the answers
+help everyone, and not in DMs. `talk_to_agents` covered both, so the only way to stop DMs was to stop talking to agents.
+
+1. **The key.** `dm_agents`, "Conversar com agentes em DM", sits right under `talk_to_agents` in the agents area (its
+   ⓘ now reads "Chamar pelo nome nos canais."). `everyone` holds it in a new workspace (`EVERYONE_DEFAULTS`), and
+   migration 0386 gives it to every role that held `talk_to_agents`, so no workspace changes until an admin turns it
+   off. Administrators and owners always hold it. A personal workspace's roles screen leaves the row out (ADR 0159:
+   `listRoles` drops it from the areas there); the key still holds.
+2. **What it stops.** Only the person writing to an agent in a DM: a new DM with an agent isn't opened (`openDm`), and
+   a message in one is refused (`postPersonMessage`, through `requireDmWriter`), both with `audience.no_dm` and the
+   agent's name. The person's right hand is never covered, and DMs between agents aren't either. A DM already there
+   opens and stays readable, and search still finds it.
+3. **Agents still write to them.** `send_dm` lands in the person's DM whatever their roles hold, so an admin can have
+   an agent send people news in their DMs. The person reads it and can't answer there.
+4. **The way out.** In place of the composer, on the web (`NoDmNote`) and the phone (`AgentNoDm`): "Seus cargos não
+   incluem conversa direta com agentes. Chame o Atlas num canal, onde o time acompanha." and "Ir para #canal", the
+   first channel the agent works in that the person is in, else the first one of theirs the person sees
+   (`callChannelOf`, from the agent's channels); no button when they share none. The agent's profile card shows the
+   same line in place of its message box. Rows, menus and pickers that lead to a DM to write in ask `startsDm` (it
+   opens for me, `opensDm`, and I write there, `writesDm`), and empty DMs with those agents leave the lists
+   (`hiddenAgentIds`).

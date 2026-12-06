@@ -2,7 +2,7 @@ import type { Issue, IssueActivity } from "@agenteschat/client";
 import { useArtifact, useIssueAction } from "@agenteschat/client";
 import { formatBytes } from "@agenteschat/client/lib/files";
 import { whenAt } from "@agenteschat/client/lib/format";
-import { Button, EmptyState, Icon, pastedFiles, Segmented, Spinner } from "@agenteschat/ui";
+import { Button, CloseButton, EmptyState, Icon, pastedFiles, Segmented, Spinner } from "@agenteschat/ui";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useActors } from "@/components/actors";
@@ -317,12 +317,8 @@ function IssueFileRow({ entry, onRemove }: { entry: IssueFileEntry; onRemove: ()
         disabled={!a}
         onClick={() => a && void download.save(a, undefined, a.shownVersion, a.content)}
       />
-      <Button
-        size="sm"
-        variant="ghost"
-        iconOnly
-        icon="close"
-        aria-label={t("issues.files.remove", { name: entry.title })}
+      <CloseButton
+        label={t("issues.files.remove", { name: entry.title })}
         title={t("issues.files.removeShort")}
         onClick={onRemove}
       />

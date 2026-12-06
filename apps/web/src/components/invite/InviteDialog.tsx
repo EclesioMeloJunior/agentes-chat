@@ -298,7 +298,7 @@ function InviteDialog({ request, open, onClose }: { request: InviteRequest; open
         onOpenChange={(o) => !o && onClose()}
         title={t(modeKey(org, "members.dialog.title"), { org: org.name })}
         closeLabel={t("common.close")}
-        width={480}
+        size="sm"
       >
         <DialogBody>
           <p>{t("standing.billing.invites")}</p>
@@ -323,7 +323,6 @@ function InviteDialog({ request, open, onClose }: { request: InviteRequest; open
       title={t(modeKey(org, "members.dialog.title"), { org: org.name })}
       closeLabel={t("common.close")}
       unsaved={unsaved}
-      width={600}
       initialFocus={mode === "mail" ? emails : undefined}
     >
       <Locked when={pending}>

@@ -30,6 +30,15 @@ export { contrastRatio } from "@agenteschat/ui/sky/math";
  */
 export const TAB_BADGE = { background: light.danger, text: "#ffffff" } as const;
 
+/**
+ * Android's tab badge, Material's: the theme's error color with its on-error text (BadgeTokens), which Material's
+ * navigation bar takes from us. The light theme's red keeps white text; the dark theme's lighter red takes the dark
+ * page's color, as white on it couldn't be read.
+ */
+export function androidTabBadge(scheme: "light" | "dark", colors: { danger: string; bg: string }) {
+  return { background: colors.danger, text: scheme === "dark" ? colors.bg : TAB_BADGE.text };
+}
+
 /** A quick double tap's two presses fall within this. */
 export const AGAIN_MS = 600;
 

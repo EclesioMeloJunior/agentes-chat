@@ -37,7 +37,8 @@ describe("the keyboard waits for a tap", () => {
   });
 
   test("Uso's budget field goes away with a drag down the page", () => {
-    expect(src("usage/UsageScreen.tsx")).toContain('keyboardDismissMode="interactive"');
+    // With the finger on iOS, as the drag starts on Android (React Native reads "interactive" as "none" there).
+    expect(src("usage/UsageScreen.tsx")).toContain("keyboardDismissMode={DRAG_DISMISS}");
   });
 });
 
@@ -143,7 +144,7 @@ describe("the standard pieces", () => {
 test("a person's See my usage opens Uso on their own month, where the label says it goes", () => {
   expect(src("usage/people.tsx")).toContain('router.push({ pathname: "/usage", params: { view: "people" } })');
   expect(src("usage/UsageScreen.tsx")).toContain('useState<"summary" | "people">(initialView)');
-  const route = readFileSync(new URL("../../app/(app)/(main)/usage.tsx", import.meta.url), "utf8");
+  const route = readFileSync(new URL("../../app/(app)/(main,sheet)/usage.tsx", import.meta.url), "utf8");
   expect(route).toContain('<UsageScreen initialView={view === "people" ? "people" : "summary"} />');
 });
 

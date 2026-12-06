@@ -1,9 +1,12 @@
 import { Platform, Settings } from "react-native";
 import { makeMutable, type SharedValue } from "react-native-reanimated";
 import { scheduleOnRN, scheduleOnUI } from "react-native-worklets";
+import { openSectionSheet } from "@/features/dock/SectionSheet";
+import { isDocked } from "@/features/dock/sheets";
 import { hasLaunched } from "@/lib/after-launch";
 import { msSinceStart } from "@/lib/perf";
 import { type FrameStats, frameStats, logPerf, PERF_BENCH } from "@/lib/perf-bench";
+import { type TourStep, tourSteps } from "@/lib/perf-tour";
 import { router } from "@/ui/navigation";
 
 /**
@@ -11,9 +14,10 @@ import { router } from "@/ui/navigation";
  * busy to answer (a gap between two of its animation frames is time nothing else could run there: a press, a list's
  * next rows); the UI thread's show what the person sees stutter (a push, a scroll, a commit too large for one frame).
  * At launch, the JS thread's gaps over its first seconds (`jsBlocks`). With `-perfTour <conversation id>` as a launch
- * argument, once the launch is over, a scripted walk through the app (open that conversation, back, each tab, the
- * conversation again), each step logged with both threads' frames and when the JS thread was free again. Nothing here
- * runs outside a measuring build.
+ * argument, once the launch is over, a scripted walk through the app (open that conversation, back, each place, the
+ * conversation again: `tourSteps`, each place a tab switch where the tab bar shows, its sheet opened and closed with
+ * back on the iPhone's toolbar), each step logged with both threads' frames and when the JS thread was free again.
+ * Nothing here runs outside a measuring build.
  */
 
 type Now = { now(): number };
@@ -150,32 +154,24 @@ async function runStep(step: Step) {
   });
 }
 
+/**
+ * How long each kind of step's frames are watched (ms). A sheet draws its section's screen anew each time it opens,
+ * where a hidden tab's root was drawn once after the launch: watched as long as the conversation.
+ */
+const WATCH_MS: Record<TourStep["go"], number> = { chat: 2000, back: 1200, tab: 1200, sheet: 2000 };
+
 async function runTour(conversation: string) {
-  const open = (n: number): Step => ({
-    name: `openChat${n}`,
-    go: () => router.push(`/chat/${conversation}` as never),
-    watchMs: 2000,
-  });
-  const back = (n: number): Step => ({ name: `back${n}`, go: () => router.back(), watchMs: 1200 });
-  const tab = (name: string, href: string): Step => ({
-    name: `tab.${name}`,
-    go: () => router.navigate(href as never),
-    watchMs: 1200,
-  });
-  const steps = [
-    open(1),
-    back(1),
-    open(2),
-    back(2),
-    tab("agents", "/agents"),
-    tab("activity", "/activity"),
-    tab("drive", "/drive"),
-    tab("chats", "/"),
-    tab("agents2", "/agents"),
-    tab("chats2", "/"),
-    open(3),
-    back(3),
-  ];
+  const go = (step: TourStep) => {
+    if (step.go === "chat") router.push(`/chat/${conversation}` as never);
+    else if (step.go === "back") router.back();
+    else if (step.go === "tab") router.navigate(step.href as never);
+    else openSectionSheet(step.section);
+  };
+  // Read as the walk starts, the home in view: on the iPhone's toolbar it carries the toolbar (`holdDocked`), and a
+  // section's tab root opens its sheet there, so the walk opens and closes the sheets instead of switching tabs.
+  const steps = tourSteps(isDocked()).map(
+    (step): Step => ({ name: step.name, go: () => go(step), watchMs: WATCH_MS[step.go] }),
+  );
   for (const step of steps) {
     try {
       await runStep(step);

@@ -19,6 +19,8 @@ import type { MessageItem } from "./rows";
 /** What every message row of the conversation is handed alike: callbacks that keep their identity. */
 export interface RowHands {
   onReply: (m: Message) => void;
+  /** "Selecionar texto" in its menu: its words open to quote a passage of them. */
+  onSelectText: (m: Message) => void;
   onMission: (goal: string, threadId: string) => void;
   onRemind: (m: Message) => void;
   /** Where the platform has no menu of its own (Android): the app's sheet on a hold. */
@@ -92,7 +94,7 @@ export const ChatMessage = memo(function ChatMessage({
   if (PERF_BENCH) markChatOpening("firstRow");
   const c = useColors();
   const dir = useRowDirectory();
-  const { onReply, onMission, onRemind } = hands;
+  const { onReply, onSelectText, onMission, onRemind } = hands;
   const reply = useCallback(() => onReply(m), [onReply, m]);
   const menu = useMemo<MessageActionsContext>(
     () => ({
@@ -103,8 +105,9 @@ export const ChatMessage = memo(function ChatMessage({
       onMission,
       onRemind,
       onReply: canReply ? onReply : undefined,
+      onSelectText: canReply ? onSelectText : undefined,
     }),
-    [m, canMission, isThread, menuThread, onMission, onRemind, canReply, onReply],
+    [m, canMission, isThread, menuThread, onMission, onRemind, canReply, onReply, onSelectText],
   );
   const row = (
     <MessageRow
@@ -113,7 +116,6 @@ export const ChatMessage = memo(function ChatMessage({
       newTurn={item.newTurn}
       run={runPosition(item.grouped, item.continued ?? false)}
       above={item.above}
-      relay={item.relay}
       aboveThread={aboveThread}
       meId={meId}
       thread={thread}

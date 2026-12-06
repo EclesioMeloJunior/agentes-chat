@@ -177,7 +177,7 @@ describe("About you", () => {
     await settle(6);
     expect(settingsCalls(state)).toContainEqual({ mode: "team", name: "Oficina" });
     // The shell reshapes from `me`: Settings are a team's again.
-    expect(screen().getByRole("heading", { level: 2, name: "Geral" })).toBeTruthy();
+    expect(screen().getByRole("heading", { level: 2, name: "Workspace" })).toBeTruthy();
   });
 
   test("an empty name can't switch to team", async () => {
@@ -244,7 +244,13 @@ describe("inviting in a personal workspace", () => {
 
   test("Copy invitation link asks too, and copies only once answered", async () => {
     const state = await go(personal(), "settings/members");
-    await click(screen().getByRole("button", { name: "Copiar link de convite" }));
+    const head = document.querySelector(".settings__head-acts") as HTMLElement;
+    await act(async () =>
+      fireEvent.pointerDown(within(head).getByRole("button", { name: "Mais opções" }), { button: 0, ctrlKey: false }),
+    );
+    await settle(2);
+    await act(async () => fireEvent.click(screen().getByRole("menuitem", { name: "Copiar link de convite" })));
+    await settle(2);
     expect(question()).toBeTruthy();
     expect(state.calls.some((c) => c.method === "invites.createLink")).toBe(false);
     await click(within(question()).getByRole("button", { name: "Cancelar" }));

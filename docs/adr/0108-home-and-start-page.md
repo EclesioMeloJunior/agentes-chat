@@ -30,7 +30,9 @@ Everything such a page needs is already loaded somewhere: the inbox (approvals, 
    - **Live.** Reading a conversation or a thread, or writing in one, sends `place.visited` (ids only) on the person's own topic: an app already open on another device reads its recents again.
    - `channel`: that channel while the person is in it and it isn't archived, else the home.
    - **When it applies.** On the web, when a workspace opens: the app's address, the workspace's bare address (`/org/{orgId}`, from the switcher, an email, a reload) or another workspace chosen. Never on a move inside the workspace: leaving a channel goes to Início, and so does a bare address that carries a request (`?connect=ai`). On the phone, when the app starts on Conversas: the chosen conversation is pushed over it (back is Conversas), never over a screen a notification or a link opened.
-   - **Where it is chosen.** On Início's header ("Ao abrir o app"), on the phone in Você › Ao abrir o app. A phone on an older self-hosted server, which sends no choice and can't keep one, shows no such row and opens Conversas.
+   - **Where it is chosen.** On the web in Settings › Account, a row among the person's own choices ("Ao abrir o app";
+     until 2026-12-03 it sat on Início's header, which now holds only Início's own actions), on the phone in Você › Ao
+     abrir o app. A phone on an older self-hosted server, which sends no choice and can't keep one, shows no such row and opens Conversas.
 5. **An empty conversation's suggestions stay inside their card at every width.** An empty state's actions wrap, and a button in them wraps its text and is never wider than the card. At a phone's width the channel's suggestions stack, each as wide as the card. The phone's empty channel says the same, "Diga oi em #canal", with the same three suggestions as rows in a card (a tap sends, as the first conversation with an agent does), in place of a quiet line.
 
 ## Consequences

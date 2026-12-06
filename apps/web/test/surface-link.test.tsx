@@ -44,7 +44,7 @@ async function notifications(surface: NonNullable<ReturnType<typeof seedState>["
   state.surface = surface;
   const app = await renderApp(`/org/${ORG_ID}/settings/notifications`, { api: createFakeApi(state) });
   await settle(6);
-  const row = () => document.querySelector("#notice-surface-help, #notice-surface-status")?.closest(".settings-row");
+  const row = () => document.querySelector("#notice-surface-help, #notice-surface-status")?.closest(".ac-setrow");
   return { state, app, row: () => (row() as HTMLElement | undefined) ?? null };
 }
 
@@ -71,14 +71,13 @@ describe("the outside chat app's row in Notificações", () => {
   test("none: Vincular opens the code, its QR, its time and the three steps, then waits and confirms", async () => {
     const { state, app, row } = await notifications({ name: "Example Chat", links: [] });
     const r = row() as HTMLElement;
-    expect(r.querySelector(".settings-row__label")?.textContent).toBe("Example Chat");
+    expect(r.querySelector(".ac-setrow__title")?.textContent).toBe("Example Chat");
     // What linking does is the ⓘ's, as on the rows beside it; nothing under the name while nothing is linked, and the
     // button keeps the name's line.
     expect(document.getElementById("notice-surface-help")?.textContent).toBe(
       "Seu braço direito pode mandar mensagens para você lá",
     );
     expect(document.getElementById("notice-surface-status")).toBeNull();
-    expect(r.classList.contains("settings-row--button")).toBe(true);
     await click(within(r).getByRole("button", { name: "Vincular" }));
     expect(app.router.state.location.search).toMatchObject({ link: 1 });
     expect(calls(state, "surfaces.mintCode")).toEqual([[ORG_ID]]);
@@ -160,7 +159,7 @@ describe("the outside chat app's row in Notificações", () => {
     if (hand) state.agentsOf = { "org-other": [{ ...hand, id: "agent-iris", name: "Iris" }] };
     await renderApp(`/org/${ORG_ID}/settings/notifications`, { api: createFakeApi(state) });
     await settle(6);
-    await click(document.querySelector("#notice-surface-status")?.closest(".settings-row") as HTMLElement);
+    await click(document.querySelector("#notice-surface-status")?.closest(".ac-setrow") as HTMLElement);
     const consent = dialogOf("Este é o seu Example Chat?").querySelector(".surface-link > p:last-child");
     expect(consent?.textContent).toStartWith("Iris do agentes.chat pode mandar mensagens no Example Chat");
   });
@@ -216,8 +215,7 @@ describe("the outside chat app's row in Notificações", () => {
       links: [link({ status: "active", expiresAt: null, confirmedAt: new Date().toISOString() })],
     });
     // A row of its own under the linked one, so each keeps its one button.
-    const pinRow = () => document.querySelector("#notice-surface-pin-help")?.closest(".settings-row") as HTMLElement;
-    expect(pinRow().classList.contains("settings-row--button")).toBe(true);
+    const pinRow = () => document.querySelector("#notice-surface-pin-help")?.closest(".ac-setrow") as HTMLElement;
     await click(within(pinRow()).getByRole("button", { name: "Definir PIN" }));
     const dialog = dialogOf("Seu PIN do Example Chat");
     const save = () => within(dialog).getByRole("button", { name: "Salvar PIN" }) as HTMLButtonElement;
@@ -348,7 +346,7 @@ describe("the outside chat app's row in Notificações", () => {
     expect(document.getElementById("notice-surface-status")?.textContent).toBe(`${LONG_DISPLAY} · ${LONG_PROFILE}`);
   });
 
-  test("the app's logo takes the box of the glyphs on the rows beside it, in their color, a plain glyph without one", async () => {
+  test("the app's logo leads its row in the glyphs' box and color, a plain glyph without one", async () => {
     // The test DOM loads no image: this one says every logo loaded, as a browser does for a file that exists.
     const RealImage = globalThis.Image;
     globalThis.Image = class {
@@ -361,20 +359,20 @@ describe("the outside chat app's row in Notificações", () => {
       await notifications({ name: "Examplechat", links: [] });
       await settle(4);
       const glyphOf = (id: string) =>
-        document.getElementById(id)?.closest(".settings-row")?.querySelector<SVGElement>(".settings-row__icon > svg");
+        document.getElementById(id)?.closest(".ac-setrow")?.querySelector<SVGElement>(".ac-setrow__lead > svg");
       const mark = glyphOf("notice-surface-help");
-      const beside = glyphOf("notice-mac-help");
       expect(mark?.querySelector("image")?.getAttribute("href")).toBe("/connectors/examplechat.svg");
       expect(mark?.querySelector("rect")?.getAttribute("fill")).toBe("currentColor");
-      expect(beside).toBeTruthy();
-      for (const el of [mark, beside]) expect(el?.getAttribute("class")).toBe("ac-icon");
-      expect([mark?.style.width, mark?.style.height]).toEqual([beside?.style.width ?? "", beside?.style.height ?? ""]);
-      expect(document.querySelector(".settings-row__icon .connector-icon")).toBeNull();
+      expect(mark?.getAttribute("class")).toBe("ac-icon");
+      // The other rows of the card carry no icon at all: only a maker's mark leads a row.
+      expect(glyphOf("notice-mac-help")).toBeFalsy();
+      expect(document.querySelector(".ac-setrow__lead .connector-icon")).toBeNull();
+      const width = mark?.style.width;
       cleanup();
       await notifications({ name: "Example Chat", links: [] });
       await settle(4);
       expect(glyphOf("notice-surface-help")?.querySelector("image")).toBeNull();
-      expect(glyphOf("notice-surface-help")?.style.width).toBe(beside?.style.width ?? "");
+      expect(glyphOf("notice-surface-help")?.style.width).toBe(width ?? "");
     } finally {
       globalThis.Image = RealImage;
     }
@@ -411,10 +409,9 @@ describe("the outside chat app's row in Notificações", () => {
       const { app, row } = await notifications({ name: LONG_SURFACE, links });
       for (const lang of LOCALE_CODES) {
         await showIn(app.services, lang);
-        const phone = document.getElementById("notice-phone-help")?.closest(".settings-row");
+        const phone = document.getElementById("notice-phone-help")?.closest(".ac-setrow");
         for (const r of [phone, row()]) {
-          expect(r?.classList.contains("settings-row--button")).toBe(true);
-          expect(r?.querySelector(".settings-row__end > .ac-btn:last-child")).toBeTruthy();
+          expect(r?.querySelector(".ac-setrow__end > .ac-btn:last-child")).toBeTruthy();
         }
         expect(document.getElementById("notice-phone-status")).toBeNull();
         expect(document.getElementById("notice-surface-status")?.textContent ?? null).toBe(
@@ -422,9 +419,9 @@ describe("the outside chat app's row in Notificações", () => {
         );
         // The PIN row sits right under the app's own: its name leaves the app's out, so a long one can't wrap it to a
         // third line beside its button.
-        const pin = document.getElementById("notice-surface-pin-help")?.closest(".settings-row");
+        const pin = document.getElementById("notice-surface-pin-help")?.closest(".ac-setrow");
         expect(Boolean(pin)).toBe(links.length > 0);
-        expect(pin?.querySelector(".settings-row__label")?.textContent ?? "").not.toContain(LONG_SURFACE);
+        expect(pin?.querySelector(".ac-setrow__title")?.textContent ?? "").not.toContain(LONG_SURFACE);
       }
       cleanup();
     }

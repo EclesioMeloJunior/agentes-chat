@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   ActivityIndicator,
+  Platform,
   Pressable,
   Text as RNText,
   type StyleProp,
@@ -21,6 +22,7 @@ import {
   Icon,
   SkeletonList,
   Text,
+  TOUCH,
   useReducedMotion,
   useTheme,
   useToast,
@@ -100,8 +102,8 @@ export function ReturnLine({
       >
         <Pressable
           onPress={onOpen}
-          // 28 points tall, 44 to touch.
-          hitSlop={{ top: 8, bottom: 8 }}
+          // 28 points tall, a finger's target to touch (44 on iOS; on Android 48, the dock's whole row).
+          hitSlop={{ top: (TOUCH - 28) / 2, bottom: (TOUCH - 28) / 2 }}
           accessibilityRole="button"
           accessibilityLabel={[`${plain}${about}`, more, t("followUps.title")].filter(Boolean).join(". ")}
           style={({ pressed }) => [styles.line, pressed && styles.pressed]}
@@ -282,8 +284,10 @@ const LINE_IN = FadeIn.duration(160).easing(LINE_EASE);
 const LINE_OUT = FadeOut.duration(120).easing(LINE_EASE);
 
 const styles = StyleSheet.create({
-  // The working line's box (`LiveRows` `pill`), bare: no glass, no shadow, no sky, one line.
-  dock: { paddingBottom: 6 },
+  // The working line's box (`LiveRows` `pill`), bare: no glass, no shadow, no sky, one line. In the working line's
+  // dock too (`LiveRows` `dock`): on Android a finger's 48-point row with the 28-point line in its middle, so the dock
+  // keeps its height as the two replace each other.
+  dock: Platform.OS === "android" ? { paddingVertical: (TOUCH - 28) / 2 } : { paddingBottom: 6 },
   line: {
     flexDirection: "row",
     alignItems: "center",

@@ -1,0 +1,1 @@
+ALTER TABLE "machine_accounts" ADD COLUMN "provider_hold" jsonb;

@@ -88,7 +88,7 @@ describe("A personal workspace's search and settings (ADR 0159)", () => {
     await settle(8);
   };
 
-  test("a search field over the list, its first row the inbox, opens Go to…", async () => {
+  test("a search field over the list, its first row the inbox, opens Go to", async () => {
     await open();
     const find = within(nav()).getByRole("button", { name: "Buscar" });
     expect(find.getAttribute("aria-keyshortcuts")).toBe("Control+K Meta+K");

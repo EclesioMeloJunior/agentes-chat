@@ -57,7 +57,7 @@ export function DeleteChannelDialog({
       onOpenChange={(open) => !open && close()}
       title={t("channel.deleteTitle", { channel: name })}
       closeLabel={t("common.close")}
-      width={460}
+      size="sm"
     >
       <form
         onSubmit={(e) => {

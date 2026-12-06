@@ -1,7 +1,7 @@
 import { useAgentDetail } from "@agenteschat/client";
-import { opensDm } from "@agenteschat/client/lib/audience";
+import { startsDm } from "@agenteschat/client/lib/audience";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
-import { type AgentColor, Button, Icon, Menu, MenuItem } from "@agenteschat/ui";
+import { type AgentColor, Button, Icon, MenuItem, MoreMenu } from "@agenteschat/ui";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useRef } from "react";
 import { useTranslation } from "react-i18next";
@@ -80,7 +80,7 @@ export function AgentHero({
           <div className="agp-cover__acts" ref={acts}>
             {/* Its DM, where the server opens it: someone its "Who can edit" names reaches its page from Team without
                 talking to it (ADR 0085 addendum of 2026-11-17). */}
-            {!panel && opensDm(agent) && (
+            {!panel && startsDm(org, agent) && (
               // The same glass as "…" beside it: a solid button on the light cover read as a washed-out slab.
               <Button asChild size="sm" className="agp-chat agp-glass">
                 <Link to="/org/$orgId/dm/agent/$agentId" params={{ orgId: org.id, agentId: agent.id }}>
@@ -89,13 +89,7 @@ export function AgentHero({
                 </Link>
               </Button>
             )}
-            <Menu
-              align="end"
-              label={t("agent.moreActions")}
-              trigger={
-                <Button size="sm" iconOnly icon="more" className="agp-glass" aria-label={t("agent.moreActions")} />
-              }
-            >
+            <MoreMenu label={t("agent.moreActions")} className="agp-glass">
               {home && (
                 <MenuItem
                   icon="channel"
@@ -139,7 +133,7 @@ export function AgentHero({
                   {t("agentPage.archive.action", g)}
                 </MenuItem>
               )}
-            </Menu>
+            </MoreMenu>
             {onExpand && (
               <Button
                 size="sm"
@@ -156,7 +150,8 @@ export function AgentHero({
         {/* The face over the cover's bottom edge, cut out by a ring of the page; who it is beside it. */}
         <div className="agp-idrow">
           <span className="agp-face" ref={face}>
-            <AgentAvatar agentId={agent.id} appearance={draft.look} size="xl" name={name} />
+            {/* At work, in its aura (ADR 0084 §26), as its cover's sky moves. */}
+            <AgentAvatar agentId={agent.id} appearance={draft.look} size="xl" name={name} running={busy} />
           </span>
           <div className="agp-ident">
             <h1 className="agp-name">{name}</h1>

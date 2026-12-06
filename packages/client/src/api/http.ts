@@ -49,6 +49,11 @@ export interface RequestOptions {
   signal?: AbortSignal;
   /** The share of the body sent so far, 0 to 1. Sends by `XMLHttpRequest` where there is one: `fetch` can't tell. */
   onUploadProgress?: (sent: number) => void;
+  /**
+   * A small write that goes on as the page closes (`fetch`'s `keepalive`): not counted as a write a reload would cut
+   * (`writesInFlight`).
+   */
+  keepalive?: boolean;
 }
 
 /** A large write's Cancel and progress (`RequestOptions.signal`, `onUploadProgress`). */
@@ -186,7 +191,8 @@ export function createRequester(options: TransportOptions = {}) {
     const deadline = method === "GET" ? new AbortController() : null;
     const timer = deadline ? setTimeout(() => deadline.abort(), readTimeoutMs) : null;
     const signal = deadline?.signal ?? options.signal;
-    if (!deadline) writing++;
+    const counted = !deadline && !options.keepalive;
+    if (counted) writing++;
     try {
       const progress = options.onUploadProgress;
       const xhr = progress && method === "POST" && !t.ownFetch ? platformXhr() : undefined;
@@ -204,6 +210,7 @@ export function createRequester(options: TransportOptions = {}) {
               credentials: t.credentials,
               body: hasBody ? JSON.stringify(options.json ?? {}) : undefined,
               ...(signal ? { signal } : {}),
+              ...(options.keepalive ? { keepalive: true } : {}),
             });
       return await parseResponse<T>(res);
     } catch (error) {
@@ -212,7 +219,7 @@ export function createRequester(options: TransportOptions = {}) {
       throw error;
     } finally {
       if (timer) clearTimeout(timer);
-      if (!deadline) writing--;
+      if (counted) writing--;
     }
   };
 }

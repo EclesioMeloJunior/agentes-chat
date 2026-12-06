@@ -3,7 +3,7 @@ import { useMachines } from "@agenteschat/client";
 import { maintenanceDetails, maintenanceLine, maintenanceShort } from "@agenteschat/client/lib/computer-maintenance";
 import { computerKind } from "@agenteschat/client/lib/machines";
 import { endSentence } from "@agenteschat/client/lib/text";
-import { Button, Chip, ComputerIcon, Icon, type IconName, InfoHint } from "@agenteschat/ui";
+import { Button, Chip, ComputerIcon, Disclosure, Icon, type IconName, InfoHint } from "@agenteschat/ui";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useOrg } from "@/components/org-context";
@@ -30,6 +30,7 @@ const MAINTENANCE_ICON: Record<string, IconName> = {
   restarting: "refresh",
   updating: "download",
   converting: "database",
+  reconnecting: "refresh",
 };
 
 /**
@@ -103,12 +104,11 @@ export function TerminalFallback({ command, label }: { command: string | null; l
   const { t } = useTranslation();
   if (!command) return null;
   return (
-    <details className="cflow__more">
-      <summary>{label ?? t("machines.access.preferTerminal")}</summary>
+    <Disclosure summary={label ?? t("machines.access.preferTerminal")} className="cflow__more">
       <div className="cflow__key">
         <CommandBlock command={command} />
       </div>
-    </details>
+    </Disclosure>
   );
 }
 

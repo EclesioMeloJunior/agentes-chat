@@ -235,7 +235,7 @@ function WhoCan({
       onOpenChange={(next) => !next && !save.isPending && onClose()}
       title={title}
       closeLabel={t("common.close")}
-      width={480}
+      size="sm"
     >
       <Locked when={save.isPending}>
         <DialogBody>
@@ -403,7 +403,7 @@ function WhoSees({
       onOpenChange={(o) => !o && !save.isPending && onClose()}
       title={title}
       closeLabel={t("common.close")}
-      width={480}
+      size="sm"
     >
       <Locked when={save.isPending}>
         <DialogBody>
@@ -548,7 +548,7 @@ function TalksDialog({
         onOpenChange={(next) => !next && !busy && onClose()}
         title={title}
         closeLabel={t("common.close")}
-        width={480}
+        size="sm"
       >
         <Locked when={busy}>
           <DialogBody>

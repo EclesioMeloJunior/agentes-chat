@@ -1,4 +1,11 @@
-import { BILLING_FROM, mintBillingLink, orgLimitsView, PLAN_CLAIM, requestPlanMove } from "@agenteschat/engine";
+import {
+  BILLING_FROM,
+  mintBillingLink,
+  mintBillingOffer,
+  orgLimitsView,
+  PLAN_CLAIM,
+  requestPlanMove,
+} from "@agenteschat/engine";
 import { createRoute, z } from "@hono/zod-openapi";
 import { apiError } from "../../http/errors";
 import { type AppDeps, body, createAppRouter, errors, json, OrgParams, requireSession, security } from "./context";
@@ -56,6 +63,32 @@ export function billingRoutes(deps: AppDeps) {
         plan: c.req.valid("json").plan,
       });
       return c.json({ url: link.url, expiresAt: link.expiresAt.toISOString() }, 200);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "get",
+      path: "/organizations/{orgId}/billing-offer",
+      tags,
+      security,
+      summary:
+        "The sealed address of what the billing service takes off the workspace's plans for you (owners and admins)",
+      description:
+        "For the onboarding's plan step: `url` is the billing service's `offer.json` for this workspace and you, for 5 minutes. The browser reads it with its own cookies, adding `locale`. The answer names the discount and each plan's price meanwhile, decided as Checkout's coupon is: this server names neither. 404 `billing.off` when this server has no billing service.",
+      request: { params: OrgParams },
+      responses: { 200: json(z.object({ url: z.string(), expiresAt: z.string() })), ...errors },
+    }),
+    async (c) => {
+      if (!config.BILLING_URL || !config.BILLING_LINK_SECRET)
+        return apiError(c, 404, "billing.off", "This server has no billing service");
+      const offer = await mintBillingOffer(db, {
+        secret: config.BILLING_LINK_SECRET,
+        baseUrl: config.BILLING_URL,
+        userId: c.get("user").id,
+        orgId: c.req.valid("param").orgId,
+      });
+      return c.json({ url: offer.url, expiresAt: offer.expiresAt.toISOString() }, 200);
     },
   );
 

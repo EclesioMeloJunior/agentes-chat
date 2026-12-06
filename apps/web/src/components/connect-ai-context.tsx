@@ -72,6 +72,11 @@ export interface ConnectAiRequest {
   onConnected?: (choice: AiChoice) => void;
   /** Opened from another dialog that closed for it ("Conectar outra IA"): its first screen's Back opens that one again. */
   onBack?: () => void;
+  /**
+   * "Add account" (Settings › AI accounts, "Add another" after a sign-in): one more account, whatever the agents think
+   * with (`AddAccountDialog`). With `start`, on that maker's sign-in.
+   */
+  account?: boolean;
 }
 
 /** How "Responder agora" went for a message, in this tab. */

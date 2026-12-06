@@ -16,10 +16,7 @@ test("words and their actions are action lines: the actions under the words when
   // The code to copy never touches its copy button.
   expect(rule(layout, ".machine-command")).toContain("gap: var(--space-1)");
   // A narrow list puts an agent's Abrir under its words, past the face.
-  expect(layout).toContain(".machine-page__agents {\n  container-type: inline-size;\n}");
-  expect(rule(layout, ".settings-row__lead")).toContain("display: flex");
-  // A row with several controls puts its status under the name, never a third line beside the icon.
-  expect(rule(layout, ".settings-row__lead > .settings-row__status")).toContain("flex-basis: 100%");
+  expect(rule(layout, ".machine-page__agents")).toContain("container-type: inline-size");
   const blocks = await sheet("components/blocks/blocks.css");
   expect(rule(blocks, ".live-block__head")).toContain("gap: var(--space-2) var(--space-4)");
   const search = await sheet("components/search/search.css");

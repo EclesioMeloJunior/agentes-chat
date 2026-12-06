@@ -53,12 +53,18 @@ export function InvitationSheet({
   // sheet would never run.
   const copy = async () => {
     if (!url) return;
-    const ok = await copyText(url);
+    // The app's word that it copied is said only where the system says nothing (`copyText`), once the sheet has gone.
+    let said = false;
+    const ok = await copyText(url, {
+      confirm: () => {
+        said = true;
+      },
+    });
     sheet.close();
     // A copy the system refused says so: a button that does nothing leaves the person guessing.
     if (!ok) return toast({ title: t("mobile.app.failed"), icon: "x" });
     successHaptic();
-    toast({ title: t(`members.invitations.${words.copied}`, { email }) });
+    if (said) toast({ title: t(`members.invitations.${words.copied}`, { email }) });
   };
   const sendAgain = async () => {
     sheet.close();

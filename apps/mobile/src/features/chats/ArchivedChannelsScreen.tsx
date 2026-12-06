@@ -2,8 +2,8 @@ import { type ArchivedChannel, useArchivedChannels, useUnarchiveChannel } from "
 import { errorText } from "@agenteschat/client/lib/errors";
 import { formatShortDate } from "@agenteschat/client/lib/format";
 import { useTranslation } from "react-i18next";
-import { RefreshControl, StyleSheet, View } from "react-native";
-import { EmptyState, GroupedList, GroupedRow, SkeletonList, useToast } from "@/ui";
+import { StyleSheet, View } from "react-native";
+import { EmptyState, GroupedList, GroupedRow, RefreshControl, SkeletonList, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
 import { chatHref } from "../links/logic";
 import { chooseAction } from "../settings/parts";

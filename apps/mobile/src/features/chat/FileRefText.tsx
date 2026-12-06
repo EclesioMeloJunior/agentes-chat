@@ -6,6 +6,8 @@ import { serverUrl } from "@/lib/server";
 import { useOrg } from "@/providers/org";
 import { Icon } from "@/ui";
 import { router } from "@/ui/navigation";
+import { os } from "@/ui/Text";
+import { weightOn, weights } from "@/ui/type-scale";
 import { useOpenFile } from "../files/open";
 import { appLinkFromUrl } from "../links/app-links";
 import { useColors } from "../shared/hooks";
@@ -76,5 +78,7 @@ export function FileRefText({ link }: { link: FileLink }) {
 }
 
 const styles = StyleSheet.create({
-  ref: { fontWeight: "600", borderRadius: 4 },
+  // Raw text in the message's paragraph, which the kit's `Text` doesn't reach: semibold on iOS, Material's medium on
+  // Android.
+  ref: { fontWeight: weightOn(os, weights.semibold), borderRadius: 4 },
 });

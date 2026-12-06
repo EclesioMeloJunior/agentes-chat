@@ -12,14 +12,16 @@ import {
 } from "@agenteschat/client/lib/agents-bulk";
 import { managesAgent } from "@agenteschat/client/lib/audience";
 import { AUTO } from "@agenteschat/client/lib/providers";
-import { Button, Dialog, DialogBody, DialogFooter, Field, Locked, Select, SettingNote } from "@agenteschat/ui";
+import { BulkBar, Button, Dialog, DialogBody, DialogFooter, Field, Locked, Select, SettingNote } from "@agenteschat/ui";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { NO_OWNER, OwnerSelect } from "@/components/AgentFields";
+import { useOpenAgentPanel } from "@/components/agent-panel-context";
+import { AiChoiceDialog } from "@/components/ai/AiChoiceDialog";
 import { UseOnAgentsDialog } from "@/components/ai/UseOnAgents";
 import { useOrg } from "@/components/org-context";
-import { SelectionBar } from "@/components/SelectionBar";
 import { useDirectory } from "@/hooks/useDirectory";
+import { workArea } from "@/lib/work-area";
 import { useUndoToast } from "./bulk-toast";
 
 /*
@@ -47,43 +49,80 @@ export function AgentsBulkBar({
   const [open, setOpen] = useState<Open | null>(null);
   const button = (key: Open, icon: "bulb" | "members" | "person") => (
     <Button size="sm" variant="ghost" icon={icon} onClick={() => setOpen(key)}>
-      <span className="drive-selbar__label">{t(`team.list.bulk.${key}`)}</span>
+      {t(`team.list.bulk.${key}`)}
     </Button>
   );
   const names = toast.names(picked.map((a) => a.id));
   return (
     <>
-      <SelectionBar label={t("team.list.bulk.label")}>
-        <span className="drive-selbar__count">{t("team.agents", { count: picked.length })}</span>
+      <BulkBar
+        label={t("team.list.bulk.label")}
+        count={t("team.agents", { count: picked.length })}
+        clear={{ label: t("team.list.bulk.clear"), onClear }}
+        container={workArea()}
+      >
         {button("ai", "bulb")}
         {groups.length > 0 && button("sector", "members")}
         {button("owner", "person")}
-        <span className="drive-selbar__sep" aria-hidden="true" />
-        <Button
-          size="sm"
-          variant="ghost"
-          iconOnly
-          icon="close"
-          aria-label={t("team.list.bulk.clear")}
-          title={t("team.list.bulk.clear")}
-          onClick={onClear}
-        />
-      </SelectionBar>
-      {open === "ai" && (
-        <UseOnAgentsDialog
-          initial={{ brain: "model", model: AUTO }}
-          agentIds={picked.map((a) => a.id)}
-          allPicked
-          title={t("team.list.bulk.ai")}
-          description={names}
-          onClose={() => setOpen(null)}
-        />
-      )}
+      </BulkBar>
+      {open === "ai" && <AgentsAiDialog picked={picked} names={names} onClose={() => setOpen(null)} />}
       {open === "sector" && (
         <SectorDialog picked={picked} groups={groups} names={names} onClose={() => setOpen(null)} />
       )}
       {open === "owner" && <OwnerDialog picked={picked} names={names} onClose={() => setOpen(null)} />}
     </>
+  );
+}
+
+/**
+ * Mudar IA for the agents picked: one agent gets the one "Quem pensa" dialog every other place opens for it; several
+ * get the setup for all of them at once, named by how many.
+ */
+export function AgentsAiDialog({
+  picked,
+  names,
+  onClose,
+}: {
+  picked: readonly Pick<TeamAgent, "id" | "name">[];
+  names: string;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const openPanel = useOpenAgentPanel();
+  const [one] = picked;
+  if (picked.length === 1 && one)
+    return (
+      <AiChoiceDialog
+        open
+        onClose={onClose}
+        agent={one}
+        target={{ kind: "agent", agentId: one.id }}
+        title={t("brain.picker.open", { agent: one.name })}
+        note={t("brain.picker.applies")}
+        {...(openPanel ? { onAdd: () => openPanel(one.id, "settings", "brain:add") } : {})}
+        links={
+          openPanel
+            ? [
+                {
+                  label: t("brain.picker.more"),
+                  onOpen: () => {
+                    onClose();
+                    openPanel(one.id, "settings", "brain:more");
+                  },
+                },
+              ]
+            : []
+        }
+      />
+    );
+  return (
+    <UseOnAgentsDialog
+      initial={{ brain: "model", model: AUTO }}
+      agentIds={picked.map((a) => a.id)}
+      title={t("agentsBulk.aiFor", { count: picked.length })}
+      description={names}
+      onClose={onClose}
+    />
   );
 }
 
@@ -121,7 +160,7 @@ function BulkDialog({
       title={title}
       description={names}
       closeLabel={t("common.close")}
-      width={440}
+      size="sm"
     >
       <form
         style={{ display: "contents" }}
@@ -245,7 +284,8 @@ function SectorDialog({
   );
 }
 
-function OwnerDialog({ picked, names, onClose }: { picked: TeamAgent[]; names: string; onClose: () => void }) {
+/** Mudar responsável for the agents picked (a row's ⋯: one). */
+export function OwnerDialog({ picked, names, onClose }: { picked: TeamAgent[]; names: string; onClose: () => void }) {
   const { t } = useTranslation();
   const { org, me } = useOrg();
   const dir = useDirectory(org.id);
@@ -253,7 +293,10 @@ function OwnerDialog({ picked, names, onClose }: { picked: TeamAgent[]; names: s
   const run = useRun(onClose);
   const toast = useUndoToast();
   const { can, cannot } = splitByRight(picked, managesAgent);
-  const [owner, setOwner] = useState(me.user.id);
+  // One agent starts on whoever answers for it now; several on me.
+  const [owner, setOwner] = useState(() =>
+    picked.length === 1 && picked[0] ? ownerValueOf(picked[0], NO_OWNER) : me.user.id,
+  );
   const changing = can.filter((a) => ownerValueOf(a, NO_OWNER) !== owner);
   const ids = changing.map((a) => a.id);
   const apply = () => {

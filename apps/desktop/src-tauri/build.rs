@@ -39,6 +39,7 @@ const COMMANDS: &[&str] = &[
     "context_menu",
     "page_ready",
     "cover_retry",
+    "cover_moved",
     "cover_hide",
     "cover_hold",
     "cover_server",

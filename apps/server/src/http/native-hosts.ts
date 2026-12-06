@@ -120,17 +120,26 @@ export function isLoopbackHost(host: string | null | undefined) {
  * - a Host that isn't one of its names gets a 421 (a page that points a name of its own at 127.0.0.1, DNS rebinding);
  * - `127.0.0.1:<PORT>` and `PUBLIC_URL`'s host are served as themselves, never sent to the other;
  * - a page opened at `localhost:<PORT>` (an HTML GET) goes to `127.0.0.1:<PORT>`, the one loopback cookie jar; its
- *   other requests are answered there as they are.
+ *   other requests are answered there as they are;
+ * - an https `PUBLIC_URL`'s own name on another port (Tailscale still shares this server on 8443 after it moved to
+ *   443, or back) is an address people saved: a page goes to `PUBLIC_URL` (308), anything else gets a 421
+ *   `{ code: "server.moved", url }` the apps follow (`@agenteschat/client` `checkServer`). Only that exact name, so a
+ *   name of someone else's pointed here is still refused.
  */
 export function nativeHostGuard({ port, publicUrl, hereId }: { port: number; publicUrl: string; hereId?: string }) {
   const loopback = loopbackHost(port);
   const localhost = localhostHost(port);
   const people = hostOf(publicUrl).toLowerCase();
+  const peopleOrigin = publicUrl.startsWith("https://") ? originOf(publicUrl) : "";
+  const peopleName = peopleOrigin ? new URL(peopleOrigin).hostname : "";
   return (req: Request): Response | null => {
     const here = hereIdAnswer(req, hereId);
     if (here) return here;
     const host = (req.headers.get("host") ?? "").toLowerCase();
     if (host === loopback || (people && host === people)) return null;
+    if (peopleName && host.replace(/:\d+$/, "") === peopleName) {
+      return movedAnswer(req, peopleOrigin);
+    }
     if (host !== localhost) {
       return new Response("This server answers only at its own address.\n", {
         status: 421,
@@ -141,4 +150,23 @@ export function nativeHostGuard({ port, publicUrl, hereId }: { port: number; pub
     const { pathname, search } = new URL(req.url);
     return new Response(null, { status: 302, headers: { location: `${loopbackOrigin(port)}${pathname}${search}` } });
   };
+}
+
+/** The answer at an older port of `PUBLIC_URL`'s name (`nativeHostGuard`): `origin` is `PUBLIC_URL`'s. */
+function movedAnswer(req: Request, origin: string): Response {
+  const { pathname, search } = new URL(req.url);
+  if (req.method === "GET" && req.headers.get("accept")?.includes("text/html")) {
+    // Never cached: a browser keeps a permanent redirect, and a server that moves back would then loop it.
+    const headers = { location: `${origin}${pathname}${search}`, "cache-control": "no-store" };
+    return new Response(null, { status: 308, headers });
+  }
+  return new Response(JSON.stringify({ code: "server.moved", url: origin }), {
+    status: 421,
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+      // The apps' own pages (the desktop cover, at the app's origin) read it, as they read `/api/instance`.
+      "access-control-allow-origin": "*",
+    },
+  });
 }

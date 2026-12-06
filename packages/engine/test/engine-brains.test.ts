@@ -7,6 +7,7 @@ import {
   OPENCODE_ACP_PROTOCOL,
   orgTopic,
   SHARED_LOGIN_OFF,
+  SHARED_LOGIN_STARTING,
 } from "@agenteschat/adapters";
 import { and, eq, schema } from "@agenteschat/db";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -15,6 +16,7 @@ import {
   activeRunsIn,
   addChannelMember,
   addRunStep,
+  agentAiState,
   type Brain,
   type BrainEvent,
   type BrainTurn,
@@ -51,6 +53,7 @@ import {
   enableOperatorEvents,
   enqueue,
   executeToolForRun,
+  ForbiddenError,
   getMessage,
   grantScopes,
   insertMessage,
@@ -82,9 +85,11 @@ import {
   resetAccountFailures,
   resolveBrain,
   resumeRunsWaitingForMachine,
+  retryHeldAccount,
   roomGate,
   roomHead,
   runClaims,
+  runErrorDetail,
   runWhere,
   SESSION_IDLE_MS,
   SESSION_MAX_INPUT_TOKENS,
@@ -533,14 +538,9 @@ test("a computer brain that keeps doing real work between promises gets both con
     typeof s.data.nudged === "string" ? [s.data.nudged] : [],
   );
   expect(nudged).toEqual(["promise", "promise"]);
-  // Its first words stay in the channel; the rest of the turn goes in their thread (ADR 0261).
-  const first = (await timeline(f)).at(-1);
-  expect(first?.body).toBe("Rodei os testes; vou corrigir o lint.");
-  const under = await f.db
-    .select({ body: schema.messages.body, threadId: schema.messages.threadId })
-    .from(schema.messages)
-    .orderBy(schema.messages.createdAt);
-  expect(under.filter((m) => m.threadId === first?.id).map((m) => m.body)).toEqual([
+  // All its words stay in the channel's main timeline, in order.
+  expect((await timeline(f)).slice(-3).map((m) => m.body)).toEqual([
+    "Rodei os testes; vou corrigir o lint.",
     "Corrigi o lint; vou rodar os testes de novo.",
     "Tudo verde.",
   ]);
@@ -1797,16 +1797,6 @@ test("a Claude Code turn's provider failure is kept on its account and told the 
           httpStatus: 400,
         },
       ],
-      [
-        {
-          type: "error",
-          code: "not_logged_in",
-          message: "x",
-          retryable: true,
-          cause: "account_disabled",
-          httpStatus: 400,
-        },
-      ],
       [{ type: "done", text: "Feito." }],
       // An older runner says no cause: its code says it. Its run tries once more, then fails.
       [{ type: "error", code: "claude_failed", message: "boom", retryable: false }],
@@ -1841,10 +1831,13 @@ test("a Claude Code turn's provider failure is kept on its account and told the 
         protocol: RUNNER.protocol,
       },
     ]);
-    // The same cause again soon after: kept on the row, not told twice.
+    // Again soon after: the account is held, so no turn reaches it and nothing more is told.
     await post(f, "@dev de novo");
     await drainOutbox(f.db, handlers);
     expect(await events("account.failure")).toHaveLength(1);
+    // Claude shut it off: held, so no turn goes to it until its owner tries it again.
+    expect((await account())?.providerHold).not.toBeNull();
+    await retryHeldAccount({ db: f.db }, f.owner.id, f.org.id, machineId, ACCOUNT);
 
     await post(f, "@dev agora vai");
     await drainOutbox(f.db, handlers);
@@ -1877,6 +1870,76 @@ test("a Claude Code turn's provider failure is kept on its account and told the 
   } finally {
     enableOperatorEvents(false);
   }
+});
+
+test("an account Claude put on hold is held: its runs fail fast with that reason, its people are told, and it can be tried again", async () => {
+  f = await setup({ reply: () => ({ chunks: ["Respondi pela API."] }) });
+  const ACCOUNT = "0193dddd-0000-4000-8000-000000000003";
+  const machineId = await computerAgent(f);
+  await f.db.insert(schema.machineAccounts).values({
+    id: ACCOUNT,
+    orgId: f.org.id,
+    machineId,
+    kind: "claude_code",
+    label: "Trabalho",
+    status: "active",
+    authMethod: "cli_login",
+    createdBy: f.owner.id,
+  });
+  await f.db.update(schema.agents).set({ brainAccountId: ACCOUNT }).where(eq(schema.agents.id, f.agent.id));
+  const held =
+    "Your account is on hold and can't use Claude Code. View details or appeal: https://claude.ai/restricted?ref=TS-TEST";
+  const script: BrainEvent[][] = [
+    [{ type: "error", code: "claude_failed", message: held, retryable: false, cause: "account_disabled" }],
+    [{ type: "done", text: "Voltei." }],
+  ];
+  const { brain, seen } = scriptedComputerBrain((n) => script[n] ?? []);
+  const handlers = createJobHandlers({
+    ...f.jobDeps,
+    brains: { claude_code: () => brain },
+    machines: { status: async (id) => statusOf(id, { protocol: ACCOUNTS_PROTOCOL }) },
+  });
+  const account = async () =>
+    (await f.db.select().from(schema.machineAccounts).where(eq(schema.machineAccounts.id, ACCOUNT)))[0];
+
+  await post(f, "@dev oi");
+  await drainOutbox(f.db, handlers);
+  // Not retried: the provider said why, and its words hold the account with the appeal link.
+  expect(seen).toHaveLength(1);
+  expect((await account())?.providerHold).toMatchObject({ appealUrl: "https://claude.ai/restricted?ref=TS-TEST" });
+  // Its owner is told once, with the way out.
+  const told = await f.db.select().from(schema.notifications).where(eq(schema.notifications.kind, "team_watch"));
+  expect(told.map((n) => [n.userId, n.latest.reason])).toEqual([[f.owner.id, "sign_in_hold"]]);
+
+  // The next run never reaches the account: it fails at once, saying it is on hold.
+  await post(f, "@dev de novo");
+  await drainOutbox(f.db, handlers);
+  expect(seen).toHaveLength(1);
+  const runs = await f.db.select().from(schema.agentRuns).orderBy(schema.agentRuns.createdAt);
+  expect(runs.map((r) => r.status)).toEqual(["failed", "failed"]);
+  expect(runs[1]?.error).toBe("no_ai");
+  const cards = (await timeline(f)).filter((m) => (m.meta as { noAi?: unknown }).noAi);
+  expect(cards.map((m) => (m.meta as { noAi: { reason: string } }).noAi.reason)).toContain("account_on_hold");
+  // The agent's AI says so, with the appeal link.
+  const machines = { status: async (id: string) => statusOf(id, { protocol: ACCOUNTS_PROTOCOL }) };
+  const [agent] = await f.db.select().from(schema.agents).where(eq(schema.agents.id, f.agent.id));
+  const ai = agent && (await agentAiState({ db: f.db, gateway: f.gateway, machines }, agent));
+  expect(ai).toMatchObject({
+    state: "no_ai",
+    reason: "account_on_hold",
+    signedOut: { accountId: ACCOUNT, hold: { appealUrl: "https://claude.ai/restricted?ref=TS-TEST" } },
+  });
+  // Nobody but whoever manages it tries it again; then the next turn reaches it, and its answer clears the hold.
+  const other = await addMember(f.db, f.org.id, "member");
+  expect(await retryHeldAccount({ db: f.db }, other.id, f.org.id, machineId, ACCOUNT).catch((e) => e)).toBeInstanceOf(
+    ForbiddenError,
+  );
+  const view = await retryHeldAccount({ db: f.db }, f.owner.id, f.org.id, machineId, ACCOUNT);
+  expect(view.hold).toBeNull();
+  await post(f, "@dev e agora?");
+  await drainOutbox(f.db, handlers);
+  expect(seen).toHaveLength(2);
+  expect((await account())?.providerHold).toBeNull();
 });
 
 test("a CLI that fails a turn before anything ran tries once more, then the run fails on what it said", async () => {
@@ -3039,6 +3102,170 @@ test("past the early drops' limit with a workspace key: the run ends, the API ne
   expect(seen.length).toBe(MAX_EARLY_COMPUTER_DROPS + 1);
   expect(f.provider.calls).toHaveLength(0);
   expect((await timeline(f)).some((m) => m.meta.brainFallback)).toBe(false);
+});
+
+const runnerError = {
+  type: "error",
+  code: "runner_error",
+  message: "The computer couldn't start the turn.",
+  retryable: false,
+} as const;
+
+/** The platform says its server is under maintenance: the workspace's own computer, still connected. */
+async function recoveringComputer(fx: Fixture, machineId: string) {
+  await fx.db
+    .update(schema.machines)
+    .set({
+      kind: "managed",
+      movingAt: new Date(),
+      maintenance: { kind: "host_maintenance", since: new Date().toISOString(), eta: null, detail: null },
+    })
+    .where(eq(schema.machines.id, machineId));
+}
+
+test("a computer turn failing while the platform recovers its computer waits for it and goes on", async () => {
+  f = await setup();
+  const machineId = await computerAgent(f);
+  await recoveringComputer(f, machineId);
+  const { brain, seen } = scriptedComputerBrain((n) => (n === 0 ? [runnerError] : [{ type: "done", text: "Pronto." }]));
+  const handlers = createJobHandlers({
+    ...f.jobDeps,
+    brains: { claude_code: () => brain },
+    machines: { status: async (id) => statusOf(id) },
+    // Still connected, it is tried again after the grace, not at once.
+    computerDropGraceMs: 0,
+  });
+  await post(f, "@dev oi");
+  await drainOutbox(f.db, handlers);
+  const [run] = await f.db.select().from(schema.agentRuns);
+  expect(run?.status).toBe("done");
+  expect(seen.length).toBe(2);
+  expect((await timeline(f)).at(-1)?.body).toBe("Pronto.");
+});
+
+test("a computer that keeps failing while the platform recovers it: the run ends saying it is being restarted", async () => {
+  f = await setup();
+  const machineId = await computerAgent(f);
+  await recoveringComputer(f, machineId);
+  const { brain, seen } = scriptedComputerBrain(() => [runnerError]);
+  const handlers = createJobHandlers({
+    ...f.jobDeps,
+    brains: { claude_code: () => brain },
+    machines: { status: async (id) => statusOf(id) },
+    // Still connected, it is tried again after the grace, not at once.
+    computerDropGraceMs: 0,
+  });
+  await post(f, "@dev oi");
+  await drainOutbox(f.db, handlers);
+  const [run] = await f.db.select().from(schema.agentRuns);
+  expect(run?.status).toBe("failed");
+  expect(run?.error).toBe("computer_recovering");
+  expect(runErrorDetail(run?.error)).toEqual({ errorCode: "run.computer_recovering" });
+  expect(seen.length).toBe(MAX_EARLY_COMPUTER_DROPS + 1);
+});
+
+test("a computer turn failing with no word from the platform fails the run as the computer's problem", async () => {
+  f = await setup();
+  await computerAgent(f);
+  const { brain, seen } = scriptedComputerBrain(() => [runnerError]);
+  const handlers = createJobHandlers({
+    ...f.jobDeps,
+    brains: { claude_code: () => brain },
+    machines: { status: async (id) => statusOf(id) },
+  });
+  await post(f, "@dev oi");
+  await drainOutbox(f.db, handlers);
+  const [run] = await f.db.select().from(schema.agentRuns);
+  expect(run?.status).toBe("failed");
+  expect(runErrorDetail(run?.error)?.errorCode).toBe("run.computer_failed");
+  expect(seen.length).toBe(1);
+});
+
+const sharedLoginRefusal = (message: string) =>
+  ({ type: "error", code: "unsupported", message, retryable: true }) as const;
+
+test("its runner just started and its shared Claude login still settling: the run waits and goes on", async () => {
+  f = await setup();
+  await computerAgent(f);
+  const { brain, seen } = scriptedComputerBrain((n) =>
+    n === 0 ? [sharedLoginRefusal(SHARED_LOGIN_STARTING)] : [{ type: "done", text: "Pronto." }],
+  );
+  const handlers = createJobHandlers({
+    ...f.jobDeps,
+    brains: { claude_code: () => brain },
+    machines: { status: async (id) => statusOf(id) },
+    computerDropGraceMs: 0,
+  });
+  await post(f, "@dev oi");
+  await drainOutbox(f.db, handlers);
+  const [run] = await f.db.select().from(schema.agentRuns);
+  expect(run?.status).toBe("done");
+  expect(seen.length).toBe(2);
+});
+
+test("an older runner refusing its shared Claude login as off just after it reconnected: the run waits and goes on", async () => {
+  f = await setup();
+  const machineId = await computerAgent(f);
+  const at = new Date().toISOString();
+  await f.db
+    .update(schema.machines)
+    .set({ online: true, lastSeenAt: new Date(), disconnects: [{ connectedAt: at, at, code: 1006, reason: "" }] })
+    .where(eq(schema.machines.id, machineId));
+  const { brain, seen } = scriptedComputerBrain((n) =>
+    n === 0 ? [sharedLoginRefusal(SHARED_LOGIN_OFF)] : [{ type: "done", text: "Pronto." }],
+  );
+  const handlers = createJobHandlers({
+    ...f.jobDeps,
+    brains: { claude_code: () => brain },
+    machines: { status: async (id) => statusOf(id) },
+    computerDropGraceMs: 0,
+  });
+  await post(f, "@dev oi");
+  await drainOutbox(f.db, handlers);
+  const [run] = await f.db.select().from(schema.agentRuns);
+  expect(run?.status).toBe("done");
+  expect(seen.length).toBe(2);
+});
+
+test("its shared Claude login still settling past the early drops' limit: no more waits, the login's own outage", async () => {
+  f = await setup();
+  await computerAgent(f);
+  await f.db.update(schema.providerCredentials).set({ revokedAt: new Date() });
+  const { brain, seen } = scriptedComputerBrain(() => [sharedLoginRefusal(SHARED_LOGIN_STARTING)]);
+  const handlers = createJobHandlers({
+    ...f.jobDeps,
+    brains: { claude_code: () => brain },
+    machines: { status: async (id) => statusOf(id) },
+    computerDropGraceMs: 0,
+  });
+  await post(f, "@dev oi");
+  await drainOutbox(f.db, handlers);
+  expect(seen.length).toBe(MAX_EARLY_COMPUTER_DROPS + 1);
+  // Past the limit it is the login's failure: the job's own retries, then its outage wait.
+  for (let i = 1; i <= 4; i++) await drainOutbox(f.db, handlers, { now: new Date(Date.now() + i * 3600_000) });
+  const reads = await readsOf(f);
+  expect(reads.run.transcript).toMatchObject({ interruptedTurn: { early: MAX_EARLY_COMPUTER_DROPS } });
+  expect(reads.handled).toEqual([{ status: "waiting_input", outage: true }]);
+  expect(reads.line).toBe("provider_down");
+});
+
+test("its shared Claude login refused all along while the platform updates its computer: the run ends saying so", async () => {
+  f = await setup();
+  const machineId = await computerAgent(f);
+  await recoveringComputer(f, machineId);
+  const { brain, seen } = scriptedComputerBrain(() => [sharedLoginRefusal(SHARED_LOGIN_OFF)]);
+  const handlers = createJobHandlers({
+    ...f.jobDeps,
+    brains: { claude_code: () => brain },
+    machines: { status: async (id) => statusOf(id) },
+    computerDropGraceMs: 0,
+  });
+  await post(f, "@dev oi");
+  await drainOutbox(f.db, handlers);
+  const [run] = await f.db.select().from(schema.agentRuns);
+  expect(run?.status).toBe("failed");
+  expect(run?.error).toBe("computer_recovering");
+  expect(seen.length).toBe(MAX_EARLY_COMPUTER_DROPS + 1);
 });
 
 test("a message to a run parked for its computer: looked at again now; resumes with it, or parks again quietly", async () => {

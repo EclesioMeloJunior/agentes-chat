@@ -83,10 +83,6 @@
   max-width: 100%;
   margin-top: 2px;
 }
-/* Its face's word under its face: the badge at work wears the face's blue (the kit gives it on faces only). */
-.dm-side__status .ac-presence[data-presence="working"] {
-  --presence: var(--agent);
-}
 /* The sections under the head (`Sections`): laid out but unseen until each has its data, then shown together. */
 .dm-side__secs {
   display: contents;
@@ -269,13 +265,13 @@ html:not([data-pointer]) .dm-side__row--link:focus-visible {
 }
 /* Its plan for this person is a row that opens, as the panel's other pressable rows: its plate reaches 8 past the
    section's sides, so its icon starts on the heading's edge and stays 8 inside the plate. */
-.dm-side__sec .settings-row--open {
+.dm-side__sec .ac-setrow--open {
   width: calc(100% + 2 * var(--space-2));
   margin: 0 calc(-1 * var(--space-2)) var(--space-2);
   padding: var(--space-2);
   border-top: 0;
   border-radius: 8px;
 }
-.dm-side__sec .settings-row--open:hover {
+.dm-side__sec .ac-setrow--open:hover {
   background: var(--side-hover);
 }

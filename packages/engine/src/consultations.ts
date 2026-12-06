@@ -21,7 +21,7 @@ import {
 import { agentsOnlyIn, waitSinceIn } from "./agent-work";
 import { currentHandles } from "./agents";
 import { type AiStatusDeps, agentAiState } from "./ai-status";
-import { canTalkTo, speakerFor, viaAgent } from "./audience";
+import { canTalkTo, isPrivateAgent, knowsPrivateAgent, speakerFor, viaAgent } from "./audience";
 import { runAuthorityById, runChain } from "./authority";
 import { routineBriefOfRun } from "./background";
 import { type BrakeOutcome, brakeWakes, callableAgents, LATER_JOB, notCallableText } from "./brakes";
@@ -43,12 +43,21 @@ import { notifyAgentUnreached } from "./notification-producers";
 import { runReadOutsideById } from "./outside";
 import { actingRoutineOfCall, personBehindCall, routineCreatorOf } from "./requester";
 import { isRoutineRoomKey } from "./routine-brief";
+import { personQuestionOf } from "./run-hold";
 import { stoppedToSend } from "./run-inbox";
 import { deliverNoticeToRun, resumeRunWithResult } from "./run-resume";
 import { inChannelRun } from "./run-scope";
 import { runState } from "./run-state";
 import { tellAgentStopped } from "./run-stopped";
-import { type AgentRun, continuableEnd, isTerminal, outageParkedSql, type RunStatus, replyThreadOf } from "./runs";
+import {
+  type AgentRun,
+  continuableEnd,
+  isTerminal,
+  outageParkedSql,
+  type RunStatus,
+  replyThreadOf,
+  runErrorDetail,
+} from "./runs";
 import { AgentHeldError, OrgDeletingError, OrgPausedError } from "./standing";
 import { MAX_HANDOFF_LINKS, refusedAtLimit, runStretchOf, stretchStop } from "./stretch";
 import { channelReaderSql } from "./task-access";
@@ -108,6 +117,27 @@ const ASYNC_WAIT = "async:";
 
 export type AgentConsultationRow = typeof agentConsultations.$inferSelect;
 
+/**
+ * How a question or a hand-off closed, as the apps word it (`agent_consultations.close_reason`):
+ * - `delivered`: a heads-up, a note that needed no answer;
+ * - `no_reply`: a question or a hand-off whose run ended without replying;
+ * - `run_failed`: the run that had it failed (its error says why); `stopped`: a person stopped that run;
+ *   `chain_stopped`: a person stopped the work that asked, and this with it;
+ * - `never_started`: no run of the agent ever took it; `waited_*`: its run never got going, held on its computer
+ *   (`computer`), its plan or budget (`plan`), its AI (`ai`) or its own long work (`work`), so it was let go.
+ */
+export type ConsultationCloseReason =
+  | "delivered"
+  | "no_reply"
+  | "run_failed"
+  | "stopped"
+  | "chain_stopped"
+  | "never_started"
+  | "waited_computer"
+  | "waited_plan"
+  | "waited_ai"
+  | "waited_work";
+
 const refuse = (content: string): ToolOutput => ({ content, isError: true });
 
 /** No one pauses on this consultation: its answer comes as a notice. */
@@ -125,20 +155,27 @@ type AiCheck = Omit<AiStatusDeps, "db">;
  */
 async function reachableAgent(ctx: ToolContext, input: unknown, ai?: AiCheck, pubsub?: PubSub) {
   const { db } = ctx;
-  const [handle = ""] = await currentHandles(db, ctx.orgId, [String(input).trim().replace(/^@/, "").toLowerCase()]);
+  const typed = String(input).trim().replace(/^@/, "").toLowerCase();
+  const [handle = ""] = await currentHandles(db, ctx.orgId, [typed]);
   const [target] = await db
     .select()
     .from(agents)
     .where(and(eq(agents.orgId, ctx.orgId), eq(agents.handle, handle), isNull(agents.archivedAt)));
   if (!target) return { refused: refuse(await noAgentText(ctx, [handle], { viaAgent: true })) };
   if (target.id === ctx.agentId) return { refused: refuse("That is you: answer it yourself.") };
-  // Who this agent may call at all (ADR 0131 §8): its own settings, before anyone's audience.
-  if (!(await callableAgents(db, ctx.orgId, ctx.agentId, [target.id])).has(target.id))
-    return { refused: refuse(notCallableText([`@${handle}`])) };
   const behind = await personBehindCall(ctx);
   const routine = behind ? null : await actingRoutineOfCall(ctx);
   const person = behind ?? routine?.creatorUserId ?? null;
-  if (!canTalkTo(target, person, viaAgent(await speakerFor(db, ctx.orgId, person)))) {
+  const speaker = viaAgent(await speakerFor(db, ctx.orgId, person));
+  const reaches = canTalkTo(target, person, speaker);
+  // A private agent out of reach stays unlisted (`findsAgent`): refused as the handle that was written, which
+  // doesn't exist (a renamed one's current handle would give it away).
+  if (!reaches && isPrivateAgent(target) && !knowsPrivateAgent(target, person, speaker))
+    return { refused: refuse(await noAgentText(ctx, [typed], { viaAgent: true })) };
+  // Who this agent may call at all (ADR 0131 §8): its own settings, before anyone's audience.
+  if (!(await callableAgents(db, ctx.orgId, ctx.agentId, [target.id])).has(target.id))
+    return { refused: refuse(notCallableText([`@${handle}`])) };
+  if (!reaches) {
     if (!routine?.creatorUserId) {
       return {
         refused: refuse(
@@ -292,10 +329,13 @@ export function createAskAgentToolSource(
         agentId: ctx.agentId,
         consultedAgentId: target.id,
       });
+      const queued = await queuedBehindPerson(db, ctx.orgId, created.row.targetRunId, handle);
       return {
-        content: between
-          ? `Asked @${handle}. Your answer goes back once @${handle} has answered, together with it: do your own part now, then end your turn saying what you asked.`
-          : `Asked @${handle}. Its answer will reach you as a message in this conversation, even after this turn ends. Meanwhile do what you can yourself and tell the person what you asked and what you found so far; if there's nothing else to do now, say so and end your turn.`,
+        content: `${
+          between
+            ? `Asked @${handle}. Your answer goes back once @${handle} has answered, together with it: do your own part now, then end your turn saying what you asked.`
+            : `Asked @${handle}. Its answer will reach you as a message in this conversation, even after this turn ends. Meanwhile do what you can yourself and tell the person what you asked and what you found so far; if there's nothing else to do now, say so and end your turn.`
+        }${queued}`,
         data: { consultation: { id: created.row.id, agentId: target.id } },
       };
     },
@@ -469,10 +509,16 @@ function createTellAgentTool(deps: { pubsub?: PubSub; ai?: AiCheck; judge?: Judg
           : handedWork
             ? `Handed to @${handle}; it's on it. The people here follow its progress, its questions and its result from @${handle} itself, under your reply: you are not woken to relay what comes of it, only when a step of your own waits on it (checking or approving it, passing it on to another agent, publishing). Tell the people in a line who has it, without promising a time or to report back, and don't offer a check or a step they didn't ask for; then do your own part or end your turn.`
             : `Handed to @${handle}; it's on it, and the people here can see that. What comes of it reaches you here by itself once everything you handed off this turn is back. Tell the people in a line who has it, without promising a time, then do your own part or end your turn.`;
+      const [row] = waitsForRoom
+        ? []
+        : await db
+            .select({ targetRunId: agentConsultations.targetRunId })
+            .from(agentConsultations)
+            .where(eq(agentConsultations.id, sent.consultationId));
       return {
         content: waitsForRoom
           ? `${handed} @${handle} hasn't started yet: its computer is full, so your note waits and starts once there's room. It isn't lost: don't send it again.`
-          : handed,
+          : `${handed}${await queuedBehindPerson(db, ctx.orgId, row?.targetRunId ?? null, handle)}`,
         data: {
           agentNote: { messageId: sent.message.id, agentId: target.id },
           consultation: { id: sent.consultationId, agentId: target.id },
@@ -480,6 +526,17 @@ function createTellAgentTool(deps: { pubsub?: PubSub; ai?: AiCheck; judge?: Judg
       };
     },
   };
+}
+
+/**
+ * Told once, in the tool's result, when a question or a note joined a run of its agent that waits on a person's answer
+ * (`personQuestionOf`): it waits there, read once they answer, and is kept meanwhile (`stuckOn` never fails it).
+ */
+async function queuedBehindPerson(db: Executor, orgId: string, runId: string | null, handle: string) {
+  const asked = runId ? await personQuestionOf(db, orgId, runId) : null;
+  if (!asked) return "";
+  const who = asked.name ?? "a person";
+  return ` @${handle} is waiting on ${who}'s answer to a question it asked, so this waits behind it and is read once ${asked.name ?? "they"} answer${asked.name ? "s" : ""}. It is kept until then: don't send it again or check on it.`;
 }
 
 /**
@@ -604,7 +661,14 @@ export async function sendNote(
         messageId: message.id,
         targetRunId: started ? ("created" in started ? started.created.id : started.joined) : null,
         // A heads-up is delivered once written: nothing waits on it or reports it.
-        ...(input.headsUp ? { status: "answered" as const, answeredAt: new Date(), reportedAt: new Date() } : {}),
+        ...(input.headsUp
+          ? {
+              status: "answered" as const,
+              answeredAt: new Date(),
+              reportedAt: new Date(),
+              closeReason: "delivered" satisfies ConsultationCloseReason,
+            }
+          : {}),
         waitId: `${ASYNC_WAIT}${Bun.randomUUIDv7()}`,
         question: input.body,
         chain: input.chain,
@@ -1112,13 +1176,19 @@ async function closeConsultation(
   row: AgentConsultationRow,
   status: "answered" | "expired" | "failed",
   answer: string | null,
-  options: { told?: boolean; owedBy?: string } = {},
+  options: { told?: boolean; owedBy?: string; reason?: ConsultationCloseReason } = {},
 ) {
   const now = new Date();
   const out = await deps.db.transaction(async (tx) => {
     const [closed] = await tx
       .update(agentConsultations)
-      .set({ status, answer, answeredAt: now, ...(options.told ? { reportedAt: now } : {}) })
+      .set({
+        status,
+        answer,
+        answeredAt: now,
+        closeReason: options.reason ?? null,
+        ...(options.told ? { reportedAt: now } : {}),
+      })
       .where(
         and(
           eq(agentConsultations.id, row.id),
@@ -1459,18 +1529,30 @@ export async function handedBackGoesOn(
 
 /**
  * Why a run that owed an answer ended, as the agent that asked reads it: a person's stop by name, and what it means.
- * With no error given (its worker heard a stop), the one the stop stored on the run.
+ * With no error given (its worker heard a stop), the one the stop stored on the run. `stopped` only for a person's stop
+ * on purpose: a stop the system made reads as the run's failure.
  */
-async function endedWhy(db: Executor, runId: string, status: string, error: string | undefined) {
+async function endedWhy(
+  db: Executor,
+  runId: string,
+  status: string,
+  error: string | undefined,
+): Promise<{ why: string; reason: ConsultationCloseReason }> {
   const [run] = await db.select().from(agentRuns).where(eq(agentRuns.id, runId));
   const why = error ?? run?.error ?? undefined;
   const by = canceledBy(why);
-  if (!by) return why?.slice(0, 500) ?? status;
+  if (!by) return { why: why?.slice(0, 500) ?? status, reason: "run_failed" };
   const [person] = await db.select({ name: users.name }).from(users).where(eq(users.id, by));
   // Stopped to read a message the person sent it: no stop on purpose, it goes on from that message.
   if (run && (await stoppedToSend(db, run)))
-    return `${person?.name || "A person"} sent it a message that it stopped to read, so it did not get to this`;
-  return `${person?.name || "A person"} stopped it on purpose, so don't ask it again or hand it to anyone else unless a person asks you to`;
+    return {
+      why: `${person?.name || "A person"} sent it a message that it stopped to read, so it did not get to this`,
+      reason: "run_failed",
+    };
+  return {
+    why: `${person?.name || "A person"} stopped it on purpose, so don't ask it again or hand it to anyone else unless a person asks you to`,
+    reason: "stopped",
+  };
 }
 
 /**
@@ -1507,7 +1589,7 @@ async function settleOwed(
   if (first.rows.length === 0) return null;
   const closed: AgentConsultationRow[] = [];
   if (status !== "done") {
-    const why = await endedWhy(deps.db, run.id, status, error);
+    const { why, reason } = await endedWhy(deps.db, run.id, status, error);
     for (const row of first.rows) {
       // What came back from colleagues still goes up with why it failed.
       const c = await closeConsultation(
@@ -1515,7 +1597,7 @@ async function settleOwed(
         row,
         "failed",
         cutText([why, row.answer].filter(Boolean).join("\n\n"), ANSWER_MAX),
-        { owedBy: run.id },
+        { owedBy: run.id, reason },
       );
       if (c) closed.push(c);
     }
@@ -1528,7 +1610,8 @@ async function settleOwed(
   for (const row of rows) {
     const text = cutText([reply, row.answer].filter(Boolean).join("\n\n"), ANSWER_MAX) || null;
     if (!text) {
-      const c = await closeConsultation(deps, row, "failed", "no reply", { owedBy: run.id });
+      // A hand-off too: its sender waits on what came of it, so it hears there was nothing (a heads-up never gets here).
+      const c = await closeConsultation(deps, row, "failed", "no reply", { owedBy: run.id, reason: "no_reply" });
       if (c) closed.push(c);
       continue;
     }
@@ -2109,6 +2192,10 @@ export interface RunConsultation {
   question: string;
   /** The answer once `answered`; the reason once `failed`; null otherwise. */
   answer: string | null;
+  /** How it closed, for people (`ConsultationCloseReason`); null while open and on rows closed before it was kept. */
+  closeReason: ConsultationCloseReason | null;
+  /** `run_failed` or `stopped`: the run's error as the apps word a failed run (`runErrorDetail`). */
+  failure: { errorCode: string; errorParams?: Record<string, string> } | null;
   /**
    * Open: what the consulted run posted in the agents' DM so far (I7), so the conversation that handed the work sees
    * it moving: how many messages, the start of the latest, and when. Null when it posted nothing yet.
@@ -2141,6 +2228,7 @@ export async function consultationsIn(db: Executor, orgId: string, channelId: st
       status: agentConsultations.status,
       question: agentConsultations.question,
       answer: agentConsultations.answer,
+      closeReason: agentConsultations.closeReason,
       createdAt: agentConsultations.createdAt,
       answeredAt: agentConsultations.answeredAt,
       expiresAt: agentConsultations.expiresAt,
@@ -2167,6 +2255,16 @@ export async function consultationsIn(db: Executor, orgId: string, channelId: st
         .where(and(eq(agentRuns.orgId, orgId), inArray(agentRuns.id, held)))
     : [];
   const waitOf = new Map(targets.map((t) => [t.id, heldOn(t)]));
+  const ended = rows.flatMap((r) => (r.targetRunId && endedByRun(r.closeReason) ? [r.targetRunId] : []));
+  const errorOf = new Map(
+    (ended.length
+      ? await db
+          .select({ id: agentRuns.id, error: agentRuns.error })
+          .from(agentRuns)
+          .where(and(eq(agentRuns.orgId, orgId), inArray(agentRuns.id, ended)))
+      : []
+    ).map((r) => [r.id, r.error]),
+  );
   const progressOf = await progressIn(
     db,
     orgId,
@@ -2186,7 +2284,7 @@ export async function consultationsIn(db: Executor, orgId: string, channelId: st
   return rows.map((r) => {
     const kept = !!r.targetRunId && hidden.has(r.targetRunId);
     return {
-      ...consultationView(r, waitOf, kept),
+      ...consultationView(r, waitOf, kept, (r.targetRunId && errorOf.get(r.targetRunId)) || null),
       progress: r.status === "open" && r.targetRunId && !kept ? (progressOf.get(r.targetRunId) ?? null) : null,
     };
   });
@@ -2223,8 +2321,20 @@ async function progressIn(db: Executor, orgId: string, targets: { runId: string;
 
 type ConsultationRow = Pick<
   AgentConsultationRow,
-  "id" | "kind" | "targetRunId" | "status" | "question" | "answer" | "createdAt" | "answeredAt" | "expiresAt"
+  | "id"
+  | "kind"
+  | "targetRunId"
+  | "status"
+  | "question"
+  | "answer"
+  | "closeReason"
+  | "createdAt"
+  | "answeredAt"
+  | "expiresAt"
 > & { runId: string; agentId: string; consultedAgentId: string };
+
+/** The reasons whose why is the run's own error. */
+const endedByRun = (reason: string | null) => reason === "run_failed" || reason === "stopped";
 
 /** What a consulted run is held on, and since when (`waitSinceSql`, ms); null while it works. */
 const heldOn = (run: Parameters<typeof consultationWait>[0] & { since: string | number }) => {
@@ -2232,11 +2342,15 @@ const heldOn = (run: Parameters<typeof consultationWait>[0] & { since: string | 
   return waiting ? { waiting, since: new Date(Number(run.since)) } : null;
 };
 
-/** `hidden`: the consulted run answers agents only (`answersAgentsOnly`), so its answer stays theirs. */
+/**
+ * `hidden`: the consulted run answers agents only (`answersAgentsOnly`), so its answer stays theirs. `error`: the
+ * consulted run's, read for a close that run's end caused (`endedByRun`).
+ */
 function consultationView(
   r: ConsultationRow,
   waitOf: Map<string, ReturnType<typeof heldOn>>,
   hidden = false,
+  error: string | null = null,
 ): RunConsultation {
   const status = r.status as RunConsultation["status"];
   const open = status === "open";
@@ -2257,6 +2371,8 @@ function consultationView(
       open || status === "expired" || !r.answer || hidden
         ? null
         : cutText(answerForPeople(r.answer), NOTICE_ANSWER_MAX) || null,
+    closeReason: open ? null : ((r.closeReason as ConsultationCloseReason | null) ?? null),
+    failure: !open && endedByRun(r.closeReason) ? runErrorDetail(error) : null,
     progress: null,
     createdAt: r.createdAt,
     answeredAt: r.answeredAt,
@@ -2299,6 +2415,7 @@ export async function consultationConversation(
       status: agentConsultations.status,
       question: agentConsultations.question,
       answer: agentConsultations.answer,
+      closeReason: agentConsultations.closeReason,
       createdAt: agentConsultations.createdAt,
       answeredAt: agentConsultations.answeredAt,
       expiresAt: agentConsultations.expiresAt,
@@ -2331,6 +2448,7 @@ export async function consultationConversation(
           outage: outageParkedSql,
           since: waitSinceSql(),
           createdAt: agentRuns.createdAt,
+          error: agentRuns.error,
         })
         .from(agentRuns)
         .where(and(eq(agentRuns.orgId, orgId), eq(agentRuns.id, target)))
@@ -2340,9 +2458,9 @@ export async function consultationConversation(
   if (target && run && row.status === "open") waitOf.set(target, heldOn(run));
   // It answers the agent that asked, never the people here: they see where it stands, not its words.
   if (target && (await answersAgentsOnly(db, orgId, target))) {
-    return { consultation: consultationView(row, waitOf, true), messages: [] };
+    return { consultation: consultationView(row, waitOf, true, run?.error ?? null), messages: [] };
   }
-  const consultation = consultationView(row, waitOf);
+  const consultation = consultationView(row, waitOf, false, run?.error ?? null);
   // Its words in the DM belong to this conversation only while every question the run answers was asked here.
   const ownRun =
     target && run && !(await answersElsewhere(db, orgId, row, target, run.createdAt, channelId)) ? target : null;
@@ -2490,20 +2608,25 @@ function stuckOn(
     computerOnline: boolean;
   },
   started: number,
-): { why: string; at: number } | null {
-  const hung = (why: string, after = CONSULTATION_HUNG_MS) => ({ why, at: started + after });
-  if (target.status === null) return hung("it never got to start");
+): { why: string; reason: ConsultationCloseReason; at: number } | null {
+  const hung = (why: string, reason: ConsultationCloseReason, after = CONSULTATION_HUNG_MS) => ({
+    why,
+    reason,
+    at: started + after,
+  });
+  if (target.status === null) return hung("it never got to start", "never_started");
   // Asking its computer from the line it still waits (`computerWaitOf`).
   const asking = target.status === "running" && target.waitingMachineId !== null;
   if (target.status !== "waiting_input" && !asking) return null;
-  if (target.outage) return hung("its AI stayed unavailable");
+  if (target.outage) return hung("its AI stayed unavailable", "waited_ai");
   if (asking || target.code === "busy")
     return hung(
       "it stayed in line for room on its computer",
+      "waited_computer",
       target.computerOnline ? CONSULTATION_KNOWN_WAIT_MS : CONSULTATION_HUNG_MS,
     );
   if (target.code === null) return null;
-  if (target.code === "work_queue") return hung("it stayed behind its own long work");
+  if (target.code === "work_queue") return hung("it stayed behind its own long work", "waited_work");
   if (USAGE_WAIT_CODES.has(target.code)) {
     // A run deep in its plan's line resumes well past the reset (`waitForUsage`: 60 s apart), at its own `until`.
     const resumes = target.resetsAt
@@ -2513,9 +2636,9 @@ function stuckOn(
     const after = Number.isFinite(reset)
       ? Math.min(Math.max(reset, CONSULTATION_HUNG_MS), CONSULTATION_KNOWN_WAIT_MS)
       : CONSULTATION_KNOWN_WAIT_MS;
-    return hung("it stayed at its plan's or budget's limit", after);
+    return hung("it stayed at its plan's or budget's limit", "waited_plan", after);
   }
-  return hung("its computer stayed away");
+  return hung("its computer stayed away", "waited_computer");
 }
 
 /**
@@ -2573,7 +2696,7 @@ export async function expireConsultations(deps: Deps, now = new Date()) {
     if (stuck && now.getTime() >= stuck.at) {
       const hours = Math.floor((now.getTime() - started) / 3600_000);
       const why = `${stuck.why} for over ${hours} hours, so it was stopped and nothing more will come of it. Ask again later, or tell the person what is missing`;
-      const c = await closeConsultation(deps, row, "failed", why);
+      const c = await closeConsultation(deps, row, "failed", why, { reason: stuck.reason });
       if (!c) continue;
       closed++;
       await dropWake(deps.db, row);
@@ -2595,7 +2718,7 @@ export async function expireConsultations(deps: Deps, now = new Date()) {
     if (row.expiresAt >= now) continue;
     const c = row.answer
       ? await closeConsultation(deps, row, "answered", row.answer)
-      : await closeConsultation(deps, row, "expired", null);
+      : await closeConsultation(deps, row, "expired", null, row.targetRunId ? {} : { reason: "never_started" });
     if (!c) continue;
     closed++;
     if (row.targetRunId) await stopUnwantedRun(deps, row.orgId, row.targetRunId);
@@ -2646,7 +2769,13 @@ export async function stopHelpers(
       );
     level = [];
     for (const row of open) {
-      if (!(await closeConsultation(deps, row, "failed", "stopped with the run that asked", { told: true }))) continue;
+      if (
+        !(await closeConsultation(deps, row, "failed", "stopped with the run that asked", {
+          told: true,
+          reason: "chain_stopped",
+        }))
+      )
+        continue;
       await dropWake(db, row);
       const id = row.targetRunId;
       if (!id) continue;

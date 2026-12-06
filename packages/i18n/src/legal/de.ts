@@ -176,7 +176,7 @@ export const legalDe: Partial<Record<LegalKind, LegalDocument>> = {
       "Welche Daten wir erheben, was Agenten wohin senden, wer Ihren Workspace sehen kann und welche Rechte Sie haben.",
     courtesy:
       "Dies ist eine unverbindliche Übersetzung. Weicht sie von der englischen Fassung ab, ist die englische Fassung maßgeblich.",
-    updated: "2026-11-20",
+    updated: "2026-12-04",
     sections: [
       {
         id: "overview",
@@ -217,6 +217,7 @@ export const legalDe: Partial<Record<LegalKind, LegalDocument>> = {
           "Um den Dienst bereitzustellen und abzusichern (einschließlich der Erkennung und Unterbindung von Missbrauch), Tarife abzurechnen, Budgets und Grenzen anzuwenden, Supportanfragen zu beantworten, gesetzliche Pflichten zu erfüllen und Dienstnachrichten zu senden, etwa E-Mail-Bestätigungen, Einladungen, Passwortzurücksetzungen, Freigabeanfragen und Benachrichtigungen, die Sie aktiviert haben. Der Warteliste senden wir E-Mails nur, um die Adresse zu bestätigen und Sie einzuladen.",
           "Um Supportanfragen zu beantworten und um Störungen und mutmaßlichem Missbrauch nachzugehen, setzen wir KI-Assistenten ein, die für unser Team arbeiten. Sie denken mit Claude-Modellen. Diese Modelle werden von Anthropic, dem Hersteller von Claude, bereitgestellt: Die Assistenten erreichen diesen Anbieter über dessen API, zu dessen kommerziellen Bedingungen, die es ihm nicht erlauben, seine Modelle mit dem zu trainieren, was er erhält. Sie lesen Konto- und Nutzungsaufzeichnungen: Kennungen, Zustände und Zeitpunkte, den Text von Fehlern, die unsere Systeme erfasst haben (mit maskierten Zugangsdaten und Adressen), und einen Namen, wo ein Fall einen benötigt. Sie können einen solchen Fehler im Web nachschlagen. Eine Person aus unserem Team kann einem Fall auch mit einem KI-Werkzeug nachgehen, das sie selbst nutzt und das ebenfalls mit Claude-Modellen denkt: Dieses Werkzeug erhält, was die Person liest, und das kann die E-Mail-Adresse einer Person einschließen.",
           "Wenn ein Workspace angelegt wird, prüfen wir seine Registrierung auf Missbrauch: Die Domain der E-Mail-Adresse geht an die Registrierungsstelle (Registry) der Domain, das Netzwerk der ersten Anmeldung (niemals die Adresse) an Team Cymru und der Name des Workspace an TypeSafe. Auf den Registrierungs- und Anmeldeseiten liest eine von unserem Netzwerkanbieter betriebene Bot-Prüfung Signale aus Ihrem Browser.",
+          "**Empfehlungen:** Wenn Sie einen Workspace über den Affiliate-Link oder -Code einer anderen Person anlegen, sieht diese Person ihn nur als Code mit einem Datum. Schließt der Workspace einen Tarif ab, sieht sie auch den Tarif, seinen Status, was ihr jede seiner Zahlungen einbringt, und, während der 12 Monate, in denen sie eine Provision aus seinen Zahlungen erhält, die E-Mail-Adresse der zahlenden Person, teilweise verborgen (etwa r•••••@g•••.com). Sie sieht nie einen Namen, den Namen des Workspace oder eine vollständige E-Mail-Adresse. Affiliates sehen außerdem Summen der Besuche über ihren Link: wie viele und von welchen Websites und aus welchen Ländern. Um das Symbol jeder Website anzuzeigen, senden wir dem Favicon-Dienst von Google den Namen der Website, aber nie, wer sie besucht hat.",
           "Wir verkaufen keine personenbezogenen Daten, verwenden Workspace-Inhalte nicht zum Training von Modellen des maschinellen Lernens und gestatten dies auch unseren Unterauftragsverarbeitern nicht.",
         ],
       },
@@ -354,7 +355,7 @@ export const legalDe: Partial<Record<LegalKind, LegalDocument>> = {
         heading: "14. Cookies und lokaler Speicher",
         blocks: [
           "Der Workspace verwendet nur die Cookies und den lokalen Speicher, die erforderlich sind, um Sie angemeldet zu halten, Formulare zu schützen und Einstellungen wie Design und Sprache zu speichern. Die öffentliche Website agentes.chat speichert die von Ihnen gewählte Sprache und verwendet Himetrica-Analysen (Abschnitt 2). Wir verwenden keine Werbe-Cookies und keine Cookies zum websiteübergreifenden Tracking.",
-          "**Empfehlungs-Cookie:** Wenn Sie einen Empfehlungslink zu agentes.chat öffnen, speichert unser Abrechnungsdienst die Empfehlung 60 Tage lang in einem Cookie in Ihrem Browser, damit Ihr Abonnement der Person gutgeschrieben wird, die den Link gesendet hat. Im Europäischen Wirtschaftsraum, im Vereinigten Königreich und in der Schweiz setzen wir es erst, nachdem Sie auf agentes.chat zugestimmt haben. Um die Empfehlung auf diesem Gerät zu vergessen, öffnen Sie https://agentes.chat/de/privacy?forget-referral#cookies.",
+          "**Empfehlungs-Cookie:** Wenn Sie einen Empfehlungslink zu agentes.chat öffnen, speichert unser Abrechnungsdienst die Empfehlung 60 Tage lang in einem Cookie in Ihrem Browser, damit Ihr Abonnement der Person gutgeschrieben wird, der der Link gehört. Im Europäischen Wirtschaftsraum, im Vereinigten Königreich und in der Schweiz setzen wir es erst, nachdem Sie auf agentes.chat zugestimmt haben. Solange dieses Cookie besteht, speichert die Website auf Ihrem Gerät auch den Rabatt des Links, um Ihnen die rabattierten Preise anzuzeigen. Wenn Sie die Empfehlung vergessen, wird beides entfernt. Um die Empfehlung auf diesem Gerät zu vergessen, öffnen Sie https://agentes.chat/de/privacy?forget-referral#cookies.",
         ],
       },
       {
@@ -368,7 +369,7 @@ export const legalDe: Partial<Record<LegalKind, LegalDocument>> = {
         id: "changes",
         heading: "16. Änderungen dieser Erklärung",
         blocks: [
-          "Wir können diese Erklärung aktualisieren. Wesentliche Änderungen werden vor ihrem Inkrafttreten per E-Mail oder in der App angekündigt. Die aktuelle Fassung ist stets auf dieser Seite abrufbar. Weicht eine Übersetzung von der englischen Fassung ab, ist die englische Fassung maßgeblich, sofern das Gesetz nichts anderes vorschreibt.",
+          "Wir können diese Erklärung aktualisieren. Die aktuelle Fassung ist stets auf dieser Seite abrufbar. Weicht eine Übersetzung von der englischen Fassung ab, ist die englische Fassung maßgeblich, sofern das Gesetz nichts anderes vorschreibt.",
         ],
       },
       {

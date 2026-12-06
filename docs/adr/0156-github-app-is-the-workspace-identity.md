@@ -350,3 +350,74 @@ runner from 85 on takes either, as an older server sends.
   (a shell command, a task), git inside an agent's containers, and what people type in an agent's terminal or desktop.
   Git runs no `commit-msg` for a rebase, a cherry-pick or a revert: commits of others picked again get no line, and
   neither does a revert.
+
+## Addendum (2026-12-03): GitHub's returns go back to the desktop app's window
+
+Creating the server's app and installing it from the desktop app ran GitHub in the system browser and ended there, on
+the web app, with the desktop window left where it was. Both now start with the window's `desktop:` + Conectores path
+(apps/web `oauthReturnPath`, only in apps that take connector returns), kept in the manifest's signed state and in the
+install's `oauth_states.returnTo`. The callbacks (`/github-app/manifest/callback`, `/github-app/callback` for
+`setup_action=install` and `update`, and every refusal they say) finish in the browser exactly as on the web, then land
+on `/desktop/back` with the app's link `agenteschat://desktop/connectors/oauth?org=…&state=github_app&code=created|installed`
+(or `error=` the web's `github_app_error` reason): the tab says the person went back to the app, with a button when the
+link doesn't open. The window's `/desktop/connector` says it as the web's return does, reads the GitHub app's state
+again and opens Conectores. The manifest has no organization of its own, so the link names the one in its path. No
+desktop release is needed: `deep_link.rs` already passes `org`, `state`, `code` and `error`. An update made on GitHub's
+own page carries no state, so it still lands on the web app. The server app's setup card also says, in one line, that
+the app asks for broad repository permissions while each call's token holds only what its tool needs (above).
+
+## Addendum (2026-12-03): who owns the server's app, its face, and linking a person's GitHub account
+
+- **Who owns it.** Creating the server's app asks who owns it on GitHub: the owner's own account (the default) or an
+  organization they own, by its login (we hold no token that lists a person's organizations). An organization's
+  manifest goes to `https://github.com/organizations/{org}/settings/apps/new`; the state carries the organization and
+  the app's name, "{workspace} agents" in the owner's language (34 characters at most; GitHub asks again and says when
+  a name is taken). `githubAppFacts` (`GET /app`) gives the panel the owner and the app's settings page.
+- **Its face.** GitHub has no API for an app's logo, and a logo-less app's bot shows its owner's picture, so readers
+  take its pull requests and comments for that person's. Creating the app lands on its page in Conectores, which asks
+  for one: our logo to download (`/icon-512.png`, 512 × 512) and the app's settings page, where Display information
+  takes it. A person's app installed on an organization also gets a line to move it there (Advanced › Transfer
+  ownership: the same id, keys and installations).
+- **Linking a person's GitHub account.** A comment on GitHub wakes an agent only from a member whose GitHub account is
+  linked (`accounts.providerId = 'github'`), which a person who signs in another way never had. The app's own sign-in
+  (its client id and secret, from the manifest conversion or `GITHUB_APP_CLIENT_*`) links it, so a self-hosted server
+  needs no separate OAuth app: `POST /github-app/link` → `/github-app/link/start` → GitHub's authorize page →
+  `/github-app/callback`, which tells this flow's signed state (`github-account-link`, ten minutes, the same person's
+  session) from an install's. The row it writes is the `github` sign-in row, so where the server also signs in with
+  GitHub it signs in too; one GitHub account maps to one person (`github_link.other_user`). The panel says whether the
+  reader is linked, with Link; the app's page offers "This is me" to a person who owns the app on GitHub.
+- **Sua conta › Formas de entrar** (`GET /me/sign-ins`, `DELETE /me/sign-ins/{provider}`) lists each provider linked,
+  or linkable: GitHub through the app where there is one, the others through Better Auth's `link-social` (the same
+  email only). Unlinking never removes the last way in (`sign_in.last`): a password, or another provider this server
+  signs in with. A GitHub account linked through the app on a server without GitHub sign-in never counts as one.
+- **Told every time.** Linking needs only a session, so a stolen one could link someone else's GitHub account, which
+  then wakes agents as the person and, where the server signs in with GitHub, signs in as them. Each new link (not the
+  same account again, nor one that fails) emails the person in their language: the login, when (their first
+  workspace's time zone) and "This wasn't me", a random token kept hashed in `verifications` (`github-undo:`), single
+  use, 7 days. Its page (`/email-undo?kind=github`, signed out, only its button acts since mail scanners open links)
+  calls `POST /github-link-undo`, which unlinks that account, puts back the GitHub account the link moved away from
+  (unless another person has it now) and ends every session of the person. A server that sends no email puts a
+  `new_sign_in` row (`reason` `github`) in the inbox instead, which opens Sua conta, where Unlink is.
+- **Phone.** Conta lists the linked providers with Unlink, and GitHub to link through the app. Linking Google or Apple
+  needs a browser session, so it is on the web only.
+- **Not done.** Choosing the organization or the name on the phone (it creates under the owner's account with the
+  default name).
+
+## Addendum 2026-12-04: the app's callback URL after the server's address moves
+
+GitHub sends a person back from linking only to a callback URL saved in the app's settings, and no API reads or
+changes them. A server on someone's computer can move from `:8443` to `:443` (ADR 0265), after which GitHub refused the
+link ("The redirect_uri is not associated with this application").
+
+- The saved app keeps the callback URLs it has on GitHub (`GitHubAppConfig.callbackUrls`): the manifest's, from the
+  `PUBLIC_URL` it was made at. One made before gets its manifest's from its homepage on GitHub (`GET /app`
+  `external_url`, the manifest's `url`), kept from then on. A `GITHUB_APP_*` app's are unknown: links go to this address,
+  as before.
+- `linkRedirectUri`: this address when the app has it; else, on a native server only, one it has on the same host name
+  at another https port, which the old port sends here (308, ADR 0265; anywhere else that port may be another service,
+  which would get the code); else nobody goes to GitHub: `POST /github-app/link` answers 409
+  `github_app.callback_missing` with the URL, and a link started before lands with `github_link_error=callback` (also
+  GitHub's own `redirect_uri_mismatch`).
+- The owner sees "Callback URL" on the server's app (a step to set up again, web and phone): the URL to copy, Open app
+  settings, and Done, try again, which keeps it (`POST /github-app/settings/callback`) since GitHub can't be asked.
+  Anyone else linking is told to ask the owner, with the URL to copy.

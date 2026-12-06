@@ -1,14 +1,22 @@
 import { type CodeSession, useCodeSessions } from "@agenteschat/client";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { RefreshControl, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import Animated, { FadeIn, LayoutAnimationConfig } from "react-native-reanimated";
-import { GroupedHeader, GroupedList, GroupedRow, MEDIA_ROW, SCREEN_X, SkeletonList, useReducedMotion } from "@/ui";
+import {
+  GroupedHeader,
+  GroupedList,
+  GroupedRow,
+  MEDIA_ROW,
+  RefreshControl,
+  SCREEN_X,
+  SkeletonList,
+  useReducedMotion,
+} from "@/ui";
 import { router } from "@/ui/navigation";
 import { AgentFace } from "../shared/Face";
 import { FirstUse, LoadFailed } from "../shared/FirstUse";
-import { useDirectory, useOrgId, usePullRefresh } from "../shared/hooks";
-import { agentLook } from "../shared/logic";
+import { useOrgId, usePullRefresh } from "../shared/hooks";
 import { PushedLargeTitle } from "../shared/PushedLargeTitle";
 import { RowWorkingLine } from "../shared/RowWorkingLine";
 import { usePresenceOf } from "../status/hooks";
@@ -105,7 +113,6 @@ function SessionRow({
   withProject?: boolean;
 }) {
   const { t } = useTranslation();
-  const dir = useDirectory();
   const state = sessionStateKey(session);
   const stat = statWords(session);
   const working = session.work === "working" || session.work === "preparing";
@@ -122,7 +129,7 @@ function SessionRow({
       label={session.title}
       labelLines={2}
       {...(doing
-        ? { below: <RowWorkingLine color={agentLook(dir.agentById.get(session.agentId)).color} text={doing} /> }
+        ? { below: <RowWorkingLine text={doing} /> }
         : withProject
           ? { sub: project }
           : {

@@ -207,7 +207,6 @@ export function PhoneLive({ phone: p, host }: { phone: PhoneDevice; host: string
     <Card aria-labelledby="dv-screen-title">
       <CardHeader
         id="dv-screen-title"
-        icon="phone"
         title={t("devices.screen.title")}
         hint={mode === "control" ? { name: t("devices.screen.title"), text: t("devices.screen.yoursHint") } : undefined}
         action={
@@ -217,7 +216,6 @@ export function PhoneLive({ phone: p, host }: { phone: PhoneDevice; host: string
               size="sm"
               variant="ghost"
               iconOnly
-              icon={full ? "fullscreenExit" : "fullscreen"}
               aria-label={full ? t("devices.screen.fullExit") : t("common.fullScreen")}
               onClick={toggleFull}
               disabled={!shown}

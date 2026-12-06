@@ -587,7 +587,7 @@ const ReplyTimes = z
           brain: z.string().openapi({
             description: `The brain by its name (${REPLY_BRAINS.map((b) => `\`${b}\``).join(", ")}; \`model\` is a provider's API, \`other\` no turn yet). \`all\`: every brain.`,
           }),
-          trigger: z.enum(["all", ...schema.agentRunTriggerEnum.enumValues]).openapi({
+          trigger: z.enum(["all", ...schema.RUN_TRIGGERS]).openapi({
             description: "`dm`, `mention` or `router` (nobody was named). `all`: every trigger.",
           }),
           ...ReplyMeasures,

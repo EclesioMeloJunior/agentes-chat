@@ -1,4 +1,4 @@
-import { isMediaKind, MESSAGES_PAGE, useAiStatus, useApi } from "@agenteschat/client";
+import { isMediaKind, MESSAGES_PAGE, useAiStatus, useApi, useCodeSession } from "@agenteschat/client";
 import { workIsOver } from "@agenteschat/client/lib/long-work";
 import { pinsIn } from "@agenteschat/client/lib/pins";
 import { CodeConversation } from "@agenteschat/client/lib/work-context";
@@ -26,8 +26,10 @@ import { usePush } from "@/providers/push";
 import { useToast } from "@/ui";
 import { createComposerFloat } from "@/ui/Composer";
 import { usePane } from "@/ui/pane";
+import { ToastAnchorInView } from "@/ui/Toast";
 import { AgentSetupIntro } from "../agents/setup/SetupCard";
 import { OpenHandoffProvider } from "../browser/open";
+import { CodePlanCard } from "../coding/PlanCard";
 import { MissionCardView } from "../missions/cards";
 import { isOpenMission } from "../missions/logic";
 import { RightHandIntro } from "../right-hand/Intro";
@@ -94,6 +96,12 @@ const LIST_WITH_SCREEN = Platform.OS !== "ios";
 const LIST_UP_MAX_MS = 120;
 /** Asked to mount, the list waits for the next frame, or this long where none comes (ms, `listUp`). */
 const LIST_UP_FRAME_MS = 50;
+/**
+ * Android's conversation bar is Material 3's opaque top app bar: a solid band in the bars' tone (`colors.chrome`), as
+ * tall as the bar, under its clear header. iOS's bar stays clear, the conversation fading under it.
+ */
+const OPAQUE_BAR = Platform.OS === "android";
+const ANDROID = Platform.OS === "android";
 
 /** The window's size: what an iPhone's pushed conversation fills, its bar clear over it. */
 const windowSize = () => {
@@ -353,6 +361,8 @@ function Chat({
     pending,
     plusFromField,
     quote,
+    quoteInsert,
+    quoteText,
     replyAt,
     sendFromField,
     talkable,
@@ -400,12 +410,14 @@ function Chat({
     onMission,
     onQuote,
     onRemind,
+    onSelectText,
     openBrowserLine,
     openMembers,
     openOptions,
     openPins,
     openReturns,
     openSearch,
+    options,
     returnLine,
     rowsRef,
     searchPlace,
@@ -429,6 +441,7 @@ function Chat({
     personDm,
     leavePlace,
     onReply,
+    onQuoteText: quoteText,
     openNewMission,
     openRemind,
     follow,
@@ -456,6 +469,9 @@ function Chat({
   // Where the person reads, for this conversation opened on the other display (ADR 0212); in a pane, kept as it leaves.
   useReadingPlace(placeKey(channelId, threadId), () => placeMessage(placeNow(), rowsRef.current), pane !== null);
   const pinned = mission && isOpenMission(mission) ? mission : null;
+  // A code session's plan stands where an open mission's card does (ADR 0215 §14).
+  const codeSession = useCodeSession(orgId, codeId).data;
+  const codePlan = codeSession?.plan?.items.length ? codeSession : null;
   const hasPins = useMemo(() => pinsIn(pinsData ?? [], threadId).length > 0, [pinsData, threadId]);
 
   const { receiptId, receipt, markAt, receipts } = useRowReceipts({
@@ -509,8 +525,19 @@ function Chat({
   // What every message row is handed alike (`ChatMessage`), each keeping its identity across the screen's redraws.
   const onOfferDone = useCallback(() => setOfferAt(OFFER_DONE), []);
   const hands = useMemo<RowHands>(
-    () => ({ onReply, onMission, onRemind, onLongPress, onRetry, onDiscard, onQuote, onResend, onOfferDone }),
-    [onReply, onMission, onRemind, onLongPress, onRetry, onDiscard, onQuote, onResend, onOfferDone],
+    () => ({
+      onReply,
+      onSelectText,
+      onMission,
+      onRemind,
+      onLongPress,
+      onRetry,
+      onDiscard,
+      onQuote,
+      onResend,
+      onOfferDone,
+    }),
+    [onReply, onSelectText, onMission, onRemind, onLongPress, onRetry, onDiscard, onQuote, onResend, onOfferDone],
   );
 
   // Pushes about this conversation stay quiet while it is on screen (no banner, no buzz), and so does the island.
@@ -576,15 +603,19 @@ function Chat({
       );
   };
   const bottomPad = Math.max(insets.bottom, 10);
-  // The header floats over the conversation (glass on iOS 26, a blur before; round plates on Android), which
-  // fades under it.
+  // The header floats over the conversation (glass on iOS 26, a blur before), which fades under it. On Android it is
+  // Material 3's opaque bar: a solid band in the bars' tone under it (`OPAQUE_BAR`).
   // Peeked at from the list (iOS's long press): no bar over it and no composer, so no room for either (no stack's
   // header there to measure: read without `useHeaderHeight`, which throws where there is none).
   const barHeight = useContext(HeaderHeightContext) ?? 0;
   const headerHeight = peeking ? 0 : barHeight;
-  // How far down the fade under the header stays solid: through the status bar and the bar (a message scrolled up
+  // iOS: how far down the fade under the header stays solid: through the status bar and the bar (a message scrolled up
   // showed through the bar's pill and between its buttons), fading out in the 28 points under it.
   const topFadeSolid = headerHeight > 0 ? Math.min(1, headerHeight / (headerHeight + 28)) : 0;
+  // Android: the bar's own band, exactly its height, the same over a background, a pinned card or the conversation.
+  const barBand = OPAQUE_BAR ? (
+    <View pointerEvents="none" style={[styles.topFade, { height: headerHeight, backgroundColor: c.chrome }]} />
+  ) : null;
   // In a pane whose foot stands above the window's (ADR 0212; Android's tabs end above their bar) the keyboard, rising
   // from the window's edge, covers that much less of the conversation.
   const lift = Math.max(0, bottomPad - KEYBOARD_GAP) + (pane?.below ?? 0);
@@ -646,7 +677,7 @@ function Chat({
   );
   // The conversation starts below the clear bar by our own padding, on both platforms (the pinned card, when there
   // is one, already holds that room). iOS's automatic inset made keyboard moves land short at the end.
-  const hasPin = pinned !== null;
+  const hasPin = pinned !== null || codePlan !== null;
   band.current = { top: hasPin ? 0 : headerHeight, lift };
   // The conversation's first message is loaded (a thread loads whole): what sits above it can show.
   const atStart = isThread || olderDone || (top.data?.length ?? 0) < MESSAGES_PAGE;
@@ -720,7 +751,6 @@ function Chat({
             info={info}
             isThread={isThread}
             dm={dm}
-            dmAgent={dmAgent}
             dmAgentId={dmAgentId}
             channel={channel}
             roster={roster}
@@ -733,6 +763,7 @@ function Chat({
             focused={focused}
             peeking={peeking}
             searchPlace={searchPlace}
+            options={options}
             openOptions={openOptions}
             openMembers={openMembers}
             openSearch={openSearch}
@@ -742,10 +773,16 @@ function Chat({
           {hasPin ? (
             // The bar is see-through (the conversation runs under it): an open mission's card starts below it. Pinned
             // messages have no bar here: they wait above the first message, revealed by pulling down (`PinnedLines`).
+            // On Android the bar's own band stands behind it, as over the conversation.
             <View style={{ backgroundColor: walled ? "transparent" : c.bg, paddingTop: headerHeight }}>
+              {barBand}
               {pinned ? (
                 <View style={styles.pin}>
                   <MissionCardView mission={pinned} pinned />
+                </View>
+              ) : codePlan ? (
+                <View style={styles.pin}>
+                  <CodePlanCard session={codePlan} />
                 </View>
               ) : null}
             </View>
@@ -906,8 +943,11 @@ function Chat({
               // or card: the list already starts below them, and a header-tall fade there was a dark band over the
               // first messages (the pinned bar's own hairline is the edge). Solid behind the status bar: a message
               // passing there showed through the clock and the indicators, its words cut by them. Over a background
-              // it fades into the background itself, never into a band of the page's color.
-              walled && wallSize ? (
+              // it fades into the background itself, never into a band of the page's color. On Android the bar is
+              // opaque instead: its own band, exactly its height, over a background too, and no fade under it.
+              OPAQUE_BAR ? (
+                barBand
+              ) : walled && wallSize ? (
                 <WallpaperBand
                   wallpaper={backdrop.wallpaper}
                   strength={backdrop.strength}
@@ -993,6 +1033,7 @@ function Chat({
                 channelId={channelId}
                 prefill={prefill}
                 captionBack={captionBack}
+                quoteInsert={quoteInsert}
                 replyAt={replyAt}
                 composerBanner={composerBanner}
                 composerAttachments={composerAttachments}
@@ -1015,6 +1056,14 @@ function Chat({
                 join={join}
               />
             )}
+            {/* Android: the snackbar keeps over the composer's box while the conversation is in view, rising with it
+                on the keyboard by the dock's own `lift` (a pane's foot in it). The box's height is read here alone,
+                so a field growing a line or the working line coming and going never draws the dock again for it. */}
+            {ANDROID && !peeking ? (
+              <DockRoom dock={dock}>
+                {(height) => <ToastAnchorInView height={Math.round(height)} ridesKeyboard keyboardLift={lift} />}
+              </DockRoom>
+            ) : null}
           </DockGestureArea>
           <TeamFlight barHeight={headerHeight} />
           {PERF_BENCH ? <OpeningMark at="renderEnd" /> : null}

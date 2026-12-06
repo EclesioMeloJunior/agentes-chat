@@ -51,7 +51,7 @@ export function RenameDeviceDialog({
       onOpenChange={(o) => !o && onClose()}
       title={t("devices.renameTitle")}
       closeLabel={t("common.close")}
-      width={440}
+      size="sm"
     >
       <form
         onSubmit={(e) => {
@@ -122,7 +122,7 @@ export function RemoveDeviceDialog({
             : t(phone ? "devices.forgetText" : "devices.removeText")
       }
       closeLabel={t("common.close")}
-      width={460}
+      size="sm"
     >
       <DialogFooter>
         <Button onClick={onClose}>{t("common.cancel")}</Button>
@@ -238,7 +238,6 @@ export function JoinRequestDialog({ request, onClose }: { request: DeviceJoinReq
             : ""
       }
       closeLabel={t("common.close")}
-      width={520}
     >
       {joined ? (
         <Joined joined={joined} server={false} onClose={onClose} />

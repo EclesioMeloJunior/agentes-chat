@@ -1,4 +1,4 @@
-import { type Message, useConsultations, useExchangeConversation } from "@agenteschat/client";
+import { keys, type Message, useConsultations, useExchangeConversation } from "@agenteschat/client";
 import {
   type ConsultLineState,
   type ConsultPairItem,
@@ -6,14 +6,18 @@ import {
   consultChoiceOf,
   consultChoices,
   consultLineState,
+  consultPivot,
+  consultReasonText,
   openableConsultation,
 } from "@agenteschat/client/lib/consult-group";
 import { dayLabel, joinNames, namesText } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { buildTimeline } from "@agenteschat/client/lib/timeline";
-import { AvatarStack, Button, DayDivider, Dialog, DialogFooter, Icon, PixelSpinner, Segmented } from "@agenteschat/ui";
+import { AvatarStack, Button, cx, DayDivider, Dialog, DialogFooter, Icon, Segmented } from "@agenteschat/ui";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Fragment, type ReactNode, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useApi } from "@/api/context";
 import { anchorsScroll } from "@/chat/anchor";
 import { MessageBody } from "@/chat/MessageBody";
 import { AgentAvatar } from "@/components/AgentAvatar";
@@ -23,8 +27,8 @@ import { ErrorState, LoadingConversation } from "@/components/Loading";
 import { MetaLine } from "@/components/MetaLine";
 import { useNow } from "@/components/missions/MissionBits";
 import { useOrg } from "@/components/org-context";
-import { colorOf } from "@/components/Sky";
 import { useDirectory } from "@/hooks/useDirectory";
+import { useToast } from "@/lib/toast";
 
 /**
  * A question an agent asked another from this conversation, opened over it in a dialog ("Theo ⇄ Iris", from its line
@@ -62,6 +66,15 @@ export function ConsultationDialog({
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
   const dir = useDirectory(org.id);
+  const api = useApi();
+  const qc = useQueryClient();
+  const toast = useToast();
+  // The server decides who may stop it (who asked, the agent's owner, an admin) and the toast says when it refused.
+  const stop = useMutation({
+    mutationFn: (runId: string) => api.agents.cancelRun(org.id, runId),
+    onError: () => toast.show(t("work.stopFailed"), "error"),
+    onSettled: () => void qc.invalidateQueries({ queryKey: keys.consultations(org.id, channelId) }),
+  });
   // The row's questions as the conversation's list has them now: an answer arriving shows on its choice.
   const listed = useConsultations(org.id, channelId, Boolean(group && group.length > 1));
   const items = useMemo(
@@ -71,7 +84,7 @@ export function ConsultationDialog({
   // On the opened agent's own exchange as its asker asked it, so the title and "Falar com" stay on the asker.
   const [pick, setPick] = useState(() =>
     group && group.length > 1
-      ? (consultChoiceOf(consultChoices(group, Date.now(), group[0]?.agentId), group, opened)?.opens ?? opened)
+      ? (consultChoiceOf(consultChoices(group, Date.now(), consultPivot(group)), group, opened)?.opens ?? opened)
       : opened,
   );
   const consultationId = pick;
@@ -80,13 +93,16 @@ export function ConsultationDialog({
   const c = query.data?.consultation;
   const list = query.data?.messages;
   const now = useNow(c?.status === "open" || items.some((i) => i.status === "open"));
-  const askerOf = items[0]?.agentId;
+  // The agent every question of the row shares: its asker, or, for a line of several asking one agent ("Theo and Iris
+  // ⇄ Atlas"), the one they asked, so the dialog offers one choice per asker.
+  const askerOf = consultPivot(items);
   const choices = consultChoices(items, now, askerOf).filter((ch) => openableConsultation(ch.opens));
   const several = choices.length > 1;
   const picked = consultChoiceOf(choices, items, pick) ?? choices[0];
   const timeline = useMemo(() => buildTimeline(list ?? [], [], []), [list]);
-  // While a chosen exchange loads, the row's asker still names the dialog.
+  // While a chosen exchange loads, the row's asker still names the dialog; several askers name it by the one they asked.
   const asker = dir.agentById.get(c?.agentId ?? askerOf ?? "");
+  const head = several ? dir.agentById.get(askerOf ?? "") : asker;
   const consulted = dir.agentById.get(
     c?.consultedAgentId ?? (items.find((i) => i.id === pick) ?? items[0])?.consultedAgentId ?? "",
   );
@@ -98,6 +114,7 @@ export function ConsultationDialog({
   });
   const nameOf = (id: string) => dir.agentById.get(id)?.name ?? t("channel.unknownAgent");
   const state = c ? consultLineState(c, now) : null;
+  const reason = c ? consultReasonText(t, c, from.name) : null;
   // The cards keep their buttons (a question answers in its own field); nothing else acts
   // here: no reply, no thread, no quote (the messages live in the agents' DM). Stable: rows don't redraw for it.
   const latest = useRef({ onTalk, onAnswer });
@@ -141,7 +158,7 @@ export function ConsultationDialog({
         onOpenChange={(open) => !open && onClose()}
         title={
           <span className="consult-title">
-            {from.name}
+            {several ? (head?.name ?? from.name) : from.name}
             <Icon name="swap" size={16} label={t("newAgent.and")} inline />
             {several
               ? namesText(
@@ -163,7 +180,12 @@ export function ConsultationDialog({
         leading={
           c && (
             <AvatarStack>
-              <AgentAvatar agentId={c.agentId} size="sm" name={from.name} state="idle" />
+              <AgentAvatar
+                agentId={several ? (askerOf ?? c.agentId) : c.agentId}
+                size="sm"
+                name={from.name}
+                state="idle"
+              />
               {several ? (
                 choices
                   .slice(0, 3)
@@ -183,7 +205,6 @@ export function ConsultationDialog({
           )
         }
         closeLabel={t("common.close")}
-        width={620}
         className="consult-dialog"
       >
         {several && picked && (
@@ -225,21 +246,39 @@ export function ConsultationDialog({
               </div>
             </div>
           )}
-          {c && state && state !== "answered" && (
-            <p className="cn-line ac-iconline" aria-live="polite">
-              {state === "working" ? (
-                <PixelSpinner size={14} color={colorOf(consulted)} />
-              ) : (
+          {/* At work, the consulted agent's face over it wears its aura (ADR 0084 §26): the words alone. An answer kept
+              with the agents (its run answers agents only) still says it came. */}
+          {c && state && (state !== "answered" || !c.answer) && (
+            <p className={cx("cn-line", state !== "working" && "ac-iconline")} aria-live="polite">
+              {state !== "working" && (
                 <Icon
-                  name={state === "waiting" || state === "offline" || state === "handedOn" ? "waiting" : "clock"}
+                  name={
+                    state === "delivered" || state === "answered"
+                      ? "check"
+                      : state === "waiting" || state === "offline" || state === "handedOn"
+                        ? "waiting"
+                        : "clock"
+                  }
                   size={14}
                 />
               )}
               <span className="cn-line__text">{consultLineLabel(t, state, c, to)}</span>
+              {reason && <span className="cn-line__text">{reason}</span>}
             </p>
           )}
         </section>
         <DialogFooter bar note={readOnly}>
+          {/* The line that opened it says only who asked whom: stopping the asked agent's work happens here. */}
+          {c?.status === "open" && c.consultedRunId && (
+            <Button
+              size="sm"
+              variant="danger"
+              disabled={stop.isPending || stop.isSuccess}
+              onClick={() => stop.mutate(c.consultedRunId as string)}
+            >
+              {t("work.stop")}
+            </Button>
+          )}
           {asker && (
             <Button size="sm" icon="message" onClick={() => onTalk(asker.handle)}>
               {t("chat.consultPanel.talk", { name: from.name, context: from.context })}

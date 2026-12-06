@@ -8,7 +8,7 @@ import {
   useSkills,
 } from "@agenteschat/client";
 import { relativeTime } from "@agenteschat/client/lib/format";
-import { Button, Card, EmptyState, GroupHeading, Menu, MenuItem, Switch } from "@agenteschat/ui";
+import { Button, Card, EmptyState, GroupHeading, MenuItem, MoreMenu, Switch } from "@agenteschat/ui";
 import { Link, useNavigate } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -135,13 +135,7 @@ export function SkillsCard() {
                 <span className="sk-state" data-s="muted">
                   {usage(s)}
                 </span>
-                <Menu
-                  align="end"
-                  label={t("agent.moreActions")}
-                  trigger={
-                    <Button size="sm" variant="ghost" iconOnly icon="more" aria-label={t("agent.moreActions")} />
-                  }
-                >
+                <MoreMenu label={t("agent.moreActions")}>
                   <MenuItem
                     icon="book"
                     onSelect={() =>
@@ -155,7 +149,7 @@ export function SkillsCard() {
                       {t("skills.agentTab.takeAway", g)}
                     </MenuItem>
                   )}
-                </Menu>
+                </MoreMenu>
               </>,
               skillLine(s),
               s.ownerUserId

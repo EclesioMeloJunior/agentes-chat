@@ -1,6 +1,6 @@
 import type { ArtifactContent, ArtifactDiffFile } from "@agenteschat/client";
 import { parsePatch, patchCounts, sideBySide, sortRows } from "@agenteschat/client/lib/artifacts";
-import { Button, Icon, Input, Segmented } from "@agenteschat/ui";
+import { Button, CloseButton, Icon, Input, Segmented } from "@agenteschat/ui";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ChoicesCard } from "@/components/blocks/ChoicesCard";
@@ -294,12 +294,8 @@ export function TableEditor({
                   </td>
                 ))}
                 <td>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    iconOnly
-                    icon="close"
-                    aria-label={t("artifacts.removeRow", { n: i + 1 })}
+                  <CloseButton
+                    label={t("artifacts.removeRow", { n: i + 1 })}
                     onClick={() => onChange(rows.filter((_, x) => x !== i))}
                   />
                 </td>

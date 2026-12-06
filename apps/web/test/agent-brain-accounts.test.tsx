@@ -532,7 +532,7 @@ describe("Usar em outros agentes (ADR 0094)", () => {
     return screen().getByRole("dialog", { name: "Usar em outros agentes" });
   }
 
-  test("Todos says how many can take it only once the preview says so", async () => {
+  test("the agents come with the preview; one agent is its own choice, with no Todos over it", async () => {
     let arrive = () => {};
     const arrived = new Promise<void>((resolve) => {
       arrive = resolve;
@@ -550,7 +550,8 @@ describe("Usar em outros agentes (ADR 0094)", () => {
     expect(c.textContent).not.toContain("0 agente");
     arrive();
     await settle(4);
-    expect(c.textContent).toContain("1 agente pode usar");
+    expect(within(c).getByRole("checkbox", { name: /^Atlas/ })).toBeTruthy();
+    expect(within(c).queryByRole("checkbox", { name: /^Todos/ })).toBeNull();
   });
 
   test("the API's model and key go too, for an admin; nothing to pick when nobody can take it", async () => {
@@ -582,13 +583,15 @@ describe("Usar em outros agentes (ADR 0094)", () => {
         .getByRole("checkbox", { name: /^Atlas/ })
         .closest("label")?.textContent,
     ).toContain("Já pensa assim");
-    expect(c.textContent).toContain("Nenhum outro agente pode usar agora.");
-    expect(c.textContent).not.toContain("0 agente");
+    // Its row says why; nothing to tick, no Todos, and Usar waits for a pick.
     expect(
       within(c)
-        .getByRole("checkbox", { name: /^Todos/ })
+        .getByRole("checkbox", { name: /^Atlas/ })
         .hasAttribute("disabled"),
     ).toBe(true);
+    expect(within(c).queryByRole("checkbox", { name: /^Todos/ })).toBeNull();
+    expect(c.textContent).not.toContain("0 agente");
+    expect((within(c).getByRole("button", { name: "Escolha os agentes" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   // On the workspace's default key the agent's saved key is the picker's placeholder: the copy sends null, the way the

@@ -1,7 +1,7 @@
 /* The task manager's pieces (ADR 0128), on its page and in an agent's panel beside its DM: a task's mark, what it
    uses now, its stop, the confirmations. */
 
-/* The mark before a task's title: the orbit, the waiting square, the queue's clock. */
+/* The mark before a task's title: its agent's face at work, the waiting square, the queue's clock. */
 .tm-mark {
   display: inline-grid;
   flex: none;
@@ -9,6 +9,10 @@
   width: 14px;
   height: 14px;
   color: var(--faint);
+}
+/* The face (18px) takes the mark's 14 and reaches past it, as its aura does: every row's title starts where it did. */
+.tm-mark > .ac-avatar {
+  margin: -2px;
 }
 
 /* A program's logo at the chat's tile size (20px): a connector's mark, one of our icons, a brain's maker. */
@@ -203,6 +207,7 @@
     align-items: center;
     gap: 4px;
     font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
   /* The waiting mark's box as wide as its 8px square: its 3px of air each side read as padding the number lacks. */
   .tm-pill__mark:has(> .rq-wait),
@@ -221,7 +226,7 @@
   gap: 12px;
   padding: 6px 6px 6px 12px;
 }
-/* The agent's orbit on the question's first line, however many it takes on a phone (`.ac-iconline`). */
+/* The agent's face at work on the question's first line, however many it takes on a phone (`.ac-iconline`). */
 .tm-cfm__text {
   flex: 0 1 auto;
   min-width: 0;
@@ -298,7 +303,7 @@
   gap: 14px;
   padding: 14px var(--pane-x) 18px;
 }
-/* What it does now, and on what: one sentence that wraps whole, the orbit on its first line (`.ac-iconline`). */
+/* What it does now, and on what: one sentence that wraps whole (the agent's face over it wears its aura). */
 .tm-panel__now {
   min-width: 0;
   margin: 0;

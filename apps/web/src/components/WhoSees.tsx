@@ -167,7 +167,7 @@ export function WhoSeesDialog({
       }}
       title={title}
       closeLabel={t("common.close")}
-      width={480}
+      size="sm"
       className="who-sees"
     >
       <DialogBody>

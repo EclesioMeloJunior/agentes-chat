@@ -41,6 +41,7 @@ test("GET /me: an owner may do everything; a member what the base role gives", a
     "assign_work",
     "create_agents",
     "create_channels",
+    "dm_agents",
     "edit_wiki",
     "own_browsers",
     "own_computers",

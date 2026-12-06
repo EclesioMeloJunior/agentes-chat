@@ -1,6 +1,6 @@
 import type { Peer, PeerUser } from "@agenteschat/live/awareness";
 import type { DeckView, SlideTheme } from "@agenteschat/live/slides";
-import { Button, cx, Icon, Menu, MenuItem, MenuSeparator, useMatchMedia } from "@agenteschat/ui";
+import { cx, Icon, MenuItem, MenuSeparator, MoreMenu, useMatchMedia } from "@agenteschat/ui";
 import {
   type KeyboardEvent,
   type MouseEvent,
@@ -290,22 +290,7 @@ export function Rail(props: RailProps) {
                   {index + 1}
                   {slide.hidden && <Icon name="eyeOff" size={14} className="sl-rail__hidden" />}
                 </span>
-                <Menu
-                  label={t("live.slides.rail.more", { n: index + 1 })}
-                  align="start"
-                  trigger={
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      iconOnly
-                      icon="more"
-                      className="sl-rail__more"
-                      aria-label={t("live.slides.rail.more", { n: index + 1 })}
-                      title={t("live.slides.rail.more", { n: index + 1 })}
-                      tabIndex={-1}
-                    />
-                  }
-                >
+                <MoreMenu label={t("live.slides.rail.more", { n: index + 1 })} className="sl-rail__more" tabIndex={-1}>
                   {entries(slide.id, index, !!slide.hidden).map((entry, i) =>
                     entry.kind === "separator" ? (
                       // biome-ignore lint/suspicious/noArrayIndexKey: separators of one fixed menu
@@ -322,7 +307,7 @@ export function Rail(props: RailProps) {
                       </MenuItem>
                     ) : null,
                   )}
-                </Menu>
+                </MoreMenu>
               </span>
               <span className="sl-rail__frame">
                 <button

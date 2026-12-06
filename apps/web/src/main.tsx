@@ -88,7 +88,11 @@ const earlyInstance = api.system.instance();
 earlyMe?.catch(() => undefined);
 earlyInstance.catch(() => undefined);
 void authConfig.then(
-  (config) => startErrorReports(config.errorReports ?? null),
+  (config) =>
+    startErrorReports(
+      (inDesktopApp() && config.desktopErrorReports !== undefined ? config.desktopErrorReports : config.errorReports) ??
+        null,
+    ),
   () => startErrorReports(null),
 );
 // The address people open, for the links this page hands out (ADR 0265 §5: the desktop app's own server opens here at

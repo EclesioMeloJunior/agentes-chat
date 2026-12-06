@@ -19,6 +19,7 @@ import {
   callLogo,
   formatDuration,
   formatLineTime,
+  leftOutLine,
   oneCall,
   quietLine,
   quietWork,
@@ -34,6 +35,7 @@ import {
   toolNow,
   toolPhrase,
   toolWhy,
+  type Work,
   workApps,
   workFromSteps,
   workMeta,
@@ -687,6 +689,18 @@ function blockLine(t: TFunction, locale: string, l: ToolLine, logo: ReactNode): 
 }
 
 /** A turn's items as its block's lines, each with its logo (the caller's `useCallLogo`, read once per block). */
+/** The agent's own MCP servers the run left out, a note each. */
+const leftOutNotes = (t: TFunction, work: Work): BlockItem[] =>
+  work.leftOut.map((l) => ({
+    kind: "note",
+    key: `left-out-${l.name}`,
+    node: (
+      <Text variant="footnote" tone="muted">
+        {leftOutLine(t, l)}
+      </Text>
+    ),
+  }));
+
 function blockItemsOf(items: ToolItem[], t: TFunction, locale: string, logo: CallLogo): BlockItem[] {
   return items.flatMap((item): BlockItem[] =>
     item.kind === "call"
@@ -839,9 +853,10 @@ export function SavedTools({
       : null;
   const items = work ? toolItemsSaved(work) : [];
   const switched = runData?.run?.accountSwitch;
-  // It went on with another account: said here, never in the chat.
+  // It went on with another account, or left out some of its agent's own MCP servers: said here, never in the chat.
   const blockItems: BlockItem[] = [
     ...(switched ? [{ kind: "note" as const, key: "account", node: <AccountSwitchLine move={switched} /> }] : []),
+    ...(work ? leftOutNotes(t, work) : []),
     ...blockItemsOf(items, t, language, logo),
   ];
   // Nothing more to show than the message does: no tools (lookups and reactions aren't counted), or only the ones
@@ -972,7 +987,7 @@ export function RunSteps({
       ? { ...item, line: { ...item.line, state: "run" as const } }
       : item,
   );
-  const blockItems = blockItemsOf(items, t, language, logo);
+  const blockItems = work ? [...leftOutNotes(t, work), ...blockItemsOf(items, t, language, logo)] : [];
   if (!work)
     return run.isError ? (
       <Text variant="footnote" tone="muted">
@@ -1067,7 +1082,7 @@ export function ApprovalTrail({ approval: a, color }: { approval: Approval; colo
 }
 
 /** A call's row: its side padding, the logo's column (and its first line's height) and the gap to the phrase. */
-const ROW_PAD = 10;
+const ROW_PAD = 12;
 const LOGO = 20;
 const ROW_GAP = 10;
 /** Where a call's phrase starts in the block: why it failed and what it said between calls line up there. */
@@ -1084,7 +1099,7 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
   // The block opens from here, 44 tall (a finger's target); its logos and words in the rows' columns (the lines'
-  // 4 of padding and a row's own 10: the message cards' 14).
+  // 4 of padding and a row's own 12: the message cards' 16).
   head: {
     flexDirection: "row",
     alignItems: "center",

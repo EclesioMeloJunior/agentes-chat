@@ -102,7 +102,6 @@ describe("a request card on the compact rhythm", () => {
         mine
         actions={<button type="button">Aprovar</button>}
         end={<button type="button">Pular</button>}
-        under={<button type="button">Mudar quando perguntar</button>}
         what="Rodar comando"
       />,
     );

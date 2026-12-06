@@ -53,7 +53,7 @@ import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import { holdersOf } from "@agenteschat/client/lib/roles";
 import { connectorName } from "@agenteschat/client/lib/scopes";
 import { SKILL_UPDATE_TOAST } from "@agenteschat/client/lib/skills";
-import { Button, EventPillAction, Icon } from "@agenteschat/ui";
+import { Button, Disclosure, EventPillAction, Icon } from "@agenteschat/ui";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -76,6 +76,7 @@ import { ApprovalsCardView } from "@/components/RightHandApprovalsCard";
 import {
   MemberChangesCardView,
   OpenPageCardView,
+  RuleChoiceCardView,
   SettingsProposalCardView,
   WorkspaceActionCardView,
 } from "@/components/RightHandCards";
@@ -117,6 +118,7 @@ export function ActionCard({ message }: { message: Message }) {
     return <AgentProposalCardView messageId={message.id} proposerId={message.author.id} card={card} />;
   if (card.kind === "team_proposal") return <TeamPlanCardView message={message} card={card} />;
   if (card.kind === "settings_proposal") return <SettingsProposalCardView message={message} card={card} />;
+  if (card.kind === "rule_choice") return <RuleChoiceCardView message={message} card={card} />;
   if (card.kind === "approvals") return <ApprovalsCardView message={message} card={card} />;
   if (card.kind === "member_changes") return <MemberChangesCardView message={message} card={card} />;
   if (card.kind === "open_page") return <OpenPageCardView card={card} />;
@@ -868,10 +870,9 @@ function ProposalLines({ lines, draft }: { lines: ProposalLine[]; draft: AgentDr
                 <span className="waitcard__needs"> · {t("actionCard.agentProposal.routineNotMade")}</span>
               )}
               {l.kind === "routine" && draft.routine && (
-                <details className="waitcard__prompt">
-                  <summary className="small muted">{t("routines.form.what")}</summary>
+                <Disclosure summary={t("routines.form.what")} className="waitcard__prompt">
                   <p className="small">{draft.routine.prompt}</p>
-                </details>
+                </Disclosure>
               )}
             </span>
           </li>

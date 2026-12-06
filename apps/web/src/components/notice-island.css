@@ -1,8 +1,8 @@
 /*
- * The island (ADR 0071 §9): a dark pill at the top, centered on the window (not the work area beside the sidebar,
- * open or collapsed), in both themes (the dark tokens inside it, `data-theme="dark"`). Closed, it is a pill: what
- * sits at its ends (the face, "Ver") is fully round and as far from the end as from the top, so it follows the curve.
- * Open, it is a box whose corner is the face tile's plus the room around it.
+ * The island (ADR 0071 §9): a dark bar at the top, centered on the window (not the work area beside the sidebar,
+ * open or collapsed), in both themes (the dark tokens inside it, `data-theme="dark"`). Closed, it is one line: what
+ * sits at its ends (the face, "Ver") has the house corner and is as far from the end as from the top, and the bar's
+ * corner is theirs plus that room. Open, it is a box whose corner is the face tile's plus the room around it.
  */
 .ni-wrap {
   position: fixed;
@@ -19,8 +19,8 @@
 .ni {
   /* Its own ground, also the ring that cuts the small faces out of each other. */
   --ni-bg: #141413;
-  /* Its corner, also the one its grow and fold clip ends on. */
-  --ni-r: 24px;
+  /* Its corner, also the one its grow and fold clip ends on: Ver's (the kit's 32 button) plus the 8 around it. */
+  --ni-r: 18px;
   pointer-events: auto;
   max-width: min(560px, 100%);
   background: var(--ni-bg);
@@ -92,7 +92,7 @@
   flex: none;
   margin-right: var(--space-2);
   border: 0;
-  border-radius: var(--radius-full);
+  border-radius: var(--control-r-sm);
   box-shadow: none;
   background: rgba(255, 255, 255, 0.12);
   color: var(--ink);
@@ -120,9 +120,9 @@ html:not([data-pointer]) .ni__pill:focus-visible {
   height: 32px;
   flex: none;
 }
-/* Round in the pill, an agent's tile too (its sky and hairline follow): the open card, chat and lists keep the tile. */
+/* In the pill a person's face takes an agent's tile corner, the house 30%, as Ver does: the pill's corner follows both. */
 .ni .ni__pill > .ni__face {
-  border-radius: 50%;
+  border-radius: 30%;
 }
 .ni__head {
   flex: none;
@@ -188,7 +188,8 @@ html:not([data-pointer]) .ni__pill:focus-visible {
 
 /* Small: only the requests waiting on me are left, shrunk. */
 .ni--small {
-  --ni-r: 20px;
+  /* Ver's corner plus the 4 around it. */
+  --ni-r: 14px;
 }
 .ni--small .ni__pill {
   height: 40px;

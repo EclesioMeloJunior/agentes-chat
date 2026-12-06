@@ -1,17 +1,21 @@
-import { useMarkAllThreadsRead } from "@agenteschat/client";
+import { type ThreadInfo, useApi, useMarkAllThreadsRead, useThreadList, useThreadMutation } from "@agenteschat/client";
 import { errorText } from "@agenteschat/client/lib/errors";
+import { stopThreadWork } from "@agenteschat/client/lib/threads";
+import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { RefreshControl } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { STORED } from "@/lib/storage";
-import { Button, SkeletonList, useToast } from "@/ui";
+import { Button, type HeaderAction, RefreshControl, SkeletonList, Text, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
 import { LoadFailed } from "../shared/FirstUse";
 import { useOrgId, usePullRefresh } from "../shared/hooks";
 import { PushedLargeTitle } from "../shared/PushedLargeTitle";
+import { THREAD_LIST } from "../shared/queries";
 import { TeamSkyEmpty } from "../shared/TeamSkyEmpty";
 import { ConversationItem } from "./ConversationRowView";
 import { CollapsibleSection, useCollapsedSections } from "./HomeSection";
-import { THREAD_SECTIONS, threadRows, threadSections, unreadThreadCount } from "./logic";
+import { type ConversationRow, THREAD_SECTIONS, threadRows, threadSections, unreadThreadCount } from "./logic";
+import { askThreadWork } from "./thread-work";
 import { useConversationRows, useRowFacts } from "./useRows";
 
 /** Rows whose agent moves (a long list stays light). */
@@ -26,39 +30,78 @@ const LIVE_ROWS = 8;
  * section. What waits on you is in Caixa, not repeated here. Loading: rows of its own shape. Empty: the sky with the
  * team, and the way to the conversations. One pane on every screen: a row pushes its thread or mission, on a large
  * screen too (ADR 0212), where the list keeps to the readable column. With replies unread, the bar's "Marcar tudo como
- * lido" reads every thread the count counts.
+ * lido" reads every thread the count counts. "Selecionar" lists the open threads I may close, each a check, with a strip
+ * over them: "Selecionar todas" and "Fechar", which asks first whether to stop work still running, as the web does.
  */
 export function ThreadsScreen() {
   const { t, i18n } = useTranslation();
   const toast = useToast();
-  const markAllRead = useMarkAllThreadsRead(useOrgId());
+  const orgId = useOrgId();
+  const markAllRead = useMarkAllThreadsRead(orgId);
   // Rows kept while nothing in them changes, their words worked out once here: a row redraws only when its own did.
   const list = useConversationRows();
   const factsOf = useRowFacts();
   const { collapsed, toggle } = useCollapsedSections(STORED.threadsCollapsed, THREAD_SECTIONS);
   const rows = threadRows(list.rows);
-  const sections = threadSections(rows);
   const pull = usePullRefresh(() => list.refetch());
-  let live = 0;
-  return (
-    <PushedLargeTitle
-      title={t("mobile.threads.title")}
-      {...(unreadThreadCount(list.rows) > 0 || markAllRead.isPending
-        ? {
-            actions: [
+  const bulk = useBulkClose();
+  // The rows' threads as the server sent them: who may close each, and whether work runs there.
+  const threadData = useThreadList(orgId, THREAD_LIST).data;
+  const infos = useMemo(
+    () => new Map((threadData?.pages.flatMap((p) => p.threads) ?? []).map((x) => [x.id, x])),
+    [threadData],
+  );
+  const [picked, setPicked] = useState<ReadonlySet<string> | null>(null);
+  const closable = rows.filter(
+    (r): r is Extract<ConversationRow, { kind: "thread" | "mission" }> =>
+      r.kind === "thread" && !r.closed && infos.get(r.threadId)?.canManage === true,
+  );
+  const sections = threadSections(picked ? closable : rows);
+  const onPick = useCallback(
+    (r: ConversationRow) =>
+      r.kind === "thread" &&
+      setPicked((now) => {
+        const next = new Set(now);
+        if (next.has(r.threadId)) next.delete(r.threadId);
+        else next.add(r.threadId);
+        return next;
+      }),
+    [],
+  );
+  const chosen = [...(picked ?? [])].flatMap((id) => infos.get(id) ?? []);
+  const actions: HeaderAction[] = picked
+    ? [{ icon: "check", sf: "checkmark", label: t("mobile.common.done"), onPress: () => setPicked(null) }]
+    : [
+        ...(unreadThreadCount(list.rows) > 0 || markAllRead.isPending
+          ? [
               {
-                icon: "checks" as const,
-                sf: "checkmark.circle" as const,
+                icon: "checks",
+                sf: "checkmark.circle",
                 label: t("unreads.markAll"),
                 disabled: markAllRead.isPending,
                 onPress: () =>
                   markAllRead.mutate(undefined, {
                     onError: (error) => toast({ title: errorText(t, error, i18n.language), icon: "x" }),
                   }),
-              },
-            ],
-          }
-        : {})}
+              } satisfies HeaderAction,
+            ]
+          : []),
+        ...(closable.length > 0
+          ? [
+              {
+                icon: "checkc",
+                sf: "checklist",
+                label: t("threads.pickShort"),
+                onPress: () => setPicked(new Set()),
+              } satisfies HeaderAction,
+            ]
+          : []),
+      ];
+  let live = 0;
+  return (
+    <PushedLargeTitle
+      title={t("mobile.threads.title")}
+      {...(actions.length > 0 ? { actions } : {})}
       refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />}
     >
       {list.loading ? (
@@ -96,28 +139,88 @@ export function ThreadsScreen() {
           }
         />
       ) : (
-        sections.map((s) => {
-          const off = collapsed.includes(s.key);
-          return (
-            <CollapsibleSection
-              key={s.key}
-              title={t(`mobile.threads.section.${s.key}`)}
-              collapsed={off}
-              onToggle={() => toggle(s.key)}
-            >
-              {s.rows.map((r, i) => (
-                <ConversationItem
-                  key={r.key}
-                  row={r}
-                  facts={factsOf(r)}
-                  divider={i > 0}
-                  live={!off && live++ < LIVE_ROWS}
+        <>
+          {picked ? (
+            <View style={styles.strip}>
+              <Text variant="subhead" tone="muted" numberOfLines={1}>
+                {t("threads.selected", { count: chosen.length })}
+              </Text>
+              <View style={styles.buttons}>
+                {chosen.length < closable.length ? (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    label={t("threads.selectAll", { count: closable.length })}
+                    onPress={() => setPicked(new Set(closable.map((r) => r.threadId)))}
+                  />
+                ) : null}
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  label={t("threads.actions.close")}
+                  disabled={chosen.length === 0}
+                  onPress={() => bulk(chosen, () => setPicked(null))}
                 />
-              ))}
-            </CollapsibleSection>
-          );
-        })
+              </View>
+            </View>
+          ) : null}
+          {sections.map((s) => {
+            const off = collapsed.includes(s.key);
+            return (
+              <CollapsibleSection
+                key={s.key}
+                title={t(`mobile.threads.section.${s.key}`)}
+                collapsed={off}
+                onToggle={() => toggle(s.key)}
+              >
+                {s.rows.map((r, i) => (
+                  <ConversationItem
+                    key={r.key}
+                    row={r}
+                    facts={factsOf(r)}
+                    divider={i > 0}
+                    live={!off && live++ < LIVE_ROWS}
+                    {...(picked ? { onPick, picked: picked.has(r.threadId) } : {})}
+                  />
+                ))}
+              </CollapsibleSection>
+            );
+          })}
+        </>
       )}
     </PushedLargeTitle>
   );
 }
+
+/** Closes the picked threads, all at once. Work still on in one asks first (`askThreadWork`). */
+function useBulkClose() {
+  const { t } = useTranslation();
+  const toast = useToast();
+  const orgId = useOrgId();
+  const api = useApi();
+  const mutation = useThreadMutation(orgId);
+  return (threads: ThreadInfo[], done: () => void) => {
+    const close = async (stop: boolean) => {
+      done();
+      if (stop) await stopThreadWork(api, orgId, threads);
+      const closed = await Promise.all(
+        threads.map((thread) =>
+          mutation.mutateAsync({ type: "action", thread, action: "close" }).then(
+            () => true,
+            () => false,
+          ),
+        ),
+      );
+      const count = closed.filter(Boolean).length;
+      if (count > 0) toast({ title: t("threads.toast.closeMany", { count }), icon: "check" });
+      if (count < threads.length) toast({ title: t("mobile.app.failed"), icon: "x" });
+    };
+    askThreadWork(t, threads, "close", (stop) => void close(stop));
+  };
+}
+
+const styles = StyleSheet.create({
+  // Under the large title, on the list's own side margin, as Agentes' strip.
+  strip: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 12, gap: 8 },
+  buttons: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+});

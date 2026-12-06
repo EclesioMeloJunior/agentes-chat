@@ -1,0 +1,22 @@
+{
+  "apps/desktop/src/layer/sheets/SheetFrame.tsx": 1,
+  "apps/web/src/components/arrival/Arrival.tsx": 1,
+  "apps/web/src/components/artifacts/ArtifactViewer.tsx": 1,
+  "apps/web/src/components/artifacts/ImageZoom.tsx": 1,
+  "apps/web/src/components/computer/control.tsx": 1,
+  "apps/web/src/components/live/LiveFilePage.tsx": 1,
+  "apps/web/src/components/live/peers.tsx": 1,
+  "apps/web/src/components/live/slides/Present.tsx": 1,
+  "apps/web/src/components/members/MembersColumn.tsx": 1,
+  "apps/web/src/components/NoAi.tsx": 1,
+  "apps/web/src/components/search/HeaderSearch.tsx": 1,
+  "apps/web/src/components/tasks/TaskBits.tsx": 1,
+  "apps/web/src/pages/ChannelPage.tsx": 1,
+  "apps/web/src/pages/DrivePage.tsx": 1,
+  "apps/web/src/pages/IssuesPage.tsx": 1,
+  "apps/web/src/pages/MemberOnboardingPage.tsx": 1,
+  "apps/web/src/pages/NotificationsPage.tsx": 1,
+  "apps/web/src/pages/OnboardingPage.tsx": 2,
+  "apps/web/src/pages/RoutinesPage.tsx": 1,
+  "apps/web/src/pages/ThreadsPage.tsx": 1
+}

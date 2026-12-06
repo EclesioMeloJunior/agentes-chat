@@ -323,6 +323,24 @@ branch is pushed with their token, and the pull request is opened with it. Their
 agent's computer gets a name and an address for that turn. A host refusing their token, a run nobody asked for or a
 person with no account there: the workspace's connection, as before (ADR 0227 §5).
 
+### 14. The plan pinned on top, as a mission's (addendum 2026-12-02)
+
+People follow a mission's progress by its plan's boxes. A session shows the same: the plan its CLI keeps (Claude Code's
+`TodoWrite`, Grok's `todo_write`, the whole list each time) is the session's, in the mission plan's words (`todo`,
+`doing`, `done`; a cancelled item leaves it), pinned over the conversation with the mission's look: whose plan, how
+far (the mission's strip), and its boxes. It folds to that one line. On the phone it stands where an open mission's
+card does, with the mission screen's steps. A session whose brain keeps no such list shows no plan.
+
+The executor keeps each list as its call lands, in order, on the session's row (`code_sessions.plan`, migration
+`0388_code_session_plan`); the same list again writes nothing, and a change tells the session's people
+(`code_session.updated`), so the plan moves live.
+
+Code: engine `cli-tools.ts` (`cliPlanOf`), `code-sessions.ts` (`recordCodeSessionPlan`, the view's `plan`),
+`executor.ts` (`keepPlan`); server `routes/app/code-sessions.ts`; client `code/types.ts` (`CodeSessionPlan`); web
+`components/code/CodePlan.tsx`, `missions/MissionBits.tsx` (`PlanBoxes`, shared with the mission's plan card),
+`code.css`; phone `features/coding/PlanCard.tsx`, `missions/PlanSteps.tsx` (shared with the mission screen),
+`chat/ChatScreen.tsx`.
+
 ## Consequences
 
 - No new runner op for the worktree or the diff: the session reuses `mission.worktree` and `exec`. The terminal's

@@ -30,7 +30,7 @@ async function openRole(id: string) {
       .map((c) => (c.args.at(-1) as { permissions: string[] }).permissions);
   const row = () =>
     [...document.querySelectorAll<HTMLElement>(".roles-perm")].find(
-      (r) => r.querySelector(".settings-row__label")?.textContent === "Computadores dos agentes",
+      (r) => r.querySelector(".ac-setrow__title")?.textContent === "Computadores dos agentes",
     ) as HTMLElement;
   const choice = () => within(row()).getByRole("combobox");
   const open = async () => {

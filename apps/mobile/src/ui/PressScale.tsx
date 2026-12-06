@@ -1,17 +1,21 @@
 import type { ReactNode } from "react";
-import { Pressable, type PressableProps, type StyleProp, StyleSheet, type ViewStyle } from "react-native";
+import { Platform, Pressable, type PressableProps, type StyleProp, StyleSheet, type ViewStyle } from "react-native";
 import Animated, { type AnimatedStyle, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { haptics } from "./haptics";
+import { rippleOf } from "./ripple";
 import { motion, useTheme } from "./theme";
 
+const ANDROID = Platform.OS === "android";
+
 export interface PressScaleProps extends Omit<PressableProps, "style" | "children"> {
-  /** Scale while pressed (default 0.97). */
+  /** Scale while pressed (default 0.97). iOS only: on Android a control keeps its size and draws `ripple`. */
   to?: number;
-  /** Also sink half a point (buttons). */
+  /** Also sink half a point (buttons). iOS only, as `to`. */
   sink?: boolean;
   /**
-   * A light haptic when the press lands (default true); never when the finger only starts a scroll. A long press is
-   * felt as it takes (`haptics.medium`) either way: it opens a menu.
+   * A light haptic when the press lands (default true on iOS; none on Android, where Material's presses give none);
+   * never when the finger only starts a scroll. A long press is felt as it takes (`haptics.medium`) either way: it opens
+   * a menu.
    */
   haptic?: boolean;
   /**
@@ -25,6 +29,13 @@ export interface PressScaleProps extends Omit<PressableProps, "style" | "childre
    * set there moves the press area, not what is inside it, so a sized circle's icon stayed in its top corner.
    */
   contentStyle?: StyleProp<ViewStyle>;
+  /**
+   * Android's press (`rippleOf`): Material 3's state layer, drawn from the finger over the control, in the theme's
+   * `ripple` unless `color` says otherwise (the words' own color on a filled button), and in the control's shape: a
+   * corner in `style` or `contentStyle` clips it. `borderless` with `radius` draws a circle that wide around the
+   * middle instead, for a round control in a larger target (an icon button's 40 in its 48).
+   */
+  ripple?: { color?: string; borderless?: boolean; radius?: number };
   style?: StyleProp<AnimatedStyle<ViewStyle>>;
   children?: ReactNode;
 }
@@ -41,14 +52,32 @@ export const PRESS_DELAY = 60;
 export const ROW_PRESS_DELAY = 80;
 
 /**
- * The design system's tactile press: the control eases down as the finger lands and back on release (instant with
- * reduced motion), and a light haptic when the press lands on it. Everything pressable in src/ui uses it.
+ * Whether a style rounds its box: a corner's radius (`borderRadius`, or one corner's own) still set once its parts are
+ * merged, the last part winning as React Native merges them.
+ */
+function rounds(style: unknown): boolean {
+  const radii = new Map<string, unknown>();
+  const merge = (part: unknown) => {
+    if (Array.isArray(part)) for (const one of part) merge(one);
+    else if (part && typeof part === "object")
+      for (const [key, value] of Object.entries(part)) if (key.endsWith("Radius")) radii.set(key, value);
+  };
+  merge(style);
+  return [...radii.values()].some(Boolean);
+}
+
+/**
+ * The design system's tactile press. On iOS the control eases down as the finger lands and back on release (instant
+ * with reduced motion), with a light haptic when the press lands on it. On Android it keeps its size and the system
+ * draws Material's ripple over it, in its shape: React Native's ripple is a rectangle, so a rounded control clips it
+ * (`overflow: "hidden"` where the corner is). Everything pressable in src/ui uses it.
  */
 export function PressScale({
   to = 0.97,
   sink = false,
-  haptic = true,
+  haptic = !ANDROID,
   fill = true,
+  ripple,
   contentStyle,
   style,
   children,
@@ -59,26 +88,33 @@ export function PressScale({
   disabled,
   ...rest
 }: PressScaleProps) {
-  const { reducedMotion } = useTheme();
+  const { colors, reducedMotion } = useTheme();
   const k = useSharedValue(0);
   const animated = useAnimatedStyle(() => ({
     transform: [{ scale: 1 - (1 - to) * k.value }, { translateY: sink ? 0.5 * k.value : 0 }],
   }));
+  const bounded = ANDROID && !ripple?.borderless;
   // The wrapper reaches as far as the press does: iOS never asks a view's children about a touch outside it (unless
-  // they overflow it), so a `hitSlop` only on the Pressable, which fills the wrapper, was never reached there.
+  // they overflow it), so a `hitSlop` only on the Pressable, which fills the wrapper, was never reached there. Android
+  // asks a clipping view's children about a touch only inside its slop, so a clipped wrapper keeps the press's reach.
   return (
-    <Animated.View hitSlop={rest.hitSlop} style={[style, animated]}>
+    <Animated.View hitSlop={rest.hitSlop} style={[style, animated, bounded && rounds(style) ? styles.clip : null]}>
       <Pressable
         unstable_pressDelay={PRESS_DELAY}
+        android_ripple={rippleOf(ripple?.color ?? colors.ripple, {
+          foreground: true,
+          ...(ripple?.borderless ? { borderless: true } : {}),
+          ...(ripple?.radius !== undefined ? { radius: ripple.radius } : {}),
+        })}
         {...rest}
         disabled={disabled}
-        style={[fill ? styles.fill : undefined, contentStyle]}
+        style={[fill ? styles.fill : undefined, contentStyle, bounded && rounds(contentStyle) ? styles.clip : null]}
         onPressIn={(e) => {
-          k.value = reducedMotion ? 1 : withTiming(1, PRESS_IN);
+          if (!ANDROID) k.value = reducedMotion ? 1 : withTiming(1, PRESS_IN);
           onPressIn?.(e);
         }}
         onPressOut={(e) => {
-          k.value = reducedMotion ? 0 : withTiming(0, PRESS_OUT);
+          if (!ANDROID) k.value = reducedMotion ? 0 : withTiming(0, PRESS_OUT);
           onPressOut?.(e);
         }}
         {...(onPress
@@ -104,4 +140,9 @@ export function PressScale({
   );
 }
 
-const styles = StyleSheet.create({ fill: { flexGrow: 1 } });
+const styles = StyleSheet.create({
+  fill: { flexGrow: 1 },
+  // The ripple drawn over the control keeps its corners (a foreground drawn by the pressable itself is clipped with
+  // it, its children too).
+  clip: { overflow: "hidden" },
+});

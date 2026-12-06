@@ -56,18 +56,23 @@ const article = () =>
 const group = () => within(article()).getByRole("group", { name: "O que o agente não repetiu" });
 
 describe("what the agent didn't repeat, under its reply (ADR 0064)", () => {
-  test("a teammate's action: who, with what, when, where, and Ver opens that conversation", async () => {
+  test("a teammate's action: one automatic line, who and with what; when and where in its tip; Ver opens that conversation", async () => {
     await open([check()]);
-    const row = group().querySelector(".ag-rc") as HTMLElement;
-    expect(row.textContent).toContain("Não repeti: Theo já tinha feito isso com acme/app@fix/login");
-    expect(row.textContent).toContain("GitHub · Corrige login com Google · em #eng");
+    const row = group().querySelector(".ac-eventpill") as HTMLElement;
+    expect(row.querySelector(".ac-eventpill__text")?.textContent).toContain(
+      "Não repeti: Theo já tinha feito isso com acme/app@fix/login",
+    );
+    // What it found and where: in the line's tip, never a second sentence under it.
+    expect(row.querySelector("[aria-description]")?.getAttribute("aria-description")).toBe(
+      "GitHub · Corrige login com Google · em #eng",
+    );
     const link = within(row).getByRole("link", { name: "Ver" });
     expect(link.getAttribute("href")).toBe(`/org/${ORG_ID}/c/${ENG_ID}`);
   });
 
   test("outside the agent's view: only someone on the team, and no link", async () => {
     await open([check({ agentId: null, agentName: null, channelId: null, channelName: null, summary: null })]);
-    const row = group().querySelector(".ag-rc") as HTMLElement;
+    const row = group().querySelector(".ac-eventpill") as HTMLElement;
     expect(row.textContent).toContain("Não repeti: alguém do time já tinha feito isso com acme/app@fix/login");
     expect(within(row).queryByRole("link")).toBeNull();
   });

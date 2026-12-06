@@ -16,6 +16,7 @@ import { appTokenForRepo, boundInstallations, type GitHubAppConfig, type GitHubH
 import { assertStorageRoom } from "./limits";
 import { assertPublicHttpsUrl, type ResolveHost } from "./net-guard";
 import { can, getMembership, type Membership, requirePermission } from "./organizations";
+import { firstIn, productEvent } from "./product-events";
 import { agentSkillUses, describedHashOf, queueSkillDescribe, weekUsesBySkill } from "./skill-library";
 import { vaultPersonOfRun } from "./vault/access";
 import { inflateZipEntry, listZip, type ZipListing } from "./zip";
@@ -724,6 +725,15 @@ export async function saveSkill(
       ...(owner ? { personal: true } : {}),
     },
   });
+  // Product analytics: a skill new to the workspace (not one updated or brought back).
+  if (!existing)
+    await productEvent(deps.db, {
+      orgId,
+      userId: actorId,
+      event: "skill_added",
+      props: { source: input.source, personal: owner !== null },
+      first: { event: "first_skill_added", is: firstIn.skill(orgId) },
+    });
   return skillDetail(deps.db, row);
 }
 

@@ -199,13 +199,12 @@ export function SidebarSetupDialog({ open, onClose }: { open: boolean; onClose: 
       title={t("shell.customizeSidebar")}
       description={t("shell.sidebarSetup.description")}
       closeLabel={t("common.close")}
-      width={640}
     >
       <DialogBody>
         <ul className="sidebar-setup">
           {shown.map((id, i) => (
             <li key={id} className="sidebar-setup__row">
-              <span className="settings-row__icon" aria-hidden="true">
+              <span className="sidebar-setup__icon" aria-hidden="true">
                 <Icon name={SIDEBAR_TOOLS[id].icon} size={16} />
               </span>
               <span className="sidebar-setup__name">{t(`shell.${id}`)}</span>
@@ -260,7 +259,7 @@ export function SidebarSetupDialog({ open, onClose }: { open: boolean; onClose: 
             <ol className="sidebar-setup sidebar-setup--order">
               {sections.order.map((id, i) => (
                 <li key={id} className="sidebar-setup__row" data-section={id}>
-                  <span className="settings-row__icon ac-num" aria-hidden="true">
+                  <span className="sidebar-setup__icon ac-num" aria-hidden="true">
                     {i + 1}
                   </span>
                   <span className="sidebar-setup__name">{sectionName(t, id, personal)}</span>

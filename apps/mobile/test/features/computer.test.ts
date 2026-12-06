@@ -10,11 +10,12 @@ import {
   liveSubLine,
 } from "@agenteschat/client/lib/agent-computer";
 import {
+  ownMcpAddable,
   ownMcpKeyChoices,
   ownMcpLocked,
   ownMcpPicks,
-  ownMcpServerLine,
-  ownMcpServerLocked,
+  ownMcpServerStatus,
+  ownMcpToolsLine,
   type SetupView,
   setupEta,
   setupNoticeStatusKey,
@@ -129,90 +130,74 @@ describe("the agent's computer on the phone: its words by edition", () => {
   });
 });
 
-describe("Use your MCP servers on the phone, as on the web", () => {
+describe("Tool servers on the phone, as on the web", () => {
   const src = (...p: string[]) => readFileSync(join(import.meta.dir, "..", "..", "src", "features", ...p), "utf8");
 
-  test("in the agent's settings, with the web's words and the web's lock: blocked and off can't be pressed", () => {
-    expect(src("agents", "AgentEditScreen.tsx")).toContain("<OwnMcpSection agent={agent} />");
-    const section = src("computer", "OwnMcpSection.tsx");
-    expect(section).toContain("ownMcpLocked(value)");
-    for (const key of ["title", "hint", "blocked.sign_in"]) {
-      expect(at(resources["pt-BR"].translation, `agentPage.computer.ownMcp.${key}`)).toBeString();
+  test("a screen of its own, opened from the profile's Can use beside the approvals level, with the web's words", () => {
+    expect(src("agents", "AgentEditScreen.tsx")).not.toContain("OwnMcpSection");
+    expect(src("agents", "AgentProfileScreen.tsx")).toContain("openAgentTools(id)");
+    const screen = src("agents", "AgentToolServersScreen.tsx");
+    for (const call of [
+      "ownMcpLocked(value)",
+      "ownMcpAddable(value)",
+      "ownMcpKeyChoices(value, server)",
+      "ownMcpPicks(",
+    ]) {
+      expect(screen).toContain(call);
+    }
+    for (const key of ["title", "add", "remove", "runsOn", "ready", "chooseTools", "toolsHint", "advanced", "linked"]) {
+      expect(at(resources["pt-BR"].translation, `agentPage.toolServers.${key}`)).toBeString();
     }
     expect(ownMcpLocked({ on: false, blocked: "sign_in" })).toBe(true);
     // Saved on before its sign-in changed: it still goes off.
     expect(ownMcpLocked({ on: true, blocked: "sign_in" })).toBe(false);
-    expect(ownMcpLocked({ on: false, blocked: null })).toBe(false);
   });
 
-  test("one row per server: who adds, who removes, which keys can be picked, saved as the web saves", () => {
-    const section = src("computer", "OwnMcpSection.tsx");
-    for (const call of [
-      "ownMcpServerLocked(value, server)",
-      "ownMcpKeyChoices(value, server)",
-      "ownMcpPicks(servers",
-    ]) {
-      expect(section).toContain(call);
-    }
-    expect(section).toContain('"agentPage.computer.ownMcp.keys.none"');
-    for (const key of [
-      "hintPick",
-      "onlyPairer",
-      "plan",
-      "keys.add",
-      "keys.hint",
-      "keys.vaultOff",
-      "keys.none",
-      "kind.stdio",
-    ]) {
-      expect(at(resources["pt-BR"].translation, `agentPage.computer.ownMcp.${key}`)).toBeString();
-    }
-    const notes = { name: "notes", type: "stdio" as const, on: true, keys: ["NOTES_TOKEN"] };
+  test("only what it uses shows; the others wait in Add; keys only by the names the server reads", () => {
+    const notes = {
+      name: "notes",
+      type: "stdio" as const,
+      needs: ["NOTES_API_TOKEN"],
+      optional: ["NOTES_REGION"],
+      on: true,
+      keys: [],
+      auto: ["NOTES_API_TOKEN"],
+      missing: [],
+      hidden: ["delete_all"],
+      tools: ["search", "delete_all"],
+    };
     const tracker = { name: "tracker", type: "http" as const, on: false, keys: [] };
     const view = (canAdd: boolean) => ({
       on: true,
       blocked: null,
       canAdd,
-      vaultKeys: ["NOTES_TOKEN", "OTHER_TOKEN"],
+      vaultKeys: ["NOTES_API_TOKEN", "NOTES_REGION", "OTHER_TOKEN"],
       servers: [notes, tracker],
     });
-    // Only whoever connected the computer turns one on; anyone who manages the agent turns one off.
-    expect(ownMcpServerLocked(view(false), tracker)).toBe(true);
-    expect(ownMcpServerLocked(view(false), notes)).toBe(false);
-    expect(ownMcpServerLocked(view(true), tracker)).toBe(false);
-    // Keys: only a program on the computer, only those not given yet, only for whoever connected it.
-    expect(ownMcpKeyChoices(view(true), notes)).toEqual(["OTHER_TOKEN"]);
-    expect(ownMcpKeyChoices(view(true), tracker)).toEqual([]);
+    expect(ownMcpAddable(view(true)).map((s) => s.name)).toEqual(["tracker"]);
+    expect(ownMcpAddable(view(false))).toEqual([]);
+    // Linked by name already; another key with a name the server never reads isn't offered.
+    expect(ownMcpKeyChoices(view(true), notes)).toEqual(["NOTES_REGION"]);
     expect(ownMcpKeyChoices(view(false), notes)).toEqual([]);
+    // A change keeps the other servers' keys and hidden tools.
     expect(ownMcpPicks([notes, tracker], "tracker", { on: true })).toEqual([
-      { name: "notes", keys: ["NOTES_TOKEN"] },
+      { name: "notes", hidden: ["delete_all"] },
       { name: "tracker" },
     ]);
-    expect(ownMcpPicks([notes, tracker], "notes", { keys: [] })).toEqual([{ name: "notes" }]);
+    expect(ownMcpPicks([notes, tracker], "notes", { hidden: [] })).toEqual([{ name: "notes" }]);
   });
 
-  test("a variable with a default reads as optional, never as a missing key, and locks nothing", async () => {
+  test("one status line in plain words: where it runs, then ready or the keys it needs", async () => {
     const en = await translator("en");
-    const notes = {
-      name: "notes",
-      type: "stdio" as const,
-      needs: ["NOTES_TOKEN"],
-      optional: ["NOTES_REGION"],
-      on: false,
-      keys: [],
-    };
-    expect(ownMcpServerLine(en, notes)).toBe(
-      "Program on the computer · Waits for NOTES_TOKEN · Optional (has a default): NOTES_REGION",
+    const notes = { name: "notes", type: "stdio" as const, on: true, keys: [], missing: ["NOTES_API_TOKEN"] };
+    expect(ownMcpServerStatus(en, notes, "Mac mini")).toBe("Runs on Mac mini · Needs 1 key: NOTES_API_TOKEN");
+    expect(ownMcpServerStatus(en, { ...notes, missing: ["A_TOKEN", "B_TOKEN"] }, "Mac mini")).toBe(
+      "Runs on Mac mini · Needs 2 keys: A_TOKEN, B_TOKEN",
     );
-    // An older server or runner: no `optional`, the line as before.
-    expect(ownMcpServerLine(en, { ...notes, optional: undefined })).toBe(
-      "Program on the computer · Waits for NOTES_TOKEN",
-    );
-    expect(ownMcpServerLine(en, { ...notes, needs: undefined })).toBe(
-      "Program on the computer · Optional (has a default): NOTES_REGION",
-    );
-    const view = { on: true, blocked: null, canAdd: true, vaultKeys: [], servers: [notes] };
-    expect(ownMcpServerLocked(view, notes)).toBe(false);
+    expect(ownMcpServerStatus(en, { ...notes, type: "http", missing: [] }, "Mac mini")).toBe("Online service · Ready");
+    expect(ownMcpToolsLine(en, { ...notes, tools: ["a", "b", "c"], hidden: ["b"] })).toBe("2 of 3 tools");
+    expect(ownMcpToolsLine(en, { ...notes, tools: ["a", "b"] })).toBe("All 2 tools");
+    expect(ownMcpToolsLine(en, notes)).toBe("");
   });
 });
 

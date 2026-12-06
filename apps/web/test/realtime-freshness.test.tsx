@@ -166,7 +166,7 @@ describe("a conversation shown again", () => {
       return read(orgId, channelId, options);
     };
     const side = await openPanel();
-    await act(async () => fireEvent.click(within(side).getByRole("button", { name: "Fechar a thread" })));
+    await act(async () => fireEvent.click(within(side).getByRole("button", { name: "Fechar painel" })));
     await settle(3);
     await openPanel();
     expect(channelReads).toEqual([]);

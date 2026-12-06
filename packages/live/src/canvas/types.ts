@@ -139,6 +139,8 @@ export interface ShapeView {
   hidden?: boolean;
   /** The group it holds together with (ADR 0220 §3). */
   group?: string;
+  /** A screen's piece (ADR 0276 §2): the element it came from, and what was placed from it. */
+  src?: ShapeSrc;
   text?: RichDoc;
   asset?: string;
   nw?: number;
@@ -172,6 +174,20 @@ export interface ShapeView {
   status?: PendingStatus;
   error?: string;
   prompt?: string;
+}
+
+/**
+ * Where a screen's piece came from (ADR 0276 §2): its element (its place among the markup's elements in document
+ * order, -1 for the page), and what was placed from it that people may change: a hash of its text (`t`), its fill,
+ * its border color and its text color. A change from these is written into the screen's markup before it is laid
+ * out again.
+ */
+export interface ShapeSrc {
+  el: number;
+  t?: string;
+  fill?: string;
+  stroke?: string;
+  color?: string;
 }
 
 /** A new shape: its type and whatever it starts with; a box left out gets the type's size in free room. */

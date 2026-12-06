@@ -81,7 +81,7 @@ export function AssigneesDialog({
       onOpenChange={(o) => !o && onClose()}
       title={t("issues.form.assignee")}
       closeLabel={t("common.close")}
-      width={440}
+      size="sm"
     >
       <DialogBody>
         <PeoplePicker

@@ -1,7 +1,7 @@
 import { type BlockChange, newClientId, useBlockReply, useBlockValues } from "@agenteschat/client";
 import type { ChartSpec } from "@agenteschat/client/lib/chart";
 import { formatTime } from "@agenteschat/client/lib/format";
-import { BoundedMap, Button, Field, Input, Segmented, Switch, Textarea } from "@agenteschat/ui";
+import { BoundedMap, Button, Disclosure, Field, Input, Segmented, Switch, Textarea } from "@agenteschat/ui";
 import {
   type BlockViewPart,
   type BlockWords,
@@ -323,12 +323,11 @@ function Part({ part: p, values }: { part: BlockViewPart; values: Values }) {
       );
     case "more":
       return (
-        <details className="spec-block__more">
-          <summary>{p.label || <MoreLabel />}</summary>
+        <Disclosure summary={p.label || <MoreLabel />} className="spec-block__more">
           <div className="spec-block__more-body">
             <Parts parts={p.parts} values={values} />
           </div>
-        </details>
+        </Disclosure>
       );
     case "row":
       return (

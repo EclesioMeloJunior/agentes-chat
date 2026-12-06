@@ -12,7 +12,9 @@ describe("the settings and Você page frames", () => {
     expect(page).toContain("keyboardDismissMode={DRAG_DISMISS}");
     // The docked action sits over the keyboard (over the system's ‹ › bar too) and a focused field stays clear of it.
     expect(page).toContain("<KeyboardStickyView");
-    expect(page).toContain("offset={{ opened: insets.bottom - toolbarRoom }}");
+    // With the keyboard up, the home indicator's room drops behind it (less the ‹ › bar the action stands on).
+    expect(page).toContain("const behind = insets.bottom - toolbarRoom;");
+    expect(page).toContain("offset={{ opened: behind }}");
     expect(page).toContain("const bar = toolbarRoom + docked;");
     expect(page).toContain("bottomOffset={bar + FIELD_CLEARANCE}");
     // The home indicator's room is the docked bar's, never added twice under the content.
@@ -68,7 +70,7 @@ describe("requests to join", () => {
   test("a pushed screen with the system's bar, so each card's choices push over it", () => {
     // Out of the sheets: a choice pushed from a sheet would land under it, or close it with the card's draft.
     expect(route("_layout.tsx")).not.toContain('name="join-requests"');
-    expect(route("(main)/join-requests.tsx")).toContain("<JoinRequestsScreen focus={request} />");
+    expect(route("(main,sheet)/join-requests.tsx")).toContain("<JoinRequestsScreen focus={request} />");
     expect(ownOptionsOf("join-requests")).toBeNull();
     const screen = src("features/members/JoinRequestsScreen.tsx");
     expect(screen).toContain("<SettingsPage");
@@ -95,14 +97,14 @@ describe("a connection's screen", () => {
 
   test("renaming is a pushed screen with Save in the bar, and its field waits for a tap", () => {
     const screen = src("features/connectors/ConnectionScreen.tsx");
-    expect(screen).toContain('router.push({ pathname: "/connectors/rename", params: { id } })');
+    expect(screen).toContain('router.push(connectorsHref("/rename", { id }) as never)');
     expect(screen).not.toContain("RenameSheet");
     const rename = screen.slice(screen.indexOf("export function RenameConnectionScreen"));
     expect(rename).toContain('action={{ label: t("common.save"), disabled: !ready, onPress: save }}');
     expect(rename).toContain("useUnsavedGuard(");
     expect(rename).not.toContain("autoFocus");
     const route = readFileSync(
-      join(import.meta.dir, "..", "..", "app", "(app)", "(main)", "connectors", "rename.tsx"),
+      join(import.meta.dir, "..", "..", "app", "(app)", "(main,sheet)", "connectors", "rename.tsx"),
       "utf8",
     );
     expect(route).toContain('<RenameConnectionScreen id={id ?? ""} />');

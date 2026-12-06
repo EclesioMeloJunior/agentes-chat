@@ -38,6 +38,7 @@ import {
   PixelSpinner,
   QrCode,
   Select,
+  SettingRow,
   Switch,
   useNow,
 } from "@agenteschat/ui";
@@ -46,7 +47,6 @@ import { type FormEvent, useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { Step } from "@/components/devices/Step";
-import { PrefRow } from "@/components/NoticePrefs";
 import { useOrg } from "@/components/org-context";
 import { PinFields } from "@/components/PinFields";
 import { useImageLoads } from "@/hooks/useImageLoads";
@@ -120,10 +120,10 @@ export function SurfacePrefRow() {
 
   return (
     <>
-      <PrefRow
+      <SettingRow
         id="notice-surface"
         lead={<SurfaceMark name={surface} />}
-        label={surface}
+        title={surface}
         hint={
           row.kind === "active"
             ? t("surface.row.hint", { assistant, surface })
@@ -146,30 +146,23 @@ export function SurfacePrefRow() {
           ) : undefined
         }
         onOpen={row.kind === "pending" ? () => setOpen(1) : undefined}
-        control={
-          row.kind === "active" ? (
-            <Button size="sm" icon="block" onClick={() => setUnlinking(row.link)}>
-              {t("surface.row.unlink")}
-            </Button>
-          ) : (
-            <Button size="sm" icon="link" onClick={() => setOpen(1)}>
-              {t("surface.row.link")}
-            </Button>
-          )
-        }
-      />
+      >
+        {row.kind === "active" ? (
+          <Button size="sm" icon="block" onClick={() => setUnlinking(row.link)}>
+            {t("surface.row.unlink")}
+          </Button>
+        ) : (
+          <Button size="sm" icon="link" onClick={() => setOpen(1)}>
+            {t("surface.row.link")}
+          </Button>
+        )}
+      </SettingRow>
       {row.kind === "active" && (
-        <PrefRow
-          id="notice-surface-pin"
-          icon="lock"
-          label={t("surface.pin.row")}
-          hint={t("surface.pin.text", { surface })}
-          control={
-            <Button size="sm" onClick={() => setPinOpen(1)}>
-              {row.link.pinSet ? t("surface.pin.change") : t("surface.pin.set")}
-            </Button>
-          }
-        />
+        <SettingRow id="notice-surface-pin" title={t("surface.pin.row")} hint={t("surface.pin.text", { surface })}>
+          <Button size="sm" onClick={() => setPinOpen(1)}>
+            {row.link.pinSet ? t("surface.pin.change") : t("surface.pin.set")}
+          </Button>
+        </SettingRow>
       )}
       {row.kind === "active" && <SurfaceNudgeRows link={row.link} surface={surface} assistant={assistant} />}
       <SurfaceLinkDialog open={open !== null} onClose={() => setOpen(null)} />
@@ -184,7 +177,7 @@ export function SurfacePrefRow() {
         title={t("surface.row.unlinkTitle", { surface })}
         description={t("surface.row.unlinkText", { assistant })}
         closeLabel={t("common.close")}
-        width={440}
+        size="sm"
       >
         <DialogFooter>
           <Button onClick={() => setUnlinking(null)} disabled={remove.isPending}>
@@ -226,66 +219,55 @@ function SurfaceNudgeRows({ link, surface, assistant }: { link: SurfaceLink; sur
   const hours = DAY_HOURS.map((h) => ({ value: String(h), label: hourLabel(i18n.language, h) }));
   return (
     <>
-      <PrefRow
+      <SettingRow
         id="notice-surface-nudge"
-        icon="bell"
-        label={t("surface.nudge.title")}
+        title={t("surface.nudge.title")}
         hint={t("surface.nudge.hint", { assistant, surface })}
-        control={
-          <Switch
-            checked={nudge.on}
-            onCheckedChange={(on) => change({ on })}
-            disabled={save.isPending}
-            aria-label={t("surface.nudge.title")}
-          />
-        }
-      />
+      >
+        <Switch
+          checked={nudge.on}
+          onCheckedChange={(on) => change({ on })}
+          disabled={save.isPending}
+          aria-label={t("surface.nudge.title")}
+        />
+      </SettingRow>
       {nudge.on && (
         <>
-          <PrefRow
-            id="notice-surface-nudge-after"
-            icon="clock"
-            label={t("surface.nudge.after")}
-            control={
-              <Select
-                size="sm"
-                value={String(nudge.afterHours)}
-                onValueChange={(v) => change({ afterHours: Number(v) })}
-                options={NUDGE_AFTER_HOURS.map((h) => ({
-                  value: String(h),
-                  label: t("surface.nudge.hours", { hours: h }),
-                }))}
-                disabled={save.isPending}
-                aria-label={t("surface.nudge.after")}
-              />
-            }
-          />
-          <PrefRow
+          <SettingRow id="notice-surface-nudge-after" title={t("surface.nudge.after")}>
+            <Select
+              size="sm"
+              value={String(nudge.afterHours)}
+              onValueChange={(v) => change({ afterHours: Number(v) })}
+              options={NUDGE_AFTER_HOURS.map((h) => ({
+                value: String(h),
+                label: t("surface.nudge.hours", { hours: h }),
+              }))}
+              disabled={save.isPending}
+              aria-label={t("surface.nudge.after")}
+            />
+          </SettingRow>
+          <SettingRow
             id="notice-surface-nudge-quiet"
-            icon="mute"
-            label={t("surface.nudge.quiet")}
+            title={t("surface.nudge.quiet")}
             hint={t("surface.nudge.quietHint")}
-            actions={
-              <>
-                <Select
-                  size="sm"
-                  value={String(nudge.quietFrom)}
-                  onValueChange={(v) => change({ quietFrom: Number(v) })}
-                  options={hours}
-                  disabled={save.isPending}
-                  aria-label={t("surface.nudge.quietFrom")}
-                />
-                <Select
-                  size="sm"
-                  value={String(nudge.quietTo)}
-                  onValueChange={(v) => change({ quietTo: Number(v) })}
-                  options={hours}
-                  disabled={save.isPending}
-                  aria-label={t("surface.nudge.quietTo")}
-                />
-              </>
-            }
-          />
+          >
+            <Select
+              size="sm"
+              value={String(nudge.quietFrom)}
+              onValueChange={(v) => change({ quietFrom: Number(v) })}
+              options={hours}
+              disabled={save.isPending}
+              aria-label={t("surface.nudge.quietFrom")}
+            />
+            <Select
+              size="sm"
+              value={String(nudge.quietTo)}
+              onValueChange={(v) => change({ quietTo: Number(v) })}
+              options={hours}
+              disabled={save.isPending}
+              aria-label={t("surface.nudge.quietTo")}
+            />
+          </SettingRow>
         </>
       )}
     </>
@@ -397,7 +379,7 @@ export function SurfaceLinkDialog({ open, onClose }: { open: boolean; onClose: (
       onOpenChange={(o) => !o && !busy && onClose()}
       title={title}
       closeLabel={t("common.close")}
-      width={440}
+      size="sm"
     >
       {step === "done" ? (
         <>
@@ -563,7 +545,7 @@ function SurfacePinDialog({
       title={t("surface.pin.title", { surface })}
       description={t("surface.pin.text", { surface })}
       closeLabel={t("common.close")}
-      width={440}
+      size="sm"
     >
       <form onSubmit={submit} noValidate>
         <DialogBody className="surface-link">

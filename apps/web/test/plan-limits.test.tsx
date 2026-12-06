@@ -108,8 +108,8 @@ describe("Sua conta: your plans' limits", () => {
     const { router } = await go("settings/account", onPlans());
     const card = screen().getByRole("region", { name: "Limites dos seus planos" });
     const plan = within(card).getByRole("button", { name: /^walt@acme\.com/ });
-    expect(plan.querySelector(".settings-row__icon .ac-brand")?.getAttribute("data-mark")).toBeTruthy();
-    expect(plan.querySelector(".settings-row__label")?.textContent).toBe("walt@acme.com");
+    expect(plan.querySelector(".ac-setrow__lead .ac-brand")?.getAttribute("data-mark")).toBeTruthy();
+    expect(plan.querySelector(".ac-setrow__title")?.textContent).toBe("walt@acme.com");
     // Its tightest windows and one bar for the fullest: the line the agents' facts and AI accounts draw.
     expect(plan.querySelector(".ac-planmeter__line")?.textContent).toBe("semana 40% · 5h 12%");
     expect(
@@ -140,19 +140,19 @@ describe("IA e uso: budget only where the workspace uses the API", () => {
   const BUDGET = ["API do workspace", "Gastos da API por tipo", "Orçamento padrão dos agentes"];
   const regions = () => BUDGET.filter((name) => screen().queryByRole("region", { name }));
 
-  test("on plans alone: no budget anywhere on the screen, only the accounts and the keys", async () => {
+  test("on plans alone: no budget anywhere on the screen, only the accounts and the keys, and no Uso tab", async () => {
     await go("settings/usage", onPlans());
-    // Contas de IA first: the accounts and, a workspace that already holds a key, its keys.
+    // Contas de IA first: the accounts and, a workspace that already holds a key, its keys. Each account's own use is
+    // in its detail, so with nothing billed per use there is no Uso to open.
     expect(
       within(screen().getByRole("tablist", { name: "IA e uso" }))
         .getAllByRole("tab")
         .map((tab) => tab.textContent),
-    ).toEqual(["Contas de IA", "Uso", "Pessoas"]);
+    ).toEqual(["Contas de IA", "Pessoas"]);
     expect(screen().getByRole("region", { name: "Contas" })).toBeTruthy();
     expect(
       within(screen().getByRole("region", { name: "Contas" })).getByRole("region", { name: "Chaves de API" }),
     ).toBeTruthy();
-    await usageTab();
     expect(regions()).toEqual([]);
     const body = document.querySelector(".settings__body")?.textContent ?? "";
     expect(body).not.toMatch(/orçamento|US\$/i);
@@ -166,7 +166,7 @@ describe("IA e uso: budget only where the workspace uses the API", () => {
     expect(screen().queryByRole("region", { name: "Chaves de API" })).toBeNull();
     expect(regions()).toEqual([]);
     await click(within(accounts).getByRole("button", { name: "Adicionar conta" }));
-    expect(within(screen().getByRole("dialog")).getByRole("radio", { name: "Com chave de API" })).toBeTruthy();
+    expect(within(screen().getByRole("dialog")).getByRole("button", { name: "Chave de API" })).toBeTruthy();
   });
 
   test("one agent on the API with a key: the API per agent, its spend by kind and the default budget", async () => {
@@ -194,36 +194,17 @@ describe("IA e uso › Contas with many accounts and long names", () => {
     usage: i === 11 ? null : used(5 * i, i < 2 ? 96 - 10 * i : 7 * i),
   }));
 
-  test("each is one row: whole name, plan, owner's first name and one meter; every one starts closed, the limit's line on those near it", async () => {
-    await go("settings/usage", onPlans(), MANY, "Uso");
-    const plans = screen().getByRole("region", { name: "Contas" });
-    // The seeded computer's own sign-in comes first.
-    const rows = ([...plans.querySelectorAll(".plan-row")] as HTMLElement[]).slice(1);
+  test("each is one row of Contas de IA, its name whole in a tooltip; one opens its detail with its email", async () => {
+    await go("settings/usage", onPlans(), MANY);
+    // The computer's own sign-in, a line of its own, comes after the accounts.
+    const rows = [...document.querySelectorAll(".aa-list .plan-row:not(.plan-row--own)")] as HTMLElement[];
     expect(rows).toHaveLength(12);
-    const heads = rows.map((r) => r.querySelector(".plan-row__head") as HTMLElement);
-    // Names wrap whole, never cut: the words are all there, the plan and whose it is after them.
-    expect(heads.map((h) => h.querySelector(".plan-acct__name")?.textContent)).toEqual(
-      MANY.map((a) => `${a.label}\u2002Team\u2002de Maximiliano`),
+    expect(rows.map((r) => r.querySelector(".plan-row__title")?.getAttribute("title"))).toEqual(
+      MANY.map((a) => a.label),
     );
-    // One meter each, none while nothing is known: never 0%.
-    expect(heads.map((h) => within(h).queryAllByRole("meter").length)).toEqual([...Array(11).fill(1), 0]);
-    expect(heads[0]?.querySelector(".ac-planmeter__line")?.textContent).toBe("semana 96%");
-    expect(heads.map((h) => h.getAttribute("aria-expanded"))).toEqual(Array(12).fill("false"));
-    expect(heads.map((h) => Boolean(h.querySelector(".plan-row__alert")))).toEqual([
-      true,
-      true,
-      ...Array(10).fill(false),
-    ]);
-    // A closed row holds nothing: twelve accounts stay twelve lines.
-    expect(rows.map((r) => r.querySelector(".plan-row__body")?.textContent)).toEqual(Array(12).fill(""));
-    // The keyboard opens one: its head is a button that says whether it is open.
-    const third = heads[2] as HTMLElement;
-    expect(third.tagName).toBe("BUTTON");
-    await click(third);
-    expect(third.getAttribute("aria-expanded")).toBe("true");
-    expect(rows[2]?.textContent).toContain("conta-3-com-um-endereco-bem-comprido@subdominio.example.com");
-    // What is done with an account is Contas de IA's, never this tab's.
-    expect(within(rows[2] as HTMLElement).queryByRole("button", { name: "Desconectar" })).toBeNull();
+    await click(rows[2]?.querySelector(".plan-row__head") as HTMLElement);
+    const detail = screen().getAllByRole("dialog").at(-1) as HTMLElement;
+    expect(detail.textContent).toContain("conta-3-com-um-endereco-bem-comprido@subdominio.example.com");
   });
 });
 
@@ -361,17 +342,17 @@ describe("IA e uso › Contas: the quota per model", () => {
       models: { "glm-5.3": { at: AT, until: LATER }, "minimax-m3": { at: AT, off: true } },
     },
   };
-  /** The row of a plan account in "Contas", open. */
+  /** A plan account of "Contas de IA", its detail open. */
   const openRow = async (name: string): Promise<HTMLElement> => {
-    const plans = screen().getByRole("region", { name: "Contas" });
-    const row = [...plans.querySelectorAll(".plan-row")].find((r) => r.textContent?.includes(name)) as HTMLElement;
-    const head = row.querySelector(".plan-row__head") as HTMLElement;
-    if (head.getAttribute("aria-expanded") === "false") await click(head);
-    return row;
+    const row = [...document.querySelectorAll(".aa-list .plan-row")].find((r) =>
+      r.textContent?.includes(name),
+    ) as HTMLElement;
+    await click(row.querySelector(".plan-row__head") as HTMLElement);
+    return screen().getAllByRole("dialog").at(-1) as HTMLElement;
   };
 
-  test("one line per model at a limit of its own inside the account's row", async () => {
-    await go("settings/usage", onPlans(), [OPENCODE], "Uso");
+  test("one line per model at a limit of its own inside the account's detail", async () => {
+    await go("settings/usage", onPlans(), [OPENCODE]);
     const row = await openRow("OpenCode");
     const rows = [...row.querySelectorAll(".plan-model")].map((r) => [
       r.querySelector(".plan-model__name")?.textContent,
@@ -392,7 +373,7 @@ describe("IA e uso › Contas: the quota per model", () => {
       keyHint: "1b2c",
       usage: null,
     };
-    await go("settings/usage", onPlans(), [minimax], "Uso");
+    await go("settings/usage", onPlans(), [minimax]);
     const row = await openRow("MiniMax");
     expect(row.textContent).toContain("MiniMax não mostra o uso por aqui.");
     expect(row.textContent).not.toContain("%");
@@ -408,7 +389,7 @@ describe("IA e uso › Contas: the quota per model", () => {
       plan: null,
       usage: null,
     };
-    await go("settings/usage", onPlans(), [gemini], "Uso");
+    await go("settings/usage", onPlans(), [gemini]);
     const row = await openRow("ana@example.com");
     expect(row.textContent).toContain("O Google não mostra o uso por aqui. Veja no app do Antigravity.");
     expect(row.textContent).not.toContain("%");

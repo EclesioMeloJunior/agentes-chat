@@ -7,7 +7,7 @@ import type { Actor, ApiClient, LiveSelection, Message } from "@agenteschat/clie
 import { act, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 import { fileSaver } from "@/components/artifacts/ArtifactViewer";
 import { objectUrls } from "@/components/artifacts/FileView";
-import { ADA_ID, ATLAS_ID, createFakeApi, ENG_ID, ORG_ID, seedState } from "./fake-api";
+import { ADA_ID, ATLAS_ID, createFakeApi, ENG_ID, fakeLiveOf, GENERAL_ID, ORG_ID, seedState } from "./fake-api";
 import { renderApp, screen, settle } from "./render";
 
 /*
@@ -16,7 +16,9 @@ import { renderApp, screen, settle } from "./render";
  * file's conversation (ADR 0199) as the viewer's right column, and with it open a click marks a point and a drag an
  * area, which go in the composer as "Sobre o ponto N da imagem" and ride on the message; Resolver on a pinned comment
  * and who resolved it under it; a link to a comment and the line under a picture posted in a chat open the viewer
- * there. Videos and PDFs share all of this but their stages (a PDF's draws with pdf.js, kept out of these tests).
+ * there. Videos and PDFs share all of this but their stages (a PDF's draws with pdf.js, kept out of these tests). A
+ * live file a comment points to opens as the side panel over the viewer, and the viewer closes when the page changes
+ * under it (ADR 0208 addendum of 2026-12-05).
  */
 
 /** The zoom's stage: a size, as a browser lays it out (happy-dom doesn't). A 1200×800 picture fits it at 1000×666⅔. */
@@ -457,6 +459,47 @@ describe("Resolver in a picture's comments", () => {
   });
 });
 
+describe("a live file a comment points to", () => {
+  test("it opens as the side panel over the viewer, the address kept; Esc shows the picture again", async () => {
+    const made = await pictureWithTalk({ comments: THREE.slice(0, 1) });
+    const live = fakeLiveOf.get(made.api);
+    if (!live) throw new Error("the fake API has no live fake");
+    const doc = await live.addFile(ORG_ID, { kind: "document", title: "Plano", channelId: ENG_ID });
+    made.state.messages.push({
+      id: "c-doc",
+      channelId: made.channelId,
+      threadId: made.rootId,
+      author: ada,
+      body: "O roteiro novo está no plano.",
+      mentionedAgentIds: [],
+      agentRunId: null,
+      clientId: null,
+      meta: { artifacts: [{ id: doc.id, version: 1 }] },
+      createdAt: new Date().toISOString(),
+    } as Message);
+    const { app, dialog } = await openViewer(made.api, made.file.id);
+    const talk = await openComments(dialog);
+    await click(await waitFor(() => within(talk).getByRole("button", { name: "Abrir Plano" })));
+    await live.server.settle();
+    await settle(8);
+    // Inside the viewer's dialog (its focus and clicks), never a page of its own under it: the address stays.
+    const sheet = await waitFor(() => {
+      const found = dialog.querySelector<HTMLElement>(".thread-panel:not([data-leaving])");
+      if (!found?.querySelector(".lf-top")) throw new Error("the file isn't open over the viewer yet");
+      return found;
+    });
+    expect(app.router.state.location.pathname).toBe(`/org/${ORG_ID}/drive`);
+    expect(app.router.state.location.search).not.toHaveProperty("file");
+    expect(screen().getByRole("dialog", { name: "banner.png" })).toBe(dialog);
+    // Esc closes the file alone: the picture and its comments are there as they were.
+    await act(async () => fireEvent.keyDown(sheet, { key: "Escape" }));
+    await settle(4);
+    expect(dialog.querySelector(".thread-panel:not([data-leaving])")).toBeNull();
+    expect(screen().getByRole("dialog", { name: "banner.png" })).toBe(dialog);
+    expect(panel()).toBeTruthy();
+  });
+});
+
 describe("a picture posted in a chat", () => {
   async function postedIn(list: Comment[], count = list.length) {
     const made = await pictureWithTalk({ comments: list, count });
@@ -488,6 +531,18 @@ describe("a picture posted in a chat", () => {
     expect(app.router.state.location.pathname).toBe(`/org/${ORG_ID}/c/${ENG_ID}`);
     expect(screen().getByRole("dialog", { name: "banner.png" })).toBeTruthy();
     await waitFor(() => expect(panel()).toBeTruthy());
+  });
+
+  test("the viewer closes when the page changes under it", async () => {
+    const { app } = await postedIn(THREE);
+    await click(await waitFor(() => row().querySelector(".mf-chatline") as HTMLElement));
+    await settle(8);
+    expect(screen().getByRole("dialog", { name: "banner.png" })).toBeTruthy();
+    await act(async () => {
+      await app.router.navigate({ to: "/org/$orgId/c/$channelId", params: { orgId: ORG_ID, channelId: GENERAL_ID } });
+    });
+    await settle(8);
+    expect(screen().queryByRole("dialog", { name: "banner.png" })).toBeNull();
   });
 
   test("one comment is said in the singular; none, no line", async () => {

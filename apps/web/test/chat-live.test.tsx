@@ -163,10 +163,10 @@ describe("the working row at the conversation's end (the bar above the composer 
     const { socket } = await open();
     await sendText("@atlas olha o deploy");
     expect(bar().textContent).toBe("Atlas pensando…");
-    // An agent at work: its face leads the row with its rings, no pixel orbit and no dots (those are for people typing).
+    // An agent at work: its face leads the row in its aura, no pixel orbit and no dots (those are for people typing).
     expect(typingBar().querySelector(".ac-pixspin")).toBeNull();
     expect(document.querySelector(".working-tail .ac-typing__dots")).toBeNull();
-    expect(tailFace()?.querySelector(".ac-orbit .ac-avatar--agent")).not.toBeNull();
+    expect(tailFace()?.querySelector(".ac-avatar--agent > .ac-aura")).not.toBeNull();
     // The words are the bar's.
     expect(rowsWith("Atlas está")).toHaveLength(0);
     await settle(4);
@@ -180,7 +180,7 @@ describe("the working row at the conversation's end (the bar above the composer 
     expect(document.querySelector(".ac-msg--streaming")).toBeNull();
     expect(rowsWith("Deploy ok")).toHaveLength(0);
     expect(bar().textContent).toBe("Atlas escrevendo…");
-    expect(tailFace()?.querySelector(".ac-orbit .ac-avatar--agent")).not.toBeNull();
+    expect(tailFace()?.querySelector(".ac-avatar--agent > .ac-aura")).not.toBeNull();
     await push(socket, { type: "agent.idle", ...run });
     await settle();
     expect(bar().textContent).toBe("");
@@ -311,8 +311,8 @@ describe("the working row at the conversation's end (the bar above the composer 
     const people = typers().querySelector(".ac-typing__people");
     expect(people?.textContent).toBe("João está digitando…");
     expect(people?.querySelector(".ac-typing__typers")?.textContent).toBe("João");
-    // Two agents, two faces: the first's with its rings leading the row, the other small on the line; never a person's.
-    expect(tailFace()?.querySelector(".ac-orbit")).not.toBeNull();
+    // Two agents, two faces: the first's in its aura leading the row, the other small on the line; never a person's.
+    expect(tailFace()?.querySelector(".ac-aura")).not.toBeNull();
     expect(typingBar().querySelectorAll(".ac-typing__tok")).toHaveLength(1);
     expect(typingBar().querySelector(".ac-avatar--person")).toBeNull();
     expect(typingBar().querySelector(".ac-pixspin")).toBeNull();
@@ -1299,6 +1299,7 @@ describe("memory changes and proposals in the chat", () => {
       reviewed: true,
       decidedByAgent: { agentId: ADA_ID, name: "Ada" },
       review: "O João pediu isso três vezes.",
+      reviewLocale: "pt-BR",
       undoable: true,
       decidedAt: new Date().toISOString(),
     });

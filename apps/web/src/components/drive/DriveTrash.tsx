@@ -124,7 +124,7 @@ export function DriveTrash() {
         title={t("drive.purgeTitle", { title: doomed?.title ?? "" })}
         description={t("drive.purgeBody")}
         closeLabel={t("common.close")}
-        width={460}
+        size="sm"
       >
         <DialogFooter>
           <Button onClick={() => setDoomed(null)}>{t("common.cancel")}</Button>

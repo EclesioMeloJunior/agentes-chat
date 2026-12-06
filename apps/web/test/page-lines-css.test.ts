@@ -32,7 +32,7 @@ test("the built stylesheet keeps what places the Settings header, the bucket's h
   expect(declarations(phoneRules(await Bun.file(LAYOUT).text()), ".settings__head")).toContainEqual(["padding", "0"]);
   // Every declaration the source writes for these ships as written.
   const sources: [string, string[]][] = [
-    [LAYOUT, [".grid-fields--wide", ".page__header > p", ".page__header-text > p", ".key-row", ".key-row__tail"]],
+    [LAYOUT, [".page__header > p", ".key-row", ".key-row__tail"]],
     [
       KIT,
       [
@@ -63,11 +63,6 @@ test("the built stylesheet keeps what places the Settings header, the bucket's h
     "translate",
     "0 calc(-1 * var(--cap-mid))",
   ]);
-  // Two columns of at least 280px: the endpoint's and the folder's hints keep one line each.
-  expect(declarations(shipped, ".grid-fields--wide")).toContainEqual([
-    "grid-template-columns",
-    "repeat(auto-fit,minmax(min(100%,280px),1fr))",
-  ]);
   // A template's tile and its name and line sit centred on one row (Do zero's too).
   expect(declarations(shipped, ".newag__role-head")).toContainEqual(["align-items", "center"]);
   // No word alone on a description's last line.
@@ -75,14 +70,11 @@ test("the built stylesheet keeps what places the Settings header, the bucket's h
     ".ac-optrow__desc",
     ".ac-card__sub",
     ".ac-field__example",
-    ".catalog-feat__desc",
-    ".catalog-tile__desc",
     ".newag__role-desc",
     ".newag__role--blank .newag__role-name span",
     ".onb__lead",
     ".page-sub",
     ".page__header > p",
-    ".page__header-text > p",
   ])
     expect({ selector, wrap: declarations(shipped, selector).find(([p]) => p === "text-wrap")?.[1] }).toEqual({
       selector,

@@ -1,12 +1,12 @@
 import type { ComputerDevice } from "@agenteschat/client";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { CLOUD_SERVER } from "@agenteschat/client/lib/server";
-import { Icon, Switch } from "@agenteschat/ui";
+import { SettingRow, Switch } from "@agenteschat/ui";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useHost } from "../app";
 import { siteApi } from "../control/devices";
-import { hintFor, PrefRow } from "../ui/settings";
+import { hintFor } from "../ui/settings";
 
 /**
  * "Agents use this computer's internet" (ADR 0237): the computers that borrow (the workspace's own; on a self-hosted
@@ -55,51 +55,43 @@ export function InternetRow({
   };
   const onlyTitle = t("desktop.pair.internetOnly");
   return (
-    <>
-      <PrefRow
-        lead={
-          <span className="dk-logo">
-            <Icon name="globe" size={16} />
-          </span>
-        }
-        htmlFor={id}
-        title={title}
-        // A self-hosted server's agents reach this computer's internet only through proxy settings.
-        hint={hintFor(
-          t,
-          title,
-          t(server === CLOUD_SERVER ? "desktop.pair.internetHint" : "desktop.pair.internetHintProxy"),
-        )}
-        desc={failed ?? (on ? t("desktop.pair.internetOn") : t("desktop.pair.internetOff"))}
-        end={
-          <Switch
-            id={id}
-            aria-describedby={`${id}-hint`}
-            checked={on}
-            disabled={saving || !owner}
-            onCheckedChange={(next) => void save({ shareInternet: next })}
-          />
-        }
-      />
-      {/* Under the switch while it lends (an older server has no such choice): nothing goes the usual way, AI included. */}
-      {on && computer.shareInternet.only !== undefined && (
-        <PrefRow
-          nested
-          htmlFor={`${id}-only`}
-          title={onlyTitle}
-          hint={hintFor(t, onlyTitle, t("desktop.pair.internetOnlyHint"))}
-          end={
+    <SettingRow
+      htmlFor={id}
+      title={title}
+      // A self-hosted server's agents reach this computer's internet only through proxy settings.
+      hint={hintFor(
+        t,
+        title,
+        t(server === CLOUD_SERVER ? "desktop.pair.internetHint" : "desktop.pair.internetHintProxy"),
+      )}
+      status={failed ?? (on ? t("desktop.pair.internetOn") : t("desktop.pair.internetOff"))}
+      under={
+        // Under the switch while it lends (an older server has no such choice): nothing goes the usual way, AI
+        // included.
+        on &&
+        computer.shareInternet.only !== undefined && (
+          <SettingRow
+            htmlFor={`${id}-only`}
+            title={onlyTitle}
+            hint={hintFor(t, onlyTitle, t("desktop.pair.internetOnlyHint"))}
+          >
             <Switch
               id={`${id}-only`}
-              aria-describedby={`${id}-only-hint`}
               checked={only}
               disabled={saving || !owner}
               onCheckedChange={(next) => void save({ internetOnly: next })}
             />
-          }
-        />
-      )}
-    </>
+          </SettingRow>
+        )
+      }
+    >
+      <Switch
+        id={id}
+        checked={on}
+        disabled={saving || !owner}
+        onCheckedChange={(next) => void save({ shareInternet: next })}
+      />
+    </SettingRow>
   );
 }
 

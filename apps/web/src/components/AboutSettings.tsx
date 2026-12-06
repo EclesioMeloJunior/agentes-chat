@@ -3,7 +3,7 @@ import { LICENSE_URL, PUBLIC_SOURCE_URL } from "@agenteschat/client/lib/about";
 import { dockerUpgrade, nativeUpgrade, type ServerRelease } from "@agenteschat/client/lib/server-release";
 import { shownAddress } from "@agenteschat/client/lib/sites";
 import { DOCS_SITE } from "@agenteschat/i18n/docs";
-import { Card, CardHeader, codeAndBold, Icon } from "@agenteschat/ui";
+import { Card, CardHeader, codeAndBold, Icon, SettingRow, SettingRows } from "@agenteschat/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect } from "react";
@@ -11,7 +11,6 @@ import { Trans, useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { LoadingLine } from "@/components/Loading";
 import { CommandBlock } from "@/components/machine-bits";
-import { PrefRow } from "@/components/NoticePrefs";
 import { useOrg } from "@/components/org-context";
 import { useServerUpdate } from "@/hooks/useServerUpdate";
 import { STORAGE_KEYS, storage } from "@/lib/storage";
@@ -41,7 +40,6 @@ export function AboutSection() {
       <Card aria-labelledby="about-made">
         <CardHeader
           id="about-made"
-          icon="info"
           title={
             // One inline run: the heading lays its children out with a gap, which would part the link from its words.
             <span>
@@ -50,11 +48,10 @@ export function AboutSection() {
           }
           subtitle={<Trans i18nKey="settings.about.license" components={{ license: <Out href={LICENSE_URL} /> }} />}
         />
-        <div className="settings-rows">
-          <PrefRow
+        <SettingRows>
+          <SettingRow
             id="about-version"
-            icon="download"
-            label={t("settings.about.version")}
+            title={t("settings.about.version")}
             status={
               server.update ? (
                 <Out href={server.update.url}>{t("settings.about.newer", { version: server.update.version })}</Out>
@@ -62,32 +59,25 @@ export function AboutSection() {
                 t("settings.about.latest")
               ) : undefined
             }
-            control={
-              instance.data ? <span className="ac-num">{instance.data.version}</span> : <LoadingLine width={80} />
-            }
-          />
-          <PrefRow
-            id="about-source"
-            icon="code"
-            label={t("settings.about.source")}
-            control={
-              <Out href={source}>
-                <span className="ac-iconline">
-                  {shownAddress(source)}
-                  <Icon name="external" size={14} />
-                </span>
-              </Out>
-            }
-          />
+          >
+            {instance.data ? <span className="ac-num">{instance.data.version}</span> : <LoadingLine width={80} />}
+          </SettingRow>
+          <SettingRow id="about-source" title={t("settings.about.source")}>
+            <Out href={source}>
+              <span className="ac-iconline">
+                {shownAddress(source)}
+                <Icon name="external" size={14} />
+              </span>
+            </Out>
+          </SettingRow>
           {server.ahead > 0 && (
-            <PrefRow
+            <SettingRow
               id="about-computers"
-              icon="computer"
-              label={t("settings.about.computers")}
+              title={t("settings.about.computers")}
               status={t("settings.about.computersAhead", { count: server.ahead })}
             />
           )}
-        </div>
+        </SettingRows>
         <p className="ac-card__foot">{t("settings.about.copyright")}</p>
       </Card>
     </>
@@ -101,7 +91,6 @@ function UpdateCard({ release }: { release: ServerRelease }) {
     <Card aria-labelledby="about-update">
       <CardHeader
         id="about-update"
-        icon="download"
         title={t("settings.about.update.title", { version: release.version })}
         subtitle={<Out href={release.url}>{t("settings.about.notes")}</Out>}
       />

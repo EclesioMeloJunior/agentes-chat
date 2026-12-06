@@ -105,7 +105,7 @@ export interface SlideToolbarProps {
   onType(patch: TypePatch): void;
   /** "Fontes da apresentação…". */
   onFileFonts(): void;
-  /** "Trazer fonte do Drive…". */
+  /** "Trazer fonte do Drive". */
   onBringFont(): void;
   onEffects(patch: EffectsPatch): void;
   onLink(href: string | null): void;

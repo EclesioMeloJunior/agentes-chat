@@ -8,9 +8,11 @@ import {
   createToolGateway,
   describeCapabilities,
   drainOutbox,
+  enableCaches,
   grantScopes,
   JevOffError,
   type Judge,
+  JudgeGroup,
   KEEP_LOADED_MS,
   noteConfidentialRun,
   PLATFORM_CAP,
@@ -23,6 +25,7 @@ import { type Fixture, setup } from "./fixtures";
 
 let f: Fixture;
 afterEach(async () => {
+  enableCaches(false);
   const current = f;
   f = undefined as unknown as Fixture;
   await current?.close();
@@ -182,6 +185,40 @@ test("find_tools finds a tool not loaded; use_tool and its real name run it, as 
     "list_issues",
     "use_tool",
   ]);
+});
+
+test("chooseToolGroups for a routine: the judge's pick for the same prompt and groups stands, a failure is never kept", async () => {
+  enableCaches(true);
+  const judge = createFakeJudge((kind, _id, _state, q) =>
+    kind === "tool_groups" && JSON.stringify(q.instructions).includes("Sentry") ? 0.8 : 0.1,
+  );
+  const input = {
+    orgId: "o",
+    agent: { name: "Ada", role: "Dev", instructions: "" },
+    message: "Resumo diário dos erros do Sentry.",
+    recent: ["agent: ontem: 3 erros novos"],
+    tools: tools(),
+    cacheKey: "o:a:routine-1:hash",
+  };
+  expect(await chooseToolGroups(judge, input)).toMatchObject({ groups: ["sentry"], source: "judge" });
+  // The next firing: its conversation moved, the pick stands, and the run's start group no longer waits for it.
+  const group = new JudgeGroup(["tool_groups"], 10_000);
+  const again = await chooseToolGroups(judge, { ...input, recent: ["agent: hoje: nada novo"], group });
+  expect(again).toMatchObject({ groups: ["sentry"], source: "judge", kept: [] });
+  expect(judge.calls).toHaveLength(1);
+  // Groups kept from the previous run change which are judged: asked again, the kept ones first.
+  expect((await chooseToolGroups(judge, { ...input, keep: ["browser"] })).groups).toEqual(["browser", "sentry"]);
+  expect(judge.calls).toHaveLength(2);
+  const broken: Judge = {
+    name: "broken",
+    ask: async () => {
+      throw new Error("down");
+    },
+  };
+  const other = { ...input, cacheKey: "o:a:routine-2:hash" };
+  expect(await chooseToolGroups(broken, other)).toMatchObject({ source: "error" });
+  expect(await chooseToolGroups(judge, other)).toMatchObject({ groups: ["sentry"], source: "judge" });
+  expect(judge.calls).toHaveLength(3);
 });
 
 test("chooseToolGroups: one calibrated question per group, the threshold, and the core tools when the judge fails", async () => {

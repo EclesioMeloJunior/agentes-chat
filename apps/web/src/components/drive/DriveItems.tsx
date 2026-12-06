@@ -36,7 +36,7 @@ export interface ItemProps {
   onToggle: (a: Artifact) => void;
   /** The viewer, from the menu's "Abrir". */
   onOpen: (a: Artifact) => void;
-  /** "Renomear" and "Mover para…", and dragging it into a folder: absent for who can't arrange the Drive. */
+  /** "Renomear" and "Mover para", and dragging it into a folder: absent for who can't arrange the Drive. */
   onRename?: (a: Artifact) => void;
   onMove?: (a: Artifact) => void;
   /** What dragging it carries: the selection when it is in it, else itself. */

@@ -19,12 +19,14 @@ import {
   useMachines,
 } from "@agenteschat/client";
 import { browserCardLine, hostAndPath, titleKind } from "@agenteschat/client/lib/browser-card";
+import { computerName } from "@agenteschat/client/lib/computer";
 import { LEGACY_MOVE, maintenanceNamed, maintenanceOf } from "@agenteschat/client/lib/computer-maintenance";
 import { lowerFirst } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { browserNoAnswerMessage, browserOffMessage, profileRefusalLine } from "@agenteschat/client/lib/machines";
 import { useSeat } from "@agenteschat/client/lib/seat-context";
 import { isBlankPage, siteName } from "@agenteschat/client/lib/sites";
+import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import { gradientOf } from "@agenteschat/ui/agent/engine";
 import * as Clipboard from "expo-clipboard";
 import { LinearGradient } from "expo-linear-gradient";
@@ -34,6 +36,7 @@ import { useTranslation } from "react-i18next";
 import { Alert, Pressable, ScrollView, type StyleProp, StyleSheet, View, type ViewStyle } from "react-native";
 import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 import { INACTIVE_GRACE_MS, useAppActive } from "@/lib/useAppActive";
+import { useOrg } from "@/providers/org";
 import { Sky } from "@/sky/Sky";
 import {
   Button,
@@ -135,6 +138,7 @@ export const BrowserCard = memo(function BrowserCard({
 }) {
   const { t, i18n } = useTranslation();
   const orgId = useOrgId();
+  const { org } = useOrg();
   const meId = useRowMeId();
   const dir = useRowDirectory();
   const c = useColors();
@@ -203,7 +207,8 @@ export const BrowserCard = memo(function BrowserCard({
   const offHere = Boolean(profile) && live.unavailable === "unavailable" && browserOffMessage(live.message);
   const noAnswer = Boolean(profile) && live.unavailable === "unavailable" && browserNoAnswerMessage(live.message);
   const away = live.unavailable === "offline";
-  const machines = useMachines(orgId, offHere || away);
+  // In control, the address bar's refusals name the computer.
+  const machines = useMachines(orgId, offHere || away || holding);
   const profileMachine = offHere ? machines.data?.find((m) => m.id === profile?.machineId) : undefined;
   // Its computer away for what we do to it (a move, a restart…): said so, never that it isn't answering.
   const moving = away
@@ -435,6 +440,12 @@ export const BrowserCard = memo(function BrowserCard({
     <AddressBar
       name={name}
       cloud={cloud}
+      computer={computerName(
+        t,
+        org?.name ?? "",
+        machines.data?.find((m) => (profile ? m.id === profile.machineId : m.agents.some((a) => a.id === agentId))),
+        isPersonal(org),
+      )}
       onOpen={(url) =>
         profile ? profileActions.open.mutateAsync({ profileId: profile.id, url }) : actions.open(agentId, url)
       }

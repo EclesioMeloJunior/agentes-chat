@@ -1519,18 +1519,20 @@ export async function notifyComputerDiskFull(
 /**
  * A computer said it has no Google Chrome for its agents' browsers (ADR 0133: a runner that updated itself drives the
  * computer's own Chrome): who connected it hears it, since it is theirs to install, else who configures the workspace.
- * Once each time it goes missing (the caller compares with the last `hello`).
+ * Once each time it goes missing (the caller compares with the last `hello`), and once a day while an agent's browser
+ * fails on it for that (`daily`): a routine that needs the browser would otherwise fail unseen day after day.
  */
 export async function notifyComputerNoChrome(
   deps: NotificationDeps,
   machine: { id: string; orgId: string; name: string; pairedByUserId: string | null },
   at: Date,
+  daily = false,
 ) {
   await notify(deps, {
     orgId: machine.orgId,
     userIds: machine.pairedByUserId ? [machine.pairedByUserId] : await adminsOf(deps, machine.orgId, "configure"),
     kind: "computer_no_chrome",
-    groupKey: `computer_no_chrome:${machine.id}:${at.getTime()}`,
+    groupKey: `computer_no_chrome:${machine.id}:${daily ? at.toISOString().slice(0, 10) : at.getTime()}`,
     source: { machineId: machine.id, label: machine.name },
     latest: { title: machine.name },
   });
@@ -1894,5 +1896,31 @@ export async function recordNewSignIn(
       os: input.os ?? undefined,
       ip: input.ip ?? undefined,
     },
+  });
+}
+
+/**
+ * A GitHub account linked to the person (`linkGitHubAccount`) on a server that sends no email: the `new_sign_in` row
+ * (`latest.reason` `github`, the login in `latest.title`) in their first workspace, where Sua conta unlinks it.
+ * Nothing for an account in no workspace.
+ */
+export async function recordGitHubLinked(
+  deps: NotificationDeps,
+  input: { userId: string; accountId: string; login: string },
+) {
+  const [first] = await deps.db
+    .select({ orgId: schema.organizationMembers.orgId })
+    .from(schema.organizationMembers)
+    .where(eq(schema.organizationMembers.userId, input.userId))
+    .orderBy(asc(schema.organizationMembers.createdAt))
+    .limit(1);
+  if (!first) return;
+  await notify(deps, {
+    orgId: first.orgId,
+    userIds: [input.userId],
+    kind: "new_sign_in",
+    groupKey: `github_linked:${input.accountId}:${Date.now()}`,
+    source: {},
+    latest: { reason: "github", title: input.login },
   });
 }

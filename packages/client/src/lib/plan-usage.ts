@@ -20,6 +20,7 @@ import {
   ownSignInName,
   ownSignIns,
   ownSignInTitle,
+  shownLabel,
 } from "./ai-accounts";
 import {
   daysBetween,
@@ -682,7 +683,7 @@ export const accountName = (
       // alone, as before: the row's chip says the plan.
       a.mine && a.kind !== "opencode" && !isPlanId(a.provider)
       ? accountTitle(t, { ...a, label: a.label, keyHint: null })
-      : a.label;
+      : shownLabel({ ...a, label: a.label });
 
 /** Who makes what an account thinks with: a coding plan's maker, else Claude Code or Codex. */
 export const brandOf = (a: Pick<PlanAccountInfo, "kind" | "provider">) =>

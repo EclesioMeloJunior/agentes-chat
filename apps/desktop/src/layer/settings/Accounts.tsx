@@ -8,16 +8,18 @@
 import type { AccountKind, RunnerAccountInfo } from "@agenteschat/adapters/machine-protocol";
 import type { ControlStatus } from "@agenteschat/adapters/runner-control";
 import {
-  BRAIN_ICONS,
   Button,
   Dialog,
   DialogBody,
   DialogFooter,
-  Icon,
   InfoHint,
+  MenuItem,
+  MoreMenu,
   PixelSpinner,
   ProviderLogo,
+  Section,
   Segmented,
+  SettingRow,
 } from "@agenteschat/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -34,7 +36,7 @@ import { agentsPageUrl } from "../../control/devices";
 import { homeServer } from "../../control/server";
 import { type Home, orgName } from "../../control/store";
 import { OrgTile } from "../../ui/bits";
-import { CardTitle, hintFor, PrefCard, PrefRow } from "../../ui/settings";
+import { hintFor } from "../../ui/settings";
 import { useToast } from "../../ui/Toast";
 
 /**
@@ -139,92 +141,72 @@ export function ToolAccounts({ homes, executors }: { homes: Home[]; executors: C
 
   const executorOf = (kind: DesktopKind) => (kind === "claude_code" ? executors.claude : executors.codex);
   const accountName = (a: RunnerAccountInfo) => a.email ?? t("desktop.prefs.accounts.noEmail");
-  const logo = (kind: DesktopKind) => (
-    <span className="dk-logo dk-logo--soft">
-      <Icon name={BRAIN_ICONS[kind]} size={20} />
-    </span>
-  );
+  const logo = (kind: DesktopKind) => <ProviderLogo id={kind} size="sm" />;
+  const signedOut = <span className="dk-state-waiting">{t("desktop.tools.loggedOut")}</span>;
 
   return (
     <>
-      {kinds.map((kind, i) => (
-        <section key={kind} aria-busy={loaded.state === "loading" || undefined}>
-          <CardTitle
-            hint={hintFor(
+      {homes.length > 1 && (
+        <div className="dk-orgpick">
+          <Segmented
+            label={t("desktop.prefs.accounts.org")}
+            value={home.homeId}
+            onValueChange={(id) => setPicked(id)}
+            options={homes.map((h) => ({
+              value: h.homeId,
+              label: orgName(h),
+              mark: <OrgTile logo={h.logo} size="sm" />,
+            }))}
+          />
+        </div>
+      )}
+      {kinds.map((kind) => (
+        <div key={kind} className="dk-group" aria-busy={loaded.state === "loading" || undefined}>
+          <Section
+            title={t(KINDS[kind].title)}
+            info={hintFor(
               t,
               t(KINDS[kind].title),
               homes.length > 1 ? t("desktop.prefs.accounts.helpOrg", { org }) : t("desktop.prefs.accounts.help"),
             )}
+            action={
+              <Button size="sm" disabled={loaded.state !== "ready"} onClick={() => setAdding(kind)}>
+                {t("desktop.prefs.accounts.add")}
+              </Button>
+            }
           >
-            <ProviderLogo id={kind} size="xs" />
-            {t(KINDS[kind].title)}
-          </CardTitle>
-          {i === 0 && homes.length > 1 && (
-            <div className="dk-orgpick">
-              <Segmented
-                label={t("desktop.prefs.accounts.org")}
-                value={home.homeId}
-                onValueChange={(id) => setPicked(id)}
-                options={homes.map((h) => ({
-                  value: h.homeId,
-                  label: orgName(h),
-                  mark: <OrgTile logo={h.logo} size="sm" />,
-                }))}
-              />
-            </div>
-          )}
-          <PrefCard>
-            <PrefRow
+            <SettingRow
               lead={logo(kind)}
               title={t("desktop.prefs.accounts.thisMac")}
-              desc={t("desktop.prefs.accounts.thisMacHint", { tool: t(KINDS[kind].tool) })}
-              end={
-                // Its state in words, in the waiting colour (never a pill).
-                executorOf(kind)?.loggedIn === false && (
-                  <span className="dk-sx__state" data-tone="warn">
-                    {t("desktop.tools.loggedOut")}
-                  </span>
-                )
-              }
+              hint={hintFor(
+                t,
+                t("desktop.prefs.accounts.thisMac"),
+                t("desktop.prefs.accounts.thisMacHint", { tool: t(KINDS[kind].tool) }),
+              )}
+              status={executorOf(kind)?.loggedIn === false && signedOut}
             />
-            {accountsOf(accounts, kind).map((a) => {
-              const plan = planLabel(a.plan);
-              return (
-                <PrefRow
-                  key={a.id}
-                  lead={logo(kind)}
-                  title={accountName(a)}
-                  desc={
-                    a.loggedIn ? (
-                      plan
-                    ) : (
-                      <span>
-                        <span className="dk-sx__warn">{t("desktop.tools.loggedOut")}</span>
-                        {` · ${t("desktop.prefs.accounts.loggedOutDesc")}`}
-                      </span>
-                    )
-                  }
-                  end={
-                    <Button
-                      size="sm"
-                      aria-label={t("desktop.prefs.accounts.removeLabel", { account: accountName(a) })}
-                      onClick={() => setRemoving(a)}
-                    >
-                      {t("desktop.common.remove")}
-                    </Button>
-                  }
-                />
-              );
-            })}
-            <PrefRow
-              end={
-                <Button size="sm" icon="plus" disabled={loaded.state !== "ready"} onClick={() => setAdding(kind)}>
-                  {t("desktop.prefs.accounts.add")}
-                </Button>
-              }
-            />
-          </PrefCard>
-        </section>
+            {accountsOf(accounts, kind).map((a) => (
+              <SettingRow
+                key={a.id}
+                lead={logo(kind)}
+                title={accountName(a)}
+                status={a.loggedIn ? planLabel(a.plan) : signedOut}
+              >
+                {/* Signed out, the way back in leads. */}
+                {!a.loggedIn && (
+                  <Button size="sm" variant="primary" onClick={() => setAdding(kind)}>
+                    {t("aiAccounts.page.signInAgain")}
+                  </Button>
+                )}
+                <MoreMenu label={t("desktop.common.moreFor", { name: accountName(a) })}>
+                  <MenuItem icon="trash" danger onSelect={() => setRemoving(a)}>
+                    {t("desktop.common.remove")}
+                  </MenuItem>
+                </MoreMenu>
+              </SettingRow>
+            ))}
+          </Section>
+        </div>
       ))}
 
       {adding && home && (
@@ -251,8 +233,7 @@ export function ToolAccounts({ homes, executors }: { homes: Home[]; executors: C
               ? KINDS[removing.kind].site
               : "",
         })}
-        closeLabel={t("desktop.common.close")}
-        width={440}
+        size="sm"
       >
         <DialogFooter bar>
           <Button disabled={busy} onClick={() => setRemoving(null)}>
@@ -328,8 +309,7 @@ function AddAccountDialog({
         onOpenChange={(o) => !o && onClose()}
         title={t("desktop.prefs.accounts.addedTitle")}
         description={t("desktop.prefs.accounts.addedBody")}
-        closeLabel={t("desktop.common.close")}
-        width={440}
+        size="sm"
       >
         {view.account?.email && (
           <DialogBody>
@@ -371,8 +351,7 @@ function AddAccountDialog({
         onOpenChange={(o) => !o && onClose()}
         title={t("desktop.prefs.accounts.failedTitle")}
         description={why}
-        closeLabel={t("desktop.common.close")}
-        width={440}
+        size="sm"
       >
         <DialogFooter bar>
           <Button onClick={onClose}>{t("desktop.common.cancel")}</Button>
@@ -402,8 +381,7 @@ function AddAccountDialog({
           {t("desktop.prefs.accounts.wrongAccount", { product: k.product })}
         </InfoHint>
       }
-      closeLabel={t("desktop.common.close")}
-      width={440}
+      size="sm"
     >
       <DialogBody>
         {waiting?.userCode && (

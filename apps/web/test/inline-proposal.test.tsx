@@ -42,6 +42,7 @@ const reviewed = (patch: Partial<Proposal> = {}): Partial<Proposal> => ({
   reviewed: true,
   decidedByAgent: { agentId: ATLAS_ID, name: "Atlas" },
   review: "Uma preferência clara do time, que ainda não estava nas instruções.",
+  reviewLocale: "pt-BR",
   undoable: true,
   decidedAt: new Date().toISOString(),
   ...patch,

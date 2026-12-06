@@ -49,7 +49,7 @@ import { ditherPaths, roleMarkFit, roleMarkIcon } from "../../src/ui/role-mark";
 import { pushedByDefault } from "../main-stack";
 import { agent, translator } from "./fixtures";
 
-const APP = join(import.meta.dir, "..", "..", "app", "(app)", "(main)");
+const APP = join(import.meta.dir, "..", "..", "app", "(app)", "(main,sheet)");
 const SRC = join(import.meta.dir, "..", "..", "src");
 const read = (path: string) => readFileSync(join(SRC, path), "utf8");
 
@@ -62,9 +62,10 @@ const AREAS: OrgRoles["areas"] = [
   },
   {
     id: "agents",
-    use: ["talk_to_agents", "view_all_agents", "assign_work", "manage_routines"],
+    use: ["talk_to_agents", "dm_agents", "view_all_agents", "assign_work", "manage_routines"],
     keys: [
       "talk_to_agents",
+      "dm_agents",
       "view_all_agents",
       "assign_work",
       "manage_routines",
@@ -106,6 +107,7 @@ const DEFAULTS = [
   "post",
   "create_channels",
   "talk_to_agents",
+  "dm_agents",
   "view_all_agents",
   "assign_work",
   "pair_computers",
@@ -195,7 +197,7 @@ describe("What a cargo adds", () => {
     const t = await translator("pt-BR");
     expect(reachLine(t, suporte, everyone, AREAS)).toBe("+3 permissões · +2 canais · +1 agente");
     expect(reachLine(t, fin, everyone, AREAS)).toBe("+2 permissões · +1 canal · +1 agente");
-    expect(reachLine(t, everyone, everyone, AREAS)).toBe("9 permissões · 4 canais · 3 agentes");
+    expect(reachLine(t, everyone, everyone, AREAS)).toBe("10 permissões · 4 canais · 3 agentes");
     expect(reachLine(t, admin, everyone, AREAS)).toBe("Pode tudo");
     // What Todos already gives adds nothing.
     expect(reachLine(t, role({ id: "x", permissions: ["post"] }), everyone, AREAS)).toBe("Só o que Todos podem");
@@ -213,7 +215,7 @@ describe("What a cargo adds", () => {
     expect(glanceLine(t, suporte, everyone, AREAS, 3)).toBe("3 pessoas · +3 permissões · +2 canais · +1 agente");
     expect(glanceLine(t, suporte, everyone, AREAS, 0)).toBe("Ninguém · +3 permissões · +2 canais · +1 agente");
     expect(tabValues(t, suporte, everyone, AREAS)).toEqual({ permissions: "+3", channels: "+2", agents: "+1" });
-    expect(tabValues(t, everyone, everyone, AREAS)).toEqual({ permissions: "9", channels: "4", agents: "3" });
+    expect(tabValues(t, everyone, everyone, AREAS)).toEqual({ permissions: "10", channels: "4", agents: "3" });
     expect(tabValues(t, role({ id: "x" }), everyone, AREAS)).toEqual({ permissions: "", channels: "", agents: "" });
     expect(tabValues(t, admin, everyone, AREAS).permissions).toBe("Pode tudo");
   });

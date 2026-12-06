@@ -8,6 +8,7 @@ import {
   type PubSub,
   permissionAllowedText,
   type RunnerAccess,
+  type RunnerBrowserInfo,
   type RunnerFrame,
   type RunnerInfo,
   type RunnerToolchains,
@@ -174,6 +175,27 @@ export async function storeMachineToolchains(deps: AccessDeps, machineId: string
     .where(eq(machines.id, machineId))
     .returning({ orgId: machines.orgId });
   if (row) await publishMachineUpdated(deps.pubsub, row.orgId, machineId, { toolchains: true });
+}
+
+/**
+ * `browser.changed`: what `hello.browser` said, replaced whole (a Chrome installed or removed, the runner's Chrome for
+ * Testing fetched); the rest of `executors` stays. What it said before, for whoever tells a Chrome that went missing.
+ */
+export async function storeMachineBrowser(deps: AccessDeps, machineId: string, browser: RunnerBrowserInfo) {
+  const [before] = await deps.db
+    .select({ executors: machines.executors })
+    .from(machines)
+    .where(eq(machines.id, machineId));
+  const [row] = await deps.db
+    .update(machines)
+    .set({
+      executors: sql`coalesce(${machines.executors}, '{}'::jsonb) || jsonb_build_object('browser', ${JSON.stringify(browser)}::jsonb)`,
+      updatedAt: new Date(),
+    })
+    .where(eq(machines.id, machineId))
+    .returning({ orgId: machines.orgId });
+  if (row) await publishMachineUpdated(deps.pubsub, row.orgId, machineId, { browser: true });
+  return before?.executors?.browser ?? null;
 }
 
 /** `permissions.changed`: the OS permissions the computer waits on, replaced whole; the rest of `executors` stays. */

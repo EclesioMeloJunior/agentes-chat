@@ -451,3 +451,11 @@ An MCP server that runs as a program on the agent's computer (stdio, picked per 
 - **What it changes.** `vaultPersonOfRun` names nobody, so no personal item is listed, checked or released, for the right hand or any agent. Items shared with the agent for the team still work, and a key still goes to a command only as the routine lends it. A personal mailbox and a person's own connection serve nobody either (`personOfRun`, the mail tools' `nobody`), and the creator's memory and rules stay out of its prompt (ADR 0137 §13 addendum).
 - **The web asks.** `web_search`, `web_fetch` and `image_search` ask a person in such a run (`toolPolicy`), unless its agent never asks (ADR 0173), since an address it opens can carry out what it read.
 - **Said where it shows.** The routine's page says under Webhook that its runs work without the creator's mail, Vault and memory. The run's prompt says so too, and that the web asks first.
+
+## Addendum (2026-12-05): a webhook's run still loads the agent's own MCP servers
+
+The addendum above also emptied the agent's own MCP servers in a webhook's run: a server's picked keys are released through `vaultPersonOfRun`, which named nobody, so the server was left out of the turn without a word and the model found none of its tools.
+
+- **The exception.** Keys for the agent's own MCP servers (`ownMcpFields`, the addendum of 2026-12-02 on local servers) are released for the routine's creator in any run a routine feeds, a webhook's included, while that creator is a member who may manage routines (`vaultPersonOfRun`'s `ownMcp`). They go sealed to the server, never to the model or a command, and only as the routine lends them, as before. Everything else in the Vault stays nobody's in such a run.
+- **The outside-app rule stays.** A run an integration app's message starts on its own (ADR 0252) loads none of them. A routine's run is never such a run, whatever fired it.
+- **Said in the run.** A turn that loads fewer of these servers than the agent has gets a line in its prompt naming each and why (`ownMcpMissingNote`), and the run's trail keeps them as a `context` step (`ownMcpMissing`).

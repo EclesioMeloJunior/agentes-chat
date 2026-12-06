@@ -11,6 +11,7 @@ import {
   weekdayPosition,
 } from "../recurrence";
 import { Button } from "./Button";
+import { CloseButton } from "./CloseButton";
 import { DatePicker, type DatePickerProps } from "./DatePicker";
 import { Input } from "./Field";
 import { Segmented } from "./Segmented";
@@ -314,13 +315,8 @@ export function RecurrencePicker({
                   onChange={(v) => set({ times: rule.times.map((x, j) => (j === i ? v : x)) })}
                 />
                 {rule.times.length > 1 && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    iconOnly
-                    icon="close"
-                    aria-label={`${labels.removeTime} ${hm}`}
+                  <CloseButton
+                    label={`${labels.removeTime} ${hm}`}
                     onClick={() => set({ times: rule.times.filter((_, j) => j !== i) })}
                   />
                 )}

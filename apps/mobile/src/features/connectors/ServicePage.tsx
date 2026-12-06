@@ -3,6 +3,7 @@ import { brandLook } from "@agenteschat/client/lib/brand-look";
 import { personalAllowed } from "@agenteschat/client/lib/connected";
 import { connectorDescription, connectorName, scopeText } from "@agenteschat/client/lib/scopes";
 import { isPersonal, modeKey } from "@agenteschat/client/lib/workspace-mode";
+import { useHeaderHeight } from "expo-router/react-navigation";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import Animated from "react-native-reanimated";
@@ -23,8 +24,7 @@ import {
   useFontScale,
   useTheme,
 } from "@/ui";
-import { CoverParallax, useCoverScroll } from "@/ui/cover";
-import { router } from "@/ui/navigation";
+import { CoverBarBackdrop, CoverParallax, useCoverScroll } from "@/ui/cover";
 import { AgentFace } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
 import { useDirectory } from "../shared/hooks";
@@ -33,7 +33,7 @@ import { SheetHostProvider } from "../shared/SheetHost";
 import { BrandArt } from "./BrandArt";
 import { openConnection } from "./ConnectionScreen";
 import { ConnectorIcon } from "./ConnectorIcon";
-import { openService, ShelfRow, useGallery } from "./ConnectorsScreen";
+import { openCategory, openService, ShelfRow, useGallery } from "./ConnectorsScreen";
 import { ConnectSheet } from "./ConnectSheet";
 import { capabilityLines, categoryIcon, connectionOf, galleryTiles, relatedServices, serviceFacts } from "./logic";
 
@@ -130,8 +130,10 @@ function Page({ def, g }: { def: ConnectorDef; g: ReturnType<typeof useGallery> 
   const users = (existing?.agentIds ?? []).filter((a) => dir.agentById.has(a));
   const connect = () => sheet.open(<ConnectSheet def={def} personal={personal} fromPage />);
   // The art moves with the page as every cover does: slower as it scrolls up, stretched into a pull down (never a
-  // still band that leaves the page's gray above it).
+  // still band that leaves the page's gray above it). Once the art has gone from under the bar, the bar becomes its
+  // own: the system draws that on iOS 26, the page elsewhere (`CoverBarBackdrop`), as on You and an agent's page.
   const { y, onScroll } = useCoverScroll();
+  const headerHeight = useHeaderHeight();
 
   return (
     <View style={[styles.fill, { backgroundColor: c.grouped }]}>
@@ -293,16 +295,13 @@ function Page({ def, g }: { def: ConnectorDef; g: ReturnType<typeof useGallery> 
             onOpen={(d) => openService(d.id, personal)}
             {...(def.category
               ? {
-                  onAll: () =>
-                    router.push({
-                      pathname: "/connectors/category",
-                      params: { c: def.category, ...(personal ? { personal: "1" } : {}) },
-                    }),
+                  onAll: () => openCategory(def.category ?? "", personal),
                 }
               : {})}
           />
         ) : null}
       </Animated.ScrollView>
+      <CoverBarBackdrop y={y} from={SKY - headerHeight - 24} to={SKY - headerHeight} height={headerHeight} />
     </View>
   );
 }

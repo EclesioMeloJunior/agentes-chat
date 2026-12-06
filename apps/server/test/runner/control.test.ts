@@ -633,6 +633,32 @@ test("jobs and the activity log: each request is a job while it runs and a line 
   await waitFor(() => c.events("activity").some((e) => e.kind === "activity" && e.entry.result === "refused"));
 });
 
+test("run_code's own script stays out of the activity, and its command reads as its language and first line", async () => {
+  const { home } = pairedHome();
+  const c = control(home);
+  const s = await c.connect();
+  const script = { path: ".agentes/run-1.sh", base64: Buffer.from("ls -la").toString("base64") };
+  s.frame({ type: "request", id: "w1", op: "write", ...script, internal: true, agent: AGENT });
+  await waitFor(() => s.sent.some((f) => f.id === "w1"));
+  s.frame({
+    type: "request",
+    id: "x1",
+    op: "exec",
+    command: "bash .agentes/run-1.sh",
+    label: "bash: ls -la",
+    timeoutSeconds: 10,
+    stream: false,
+    agent: AGENT,
+  });
+  await waitFor(() => c.events("activity").length >= 1);
+  const all = await c.data<{ entries: { summary: string; command?: string }[] }>({ type: "activity" });
+  // Commands are off on a new pairing: the one line is the refused command, by its label.
+  expect(all.entries.map((e) => [e.summary.split(" (refused")[0], e.command])).toEqual([
+    ["bash: ls -la", "bash: ls -la"],
+  ]);
+  expect(c.events("job.started").map((e) => e.kind === "job.started" && e.job.id)).toEqual(["x1"]);
+});
+
 test("a command macOS refused: the reply names the permission, the app and the server hear the wait until it's allowed", async () => {
   const { home } = pairedHome({
     exec: true,

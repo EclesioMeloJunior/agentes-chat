@@ -11,45 +11,99 @@ const body = (source: string, start: string, end: string) => {
 };
 
 describe("the kit on Android and iOS alike", () => {
-  test("Android's touch feedback is the system's own, never the vibration motor, with older phones' equals", () => {
+  test("Android's touch feedback is the system's own, never the vibration motor, and nothing on phones without it", () => {
     const haptics = src("ui/haptics.ts");
-    expect(haptics).toContain("Haptics.performAndroidHapticsAsync(played as Haptics.AndroidHaptics).catch(() => {});");
-    // A constant newer than the phone plays its older equal (expo-haptics rejects one the phone doesn't have).
-    expect(haptics).toContain('"segment-tick": { api: 34, older: "context-click" },');
-    expect(haptics).toContain('confirm: { api: 30, older: "virtual-key" },');
-    expect(haptics).toContain('reject: { api: 30, older: "long-press" },');
-    expect(haptics).toContain("const played = since && ANDROID_API < since.api ? since.older : haptic;");
-    // Every kind answers on Android before the iOS generators (impact, selection, notification) are reached.
+    expect(haptics).toContain("Haptics.performAndroidHapticsAsync(haptic as Haptics.AndroidHaptics).catch(() => {});");
+    // A constant newer than the phone plays nothing: no discordant stand-in (and expo-haptics rejects it anyway).
+    expect(haptics).toContain('"segment-tick": 34,');
+    expect(haptics).toContain('"toggle-on": 34,');
+    expect(haptics).toContain('"toggle-off": 34,');
+    expect(haptics).toContain("confirm: 30,");
+    expect(haptics).toContain("reject: 30,");
+    expect(haptics).toContain("if (since !== undefined && ANDROID_API < since) return;");
+    expect(haptics).not.toContain("since.older");
+    // Every kind but the plain tap answers on Android before the iOS generators (impact, selection, notification).
     const kinds = body(haptics, "export const haptics = {", "\n};");
     for (const [kind, android] of [
-      ["light", "context-click"],
-      ["firm", "virtual-key"],
-      ["medium", "long-press"],
-      ["selection", "segment-tick"],
-      ["success", "confirm"],
-      ["warning", "reject"],
-      ["error", "reject"],
+      ["firm", 'android("virtual-key")'],
+      ["medium", 'android("long-press")'],
+      ["selection", 'android("segment-tick")'],
+      ["toggle", 'android(on ? "toggle-on" : "toggle-off")'],
+      ["success", 'android("confirm")'],
+      ["warning", 'android("reject")'],
+      ["error", 'android("reject")'],
     ] as const) {
-      const one = body(kinds, `  ${kind}: () => {`, "\n  },");
-      expect({ kind, android: one.includes(`if (ANDROID) return android("${android}");`) }).toEqual({
-        kind,
-        android: true,
-      });
+      const one = body(kinds, `  ${kind}: (`, "\n  },");
+      expect({ kind, android: one.includes(`if (ANDROID) return ${android};`) }).toEqual({ kind, android: true });
     }
+    // A plain tap (a press, a send) plays nothing on Android, as Material's presses don't.
+    const light = body(kinds, "  light: () => {", "\n  },");
+    expect(light).toMatch(/light: \(\) => \{\n {4}if \(ANDROID\) return;\n/);
+    expect(light).not.toContain("context-click");
   });
 
   test("a press reaches as far as its hitSlop on iOS too: the wrapper around the Pressable carries it", () => {
-    expect(src("ui/PressScale.tsx")).toContain("<Animated.View hitSlop={rest.hitSlop} style={[style, animated]}>");
+    expect(src("ui/PressScale.tsx")).toContain(
+      "<Animated.View hitSlop={rest.hitSlop} style={[style, animated, bounded && rounds(style) ? styles.clip : null]}>",
+    );
   });
 
-  test("a bar's capsule on Android keeps its ring and shadow whole inside the bar's clipping view", () => {
-    expect(src("ui/IconButton.tsx")).toContain(
-      "export const PLATE_EDGE_ROOM = { paddingHorizontal: 2, paddingVertical: 3 } as const;",
+  test("Android presses draw Material's ripple, never a scale or a tap's haptic", () => {
+    const press = src("ui/PressScale.tsx");
+    expect(press).toContain("haptic = !ANDROID,");
+    expect(press).toContain("android_ripple={rippleOf(ripple?.color ?? colors.ripple, {");
+    expect(press).toContain("if (!ANDROID) k.value = reducedMotion ? 1 : withTiming(1, PRESS_IN);");
+    expect(press).toContain("if (!ANDROID) k.value = reducedMotion ? 0 : withTiming(0, PRESS_OUT);");
+    // React Native's ripple is a rectangle: a rounded control clips it to its corners, a borderless one is a circle.
+    expect(press).toContain("const bounded = ANDROID && !ripple?.borderless;");
+    expect(press).toContain("contentStyle, bounded && rounds(contentStyle) ? styles.clip : null]");
+    // A row ripples whole, nothing lit or held; a rounded one keeps its corner.
+    const row = src("ui/RowPressable.tsx");
+    expect(row).toContain("const lights = light && !ANDROID;");
+    expect(row).toContain("android_ripple={rippleOf(colors.ripple, radius === undefined ? {} : { foreground: true })}");
+    expect(row).toContain(
+      "style={ANDROID && radius !== undefined ? [style, { borderRadius: radius }, styles.clip] : style}",
     );
+    // A button's ripple is its words' color; disabled, Material's colors instead of a fade.
+    const button = src("ui/Button.tsx");
+    expect(button).toContain(
+      "ripple={{ color: textColor === colors.ink ? colors.ripple : withAlpha(textColor, RIPPLE_ALPHA) }}",
+    );
+    expect(button).toContain("return { fill: withAlpha(colors.ink, 0.1), text: withAlpha(colors.ink, 0.38) };");
+    expect(button).toContain("opacity: disabled && !ANDROID ? 0.5 : 1,");
+    // A text button's 12 at its sides, pulled back outside so its words stay where the text above starts.
+    expect(button).toContain("const TEXT_PAD = 12;");
+    expect(button).toContain("pullBack ? { marginHorizontal: -TEXT_PAD } : null,");
+    // The icon button's 24 glyph (20 small), and 38% when disabled.
+    const icon = src("ui/IconButton.tsx");
+    expect(icon).toContain("size={small ? 20 : 24}");
+    expect(icon).toContain("off: { opacity: 0.38 },");
+    // The row's word and the option tile: Material's label, a capsule and a card corner, no tick.
+    expect(src("ui/RowAction.tsx")).toContain('{ ...systemText("subhead", weights.medium), letterSpacing: 0.1 }');
+    expect(src("ui/RowAction.tsx")).toContain("hitSlop={(TOUCH - ROW_H) / 2}");
+    expect(src("ui/OptionTile.tsx")).toContain('material: { borderRadius: 12, overflow: "hidden" },');
+  });
+
+  test("a bar's buttons on Android stand side by side with no container around them (Material 3's top app bar)", () => {
     const bar = src("ui/headerActions.tsx");
     const capsule = body(bar, "export function HeaderCapsule(", "\n}\n");
-    expect(capsule).toMatch(/<View style=\{styles\.edgeRoom\}>\s*<View style=\{\[styles\.row, styles\.capsule,/);
-    expect(bar).toContain("edgeRoom: PLATE_EDGE_ROOM,");
+    // iOS draws its own capsule; Android's actions are icon buttons in a plain row, with no space between them.
+    expect(capsule).toContain("if (IOS) return <>{children}</>;");
+    expect(capsule).toContain("return <View style={styles.row}>{children}</View>;");
+    expect(bar).toContain('row: { flexDirection: "row", alignItems: "center" },');
+    // No opaque plate, ring or shadow around them, and so no room kept for those inside the bar's clipping view.
+    for (const gone of ["glassSolid", "usePlateEdge", "PLATE_EDGE_ROOM", "edgeRoom"]) {
+      expect({ gone, there: bar.includes(gone) }).toEqual({ gone, there: false });
+    }
+    // The plate's edge and its room are gone from the kit too: nothing draws them anymore.
+    for (const file of ["ui/IconButton.tsx", "ui/index.ts"]) {
+      for (const gone of ["usePlateEdge", "PLATE_EDGE_ROOM"]) {
+        expect({ file, gone, there: src(file).includes(gone) }).toEqual({ file, gone, there: false });
+      }
+    }
+    expect(src("ui/index.ts")).toContain(
+      'export { ICON_BUTTON_SIZE, IconButton, type IconButtonProps } from "./IconButton";',
+    );
   });
 
   test("the formatting bar's outline isn't cut along its top by its scroll view; the bar stays where it was", () => {

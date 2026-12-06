@@ -278,7 +278,7 @@ export async function undoneSince(db: Executor, userId: string, startedAt: numbe
   return row !== undefined;
 }
 
-/** Changes asked, holds and undos past their end: their rows go (the hourly `deletions` tick). */
+/** Changes asked, holds and undos past their end, a GitHub link's undo too: their rows go (the hourly `deletions` tick). */
 export async function pruneEmailChanges(db: Database, now = new Date()) {
   await db
     .delete(verifications)
@@ -289,6 +289,7 @@ export async function pruneEmailChanges(db: Database, now = new Date()) {
           like(verifications.identifier, "email-held:%"),
           like(verifications.identifier, "email-undo:%"),
           like(verifications.identifier, "email-undone:%"),
+          like(verifications.identifier, "github-undo:%"),
         ),
         lte(verifications.expiresAt, now),
       ),

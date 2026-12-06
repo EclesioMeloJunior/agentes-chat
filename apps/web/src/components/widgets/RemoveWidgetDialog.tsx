@@ -58,7 +58,7 @@ export function RemoveWidgetDialog({
       title={t("widgets.removeConfirm.title", { title })}
       description={scheduled ? t("widgets.removeConfirm.textRoutine", { name }) : t("widgets.removeConfirm.textManual")}
       closeLabel={t("common.close")}
-      width={440}
+      size="sm"
     >
       <DialogFooter>
         <Button onClick={onClose} disabled={remove.isPending}>

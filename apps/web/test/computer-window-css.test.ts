@@ -172,9 +172,7 @@ test("watching or in control, the person's own pointer ships over the screen, pa
   expect(shipped).toContain("cursor:default!important");
 });
 
-test("the wait's bar ships as far from the right as from the left: setup's well and Settings' card", async () => {
-  const well = await ships("layout.css", "src/styles.css", ".onb__wait");
-  expect(well).toContain("padding:12px36px12px14px");
+test("the wait's bar ships as far from the right as from the left on Settings' card", async () => {
   const card = await ships(
     "layout.css",
     "src/styles.css",

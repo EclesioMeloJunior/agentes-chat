@@ -28,7 +28,7 @@ import {
   outcomeText,
   personalAllowed,
 } from "@agenteschat/client/lib/connected";
-import { isServerUrl, sameServer } from "@agenteschat/client/lib/custom-tools";
+import { isServerUrl, KEY_GUIDES, type KeyGuideId, keyGuideOf, sameServer } from "@agenteschat/client/lib/custom-tools";
 import { knownErrorText, oauthReturnText } from "@agenteschat/client/lib/errors";
 import { ownerSplit } from "@agenteschat/client/lib/owner-split";
 import { can } from "@agenteschat/client/lib/permissions";
@@ -54,6 +54,7 @@ import Animated, { Easing, FadeIn, ZoomIn } from "react-native-reanimated";
 import { useOrg } from "@/providers/org";
 import {
   Button,
+  CodeWords,
   fieldText,
   GroupedList,
   GroupedRow,
@@ -89,6 +90,7 @@ import {
   needsKeyText,
   stateOf,
 } from "./logic";
+import { connectorsHref } from "./nav";
 import { OwnClient } from "./OwnClient";
 import { Problem } from "./Problem";
 import { RequestHeaders } from "./RequestHeaders";
@@ -779,6 +781,7 @@ function ConnectStep({
   const telegram = def?.id === "telegram";
   // A git host (GitLab, Bitbucket, a git server) connects with an access token, and may run at its own address.
   const gitHost = def?.id === "gitlab" || def?.id === "bitbucket" || def?.id === "git" ? def.id : null;
+  const keyGuide = keyGuideOf(def?.kind === "remote_mcp" ? def.id : null);
   const [address, setAddress] = useState("");
   const typedAddress = def?.address ? address.trim() : "";
   const keyLabel = telegram
@@ -813,7 +816,7 @@ function ConnectStep({
     });
     onDone();
     // Landed on another connection (a catalog connector's new sign-in is a new one): the screen behind follows it.
-    if (item && id !== item.id) router.replace(`/connectors/${id}`);
+    if (item && id !== item.id) router.replace(connectorsHref(`/${encodeURIComponent(id)}`) as never);
   };
   const oops = (text: string) => {
     errorHaptic();
@@ -1042,6 +1045,7 @@ function ConnectStep({
         />
       ) : (
         <>
+          {keyGuide ? <KeyGuide id={keyGuide} name={label} /> : null}
           {def?.address && gitHost ? (
             <Locked when={busy} style={styles.fieldBox}>
               <InfoHint
@@ -1166,6 +1170,29 @@ function ConnectStep({
   );
 }
 
+/** How to make the key at the vendor, step by step, and a button to where the steps start. */
+function KeyGuide({ id, name }: { id: KeyGuideId; name: string }) {
+  const { t } = useTranslation();
+  return (
+    <View style={styles.guide}>
+      <Text variant="small" style={styles.bold}>
+        {t("connectFlow.keyGuide.title")}
+      </Text>
+      {(["1", "2", "3", "4"] as const).map((n) => (
+        <Text key={n} variant="small" tone="muted">
+          {`${n}. `}
+          <CodeWords text={t(`connectFlow.keyGuide.${id}.${n}`)} />
+        </Text>
+      ))}
+      <Button
+        variant="secondary"
+        label={t("connectFlow.keyGuide.open", { name })}
+        onPress={() => void WebBrowser.openBrowserAsync(KEY_GUIDES[id])}
+      />
+    </View>
+  );
+}
+
 /** One dash per step, the ones done and the current in ink, and the step said under them ("Passo 2 de 2: …"). */
 export function Progress({ steps, step }: { steps: Step[]; step: Step }) {
   const { t } = useTranslation();
@@ -1195,6 +1222,7 @@ const styles = StyleSheet.create({
   caps: { gap: 10 },
   cap: { flexDirection: "row", alignItems: "flex-start", gap: 10 },
   steps: { gap: 8 },
+  guide: { gap: 6 },
   progress: { flexDirection: "row", gap: 6 },
   dash: { flex: 1, height: 3, borderRadius: 999 },
   fieldBox: { gap: 6 },

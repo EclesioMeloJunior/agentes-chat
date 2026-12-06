@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { View } from "react-native";
 import { type AnimatedRef, useAnimatedRef } from "react-native-reanimated";
 import type { FileRef } from "../files/logic";
+import type { VideoMoment } from "../files/video-controls";
 import type { TileLink } from "./link";
 
 /**
@@ -33,6 +34,13 @@ export interface Tile {
   contain: boolean;
   /** A video's link the tile holds (the viewer plays from it at once while it has life ahead: `freshLink`). */
   video?: TileLink | null;
+  /**
+   * A video's moment, handed to the viewer opening over it: where it was and whether it played (null: from the start,
+   * playing). Read once, as it opens.
+   */
+  handOff?: (() => VideoMoment | null) | undefined;
+  /** The viewer closing over it gives its moment back (seconds): the tile goes on from there, paused. */
+  handBack?: ((seconds: number) => void) | undefined;
 }
 
 /** One picture or video in the lightbox. */
@@ -103,6 +111,12 @@ export function useLightboxTile(key: string | null, tile: Omit<Tile, "ref">): An
       },
       get video() {
         return latest.current.video;
+      },
+      get handOff() {
+        return latest.current.handOff;
+      },
+      get handBack() {
+        return latest.current.handBack;
       },
     };
     tiles.set(key, entry);

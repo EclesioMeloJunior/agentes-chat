@@ -32,6 +32,7 @@ import {
   type MachineRow,
   machineOnline,
   publishMachineStatus,
+  shownReconnecting,
 } from "./machines";
 
 import { getMessage, insertMessage, type Message, messageView } from "./messages";
@@ -384,6 +385,12 @@ export async function taskSignIn(
     throw refuse(
       `${cli} on ${machine.name} would think with a plan that isn't your owner's (a plan thinks only for its owner's agents).`,
       `your owner can connect a ${plan} account of their own on your page`,
+    );
+  }
+  if (account?.hold) {
+    throw refuse(
+      `${plan} put your account "${account.label}" on ${machine.name} on hold, so ${cli} can't sign in for this task.`,
+      "your owner can choose another account on your page, or the account's owner can appeal",
     );
   }
   if (account?.status === "signed_out") {
@@ -1145,6 +1152,18 @@ export async function interruptOfflineMachineTasks(
 ) {
   const machine = await getMachineById(deps.db, machineId);
   if (!machine || machineOnline(machine)) return [];
+  const reconnecting = shownReconnecting(machine);
+  // Still reconnecting (cut off by our own stop, it counts from this server's start): the apps hear when that ends.
+  if (options.statusOnly && reconnecting?.eta) {
+    await enqueue(deps.db, {
+      orgId: machine.orgId,
+      kind: "machine.tasks_offline",
+      payload: { machineId, statusOnly: true },
+      dedupeKey: `machine.tasks_offline:${machineId}:status:${reconnecting.eta}`,
+      runAt: new Date(reconnecting.eta),
+    });
+    return [];
+  }
   // Away past the grace: open apps look again, and it is an outage now (`listMachineOutages`).
   await publishMachineStatus(deps.pubsub, machine.orgId, machineId, false).catch(() => undefined);
   if (options.statusOnly) return [];

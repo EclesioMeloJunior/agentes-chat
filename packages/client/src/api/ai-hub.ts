@@ -67,6 +67,8 @@ export function useSetAccountPermissions(orgId: string) {
           : old,
       );
       void qc.invalidateQueries({ queryKey: keys.aiAccounts(orgId) });
+      // Whom its agents answer (`brain.planOwnerOnly`) rides on the agents list.
+      void qc.invalidateQueries({ queryKey: keys.agents(orgId) });
       if (saved.agentIds.length > 0) void qc.invalidateQueries({ queryKey: keys.agentPages(orgId) });
     },
   });

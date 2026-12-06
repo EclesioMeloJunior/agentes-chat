@@ -4,6 +4,7 @@ import {
   type ApprovalAction,
   aheadPhase,
   approvalAction,
+  approvalEndedAt,
   approvalRisk,
   approvalTraits,
   approveAlwaysOffered,
@@ -16,11 +17,12 @@ import {
 } from "@agenteschat/client/lib/approval-words";
 import { nextLabel, whenAt } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
-import { Button, cx, Icon, Tip } from "@agenteschat/ui";
+import { Button, cx, Icon, MenuItem, MoreMenu } from "@agenteschat/ui";
 import { useNavigate } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
-import { useContext } from "react";
+import { useContext, useRef } from "react";
 import { useTranslation } from "react-i18next";
+import { useWhenAsksChoice } from "@/components/ApprovalsLevelDialog";
 import { OpenDetailsContext } from "@/components/details-link";
 import { prepareBurst } from "@/components/Sky";
 import { useToast } from "@/lib/toast";
@@ -46,12 +48,7 @@ export function decisionLabel(
   now = new Date(),
 ) {
   // Expired at its deadline (one approved ahead, at its time), not when someone decided it.
-  const at =
-    approval.status !== "expired"
-      ? approval.decidedAt
-      : aheadPhase(approval) === "lapsed"
-        ? approval.runAt
-        : approval.expiresAt;
+  const at = approvalEndedAt(approval);
   const when = at ? whenAt(t, locale, at, now) : t("common.now");
   if (approval.status === "expired") return t("approval.expiredChip", { when });
   if (approval.status === "canceled") return t("approval.canceledChip", { when });
@@ -66,18 +63,25 @@ export function decisionLabel(
 }
 
 /**
- * "Aprovar sempre" ("Aprovar sempre leituras" for a SQL tool's reads), where the request offers it: approves this one
- * and the agent's next calls of its kind, and with it `also` (the requests of that kind waiting beside it,
- * `approveAlwaysAlso`). Its tip says exactly what that covers and where to undo it: the row holds only buttons.
+ * The ⋯ at the end of a request's one row of buttons: "Aprovar sempre" ("Aprovar sempre leituras" for a SQL tool's
+ * reads) where the request offers it, saying under its name exactly what it covers and where to undo it, and "Mudar
+ * quando perguntar" with the agent's choice now, for who may set it. Nothing when neither applies.
+ *
+ * "Aprovar sempre" approves this one and the agent's next calls of its kind, and with it `also` (the requests of that
+ * kind waiting beside it, `approveAlwaysAlso`). `always: false` on a row whose run's ⋯ holds it already.
  */
-export function ApproveAlways({
+export function ApprovalMore({
   approval,
   agent,
   also = [],
+  always = true,
+  when = true,
 }: {
   approval: Approval;
   agent: Agent | undefined;
   also?: string[];
+  always?: boolean;
+  when?: boolean;
 }) {
   const { t } = useTranslation();
   const { org } = useOrg();
@@ -87,7 +91,12 @@ export function ApproveAlways({
   const decide = useDecideApproval(org.id);
   const others = useDecideApprovals(org.id);
   const details = useContext(OpenDetailsContext);
-  if (!approveAlwaysOffered(approval)) return null;
+  const choice = useWhenAsksChoice(approval, agent);
+  // The burst leaves from the card's face: the menu's item is gone by the time the reply comes.
+  const spot = useRef<HTMLSpanElement>(null);
+  const offered = always && approval.canDecide && approveAlwaysOffered(approval);
+  const changes = when && choice.shown;
+  if (!offered && !changes) return null;
   const g = agentGrammar(agent?.name ?? t("channel.unknownAgent"));
   const kind = approval.approveAlways;
   const routine = alwaysRoutineName(t, approval);
@@ -100,9 +109,9 @@ export function ApproveAlways({
           params: { orgId: org.id, agentId: approval.agentId },
           search: { tab: "access" },
         });
-  const always = (el: HTMLElement) => {
-    const burst = prepareBurst(el);
-    // Not `mutate`'s own onSuccess: the decided event can unmount this button before the reply, and that callback
+  const approveAlways = () => {
+    const burst = spot.current ? prepareBurst(spot.current) : () => {};
+    // Not `mutate`'s own onSuccess: the decided event can unmount this menu before the reply, and that callback
     // would then never send `also`. A failure is shown by the query client's mutation cache.
     decide.mutateAsync({ id: approval.id, decision: "approve", always: true }).then(
       () => {
@@ -135,17 +144,21 @@ export function ApproveAlways({
     );
   };
   return (
-    <Tip tip={approveAlwaysHint(t, approval, g.name)} look="ac-hint__bubble ac-glass" align="center" button>
-      <Button
-        size="sm"
-        icon="check"
-        disabled={decide.isPending || others.isPending}
-        loading={decide.isPending}
-        onClick={(e) => always(e.currentTarget)}
-      >
-        {approveAlwaysLabel(t, approval)}
-      </Button>
-    </Tip>
+    <span ref={spot} className="ap-more">
+      <MoreMenu disabled={decide.isPending || others.isPending || choice.saving} loading={decide.isPending}>
+        {offered && (
+          <MenuItem icon="check" description={approveAlwaysHint(t, approval, g.name)} onSelect={approveAlways}>
+            {approveAlwaysLabel(t, approval)}
+          </MenuItem>
+        )}
+        {changes && (
+          <MenuItem icon="shield" hint={choice.value} onSelect={choice.open}>
+            {t("approvalsLevel.change")}
+          </MenuItem>
+        )}
+      </MoreMenu>
+      {changes && choice.dialog}
+    </span>
   );
 }
 

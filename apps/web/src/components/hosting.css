@@ -13,11 +13,6 @@
   top: var(--space-3);
   right: var(--space-3);
   z-index: 1;
-  color: #fff;
-}
-.hosting-sheet__close:hover {
-  background: #ffffff2e;
-  color: #fff;
 }
 .hosting-sheet__title {
   margin: 0;

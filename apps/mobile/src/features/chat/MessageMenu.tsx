@@ -1,138 +1,16 @@
 import { usePinMessage, useResolveComment, useToggleReaction } from "@agenteschat/client";
 import { useQueryClient } from "@tanstack/react-query";
-import type { Link } from "expo-router";
-import { NativeLinkPreview, NativeLinkPreviewAction } from "expo-router/build/link/preview/native";
-import {
-  type ComponentProps,
-  type ReactNode,
-  type RefObject,
-  useCallback,
-  useImperativeHandle,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
-import { AccessibilityInfo, Platform, View } from "react-native";
+import { type ReactNode, type RefObject, useCallback, useImperativeHandle, useRef, useState } from "react";
+import { useScreenReaderOn } from "@/lib/screen-reader";
 import { useToast } from "@/ui";
+import { type MenuItem, SystemMenu, SystemMenuActions } from "@/ui/SystemMenu";
 import { useOrgId } from "../shared/hooks";
 import { QUICK_REACTIONS } from "./logic";
 import { useRowDirectory, useRowMeId } from "./row-data";
 import { useRowEnv } from "./row-env";
 import { type MessageAction, type MessageActionHands, type MessageActionsContext, messageActionsOf } from "./sheets";
 
-/** The system's symbol beside a menu action. */
-export type MenuSymbol = NonNullable<ComponentProps<typeof Link.MenuAction>["icon"]>;
-
-/** A menu action: its words, the system's symbol beside them, and what it does. */
-export interface MenuItem {
-  key: string;
-  label: string;
-  icon?: MenuSymbol | undefined;
-  destructive?: boolean | undefined;
-  onPress: () => void;
-}
-
 const noop = () => {};
-
-/**
- * Whether this build has the system's menu views (expo-router's, on iOS with the new architecture, as its own `Link`
- * checks); without them the row is handed back as it is.
- */
-const NATIVE_MENU_VIEWS =
-  Platform.OS === "ios" && !Platform.isTV && (globalThis as { RN$Bridgeless?: boolean }).RN$Bridgeless === true;
-
-/**
- * The system's context menu on a message (iOS): hold it and the platform lifts the row, dims the rest and shows the
- * reactions as a palette, then the actions in groups. No tap goes anywhere: there is no link, the menu is the one
- * thing the hold adds. Where the platform has no such menu (Android), the row is handed back as it is and its long
- * press opens the app's sheet.
- *
- * expo-router's native menu views, in a plain box around the row: never through its `Link`, whose native view takes
- * `display: contents`. In there the row's laid-out frames went stale as its words changed size (a message opened,
- * shown whole, a table measured), each layer taller than the one holding it: a long message's bubble drew thousands of
- * points of empty space under its words and pushed its file away (seen on a phone and measured layer by layer, the
- * conversation's own row of the right height around them).
- *
- * The menu's views (`MenuActions`) are `actions`: null mounts none, and the platform reads the actions only as its
- * menu shows, from the views there then.
- */
-export function MessageMenu({
-  actions,
-  onArm,
-  children,
-}: {
-  /** The menu's views (`MenuActions`), or null while none are built. */
-  actions: ReactNode;
-  /** A finger landed on the row: build the menu now, before a hold opens it. */
-  onArm?: (() => void) | undefined;
-  children: ReactNode;
-}) {
-  if (!NATIVE_MENU_VIEWS) return <>{children}</>;
-  return (
-    <NativeLinkPreview previewActivationPath={undefined}>
-      {/* One plain view for the menu to lift (the row can be a fragment: a pair row, a quote). */}
-      <View collapsable={false} onTouchStart={onArm}>
-        {children}
-      </View>
-      {actions}
-    </NativeLinkPreview>
-  );
-}
-
-/** One menu holding the rest, as the system shows it: the palette, then each group divided from the next. */
-function MenuActions({
-  reactions,
-  onReact,
-  reactLabel,
-  groups,
-}: {
-  /** The quick reactions, as one palette row at the top. */
-  reactions: readonly string[];
-  onReact: (emoji: string) => void;
-  /** The palette's name, read aloud. */
-  reactLabel: string;
-  /** The actions, each group divided from the next. */
-  groups: MenuItem[][];
-}) {
-  return (
-    <NativeLinkPreviewAction identifier="menu" title="" onSelected={noop}>
-      {reactions.length > 0 ? (
-        <NativeLinkPreviewAction identifier="react" title={reactLabel} displayAsPalette displayInline onSelected={noop}>
-          {reactions.map((emoji) => (
-            <NativeLinkPreviewAction
-              key={emoji}
-              identifier={`react:${emoji}`}
-              title={emoji}
-              onSelected={() => onReact(emoji)}
-            />
-          ))}
-        </NativeLinkPreviewAction>
-      ) : null}
-      {groups
-        .filter((g) => g.length > 0)
-        .map((group) => (
-          <NativeLinkPreviewAction
-            key={group[0]?.key ?? ""}
-            identifier={`group:${group[0]?.key ?? ""}`}
-            title=""
-            displayInline
-            onSelected={noop}
-          >
-            {group.map((it) => (
-              <NativeLinkPreviewAction
-                key={it.key}
-                identifier={`item:${it.key}`}
-                title={it.label}
-                {...(it.icon ? { icon: it.icon } : {})}
-                {...(it.destructive ? { destructive: true } : {})}
-                onSelected={it.onPress}
-              />
-            ))}
-          </NativeLinkPreviewAction>
-        ))}
-    </NativeLinkPreviewAction>
-  );
-}
 
 /** A message still on its way has no reactions: the server doesn't know it yet. */
 const NO_REACTIONS: readonly string[] = [];
@@ -166,9 +44,9 @@ export function MessageMenuFor({ context, children }: { context: MessageActionsC
   const arm = useCallback(() => setTouched(true), []);
   const armed = touched || reader;
   return (
-    <MessageMenu actions={armed ? <BuiltMenu context={context} /> : null} onArm={armed ? undefined : arm}>
+    <SystemMenu actions={armed ? <BuiltMenu context={context} /> : null} onArm={armed ? undefined : arm}>
       {children}
-    </MessageMenu>
+    </SystemMenu>
   );
 }
 
@@ -196,10 +74,12 @@ function BuiltMenu({ context }: { context: MessageActionsContext }) {
   return (
     <>
       <MenuWrites messageId={context.message.id} into={writes} />
-      <MenuActions
-        reactions={context.message.local ? NO_REACTIONS : QUICK_REACTIONS}
-        onReact={actions.react}
-        reactLabel={t("mobile.chat.react")}
+      <SystemMenuActions
+        palette={{
+          label: t("mobile.chat.react"),
+          items: context.message.local ? NO_REACTIONS : QUICK_REACTIONS,
+          onPick: actions.react,
+        }}
         groups={actions.groups.map((g) => g.map(menuItemOf))}
       />
     </>
@@ -215,26 +95,3 @@ function MenuWrites({ messageId, into }: { messageId: string; into: RefObject<Wr
   useImperativeHandle(into, () => ({ toggle, pin, resolve }), [toggle, pin, resolve]);
   return null;
 }
-
-/** Whether a screen reader is on: read once for every row, and followed. */
-let readerOn = false;
-let readerRead = false;
-const readerListeners = new Set<() => void>();
-
-function subscribeReader(listener: () => void) {
-  if (!readerRead) {
-    readerRead = true;
-    const set = (on: boolean) => {
-      readerOn = on;
-      for (const l of readerListeners) l();
-    };
-    void AccessibilityInfo.isScreenReaderEnabled().then(set);
-    AccessibilityInfo.addEventListener("screenReaderChanged", set);
-  }
-  readerListeners.add(listener);
-  return () => {
-    readerListeners.delete(listener);
-  };
-}
-
-const useScreenReaderOn = () => useSyncExternalStore(subscribeReader, () => readerOn);

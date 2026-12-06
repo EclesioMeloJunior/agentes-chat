@@ -23,7 +23,6 @@ export function ArchivedChannelsDialog({ open, onClose }: { open: boolean; onClo
       onOpenChange={(o) => !o && onClose()}
       title={t("channel.archivedTitle")}
       closeLabel={t("common.close")}
-      width={460}
     >
       <DialogBody>
         {list.isSuccess && channels.length === 0 ? (

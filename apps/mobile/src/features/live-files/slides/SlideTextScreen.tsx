@@ -5,7 +5,7 @@ import { editParagraphTexts, type RichDoc } from "@agenteschat/live/rich";
 import { deckTheme, elementTextFragment, readSlide, updateElement } from "@agenteschat/live/slides";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
+import { Platform, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import type * as Y from "yjs";
 import { SCREEN_X, Text, useTheme, useToast } from "@/ui";
@@ -88,6 +88,8 @@ const fragmentOf = (doc: Y.Doc, target: TextTarget): Y.XmlFragment | null =>
 
 /** After this long without a keystroke, others' changes to the box show in the field. */
 const TYPING_MS = 1200;
+/** A "Done" that only goes back is iOS's word; Android's back arrow is that, and Material 3 has no such word. */
+const DONE_WORD = Platform.OS !== "android";
 
 function TextEditor({
   room,
@@ -179,7 +181,11 @@ function TextEditor({
 
   return (
     <>
-      <PushedHeader title={title} action={{ label: t("mobile.live.text.done"), onPress: () => goBack() }} />
+      {/* Each change is already in the file: "Done" only goes back, iOS's word (Android's back arrow is that). */}
+      <PushedHeader
+        title={title}
+        {...(DONE_WORD ? { action: { label: t("mobile.live.text.done"), onPress: () => goBack() } } : {})}
+      />
       <KeyboardAvoidingView behavior="padding" automaticOffset style={[styles.fill, { backgroundColor: c.grouped }]}>
         <ScrollView
           style={styles.fill}

@@ -676,6 +676,21 @@ export const words: EmailWords = {
       },
     },
   },
+  githubLinked: {
+    subject: "Un compte GitHub a été associé à votre compte agentes.chat",
+    preheader: "Si ce n’était pas vous, vous pouvez le dissocier pendant 7 jours.",
+    headline: "Un compte GitHub a été associé",
+    body: (login, day, time) => [
+      "Le compte GitHub ",
+      { b: login },
+      ` a été associé à votre compte le ${day} à ${time}. Ses commentaires sur GitHub réveillent désormais des agents en votre nom.`,
+    ],
+    notYou:
+      "Ce n’était pas vous ? Appuyez sur le bouton sous 7 jours. Le compte GitHub est dissocié et toutes les sessions de votre compte sont fermées.",
+    button: "Ce n’était pas moi",
+    small: "Si c’était vous, il n’y a rien à faire.",
+    why: "Vous recevez cet e-mail car un compte GitHub a été associé à votre compte agentes.chat.",
+  },
   surface: {
     linked: {
       subject: (surface) => `${surface} a été lié à ton compte agentes.chat`,

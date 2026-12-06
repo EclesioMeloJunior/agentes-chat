@@ -26,17 +26,19 @@ import {
   Dialog,
   DialogFooter,
   Diff,
+  Disclosure,
   diffLines,
   EmptyState,
   Field,
   GroupHeading,
   Icon,
-  type IconName,
   InfoHint,
   Locked,
   overLimit,
   SearchField,
   Segmented,
+  SettingRow,
+  SettingRows,
   Switch,
   Textarea,
   Toolbar,
@@ -47,7 +49,6 @@ import { useTranslation } from "react-i18next";
 import { AskAgentButton } from "@/components/AskAgentButton";
 import { HelpLink } from "@/components/HelpLink";
 import { ErrorState, LoadingLine } from "@/components/Loading";
-import { PrefRow } from "@/components/NoticePrefs";
 import { useOrg } from "@/components/org-context";
 import { useTextLimit } from "@/hooks/useTextLimit";
 import { useLandOn } from "@/lib/land-on";
@@ -60,6 +61,8 @@ import {
   memorySource,
   memoryTabOf,
   NoMemories,
+  MemoryState as State,
+  MemoryTrust as Trust,
   usageLabel,
 } from "@/pages/MemoryPage";
 import { CardHead, useAgentEdit } from "./context";
@@ -93,28 +96,6 @@ function ProposalCard({ proposal }: { proposal: Proposal }) {
   );
 }
 
-/** A state in a memory's quiet line: its mark and its word, no pill. */
-function State({ icon, waiting, children }: { icon: IconName; waiting?: boolean; children: ReactNode }) {
-  return (
-    <span className="agp-mem__state" data-tone={waiting ? "waiting" : undefined}>
-      <Icon name={icon} size={14} />
-      {children}
-    </span>
-  );
-}
-
-/** A memory's trust, only where it is a state: from outside, or verified (a person or an outcome). */
-function Trust({ m }: { m: Memory }) {
-  const { t } = useTranslation();
-  if (m.lowTrust)
-    return (
-      <State icon="alert" waiting>
-        {t("memory.lowTrust")}
-      </State>
-    );
-  return m.verified ? <State icon="check">{t("memory.verified")}</State> : null;
-}
-
 /**
  * One thing it learned (Aprendizados): its plain summary first, the technical detail folded under it; where, how
  * sure, how used; Editar (a person's version) or Esquecer.
@@ -146,10 +127,9 @@ function LearnedRow({ m }: { m: Memory }) {
         m.summary ? (
           <>
             <span>{inlineWords(m.summary)}</span>
-            <details className="agp-mem__details">
-              <summary className="small muted">{t("agentPage.memory.details")}</summary>
+            <Disclosure summary={t("agentPage.memory.details")} className="agp-mem__details">
               <p className="small">{memoryLine(t, m)}</p>
-            </details>
+            </Disclosure>
           </>
         ) : (
           <span>{memoryLine(t, m)}</span>
@@ -435,58 +415,52 @@ function RightHandLearningCard() {
   return (
     <Card as="section" className="agp-card" aria-labelledby="mem-learning">
       <CardHead id="mem-learning" icon="bulb" title={t("agentPage.memory.learning.title")} />
-      <div className="settings-rows">
-        <PrefRow
+      <SettingRows>
+        <SettingRow
           id="mem-learn-mine"
-          icon="person"
-          label={t("agentPage.memory.learning.fromYou")}
+          title={t("agentPage.memory.learning.fromYou")}
           hint={t("agentPage.memory.learning.fromYouHint")}
           status={!workspaceOn ? t("agentPage.memory.learning.workspaceOff") : undefined}
-          control={
-            <Switch
-              aria-label={t("agentPage.memory.learning.fromYou")}
-              checked={workspaceOn && !prefs?.learnOff}
-              disabled={!prefs || !workspaceOn}
-              onCheckedChange={(on) => setPrefs.mutate({ learnOff: !on }, { onError: failed })}
-            />
-          }
-        />
-        <PrefRow
+        >
+          <Switch
+            aria-label={t("agentPage.memory.learning.fromYou")}
+            checked={workspaceOn && !prefs?.learnOff}
+            disabled={!prefs || !workspaceOn}
+            onCheckedChange={(on) => setPrefs.mutate({ learnOff: !on }, { onError: failed })}
+          />
+        </SettingRow>
+        <SettingRow
           id="mem-learn-forget"
-          icon="trash"
-          label={t("agentPage.memory.learning.forgetAll")}
+          title={t("agentPage.memory.learning.forgetAll")}
           hint={t("agentPage.memory.learning.forgetAllHint")}
-          control={
-            <Button size="sm" variant="danger" onClick={() => setAsking(true)}>
-              {t("agentPage.memory.forget")}
-            </Button>
-          }
-        />
+        >
+          <Button size="sm" variant="danger" onClick={() => setAsking(true)}>
+            {t("agentPage.memory.forget")}
+          </Button>
+        </SettingRow>
         {can(org, "configure") && settings && (
-          <PrefRow
+          <SettingRow
             id="mem-learn-workspace"
-            icon="audienceEveryone"
-            label={t("agentPage.memory.learning.workspace")}
+            title={t("agentPage.memory.learning.workspace")}
             hint={t("agentPage.memory.learning.workspaceHint")}
             value={t("rightHand.settings.groupWorkspace")}
-            control={
-              <Switch
-                aria-label={t("agentPage.memory.learning.workspace")}
-                checked={workspaceOn}
-                disabled={setSettings.isPending}
-                onCheckedChange={(on) => setSettings.mutate({ rightHandLearns: on }, { onError: failed })}
-              />
-            }
-          />
+          >
+            <Switch
+              aria-label={t("agentPage.memory.learning.workspace")}
+              checked={workspaceOn}
+              disabled={setSettings.isPending}
+              onCheckedChange={(on) => setSettings.mutate({ rightHandLearns: on }, { onError: failed })}
+            />
+          </SettingRow>
         )}
-      </div>
+      </SettingRows>
       <Dialog
         open={asking}
         onOpenChange={(o) => !o && setAsking(false)}
         title={t("agentPage.memory.learning.forgetTitle")}
         description={t("agentPage.memory.learning.forgetText")}
         closeLabel={t("common.close")}
-        width={460}
+        size="sm"
       >
         <DialogFooter>
           <Button disabled={forget.isPending} onClick={() => setAsking(false)}>

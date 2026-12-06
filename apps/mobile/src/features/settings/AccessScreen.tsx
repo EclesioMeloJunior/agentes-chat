@@ -5,10 +5,11 @@ import {
   type Level,
   type LevelState,
   levelOf,
+  levelWord,
   resourcesOf,
 } from "@agenteschat/client/lib/access-levels";
 import { managesAgent } from "@agenteschat/client/lib/audience";
-import { runCodeLocksShell } from "@agenteschat/client/lib/brain";
+import { runCodeNote } from "@agenteschat/client/lib/brain";
 import { addsConnectors, can } from "@agenteschat/client/lib/permissions";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -77,7 +78,7 @@ export function AccessScreen() {
     chooseAction(
       name,
       r.levels.map((level) => ({
-        label: t(`access.level.${level}`),
+        label: t(`access.level.${levelWord(r.area, level)}`),
         checked: level === current,
         onPress: () => {
           if (level !== current) setLevel(agent, r, level);
@@ -155,18 +156,17 @@ export function AccessScreen() {
                     if (!r) return <GroupedRow key={col.id} {...lead} label={name} value={t("access.level.none")} />;
                     const level = pending[`${a.id}|${r.id}`] ?? levelOf(r);
                     const asks = asksAt(r, level).length > 0;
-                    // Its CLI's own shell and files go with "Run code" (ADR 0252 addendum), as the web's row says.
-                    const locksShell = runCodeLocksShell(col.area, a.brain?.kind);
-                    const sub = [asks ? t("access.asksLegend") : null, locksShell ? t("access.lockedShell") : null]
-                      .filter(Boolean)
-                      .join(" · ");
+                    // Its CLI's own shell and files go with "Run code", its files alone with "Files only" (ADR 0252
+                    // addendum), as the web's row says.
+                    const shellNote = runCodeNote(t, col.area, a.brain?.kind, level);
+                    const sub = [asks ? t("access.asksLegend") : null, shellNote].filter(Boolean).join(" · ");
                     return (
                       <GroupedRow
                         key={col.id}
                         {...lead}
                         label={name}
                         {...(sub ? { sub, subLines: 3 } : {})}
-                        value={t(`access.level.${level}`)}
+                        value={t(`access.level.${levelWord(col.area, level)}`)}
                         menu
                         disabled={busyAgents.has(a.id)}
                         onPress={() => chooseLevel(a, r, name, level)}

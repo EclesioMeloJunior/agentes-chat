@@ -117,7 +117,7 @@ const KEPT: Record<string, string[]> = {
   // What a notification tells of, who caused it and the ids it points at: never its words.
   notifications: ["kind", "group_key", "actors.type", "actors.id", "source.userId"],
   push_devices: ["platform"],
-  usage_records: ["provider", "model", "billed_to"],
+  usage_records: ["provider", "model", "requested_model", "billed_to"],
   messages: ["mentioned_user_ids"],
   // The feed's `data` is returned whole: only the server's own code writes it, and never what anyone wrote.
   operator_events: ["type", "user_id", "data"],
@@ -1001,7 +1001,9 @@ beforeAll(async () => {
     "/email-jobs?to=canary%40example.com",
     "/email-jobs?to=canary.outbox.payload.to&limit=200",
     "/usage",
-    ...["agent", "day", "hour", "model", "provider", "payer"].map((by) => `/usage?orgId=${orgId}&groupBy=${by}`),
+    ...["agent", "day", "hour", "model", "provider", "payer", "purpose"].map(
+      (by) => `/usage?orgId=${orgId}&groupBy=${by}`,
+    ),
     `/usage?agentId=${agentId}`,
     ...orgs.flatMap((id) => [
       `/orgs/${id}`,

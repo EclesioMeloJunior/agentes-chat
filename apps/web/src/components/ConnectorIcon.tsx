@@ -52,3 +52,13 @@ export function ConnectorIcon({
     </span>
   );
 }
+
+/**
+ * Whether a service has a mark of its own to draw (`ConnectorIcon`): the catalog's icon, its maker's, or the icon a
+ * server connected by address gave. Without one (a server with no icon, the catalog still loading) it is a monogram on
+ * a color tile, which a line of words never carries: there the service goes by its name.
+ */
+export function hasOwnMark(def: Pick<ConnectorDef, "iconUrl"> | null, image?: string | null): boolean {
+  const icon = def?.iconUrl ?? "";
+  return CONNECTOR_MARK.test(icon) || OWN_MARK.test(icon) || Boolean(image && SERVER_ICON.test(image));
+}

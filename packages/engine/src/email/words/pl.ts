@@ -724,6 +724,21 @@ export const words: EmailWords = {
       },
     },
   },
+  githubLinked: {
+    subject: "Do twojego konta agentes.chat połączono konto GitHub",
+    preheader: "Jeśli to nie ty, możesz je odłączyć przez 7 dni.",
+    headline: "Połączono konto GitHub",
+    body: (login, day, time) => [
+      "Konto GitHub ",
+      { b: login },
+      ` zostało połączone z twoim kontem ${day} o ${time}. Jego komentarze na GitHubie budzą teraz agentów w twoim imieniu.`,
+    ],
+    notYou:
+      "To nie ty? Naciśnij przycisk w ciągu 7 dni. Konto GitHub zostanie odłączone, a każda sesja twojego konta wylogowana.",
+    button: "To nie ja",
+    small: "Jeśli to ty, nie musisz nic robić.",
+    why: "Otrzymujesz tę wiadomość, ponieważ do twojego konta agentes.chat połączono konto GitHub.",
+  },
   surface: {
     linked: {
       subject: (surface) => `${surface} połączono z Twoim kontem agentes.chat`,

@@ -21,6 +21,8 @@ import {
   type RunnerFrame,
   type ServerFrame,
   SHARED_LOGIN_OFF,
+  SHARED_LOGIN_SETTLE_MS,
+  SHARED_LOGIN_STARTING,
 } from "@agenteschat/adapters/machine-protocol";
 import { sealSecret, secretAad, vaultAad } from "@agenteschat/adapters/secret-box";
 import { AccountBrains, type AccountBrainsOptions } from "../../runner/account-brains";
@@ -2878,7 +2880,7 @@ test.if(posix)(
 );
 
 /** A system-mode daemon of Ana's with the login's switch on, its self-check answered by the test. */
-function sharedLoginDaemon() {
+function sharedLoginDaemon(over: Partial<ConstructorParameters<typeof RunnerDaemon>[0]> = {}) {
   const home = newHome();
   const ws = tempDir("root-ws-");
   dirs.push(ws);
@@ -2929,6 +2931,7 @@ function sharedLoginDaemon() {
       carry: () => {},
     },
     selfCheck: () => new Promise((resolve) => checks.push(resolve)),
+    ...over,
   });
   const hellos = () => sockets.flatMap((s) => s.of("hello")) as { claudeLoginMethods?: string[] }[];
   const lists = (method: boolean) =>
@@ -3032,6 +3035,38 @@ test.if(posix)(
       expect(keep).toHaveBeenLastCalledWith(SHARED_LOGIN, undefined, ANA.id);
     } finally {
       keep.mockRestore();
+      await d.daemon.stop();
+    }
+  },
+  20_000,
+);
+
+test.if(posix)(
+  "just started, a turn on the shared login waits for the first check, and is told to come back while it settles",
+  async () => {
+    let now = 1_000_000;
+    const d = sharedLoginDaemon({ now: () => now });
+    const state = () => d.daemon.accounts.cliSharedState(SHARED_LOGIN);
+    const recheck = () => (d.daemon as unknown as { recheckSharedLogin(): Promise<void> }).recheckSharedLogin();
+    d.daemon.start();
+    try {
+      await waitFor(() => d.checks.length === 1);
+      expect(state()).toBe("starting");
+      // A turn's recheck waits for the check under way, and asks no other.
+      let waited = false;
+      const turn = recheck().then(() => {
+        waited = true;
+      });
+      await Bun.sleep(20);
+      expect(waited).toBe(false);
+      d.checks[0]?.("The Claude CLI didn't start as the sign-in's user");
+      await turn;
+      expect(d.checks).toHaveLength(1);
+      // Failed at a busy moment just after the start: still settling, then off once the window is over.
+      expect(state()).toBe("starting");
+      now += SHARED_LOGIN_SETTLE_MS;
+      expect(state()).toBe("off");
+    } finally {
       await d.daemon.stop();
     }
   },
@@ -4216,7 +4251,7 @@ function hosted(t: ReturnType<typeof setup>, over: Partial<AccountBrainsOptions>
   const stores = tempDir("stores-");
   dirs.push(stores);
   const log = path.join(stores, "spawns.log");
-  const state: { now: "ready" | "deferred" | "off" | "signed_out" } = { now: "ready" };
+  const state: { now: "ready" | "starting" | "deferred" | "off" | "signed_out" } = { now: "ready" };
   const usage: unknown[][] = [];
   const refused: string[] = [];
   const store = path.join(stores, SHARED_LOGIN);
@@ -4374,6 +4409,25 @@ test.if(posix)(
     expect(off.final).toEqual({ type: "error", code: "unsupported", message: SHARED_LOGIN_OFF, retryable: true });
     expect(rechecks).toBe(2);
     waits.brains.brains.close();
+
+    // Still settling after the check (the runner just restarted): the server is told to come back, not that it is off.
+    const t3 = setup();
+    const settling = hosted(t3, { recheck: async () => void rechecks++ });
+    t3.sup.boot();
+    t3.sup.attach();
+    settling.state.now = "starting";
+    const later = handleRequest(settling.ctx, hostedTurn(), scope().scope);
+    await waitFor(() => t3.workers.length === 1);
+    t3.last(ANA.id).hello();
+    const back = (await later) as { final: unknown };
+    expect(back.final).toEqual({
+      type: "error",
+      code: "unsupported",
+      message: SHARED_LOGIN_STARTING,
+      retryable: true,
+    });
+    expect(rechecks).toBe(3);
+    settling.brains.brains.close();
   },
 );
 

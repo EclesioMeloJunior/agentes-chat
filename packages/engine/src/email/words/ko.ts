@@ -609,6 +609,21 @@ export const words: EmailWords = {
       },
     },
   },
+  githubLinked: {
+    subject: "agentes.chat 계정에 GitHub 계정이 연결됐어요",
+    preheader: "본인이 아니라면 7일 동안 연결을 해제할 수 있어요.",
+    headline: "GitHub 계정이 연결됐어요",
+    body: (login, day, time) => [
+      "GitHub 계정 ",
+      { b: login },
+      `이(가) ${day} ${time}에 내 계정에 연결됐어요. 이제 이 계정이 GitHub에 남긴 댓글이 나로서 에이전트를 깨워요.`,
+    ],
+    notYou:
+      "본인이 아닌가요? 7일 안에 버튼을 눌러 주세요. GitHub 계정 연결이 해제되고 내 계정의 모든 세션이 로그아웃돼요.",
+    button: "제가 아니에요",
+    small: "본인이 연결했다면 아무것도 하지 않아도 돼요.",
+    why: "agentes.chat 계정에 GitHub 계정이 연결됐기 때문에 이 메일을 보내 드렸어요.",
+  },
   surface: {
     linked: {
       subject: (surface) => `${surface}이(가) agentes.chat 계정에 연결되었습니다`,

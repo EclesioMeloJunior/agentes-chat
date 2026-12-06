@@ -15,6 +15,7 @@ import { BackHandler, Platform, Pressable, StyleSheet, View } from "react-native
 import { LayoutAnimationConfig } from "react-native-reanimated";
 import { signOut } from "@/features/account";
 import { agentLook } from "@/features/shared/logic";
+import { analytics } from "@/lib/analytics";
 import { paysHere } from "@/lib/store";
 import { useOrgGate } from "@/providers/org";
 import { Button, LineIcon, Locked, OptionTile, Text, useTheme } from "@/ui";
@@ -45,6 +46,7 @@ import {
 import { orgNameFromEmail, PURPOSES, phoneTimezone, stepFailedText, workspaceAnswer, zoneLabel } from "./logic";
 import { PurposeScene } from "./PurposeScene";
 import { BusinessStep, PlanStep, TeamStep } from "./steps";
+import { UsageNote } from "./UsageNote";
 
 /**
  * The first run on the phone, signed in with no workspace to open yet (ADR 0162), the web's steps on the sign-in's own
@@ -81,7 +83,9 @@ export function OnboardingPage({ step: pushed }: { step?: PushedStep | null }) {
   const [orphan] = useState(() => onboardingNow() === null || pushed === null);
   useEffect(() => {
     if (orphan) goBack();
-  }, [orphan]);
+    // Product analytics: the first run's start, on its first page (its steps are its screens' views).
+    else if (first) analytics.track("onboarding_started");
+  }, [orphan, first]);
   // The first page ends the answers as it leaves the stack: the workspace opening takes it down, or the system's back
   // goes where the first run was opened from (Add workspace), which is told it was left.
   const flow = useRef(first ? onboardingNow()?.id : undefined);
@@ -259,6 +263,7 @@ function FirstRunStep({ pushed }: { pushed: PushedStep | undefined }) {
       try {
         const { orgId: id, generalChannelId } = target;
         const done = await finishOnboarding(api, id);
+        analytics.track("onboarding_finished", { how });
         const landing = how === "import" ? null : landingOf(how, personal);
         const dm =
           landing === "rightHand" && done.agentId
@@ -465,7 +470,17 @@ function FirstRunStep({ pushed }: { pushed: PushedStep | undefined }) {
         agent={lodiLook}
         agentMode={working ? "run" : "idle"}
         {...(crew ? { hero: <InviteCrew agents={crew} /> } : {})}
-        footer={pending ? null : leaveAccount}
+        footer={
+          pending ? null : first ? (
+            // The first page also says usage data is on, with the way to turn it off (ADR 0274).
+            <>
+              <UsageNote />
+              {leaveAccount}
+            </>
+          ) : (
+            leaveAccount
+          )
+        }
       >
         {asking ? (
           // The first question (ADR 0159): two cards side by side, as the web's, the picked one sunk with its check: on

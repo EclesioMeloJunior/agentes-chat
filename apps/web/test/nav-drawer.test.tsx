@@ -5,7 +5,7 @@ setupDom();
 
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { COMPACT_QUERY } from "@/components/NavDrawer";
-import { createFakeApi, GENERAL_ID, ORG_ID } from "./fake-api";
+import { createFakeApi, ENG_ID, GENERAL_ID, ORG_ID, seedState } from "./fake-api";
 import { renderApp, screen, settle } from "./render";
 
 /** A phone: only the compact query matches (the rest goes to the real `matchMedia`). */
@@ -102,6 +102,34 @@ describe("the sidebar on a phone (drawer)", () => {
     const bar = document.querySelector(".shell__bar") as HTMLElement;
     expect(within(bar).getByRole("button", { name: "Abrir menu" })).toBeTruthy();
     expect(bar.textContent).toContain("Acme");
+  });
+
+  test("the menu button counts what waits for me behind it: the inbox's waiting items and my mentions", async () => {
+    onPhone();
+    const state = seedState();
+    state.channels = state.channels.map((c) => (c.id === ENG_ID ? { ...c, mentionCount: 2 } : c));
+    state.unreadTasks = [{ issueId: "t-1", unread: 1, mentions: 1 }];
+    const api = createFakeApi(state);
+    api.notifications.count = async () => ({ unread: 0, waiting: 1 });
+    await renderApp(`/org/${ORG_ID}/c/${GENERAL_ID}`, { api });
+    await settle(6);
+    const toggle = (el: Element) => el.querySelector(".nav-toggle") as HTMLElement;
+    const header = document.querySelector(".channel__header") as HTMLElement;
+    const count = within(toggle(header)).getByRole("img", { name: "4 esperando por você no menu" });
+    expect(count.textContent).toBe("4");
+
+    // Every page: the shell's bar carries the same button and count.
+    await click(menuButton());
+    await click(within(nav()).getAllByRole("link", { name: "Drive" })[0] as HTMLElement);
+    await settle(6);
+    const bar = document.querySelector(".shell__bar") as HTMLElement;
+    expect(within(toggle(bar)).getByRole("img").textContent).toBe("4");
+  });
+
+  test("nothing waiting: the menu button has no count", async () => {
+    onPhone();
+    await go("drive");
+    expect(document.querySelector(".nav-toggle .ac-count")).toBeNull();
   });
 
   test("a link to the page already open closes it too", async () => {

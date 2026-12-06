@@ -333,6 +333,20 @@ describe("OpenCode (ADR 0132) in Quem pensa", () => {
   });
 });
 
+test('two keys of one coding plan: an unnamed one reads by its key\'s end, a named one by its name, never "OpenCode Go 2"', () => {
+  const go2 = { ...goKey, id: "acc-go2", label: "OpenCode Go 2", named: false, keyHint: "wxyz" };
+  const work = { ...goKey, id: "acc-go3", label: "Trabalho", named: true, keyHint: "1234" };
+  const groups = new Set(
+    build([go2, work])
+      .filter((o) => "accountId" in o.pick && o.pick.accountId)
+      .map((o) => o.group),
+  );
+  expect([...groups].map((g) => g?.split(" · ").at(-1))).toEqual([
+    'aiAccounts.page.keyEnds{"hint":"wxyz"}',
+    "Trabalho",
+  ]);
+});
+
 test("the plan account just connected: one not among the options when Conectar uma IA opened, else none", () => {
   const row = (value: string, accountId?: string) =>
     ({

@@ -3,6 +3,7 @@ import {
   BROWSER_DEVICE_SIZES,
   BROWSER_DEVICES,
   BROWSER_FAST_PROTOCOL,
+  BROWSER_LAYOUT_PROTOCOL,
   BROWSER_TABS_KEPT,
   BROWSER_VIEWPORT_PROTOCOL,
   BROWSER_VIEWPORT_SIDE,
@@ -31,14 +32,18 @@ import {
   vaultAad,
   vaultRuleLabel,
 } from "@agenteschat/adapters";
+import { PAGE_LAYOUT_LIMITS, type PageLayoutRequest } from "@agenteschat/adapters/page-layout";
 import { and, type Database, desc, eq, isNull, schema, sql } from "@agenteschat/db";
 import { getAgentCached } from "../agents";
-import { ToolOffError } from "../errors";
+import { ToolOffError, ValidationError } from "../errors";
 import type { Judge, JudgeReach } from "../judge";
+import type { ScreenRenderer } from "../live/screen-renderer";
 import { callWhenBack, type MachineCaller, MachineRequestError } from "../machine-hub";
 import { requestMadePassword, requestVaultKey, vaultUpdateText } from "../machine-provider";
 import { MachineOfflineError, MachinePausedError } from "../machines";
 import { missionOfRun } from "../mission-context";
+import { notifyComputerNoChrome } from "../notification-producers";
+import type { NotificationDeps } from "../notifications";
 import { isRightHand } from "../right-hand";
 import { machineScope, screenKey } from "../right-hand-seats";
 import { getSandboxSettings, SANDBOX_SCOPE, SandboxUnavailableError, withConnectedMachine } from "../sandbox";
@@ -337,10 +342,24 @@ export async function reportChromeFailure(
   error: unknown,
   at: { orgId: string; agentId: string; runId?: string; machineId: string },
   now = Date.now(),
+  /** A Chrome missing on a person's computer is also told to them (`notifyComputerNoChrome`, once a day). */
+  tell?: NotificationDeps,
 ) {
-  if (!errors || !(error instanceof MachineRequestError) || error.code !== "browser_unavailable") return;
+  if (!(error instanceof MachineRequestError) || error.code !== "browser_unavailable") return;
   const kind = chromeFailureKind(error.message);
   if (!kind) return;
+  if (tell && kind === "missing") {
+    const machine = await hub?.status(at.machineId).catch(() => null);
+    if (machine && machine.kind !== "managed") {
+      await notifyComputerNoChrome(
+        tell,
+        { id: machine.id, orgId: machine.orgId, name: machine.name, pairedByUserId: machine.pairedByUserId ?? null },
+        new Date(now),
+        true,
+      ).catch(() => undefined);
+    }
+  }
+  if (!errors) return;
   const key = `${at.machineId}:${kind}`;
   if (now - (chromeReported.get(key) ?? Number.NEGATIVE_INFINITY) < CHROME_REPORT_EVERY_MS) return;
   // ponytail: per-process memory, so each replica reports once; a shared table if replicas multiply.
@@ -745,12 +764,7 @@ const stepSchema = (w: BrowserWording): JsonSchema => ({
 });
 
 /** A `browser_do` step from the model's input (unknown fields dropped). */
-function stepOf(v: unknown): ScreenStep | null {
-  const out = screenStepOf(v, VERBS);
-  // The browser scrolls the page: a scroll's target (scrolling over an element, on a desktop) isn't looked for.
-  if (out?.do === "scroll") delete out.target;
-  return out;
-}
+const stepOf = (v: unknown): ScreenStep | null => screenStepOf(v, VERBS);
 
 /** Without a judge nothing weighs words: targets are numbers or names, finds and checks words on the page. */
 const NO_JUDGE: Judge = {
@@ -772,7 +786,9 @@ const NO_JUDGE: Judge = {
  * are typed by the runner from what `request_secret` delivered: the value
  * never reaches the server.
  */
-export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { readPage: BrowserPageReader } {
+export function createBrowserToolSource(
+  deps: BrowserToolDeps,
+): ToolSource & { readPage: BrowserPageReader; screens: ScreenRenderer } {
   const hub = deps.machines?.hub;
   const judge = deps.judge ?? NO_JUDGE;
   const targets = deps.targets ?? createTargetCache();
@@ -857,6 +873,10 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
         tabs: () => BrowserTabs | undefined;
         /** The page boxes the computer closed during these commands. */
         dialogs: () => BrowserDialogNote[];
+        /** What a request of another kind carries (ADR 0276): the agent, its sites, its desktop, the profile. */
+        target: { agent: AgentScope; allowedDomains?: string[]; desktop?: true; profile?: { id: string } };
+        /** The profile's turn renewed before a request (null: still this run's, or the agent's own browser). */
+        renew: () => Promise<BrowserReply | null>;
       }
     | { ok: false; text: string }
   > {
@@ -973,7 +993,10 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
           ctx.signal,
         );
       } catch (error) {
-        await reportChromeFailure(deps.errors, hub, error, { ...ids(ctx), machineId: status.machineId });
+        await reportChromeFailure(deps.errors, hub, error, { ...ids(ctx), machineId: status.machineId }, undefined, {
+          db: ctx.db,
+          pubsub: deps.pubsub,
+        });
         refuseIfOff(error, status);
         return { ok: false, text: explain(error, status.machineName) };
       }
@@ -1017,7 +1040,10 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
             ctx.signal,
           );
         } catch (error) {
-          await reportChromeFailure(deps.errors, hub, error, { ...ids(ctx), machineId: status.machineId });
+          await reportChromeFailure(deps.errors, hub, error, { ...ids(ctx), machineId: status.machineId }, undefined, {
+            db: ctx.db,
+            pubsub: deps.pubsub,
+          });
           refuseIfOff(error, status);
           return [{ ok: false, text: explain(error, status.machineName) }];
         }
@@ -1071,6 +1097,13 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
       emulated: () => emulated,
       tabs: () => tabs,
       dialogs: () => dialogs,
+      target: {
+        agent: scope,
+        ...(domains ? { allowedDomains: domains } : {}),
+        ...(desktop ? { desktop: true as const } : {}),
+        ...(profileId ? { profile: { id: profileId } } : {}),
+      },
+      renew,
     };
   }
 
@@ -1805,6 +1838,11 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
         properties: {
           direction: { type: "string", enum: ["up", "down", "left", "right"] },
           pixels: { type: "integer", minimum: 50, maximum: 10_000, description: "Default 800." },
+          target: {
+            ...targetPropOf(w),
+            description:
+              "A list or panel that scrolls inside the page (a chat list, a sidebar): its number (`e7`) or words. Without it the page scrolls.",
+          },
         },
         required: ["direction"],
         additionalProperties: false,
@@ -1813,6 +1851,7 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
         do: "scroll",
         direction: str(input.direction) as ScreenStep["direction"],
         pixels: int(input.pixels, 800, 50, 10_000),
+        ...(str(input.target).trim() ? { target: str(input.target) } : {}),
       }),
     ),
     tool(
@@ -2011,7 +2050,8 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
         if (!r.ok) return { content: neutralizeUntrusted(r.text), isError: true };
         const url = urlOf(r.data);
         const saved = {
-          content: `Saved ${path} in your folder.${emulatedLine(linked.emulated())}`,
+          // A computer brain (Claude Code, Codex) sees pictures only when it opens them with its own Read.
+          content: `Saved ${path} in your folder.${ctx.bridge ? " Open it with your own Read tool to look at it." : ""}${emulatedLine(linked.emulated())}`,
           data: { ...(url ? { url } : {}), path },
         };
         if (input.share !== true) return { ...saved, content: `${saved.content} ${SHARE_HINT}` };
@@ -2043,10 +2083,7 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
    * serves one; null otherwise.
    */
   async function readPage(ctx: ToolContext, url: string) {
-    if (!hub) return null;
-    const open = definitions.find((d) => d.name === "browser_open");
-    const granted = await grantedScopeKeys(ctx.db, ctx.orgId, ctx.agentId);
-    if (!open || !isAllowed(toolAccess(granted, open))) return null;
+    if (!hub || !(await mayBrowse(ctx))) return null;
     const linked = await linkFor(ctx, { own: true });
     if (!linked.ok) return null;
     const [opened, look] = await linked.link.batch([
@@ -2058,6 +2095,81 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
     if (!opened?.ok || !look?.ok) return { text: "", url: null };
     return { text: dataText(look.data), url: urlOf(look.data) };
   }
+
+  /** Whether the agent may use its browser at all (`browser:use`), as its tools are gated. */
+  async function mayBrowse(ctx: ToolContext) {
+    const open = definitions.find((d) => d.name === "browser_open");
+    const granted = await grantedScopeKeys(ctx.db, ctx.orgId, ctx.agentId);
+    return !!open && isAllowed(toolAccess(granted, open));
+  }
+
+  /**
+   * A canvas's screens laid out by the agent's own browser, and its tab captured as markup (ADR 0276). Behind
+   * `browser:use`, as `readPage`. A layout never goes to a shared profile (`own`): its context is the agent's own
+   * Chrome's, with no network. A capture is of the tab the run's commands go to, a profile's included (§4).
+   */
+  const screens: ScreenRenderer = {
+    async layout(ctx, request: PageLayoutRequest) {
+      if (!hub || !(await mayBrowse(ctx))) return { layout: null };
+      const linked = await linkFor(ctx, { own: true });
+      if (!linked.ok) return { layout: null };
+      const { status } = linked;
+      if (!status.online || status.chromeMissing || status.protocol < BROWSER_LAYOUT_PROTOCOL) return { layout: null };
+      try {
+        const reply = await hub.call<"browser.layout">(
+          status.machineId,
+          {
+            op: "browser.layout",
+            request,
+            agent: linked.target.agent,
+            ...(linked.target.desktop ? { desktop: true } : {}),
+          },
+          { signal: ctx.signal, timeoutMs: (PAGE_LAYOUT_LIMITS.seconds + 10) * 1000 },
+        );
+        return { layout: reply.layout };
+      } catch (error) {
+        if (error instanceof MachineRequestError)
+          return { layout: null, why: runnerFailureText(error.message, error.code) };
+        return { layout: null, why: explain(error, status.machineName) };
+      }
+    },
+    async snapshot(ctx) {
+      if (!hub) throw new ValidationError("Connected computers are not available on this server.");
+      if (!(await mayBrowse(ctx))) {
+        throw new ValidationError("You may not use the browser. Ask for it with request_permission.");
+      }
+      const caller = hub;
+      const linked = await linkFor(ctx);
+      if (!linked.ok) throw new ValidationError(linked.text);
+      const { status } = linked;
+      if (status.protocol < BROWSER_LAYOUT_PROTOCOL) {
+        throw new ValidationError(vaultUpdateText({ name: status.machineName, kind: status.kind }, "capture pages"));
+      }
+      const refused = await linked.renew();
+      if (refused && !refused.ok) throw new ValidationError(refused.text);
+      const { desktop: _desktop, ...target } = linked.target;
+      try {
+        const reply = await callWhenBack(
+          caller,
+          status.machineId,
+          () =>
+            caller.call<"browser.snapshot">(
+              status.machineId,
+              { op: "browser.snapshot", ...target },
+              { signal: ctx.signal, timeoutMs: (PAGE_LAYOUT_LIMITS.seconds + 25) * 1000 },
+            ),
+          ctx.signal,
+        );
+        return reply.snapshot;
+      } catch (error) {
+        // The runner's words: the browser off on that computer, nothing open, a page off the agent's sites.
+        if (error instanceof MachineRequestError && error.code !== "timeout" && error.code !== "canceled") {
+          throw new ValidationError(runnerFailureText(error.message, error.code));
+        }
+        throw new ValidationError(explain(error, status.machineName));
+      }
+    },
+  };
 
   /** `browser_profile` (ADR 0110): one switch for the run instead of a parameter on every tool. */
   const profileTool = (profiles: { id: string; name: string; machineId: string }[]): ToolDefinition => ({
@@ -2129,6 +2241,7 @@ export function createBrowserToolSource(deps: BrowserToolDeps): ToolSource & { r
   return {
     name: "browser",
     readPage,
+    screens,
     async tools(ctx) {
       if (!hub) return [];
       // Most agents have no browser: the cached grants decide before any machine lookup. Without them the

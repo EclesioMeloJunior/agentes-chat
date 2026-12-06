@@ -40,7 +40,17 @@ export function openRefusalKey(code: string | undefined, cloud = false) {
       return "browser.live.notInControl";
     case "machine.offline":
       return cloud ? "browser.inCard.offlineCloud" : "browser.inCard.offline";
+    // These name the computer (`{{computer}}`).
+    case "browser.chrome_missing":
+      return "browser.inCard.chromeMissing";
+    case "browser.chrome_missing_admin":
+      return cloud ? "browser.inCard.chromeMissingCloud" : "browser.inCard.chromeMissingAdmin";
+    case "browser.chrome_outdated":
+      return "browser.inCard.chromeOutdated";
     default:
       return "browser.live.actionFailed";
   }
 }
+
+/** A refusal whose way out is getting Google Chrome (`CHROME_DOWNLOAD_URL`): the person can install it there. */
+export const refusalGetsChrome = (code: string | undefined) => code === "browser.chrome_missing";

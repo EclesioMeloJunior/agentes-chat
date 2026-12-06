@@ -336,6 +336,23 @@ export const EMAIL_SAMPLES: Record<string, EmailTemplate> = {
     newEmail: "ana.souza@example.com",
     url: `${APP}/email-undo?token=Hk2dQ9xWm4Lp7Rt1Vb8Nc3Zs6Yf0Ja5Ue`,
   },
+  /** A GitHub account linked to the account: "This wasn't me". */
+  "github_linked.en": {
+    kind: "github_linked",
+    locale: "en",
+    login: "ana-gh",
+    at: "2026-12-03T14:05:00.000Z",
+    timeZone: "America/New_York",
+    url: `${APP}/email-undo?kind=github&token=Hk2dQ9xWm4Lp7Rt1Vb8Nc3Zs6Yf0Ja5Ue`,
+  },
+  "github_linked.pt-BR": {
+    kind: "github_linked",
+    locale: "pt-BR",
+    login: "ana-gh",
+    at: "2026-12-03T14:05:00.000Z",
+    timeZone: "America/Sao_Paulo",
+    url: `${APP}/email-undo?kind=github&token=Hk2dQ9xWm4Lp7Rt1Vb8Nc3Zs6Yf0Ja5Ue`,
+  },
   /** An outside chat surface linked: "Not you? Unlink it". */
   "surface_linked.en": {
     kind: "surface_linked",

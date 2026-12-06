@@ -306,11 +306,12 @@ describe("what plays is the system's: its controls, who said it, paused there an
     // Android's media-playback service needs its permission: never blocked again.
     expect(config).not.toContain('"android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",');
     const video = readFileSync(join(import.meta.dir, "../../src/features/files/VideoPlayer.tsx"), "utf8");
-    expect(video).toContain("p.staysActiveInBackground = true;");
+    // The viewer's video goes on in the background; a message's stops with its screen.
+    expect(video).toContain("p.staysActiveInBackground = !tile;");
     // No Now Playing entry for a video: the video module's own crashed a second video once the first was let go.
-    expect(video).not.toContain("p.showNowPlayingNotification = true;");
-    // One thing plays at a time: a video stops a voice, a voice pauses a video.
-    expect(video).toContain("onVoiceStarts(pauseCurrent);");
-    expect(video).toMatch(/current = player;\s*stopPlayback\(\);/);
+    expect(video).not.toContain("showNowPlayingNotification");
+    // One thing plays at a time: a video stops a voice, a voice makes a video give way.
+    expect(video).toContain("onVoiceStarts(giveWayToVoice);");
+    expect(video).toMatch(/takeSeat\(giveWay\);\s*stopPlayback\(\);/);
   });
 });

@@ -903,7 +903,7 @@ describe("Resumo do dia", () => {
   /** The row kinds app builds from before `moreRows` word: any other in `rows` would break their card. */
   const FIRST_KINDS = ["approvals", "howto", "budget", "channel", "unanswered", "routine", "stalled"];
 
-  test("what waits on the person, what they asked for that finished, and what is stuck with its cause", async () => {
+  test("what waits on the person and what is stuck with its cause, with no list of what finished", async () => {
     f = await setup({ rightHand: true });
     await inZone(f);
     const bia = await addMember(f.db, f.org.id, "member", "bia");
@@ -922,8 +922,9 @@ describe("Resumo do dia", () => {
     const { m, card } = await cardOf(f, id as string);
     expect(m.body).toBe("Seu resumo do dia está pronto");
     expect(card).toMatchObject({ period: "day", slot: NINE.toISOString(), from: "2026-11-05", to: "2026-11-06" });
+    // The counts stay for app builds that still draw them. The day's card draws none, and lists no work that finished.
     expect(card.stats).toEqual({ done: 1, stuck: 1, waiting: 1, spentNanoUsd: 0, budgetNanoUsd: 0 });
-    expect(card.worked).toEqual([{ kind: "runs", agentId: f.agent.id, channelId: f.general.id, count: 1 }]);
+    expect(card.worked).toEqual([]);
     expect(card.moreRows).toEqual([
       {
         id: "waiting",
@@ -1025,21 +1026,20 @@ describe("Resumo do dia", () => {
         ownerUserId: bia.id,
       })
       .returning();
+    // Her agent finished something for someone else: work that only finished is no news.
     await ask(f, f.owner.id, new Date(day(2).getTime() - HOUR), "done", { agentId: lia?.id });
-    const second = (await post(f, bia.id, day(2))) as string;
-    const two = (await cardOf(f, second)).card;
-    // It goes on from the last card, so the day that posted none is inside it.
-    expect(two.from).toBe("2026-11-06");
-    expect(two.stats).toMatchObject({ done: 1, waiting: 1 });
-    expect(two.moreRows?.map((r) => r.kind)).toEqual(["waiting", "stuck"]);
-    expect(await rings(f, second)).toBe(false);
-    // Asked the same day's job again after its window moved: still one card.
     expect(await post(f, bia.id, day(2))).toBeNull();
-    // A new thing waiting is on a new card, which does not ring: its own notice did.
+    // A new thing waiting is on a new card, which does not ring: its own notice did. It goes on from the last card,
+    // so the days that posted none are inside it, with what still waits on her.
     await waits(f, bia.id, "question:2");
     const third = (await post(f, bia.id, day(3))) as string;
-    expect((await cardOf(f, third)).card.moreRows?.[0]).toMatchObject({ kind: "waiting", count: 2 });
+    const three = (await cardOf(f, third)).card;
+    expect(three.from).toBe("2026-11-06");
+    expect(three.moreRows?.map((r) => r.kind)).toEqual(["waiting", "stuck"]);
+    expect(three.moreRows?.[0]).toMatchObject({ kind: "waiting", count: 2 });
     expect(await rings(f, third)).toBe(false);
+    // Asked the same day's job again: still one card.
+    expect(await post(f, bia.id, day(3))).toBeNull();
     // A run newly held told nobody yet: that rings.
     await ask(f, bia.id, new Date(day(4).getTime() - 6 * HOUR), "waiting_input", {
       transcript: { waitingForBrain: { code: "not_logged_in", since: day(4).getTime() - 6 * HOUR } },
@@ -1073,7 +1073,7 @@ describe("Resumo do dia", () => {
     expect(f.provider.calls).toHaveLength(0);
   });
 
-  test("a task is an agent's work only when an agent closed it, and only on the day it did", async () => {
+  test("a task an agent closed posts no card: work that finished is never a reason to write", async () => {
     f = await setup({ rightHand: true });
     await inZone(f);
     const bia = await addMember(f.db, f.org.id, "member", "bia");
@@ -1111,58 +1111,9 @@ describe("Resumo do dia", () => {
     // She closes her own task: nobody's news.
     await closed(31, new Date(NINE.getTime() - 2 * HOUR), { type: "person", id: bia.id });
     expect(await post(f, bia.id, NINE)).toBeNull();
-    // Dev closes another: said once, quietly.
-    const task = await closed(32, new Date(day(1).getTime() - 2 * HOUR), { type: "agent", id: f.agent.id });
-    const id = (await post(f, bia.id, day(1))) as string;
-    expect((await cardOf(f, id)).card.worked).toEqual([{ kind: "tasks", agentId: f.agent.id, count: 1 }]);
-    expect(await rings(f, id)).toBe(false);
-    // A comment on it days later touches the task and closes nothing.
-    await f.db
-      .update(schema.issues)
-      .set({ updatedAt: new Date(day(2).getTime() - HOUR) })
-      .where(eq(schema.issues.id, task));
-    expect(await post(f, bia.id, day(2))).toBeNull();
-  });
-
-  test("a task its maker no longer sees is not counted for them", async () => {
-    f = await setup({ rightHand: true });
-    await inZone(f);
-    const bia = await addMember(f.db, f.org.id, "member", "bia");
-    const at = new Date(NINE.getTime() - 2 * HOUR);
-    // Bia made it, then its audience was narrowed to someone else. Dev closed it.
-    const [issue] = await f.db
-      .insert(schema.issues)
-      .values({
-        orgId: f.org.id,
-        number: 41,
-        title: "Write the report",
-        status: "done",
-        createdByType: "person",
-        createdById: bia.id,
-        restricted: true,
-        audienceUserIds: [f.owner.id],
-        updatedAt: at,
-      })
-      .returning();
-    await f.db
-      .insert(schema.issueAssignees)
-      .values({ orgId: f.org.id, issueId: issue?.id ?? "", assigneeType: "agent", assigneeId: f.agent.id });
-    await f.db.insert(schema.issueActivity).values({
-      orgId: f.org.id,
-      issueId: issue?.id ?? "",
-      kind: "event",
-      authorType: "agent",
-      authorId: f.agent.id,
-      text: "changed the status to Done",
-      event: "status_changed",
-      data: { from: "in_progress", to: "done" },
-      createdAt: at,
-    });
-    expect(await post(f, bia.id, NINE)).toBeNull();
-    // Shown to her again, it is her agent's work of the day.
-    await f.db.update(schema.issues).set({ restricted: false, audienceUserIds: [] });
-    const id = (await post(f, bia.id, NINE)) as string;
-    expect((await cardOf(f, id)).card.worked).toEqual([{ kind: "tasks", agentId: f.agent.id, count: 1 }]);
+    // Dev closes another: its end is told where it was asked, not on a card.
+    await closed(32, new Date(day(1).getTime() - 2 * HOUR), { type: "agent", id: f.agent.id });
+    expect(await post(f, bia.id, day(1))).toBeNull();
   });
 
   test("what a run waits on is named for what it is, and every waiting item is on the row", async () => {
@@ -1284,6 +1235,9 @@ describe("Resumo do dia", () => {
 
     const [own] = await howTo("Export the report", [hers.id]);
     const [anywhere] = await howTo("Name the files", []);
+    // How-tos ride on a card that goes out for something of hers, and never post one alone.
+    expect(await post(f, bia.id, NINE)).toBeNull();
+    await waits(f, bia.id, "question:1");
     const { card } = await cardOf(f, (await post(f, bia.id, NINE)) as string);
     expect(card.rows.flatMap((r) => (r.kind === "howto" ? [r.itemId] : [])).sort()).toEqual(
       [own?.id ?? "", anywhere?.id ?? ""].sort(),
@@ -1368,7 +1322,7 @@ describe("Resumo do dia", () => {
       { toolUseId: "tu_1", name: SET_TEAM_WEEK_TOOL, input: { card: "day", hour: 8 } },
     );
     if (res.type !== "result") throw new Error(res.type);
-    expect((res.output as { content: string }).content).toContain("Daily summary: every day at 8:00");
+    expect((res.output as { content: string }).content).toContain("Daily summary: at 8:00");
     expect(await getLodiPrefs(f.db, f.org.id, bia.id)).toMatchObject({
       dayOff: false,
       dayHour: 8,

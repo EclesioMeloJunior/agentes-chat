@@ -971,6 +971,82 @@ describe("an agent asks for its own settings on the same card (request_settings_
     expect(refused.content).toContain("Nothing was proposed");
   });
 
+  test("a person telling it to stop asking before one tool gets that tool's Aprovar sempre as a card: the same rule, applied by who decides, with Undo", async () => {
+    f = await setup({ rightHand: true });
+    const ctx = await devRun(f, f.owner.id, "não precisa pedir aprovação pra mandar mensagem pra mim");
+    const rules = () =>
+      f.db
+        .select({ tool: schema.approvalRules.tool, action: schema.approvalRules.action })
+        .from(schema.approvalRules)
+        .where(eq(schema.approvalRules.agentId, f.agent.id));
+    // No card of that tool offered it yet: nothing to keep, and the agent is told where it will be.
+    const early = await ask(f, ctx, { always_approve: "send_outside", reason: "Pediu para não perguntar mais" });
+    expect(early).toMatchObject({ isError: true });
+    expect(early.content).toContain('offered "Aprovar sempre" yet');
+    // Its last card offered the kind, as the gateway words it (`rememberKinds`).
+    await f.db.insert(schema.approvals).values({
+      orgId: f.org.id,
+      agentId: f.agent.id,
+      channelId: f.general.id,
+      threadRootId: ctx.threadRootId,
+      toolUseId: "tu_send",
+      tool: "send_outside",
+      scope: "",
+      params: { to: "+1 555 0100" },
+      actionHash: "h",
+      title: "Send a message",
+      expiresAt: new Date(Date.now() + 86_400_000),
+      approveAlways: { tool: "send_outside", actions: [] },
+    });
+    const out = await ask(f, ctx, { always_approve: "send_outside", reason: "Pediu para não perguntar mais" });
+    expect(out.content).toContain("Posted a card to approve_always (agent: Dev, tool: send_outside");
+    expect(await rules()).toEqual([]);
+    const [message] = await f.db
+      .select()
+      .from(schema.messages)
+      .where(sql`${schema.messages.meta}->'actionCard'->>'kind' = 'workspace_action'`);
+    if (!message) throw new Error("no card");
+    // A member who doesn't decide the agent's approvals can't apply it.
+    const bia = await addMember(f.db, f.org.id, "member", "Bia Teste");
+    const deps = { db: f.db, pubsub: f.pubsub };
+    await expect(decideWorkspaceAction(deps, bia.id, f.org.id, message.id, "apply")).rejects.toThrow();
+    await decideWorkspaceAction(deps, f.owner.id, f.org.id, message.id, "apply");
+    expect(await rules()).toEqual([{ tool: "send_outside", action: "" }]);
+    const [receipt] = (await actionsFor(f.db, f.org.id, [message.id])).get(message.id) ?? [];
+    await undoAgentAction(deps, f.owner.id, f.org.id, receipt?.id ?? "");
+    expect(await rules()).toEqual([]);
+    await redoAgentAction(deps, f.owner.id, f.org.id, receipt?.id ?? "");
+    expect(await rules()).toEqual([{ tool: "send_outside", action: "" }]);
+    await undoAgentAction(deps, f.owner.id, f.org.id, receipt?.id ?? "");
+    expect(await rules()).toEqual([]);
+    // A card that names who decides (someone's own connection) is kept for good by them alone, on that card.
+    await f.db.insert(schema.approvals).values({
+      orgId: f.org.id,
+      agentId: f.agent.id,
+      channelId: f.general.id,
+      threadRootId: ctx.threadRootId,
+      toolUseId: "tu_personal",
+      tool: "send_personal",
+      scope: "",
+      params: { to: "+1 555 0101" },
+      actionHash: "h2",
+      title: "Send from Bia's number",
+      expiresAt: new Date(Date.now() + 86_400_000),
+      approveAlways: { tool: "send_personal", actions: [] },
+      approvers: { userIds: [bia.id], label: "Bia Teste", requestedBy: null, requesterDecides: false, required: true },
+    });
+    const named = await ask(f, ctx, { always_approve: "send_personal", reason: "Pediu" });
+    expect(named).toMatchObject({ isError: true });
+    expect(named.content).toContain("decided by Bia Teste alone");
+    // "Sempre perguntar" is absolute: Redo keeps no rule there either, and the agent is pointed at the level's own card.
+    await updateAgent(f.db, f.owner.id, f.org.id, f.agent.id, { approvalsLevel: "always" });
+    await expect(redoAgentAction(deps, f.owner.id, f.org.id, receipt?.id ?? "")).rejects.toThrow("Aprovar sempre");
+    expect(await rules()).toEqual([]);
+    const always = await ask(f, ctx, { always_approve: "send_outside", reason: "Pediu" });
+    expect(always).toMatchObject({ isError: true });
+    expect(always.content).toContain('Offer approvals: "risky" first');
+  });
+
   test("an admin's click applies it as them, Undo puts it back, and the agent hears its own settings changed", async () => {
     f = await setup({ rightHand: true });
     await install(f, "excel");

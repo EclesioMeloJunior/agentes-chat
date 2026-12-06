@@ -1,5 +1,6 @@
 import type { Agent, Message as MessageType } from "@agenteschat/client";
 import type { ConsultPairItem } from "@agenteschat/client/lib/consult-group";
+import type { QuoteSource } from "@agenteschat/client/lib/quotes";
 import { Menu, MenuItem } from "@agenteschat/ui";
 import { createContext, useContext } from "react";
 import { useTranslation } from "react-i18next";
@@ -46,6 +47,11 @@ export interface ChannelActions {
   requestCorrection?: (message: MessageType, text: string) => void;
   /** A quote was clicked: scroll to the original and highlight it (paging back if needed). */
   jumpTo?: (messageId: string) => void;
+  /**
+   * "Citar" on selected words: they go into this conversation's composer as a quote at its caret, the caret on the line
+   * under it (`insertQuote`). Absent where nothing can be written.
+   */
+  quote?: (text: string, source: QuoteSource) => void;
   /** "Mudar algo" on a mission's plan: the next message goes to its executor ("Respondendo: Plano"). */
   replyToMission?: (missionId: string, label: string) => void;
 }

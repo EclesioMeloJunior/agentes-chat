@@ -41,16 +41,6 @@ export interface ConnectStart {
   hostId?: string | null;
 }
 
-const WIDTH: Record<ConnectStep, number> = {
-  choose: 560,
-  this: 560,
-  server: 560,
-  computer: 560,
-  link: 560,
-  android: 720,
-  iphone: 720,
-};
-
 /**
  * "Connect a device": a chooser (this computer, another computer, a server, an Android phone, an iPhone), then each
  * flow in place. Back goes to the chooser when the dialog started there; the × and Cancel always close it.
@@ -78,7 +68,6 @@ export function ConnectDialog({ start, onClose }: { start: ConnectStart | null; 
       title={step === "choose" ? t("devices.connect") : (title ?? t("devices.connect"))}
       leading={step === "choose" ? undefined : <FlowMark step={step} />}
       closeLabel={t("common.close")}
-      width={WIDTH[step]}
     >
       {start !== null &&
         (step === "choose" ? (

@@ -37,6 +37,7 @@ export const SF_SYMBOLS: Record<IconName, { sf: SFSymbolName; fill?: SFSymbolNam
   sound: { sf: "speaker.wave.2", fill: "speaker.wave.2.fill" },
   target: { sf: "scope" },
   list: { sf: "list.bullet" },
+  filter: { sf: "line.3.horizontal.decrease" },
   reply: { sf: "text.bubble", fill: "text.bubble.fill" },
   copy: { sf: "doc.on.doc", fill: "doc.on.doc.fill" },
   link: { sf: "link" },

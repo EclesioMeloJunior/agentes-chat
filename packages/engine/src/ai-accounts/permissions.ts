@@ -34,7 +34,7 @@ import {
 const { agents, machineAccounts, organizationMembers, orgRoles, rightHandBrains } = schema;
 
 /** Why the viewer's agents can't think with an account (`AccountRights.useReason`). */
-export type AccountUseReason = "signed_out" | "owner_left" | "owner_only" | "not_allowed";
+export type AccountUseReason = "signed_out" | "held" | "owner_left" | "owner_only" | "not_allowed";
 
 /** What one viewer may do with an account. */
 export interface AccountRights {
@@ -51,7 +51,9 @@ export interface AccountRights {
 
 /** The viewer's rights over an account row (`ownerIsMember`: its owner is still in the workspace). */
 export function accountRights(
-  row: Pick<MachineAccountRow, "createdBy" | "status"> & Parameters<typeof accountPermissionsOf>[0],
+  row: Pick<MachineAccountRow, "createdBy" | "status"> &
+    Partial<Pick<MachineAccountRow, "providerHold">> &
+    Parameters<typeof accountPermissionsOf>[0],
   viewer: AccountPerson,
   ownerIsMember: boolean,
 ): AccountRights {
@@ -62,13 +64,15 @@ export function accountRights(
   const useReason: AccountUseReason | undefined =
     row.status !== "active"
       ? "signed_out"
-      : !ownerIsMember
-        ? "owner_left"
-        : serves
-          ? undefined
-          : p.use.mode === "owner"
-            ? "owner_only"
-            : "not_allowed";
+      : row.providerHold
+        ? "held"
+        : !ownerIsMember
+          ? "owner_left"
+          : serves
+            ? undefined
+            : p.use.mode === "owner"
+              ? "owner_only"
+              : "not_allowed";
   return {
     canManage: managesAccount(row, viewer),
     canSetManage: owner || (nobodys && viewer.admin),

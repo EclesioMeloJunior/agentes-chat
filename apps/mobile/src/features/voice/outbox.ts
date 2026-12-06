@@ -1,5 +1,5 @@
 import { type ArtifactRef, keys, type LiveRef, type Message, parseResponse } from "@agenteschat/client";
-import { noAnswer, type SendFailure, sendFailureOf } from "@agenteschat/client/lib/errors";
+import { deviceFailure, noAnswer, type SendFailure, sendFailureOf } from "@agenteschat/client/lib/errors";
 import { upsertMessage } from "@agenteschat/client/lib/timeline";
 import type { QueryClient } from "@tanstack/react-query";
 import { Directory, File, Paths } from "expo-file-system";
@@ -187,6 +187,8 @@ export async function flushVoice(qc: QueryClient, onRefused: OnVoiceRefused) {
         for (const item of items) {
           if (item.refused) continue;
           const verdict = await upload(item).catch((error: unknown) => {
+            // Once per take: a phone where recordings can't be read or sent says why.
+            if (!item.tries && deviceFailure(error)) reportError(error, { where: "voice.upload" });
             note(item, error instanceof Error ? error.message : String(error));
             return "retry" as const;
           });

@@ -1,3 +1,4 @@
+import { ACCOUNT_DISABLED_TEXT } from "@agenteschat/adapters/machine-protocol";
 import type { BrainEvent, BrainTurn } from "./types";
 
 /**
@@ -45,6 +46,8 @@ export const emptyAnswer = (error: { message: string; cause?: string }) =>
  */
 export function withFailureCause(event: BrainEvent): BrainEvent {
   if (event.type !== "error" || !unsaid(event.cause)) return event;
+  // An older runner's: its words say the provider holds or shut off the account.
+  if (ACCOUNT_DISABLED_TEXT.test(event.message)) return { ...event, cause: "account_disabled" };
   if (modelUnavailable(event)) return { ...event, cause: "model_unavailable" };
   if (emptyAnswer(event)) return { ...event, cause: "empty_answer" };
   return event;

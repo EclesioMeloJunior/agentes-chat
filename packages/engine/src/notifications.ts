@@ -336,7 +336,8 @@ export const NOTIFICATION_KINDS = [
    * The person's account signed in on another device with a sign-in a signed-in one of theirs made ("Open on another
    * device": the phone's QR code, the link or the typed code): them alone, in the workspace that device had open (else
    * their first), one row per new session. `latest.reason` `link` or `code`, `latest.browser` the browser's family
-   * (`chrome 142`, `app` for the phone app), `latest.os` its system and `latest.ip` its address. Inbox only.
+   * (`chrome 142`, `app` for the phone app), `latest.os` its system and `latest.ip` its address. Inbox only. Also a
+   * GitHub account linked on a server that sends no email (`recordGitHubLinked`): `reason` `github`, the login in `title`.
    */
   "new_sign_in",
 ] as const;

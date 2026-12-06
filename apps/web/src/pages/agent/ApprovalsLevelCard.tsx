@@ -1,11 +1,10 @@
 import { useUpdateAgent } from "@agenteschat/client";
 import { approvalsLevelLine, shownApprovalsLevel } from "@agenteschat/client/lib/approvals-level";
 import { managesAgent } from "@agenteschat/client/lib/audience";
-import { Card } from "@agenteschat/ui";
+import { Card, SettingRow, SettingRows } from "@agenteschat/ui";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApprovalsLevelDialog } from "@/components/ApprovalsLevelDialog";
-import { PrefRow } from "@/components/NoticePrefs";
 import { useOrg } from "@/components/org-context";
 import { useAgentEdit } from "./context";
 
@@ -25,15 +24,14 @@ export function ApprovalsLevelCard() {
   const title = t("approvalsLevel.title");
   return (
     <Card as="section" aria-label={title}>
-      <div className="settings-rows">
-        <PrefRow
+      <SettingRows>
+        <SettingRow
           id="agent-approvals-level"
-          icon="shield"
-          label={title}
+          title={title}
           status={approvalsLevelLine(t, agent, update)}
           onOpen={managesAgent(agent) ? () => setOpen(true) : undefined}
         />
-      </div>
+      </SettingRows>
       <ApprovalsLevelDialog
         open={open}
         onOpenChange={setOpen}

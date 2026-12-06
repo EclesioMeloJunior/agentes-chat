@@ -30,6 +30,7 @@ import {
   Button,
   Card,
   Chip,
+  CloseButton,
   ComputerIcon,
   ComputerPortrait,
   Icon,
@@ -388,13 +389,9 @@ export function ComputerSetupNotice() {
             </Link>
           </Button>
         </span>
-        <Button
-          variant="ghost"
-          size="sm"
-          iconOnly
-          icon="close"
+        <CloseButton
+          label={t("computerSetup.notice.hide")}
           className="outage__close"
-          aria-label={t("computerSetup.notice.hide")}
           onClick={() => {
             storage.set(STORAGE_KEYS.setupNoticeHidden, key);
             setHidden(key);

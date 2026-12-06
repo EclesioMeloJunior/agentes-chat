@@ -116,6 +116,10 @@ export const featureKeysPtBR = {
     search: "Buscar",
     withCount: "{{label}}, {{count}}",
   },
+  dock: {
+    goTo: "Ir para",
+    goToWaiting: "{{label}}, {{waiting}}",
+  },
   home: {
     greeting: {
       morning: "Bom dia, {{name}}",
@@ -308,7 +312,7 @@ export const featureKeysPtBR = {
   },
   new: {
     title: "Novo",
-    chat: "Conversa com…",
+    chat: "Conversa com",
     name: "Nome",
     channelFine: "Para um time ou assunto.",
     channelPersonal: "Conversa em grupo",
@@ -636,7 +640,7 @@ export const featureKeysPtBR = {
       tonight: "Hoje à noite",
       tomorrowMorning: "Amanhã de manhã",
     },
-    custom: "Escolher…",
+    custom: "Escolher",
     tomorrow: "Amanhã",
     todayAt: "Hoje, {{time}}",
     tomorrowAt: "Amanhã, {{time}}",
@@ -1087,8 +1091,10 @@ export const featureKeysPtBR = {
     title: "Buscar",
     short: "Buscar",
     recent: "Recentes",
-    placeholder: "Buscar conversas, agentes, mensagens",
+    placeholder: "Buscar pessoas, agentes, mensagens",
     actions: "Ações",
+    /** The workspace's people whose name or handle has the words; a tap opens the DM with them. */
+    people: "Pessoas",
     agents: "Agentes",
     conversations: "Conversas",
     messages: "Mensagens",
@@ -1141,6 +1147,7 @@ export const featureKeysPtBR = {
       notifications: "avisos, alertas, push",
       approvals: "aprovar, delegar",
       start: "abrir, início, primeira tela",
+      homeLayout: "início, seções, esconder, ocultar, ordem, widgets, favoritos",
       activity: "ferramentas, o que os agentes fizeram",
       chatLook: "balões, mensagens, conversa",
       wallpaper: "fundo, papel de parede, foto",
@@ -1167,6 +1174,25 @@ export const featureKeysPtBR = {
       import: "exportar, importar, migrar",
       audit: "registro, histórico, log",
     },
+  },
+  /** Você › Personalizar Conversas: which of Conversas' parts show and in what order (`HomeLayoutPage`). */
+  homeLayout: {
+    title: "Personalizar Conversas",
+    top: "No topo",
+    field: "Campo do {{name}}",
+    fieldHint: "Para falar com {{name}} sob o título",
+    parts: "O que aparece",
+    widgetsHint: "Os widgets dos seus agentes",
+    always: "Sempre",
+    hint: "Segure a alça e arraste para mudar a ordem. A lista das conversas fica sempre. Vale para este celular.",
+    reset: "Voltar ao padrão",
+    /** What VoiceOver says a row's handle does. */
+    move: "Mover {{name}}",
+    /** A part's header, held: the menu's first action, and the toast after it (with Desfazer). */
+    hide: "Ocultar de Conversas",
+    hidden: "{{name}} saiu de Conversas",
+    /** What a screen reader says the hold on a part's header does. */
+    options: "Opções de {{name}}",
   },
   me: {
     title: "Você",
@@ -1378,6 +1404,10 @@ export const featureKeysPtBR = {
       fullscreen: "Tela cheia",
       open: "Abrir",
       cantPlay: "Este vídeo não toca neste celular.",
+      at: "{{time}} de {{length}}",
+      playing: "Tocando",
+      paused: "Pausado",
+      ended: "Terminou",
     },
     talk: {
       hint: {
@@ -1410,7 +1440,7 @@ export const featureKeysPtBR = {
       canceled: "Canceladas",
     },
     columnEmpty: "Nada aqui por enquanto.",
-    commentHere: "Comentar…",
+    commentHere: "Comentar",
     state: {
       running: "Trabalhando",
       waiting: "Esperando você",
@@ -1581,7 +1611,7 @@ export const featureKeysPtBR = {
     create: "Criar",
     when: {
       custom: "Do seu jeito",
-      write: "Escrever do meu jeito…",
+      write: "Escrever do meu jeito",
       day: "Dia",
       monthDay: "Dia {{day}}",
       lastDay: "Último dia",
@@ -1822,8 +1852,6 @@ export const featureKeysPtBR = {
       forgotten: "Esquecido",
     },
     thinks: "Pensa com",
-    /** The kind line of the request card on the profile: the agent's name is right above it. */
-    asksApproval: "Pede sua aprovação",
     uses: {
       title: "O que ele pode usar",
       title_female: "O que ela pode usar",
@@ -2996,6 +3024,28 @@ export const featureKeysPtBR = {
       titlePlaceholder: "Um nome curto para o widget",
       titleSaved: "Título salvo",
     },
+    example: {
+      stats1: "Visitantes",
+      stats2: "Visualizações",
+      stats3: "Sessões",
+      rank1: "Direto",
+      rank2: "Busca",
+      rank3: "Redes",
+      rank4: "E-mail",
+      rank5: "Anúncios",
+      status1: "Site",
+      status2: "Login",
+      status3: "Pagamentos",
+      statusSlow: "lento há 10 min",
+      funnel1: "Visitaram",
+      funnel2: "Criaram conta",
+      funnel3: "Testaram",
+      funnel4: "Assinaram",
+      share1: "Time",
+      share2: "Pessoal",
+      share3: "Empresa",
+      share4: "Grátis",
+    },
     formatAuto: "{{name}} escolhe o melhor",
     /** New widget's card, which is the form. */
     newWidget: {
@@ -3415,6 +3465,7 @@ export const featureKeysPtBR = {
       "Depois da última conta, os agentes seguem pela chave de API do workspace, que cobra por uso. Missões nunca passam para a chave.",
     keyFallbackLocked: "Só um admin muda isto.",
     limits: "Limites",
+    usage: "Uso por agente",
     permissions: "Permissões",
     manage: "Gerenciar",
     manageSub: "Renomear, entrar de novo, excluir",
@@ -3433,8 +3484,8 @@ export const featureKeysPtBR = {
       ownerOf: "Só {{name}}",
       admins: "Você e administradores",
       adminsOf: "{{name}} e administradores",
-      roles: "Cargos…",
-      people: "Pessoas…",
+      roles: "Cargos",
+      people: "Pessoas",
       everyone: "Todos",
       agentOwner: "Só o dono do agente",
       rolesCount_one: "{{count}} cargo",

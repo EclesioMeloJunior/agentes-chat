@@ -8,7 +8,7 @@ import {
   type PlanWindowKind,
 } from "@agenteschat/adapters/machine-protocol";
 import { type PlanId, planOf } from "@agenteschat/providers/plans";
-import { killTree } from "./exec";
+import { endTree } from "./exec";
 import { cliSpawn } from "./executors";
 
 /**
@@ -321,8 +321,8 @@ export interface UsageProbe {
 
 /**
  * Runs a CLI that speaks JSON lines until `onLine` has its answer (or the CLI
- * ends, or the timeout): the answer, else null. Its process tree is killed at
- * the end either way.
+ * ends, or the timeout): the answer, else null. Its process tree is ended at
+ * the end either way (`endTree`: a refresh it started is saved first).
  */
 export function jsonLines<T>(
   p: UsageProbe,
@@ -352,7 +352,7 @@ export function jsonLines<T>(
       if (done) return;
       done = true;
       clearTimeout(timer);
-      killTree(child, "SIGKILL");
+      endTree(child);
       resolve(v);
     };
     const timer = setTimeout(() => finish(null), p.timeoutMs ?? USAGE_PROBE_TIMEOUT_MS);
@@ -405,12 +405,18 @@ export const CLAUDE_PROBE_ARGS = [
   "--no-session-persistence",
 ];
 
-/** `get_usage` on a short-lived Claude Code (after `initialize`): the snapshot, or null. */
-export function probeClaudeUsage(p: UsageProbe): Promise<PlanUsage | null> {
+/** What `get_usage` on a short-lived Claude Code answered: its response, the CLI's words for a refusal, or null. */
+type ClaudeUsageAnswer = { ok: true; response: unknown } | { ok: false; error: string };
+
+function askClaudeUsage(p: UsageProbe): Promise<ClaudeUsageAnswer | null> {
   const request = (id: string, body: Record<string, unknown>) => ({
     type: "control_request",
     request_id: id,
     request: body,
+  });
+  const refusal = (r: Record<string, unknown>): ClaudeUsageAnswer => ({
+    ok: false,
+    error: typeof r.error === "string" ? r.error : "",
   });
   return jsonLines(
     p,
@@ -419,12 +425,29 @@ export function probeClaudeUsage(p: UsageProbe): Promise<PlanUsage | null> {
     (msg, send) => {
       const r = msg.type === "control_response" && isObj(msg.response) ? msg.response : null;
       if (r?.request_id === "init") {
-        if (r.subtype !== "success") return null;
+        if (r.subtype !== "success") return refusal(r);
         send(request("usage", { subtype: "get_usage", skip_behaviors: true }));
-      } else if (r?.request_id === "usage") return r.subtype === "success" ? claudeUsage(r.response) : null;
+      } else if (r?.request_id === "usage")
+        return r.subtype === "success" ? { ok: true, response: r.response } : refusal(r);
       return undefined;
     },
   );
+}
+
+/** `get_usage` on a short-lived Claude Code (after `initialize`): the snapshot, or null. */
+export async function probeClaudeUsage(p: UsageProbe): Promise<PlanUsage | null> {
+  const answer = await askClaudeUsage(p);
+  return answer?.ok ? claudeUsage(answer.response) : null;
+}
+
+/**
+ * Whether a Claude login still signs in now, after a turn was refused: `get_usage` reads the folder's sign-in as it is
+ * now and refreshes it first when it is due, as the CLI's next turn would. `ok`: the provider answered; else the CLI's
+ * words for why not (the caller tells a refusal from a passing failure), or null when no answer came at all.
+ */
+export async function checkClaudeSignIn(p: UsageProbe): Promise<{ ok: true } | { ok: false; error: string } | null> {
+  const answer = await askClaudeUsage(p);
+  return answer?.ok ? { ok: true } : answer;
 }
 
 /** A token check: the cheapest model, no tools, a one-word answer (Claude refuses it before any token when full). */

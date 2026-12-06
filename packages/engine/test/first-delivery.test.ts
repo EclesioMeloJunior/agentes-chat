@@ -248,7 +248,7 @@ describe("keeping it", () => {
 
   test("the agent taken back: its channel archived while only it and the person are in it, its card undone", async () => {
     f = await setup({ rightHand: true });
-    // Only the right hand, as a new workspace has: the first card makes the right hand's weekly check.
+    // Only the right hand, as a new workspace has.
     await f.db.delete(schema.agents).where(eq(schema.agents.id, f.agent.id));
     const first = await start(f, f.owner.id, support());
     const second = await start(
@@ -269,25 +269,8 @@ describe("keeping it", () => {
     expect((await channelRow(f, second.channelId)).archivedAt).toBeNull();
     expect((await cardOf(f, second.agentId))?.state).toBe("undone");
     expect((await agentRow(f, third.agentId)).archivedAt).toBeNull();
-    // The right hand's weekly check, made with the first card, stays: the next cards don't make it again.
-    expect(await weeklyChecks(f)).toBe(1);
-  });
-
-  test("the right hand's weekly check comes once with the team's first agent, however many areas are picked", async () => {
-    f = await setup({ rightHand: true });
-    // Only the right hand, as a new workspace has: the onboarding's pick is the team's first agent.
-    await f.db.delete(schema.agents).where(eq(schema.agents.id, f.agent.id));
-    const first = await start(f, f.owner.id, support());
-    await start(f, f.owner.id, support({ area: "finance", name: "Caio", role: "Financeiro", replace: first.agentId }));
-    const [lodi] = await f.db
-      .select({ id: schema.agents.id })
-      .from(schema.agents)
-      .where(and(eq(schema.agents.orgId, f.org.id), eq(schema.agents.builtin, "right_hand")));
-    const weekly = await f.db
-      .select({ name: schema.routines.name })
-      .from(schema.routines)
-      .where(eq(schema.routines.agentId, lodi?.id as string));
-    expect(weekly).toHaveLength(1);
+    // No routine of the right hand's: its weekly card is its one weekly message.
+    expect(await weeklyChecks(f)).toBe(0);
   });
 
   test("keepFirstDelivery: one per person and workspace, a new agent takes a waiting one's place, a fired one stays", async () => {

@@ -113,3 +113,12 @@ Asked to change another agent's instructions or skills, an agent saw only a 240-
 - **A rewrite.** `propose_instruction_change` takes `instructions`, the whole new text, for the caller or one agent, in place of `change` and `replaces`. It is the same row, diff, judge and decider as any other instructions change.
 - **Other agents' skills.** `load_skill` and `read_skill_file` also read a skill that isn't on for the caller when the person behind the run may change it on its page (`maySkill`, `skillPersonMayChange`): marked as read to manage, never to follow, with the agents that have it on. `update_skill` then changes it as the person's own edit when they asked in their own words and may decide it (§5 above), else as a skill proposal for who manages agents. A member's own personal skill, asked in their own words, changes at once as on its page. Its use count doesn't move.
 - **The web and the phone.** The web's library shows each skill's agents as faces on its row, and a skill's page lists them by name. On the web "Escolher agentes" switches them on or off in one dialog, one call per agent changed; on the phone each agent is a switch on the skill's page.
+
+## Amendment (2026-12-05): `read_agent` in routines, whole text with a fingerprint
+
+- A routine's run (and a run its work or report woke) reads with its creator's sight (`routineCreatorOfCall`), as
+  `find_agent` and the wiki do: the same `seesAgentDetails` check, its own agent included. It reads only: the
+  propose tools still need a person behind the run, and the result says so.
+- The instructions come back whole up to the gateway's own cut less 2,000 characters (48,000); the app saves up to
+  50,000, so a longer text is cut with its length. Every read also gives the length and the sha256 of the whole
+  trimmed text, so a routine can check them against a copy kept elsewhere, cut or not.

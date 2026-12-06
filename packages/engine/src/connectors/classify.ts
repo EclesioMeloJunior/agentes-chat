@@ -195,6 +195,9 @@ export function classifyByRules(
   if (!verb) return null;
   if (byVerb) return byVerb;
   if (WRITE_VERBS.has(verb)) return { level: "write", source: "verb", reason: "verb_write", sensitive: false };
+  // A tool that runs the query or SQL it's given reads only as its arguments say (`execute_write_query`): the judge
+  // reads its description.
+  if (openEnded(tool.name)) return null;
   return { level: "read", source: "verb", reason: "verb_read", sensitive: false };
 }
 

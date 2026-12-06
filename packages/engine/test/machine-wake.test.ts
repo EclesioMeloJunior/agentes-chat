@@ -25,6 +25,7 @@ import {
   machineActivity,
   maintenancePhrase,
   operatorMachines,
+  platformRecovering,
   pollDeviceToken,
   postPersonMessage,
   type RouterStrategy,
@@ -325,6 +326,17 @@ describe("what we do to it (ADR 0257)", () => {
     await setMachineMaintenance(deps(), f.org.id, machineId, { kind: "updating" });
     expect((await device())?.maintenance).toBeNull();
     expect(shownMoving(await machineRow(machineId))).toBe(false);
+    // Recovered all the same: a turn it fails meanwhile is the recovery's. Work beside its own is not.
+    expect(platformRecovering(await machineRow(machineId))).toBe(true);
+
+    // Its server in trouble: a hello ends it, as a restart's does.
+    await setMachineMaintenance(deps(), f.org.id, machineId, { kind: "host_maintenance" });
+    expect(platformRecovering(await machineRow(machineId))).toBe(true);
+    await hello(token);
+    expect((await machineRow(machineId)).maintenance).toBeNull();
+    expect(platformRecovering(await machineRow(machineId))).toBe(false);
+    await setMachineMaintenance(deps(), f.org.id, machineId, { kind: "converting" });
+    expect(platformRecovering(await machineRow(machineId))).toBe(false);
 
     await setMachineMaintenance(deps(), f.org.id, machineId, null);
     expect((await machineRow(machineId)).maintenance).toBeNull();

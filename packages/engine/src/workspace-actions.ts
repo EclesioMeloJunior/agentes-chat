@@ -9,7 +9,15 @@ import {
   UNDO_WINDOW_MS,
 } from "./agent-actions";
 import type { AgentDeletionDeps } from "./agent-deletion";
-import { agentsByHandle, getAgent, updateAgent } from "./agents";
+import { type Agent, agentsByHandle, getAgent, updateAgent } from "./agents";
+import {
+  addApprovalRules,
+  coveringRules,
+  decidesAgentApprovals,
+  type RememberedKind,
+  rememberedKindOf,
+  removeApprovalRule,
+} from "./approval-rules";
 import { recordAudit } from "./audit";
 import { cancelRun } from "./cancel";
 import { deleteChannel } from "./channel-deletion";
@@ -36,6 +44,7 @@ import { queueInvitationEmail } from "./email";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { publishChannelEvent, publishMessageCreated } from "./events";
 import { approveJoinRequest, denyJoinRequest } from "./invite-requests";
+import { stopKpiAction, trackKpiAction } from "./kpis";
 import { isEmailAddress } from "./mail/text";
 import { getOrgSettings, updateChannel, updateOrgSettings } from "./management";
 import { AVAILABILITIES, type Availability, setMyStatus } from "./member-status";
@@ -259,7 +268,7 @@ async function channelNamed(ctx: Pick<ToolContext, "db" | "orgId">, person: stri
 
 /** What each key lets a role's people do, for the model choosing them. */
 const KEY_WORDS =
-  "post: write in channels; create_channels; mention_everyone; manage_channels: rename, archive and arrange channels; talk_to_agents; assign_work: give agents long work; manage_routines: the routines of agents they talk to; approve_actions: decide agents' approvals (merges, deploys, emails); create_agents; manage_agents: change the agents they talk to (owners and administrators: every agent); pair_computers; own_browsers, own_computers: their own agents' browser or computer; control_browsers, control_computers: every agent's; manage_connectors: connect apps; manage_credentials: AI keys; edit_wiki; upload_files; review_memory: agents' memory and instructions; invite_people; view_usage; view_audit; configure: the workspace's settings; manage_members: people's roles and removing people; manage_roles; manage_billing; administrator: all of them.";
+  "post: write in channels; create_channels; mention_everyone; manage_channels: rename, archive and arrange channels; talk_to_agents: call agents by name in channels; dm_agents: write to agents in DMs (their right hand always); assign_work: give agents long work; manage_routines: the routines of agents they talk to; approve_actions: decide agents' approvals (merges, deploys, emails); create_agents; manage_agents: change the agents they talk to (owners and administrators: every agent); pair_computers; own_browsers, own_computers: their own agents' browser or computer; control_browsers, control_computers: every agent's; manage_connectors: connect apps; manage_credentials: AI keys; edit_wiki; upload_files; review_memory: agents' memory and instructions; invite_people; view_usage; view_audit; configure: the workspace's settings; manage_members: people's roles and removing people; manage_roles; manage_billing; administrator: all of them.";
 
 const KEYS = { type: "array", items: { enum: [...ROLE_PERMISSIONS] }, maxItems: ROLE_PERMISSIONS.length };
 
@@ -2198,6 +2207,127 @@ const agentApprovalsAction: WorkspaceAction = {
   },
 };
 
+/** What "Aprovar sempre" keeps, as a card's sentence reads it: the kind's tool and its actions, one a line. */
+const alwaysWords = (agent: string, kind: RememberedKind): Record<string, string> => ({
+  agent,
+  tool: kind.tool,
+  actions: kind.actions.join("\n"),
+});
+
+/** Who may keep an "Aprovar sempre" rule, and only at the level that keeps one, as its approval card's button. */
+async function mayKeepRule(db: Database, orgId: string, actorId: string, agent: Agent) {
+  if (agent.approvalsLevel !== "risky")
+    throw new ValidationError(`${agent.name} keeps no "Aprovar sempre" at its approvals level`);
+  if (!(await decidesAgentApprovals(db, orgId, actorId, agent)))
+    throw new ForbiddenError("Only the agent's owner or an admin can change this", "action_card.not_allowed");
+}
+
+/**
+ * "Aprovar sempre" offered from the conversation (docs/adr/0015), for a person who tells an agent to stop asking: the
+ * same rule its approval card's button keeps, the kind the gateway offered on that tool's latest card
+ * (`rememberKinds`), applied by whoever may decide the agent's approvals. Memory never changes approvals, so this card
+ * is the agent's honest answer. Only at "Só o arriscado": "Sempre perguntar" and "Nunca perguntar" are absolute and
+ * keep no rule.
+ */
+const approveAlwaysAction: WorkspaceAction = {
+  id: "approve_always",
+  does: 'Approve one tool of an agent for good, the "Aprovar sempre" of its approval card: its next calls of that kind run without a card. Use it when a person says an agent should stop asking before one action ("não precisa pedir aprovação pra mandar").',
+  input: {
+    type: "object",
+    properties: {
+      agent: agentRef,
+      tool: { type: "string", minLength: 1, maxLength: 200, description: "The tool's name, as its calls use it." },
+    },
+    required: ["agent", "tool"],
+    additionalProperties: false,
+  },
+  mode: "card",
+  needs: "approve_actions",
+  async resolve(ctx, person, input) {
+    const why = await levelRefusal(ctx, person);
+    if (why) return why;
+    const handle = str(input.agent);
+    const agent = (await agentsByHandle(ctx.db, ctx.orgId, [handle])).rows[0];
+    if (!agent) return `No agent ${handle.startsWith("@") ? handle : `@${handle}`} here.`;
+    const full = await getAgent(ctx.db, ctx.orgId, agent.id);
+    if (full?.approvalsLevel === "always")
+      return `${agent.name} is set to always ask, where nothing is approved for good. Offer approvals: "risky" first (its own card); once applied, this card works.`;
+    if (full?.approvalsLevel === "never") return `${agent.name} is set to never ask: no tool waits for approval.`;
+    const tool = str(input.tool);
+    const asked = await ctx.db
+      .select({
+        connectionId: schema.approvals.connectionId,
+        approveAlways: schema.approvals.approveAlways,
+        approvers: schema.approvals.approvers,
+      })
+      .from(schema.approvals)
+      .where(
+        and(
+          eq(schema.approvals.orgId, ctx.orgId),
+          eq(schema.approvals.agentId, agent.id),
+          eq(schema.approvals.tool, tool),
+          isNotNull(schema.approvals.approveAlways),
+        ),
+      )
+      .orderBy(desc(schema.approvals.createdAt))
+      .limit(20);
+    // "Sempre nesta rotina" keeps a routine's own actions, never a rule of the agent.
+    const latest = asked
+      .map((a) => ({ ...a, kind: rememberedKindOf(a.approveAlways) }))
+      .find((a) => a.kind && !a.kind.routineId);
+    if (!latest?.kind)
+      return `No approval card of ${tool} offered "Aprovar sempre" yet (a mailbox's sends and the tools whose job is asking never do). When it asks next, its card has "Aprovar sempre": tell the person to use it.`;
+    // A card that names who decides (a person's own connection) is kept for good by them alone, on its own button
+    // (`decideApproval`): an owner's or admin's rule would take their say away on every later call.
+    if (latest.approvers)
+      return `${tool}'s approval card is decided by ${latest.approvers.label || "the person it names"} alone: only they keep it for good, with "Aprovar sempre" on that card. Tell the person so.`;
+    return {
+      input: { agentId: agent.id, connectionId: latest.connectionId, kind: latest.kind },
+      words: alwaysWords(agent.name, latest.kind),
+    };
+  },
+  async run(deps, actorId, orgId, input) {
+    const agent = await getAgent(deps.db, orgId, str(input.agentId));
+    if (!agent) throw new NotFoundError("The agent is gone", "action.target_gone");
+    const kind = rememberedKindOf(input.kind);
+    if (!kind) throw new ValidationError("Nothing to approve for good");
+    await mayKeepRule(deps.db, orgId, actorId, agent);
+    const at = {
+      orgId,
+      agentId: agent.id,
+      connectionId: typeof input.connectionId === "string" ? input.connectionId : null,
+    };
+    if (await coveringRules(deps.db, at, kind))
+      throw new ValidationError(`${agent.name} already does this without asking`);
+    const ruleIds = await addApprovalRules(deps.db, at, kind, actorId);
+    return {
+      target: { type: "agent", id: agent.id, title: agent.name },
+      words: alwaysWords(agent.name, kind),
+      before: null,
+      after: { ...at, kind, ruleIds },
+    };
+  },
+  async revert(deps, actorId, a, direction, changedSince) {
+    const after = obj(a.after);
+    if (direction === "redo") {
+      const kind = rememberedKindOf(after.kind);
+      const agent = await getAgent(deps.db, a.orgId, a.targetId ?? "");
+      if (!kind || !agent) throw changedSince();
+      // Redo is open to whoever may undo (a manager, the applier after a handover): it keeps a rule only as Apply would.
+      await mayKeepRule(deps.db, a.orgId, actorId, agent);
+      const at = { orgId: a.orgId, agentId: a.targetId, connectionId: (after.connectionId as string | null) ?? null };
+      return { ruleIds: await addApprovalRules(deps.db, at, kind, actorId) };
+    }
+    const kept = obj(a.state).ruleIds ?? after.ruleIds;
+    for (const id of list(kept)) {
+      await removeApprovalRule(deps.db, actorId, a.orgId, a.targetId, id).catch((error: unknown) => {
+        throw error instanceof NotFoundError ? changedSince() : error;
+      });
+    }
+    return { ruleIds: [] };
+  },
+};
+
 // ── The catalog ──────────────────────────────────────────────────────────────
 
 export const WORKSPACE_ACTIONS: readonly WorkspaceAction[] = [
@@ -2226,8 +2356,11 @@ export const WORKSPACE_ACTIONS: readonly WorkspaceAction[] = [
   computerHelpAction,
   workspaceApprovalsAction,
   agentApprovalsAction,
+  approveAlwaysAction,
   invitePeopleAction,
   removeAiKeyAction,
+  trackKpiAction,
+  stopKpiAction,
 ];
 
 export const workspaceAction = (id: unknown) => WORKSPACE_ACTIONS.find((a) => a.id === id) ?? null;

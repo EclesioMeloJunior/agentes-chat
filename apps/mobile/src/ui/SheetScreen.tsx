@@ -1,5 +1,7 @@
 import { type ReactNode, useRef } from "react";
 import { ScrollView, type ScrollViewInstance, StyleSheet } from "react-native";
+import { SheetLists } from "./Grouped";
+import { SHEET_X } from "./rhythm";
 import { useRouteSheetScrollable, useSheetBody } from "./Sheet";
 import { SheetSurface } from "./SheetSurface";
 
@@ -13,7 +15,8 @@ export interface SheetScreenProps {
  * The content of a route sheet (`useRouteSheetOptions`): the system draws the sheet, its grabber, the drag to dismiss
  * and the dimmed screen behind. This is the scrolling body, the sheet's own scroll view (dragging at its top edge moves
  * the sheet, the keyboard insets it), filling a sheet of fixed heights, or sized to its rows with `fit`; its padding
- * and the room between its blocks are every sheet's (`useSheetBody`).
+ * and the room between its blocks are every sheet's (`useSheetBody`), and on Android its lists lie flat on the sheet
+ * from edge to edge (`SheetLists`).
  */
 export function SheetScreen({ children, fit }: SheetScreenProps) {
   const body = useSheetBody();
@@ -31,7 +34,7 @@ export function SheetScreen({ children, fit }: SheetScreenProps) {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={body}
       >
-        {children}
+        <SheetLists inset={SHEET_X}>{children}</SheetLists>
       </ScrollView>
     </SheetSurface>
   );

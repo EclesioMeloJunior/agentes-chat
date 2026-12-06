@@ -4,6 +4,7 @@ import type { ModelRequest } from "@agenteschat/providers";
 import {
   addChannelMember,
   answerQuestion,
+  countWaitingThreads,
   deleteAccount,
   dismissQuestion,
   drainOutbox,
@@ -86,12 +87,16 @@ describe("a question for one person", () => {
       (await listThreads(f.db, userId, { orgId: f.org.id, needsYou: true })).threads.map((t) => t.id);
     expect(await needsYou(bia.id)).toEqual([root.id]);
     expect(await needsYou(f.owner.id)).toEqual([]);
+    // The Threads entry's red count: the thread waits on her alone.
+    expect(await countWaitingThreads(f.db, bia.id, f.org.id)).toBe(1);
+    expect(await countWaitingThreads(f.db, f.owner.id, f.org.id)).toBe(0);
 
     // Replying in the thread doesn't answer it either, unless it is them.
     await say(f.owner.id, "acho que foi sexta", root.id);
     expect((await questions())[0]?.status).toBe("open");
     await say(bia.id, "foi sexta", root.id);
     expect((await questions())[0]).toMatchObject({ status: "answered", answer: "foi sexta", answeredByUserId: bia.id });
+    expect(await countWaitingThreads(f.db, bia.id, f.org.id)).toBe(0);
   });
 
   test("in a channel's main timeline, their plain reply answers it", async () => {

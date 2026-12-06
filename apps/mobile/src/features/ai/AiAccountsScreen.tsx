@@ -49,7 +49,7 @@ import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Alert, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
+import { Alert, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useOrg } from "@/providers/org";
 import {
@@ -61,6 +61,7 @@ import {
   InfoHint,
   Locked,
   ProviderLogo,
+  RefreshControl,
   SkeletonList,
   Text,
   useToast,
@@ -164,7 +165,7 @@ function AiAccounts() {
   const accountRow = (a: Account, g?: AccountOrderGroup, n?: number | null) => {
     const plan = planOf(a.provider);
     // Every login of the account: one agent's sign-in may have ended while the row goes by another's.
-    const note = signInNote(t, ownOf(a), Boolean(plan));
+    const note = signInNote(t, ownOf(a), Boolean(plan), i18n.language);
     const off = ownOf(a).signedOut.length === ownOf(a).logins.length;
     const unread = notSharedText(t, a);
     const facts = [
@@ -392,7 +393,10 @@ export function useAccountActions(
   const give = (a: Account, agent: { id: string; name: string }) =>
     api.agents.setBrain(orgId, agent.id, { brain: a.kind, account: a.id }).then(() => {
       successHaptic();
-      toast({ title: t("aiAccounts.done.savedAgent", { agent: agent.name, label: a.label }), icon: "check" });
+      toast({
+        title: t("aiAccounts.done.savedAgent", { agent: agent.name, label: accountTitle(t, a) }),
+        icon: "check",
+      });
       refetch();
       for (const key of [keys.agents(orgId), keys.aiStatus(orgId), keys.agentBrain(orgId, agent.id)])
         void qc.invalidateQueries({ queryKey: key });
@@ -401,7 +405,7 @@ export function useAccountActions(
     // Where its agents go: another account of its owner's of its kind there, else none.
     const next = nextAccountOf(loginsOf(a), ai.data?.hub?.accounts ?? ai.data?.accounts ?? []);
     Alert.alert(
-      t("aiAccounts.page.disconnectTitle", { label: a.label }),
+      t("aiAccounts.page.disconnectTitle", { label: accountTitle(t, a) }),
       [
         a.usedBy.length > 0
           ? t(next ? "aiAccounts.page.disconnectMoves" : "aiAccounts.page.disconnectAgents", {
@@ -422,7 +426,7 @@ export function useAccountActions(
             Promise.all(loginsOf(a).map((l) => api.machines.removeAccount(orgId, l.machineId, l.id))).then(
               () => {
                 successHaptic();
-                toast({ title: t("aiAccounts.page.disconnected", { label: a.label }), icon: "check" });
+                toast({ title: t("aiAccounts.page.disconnected", { label: accountTitle(t, a) }), icon: "check" });
                 refetch();
                 void qc.invalidateQueries({ queryKey: keys.agents(orgId) });
               },

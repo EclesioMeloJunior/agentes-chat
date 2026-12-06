@@ -892,7 +892,6 @@ export function WikiImportDialog({
       title={title}
       description={description}
       closeLabel={t("common.close")}
-      width={680}
     >
       <DialogBody>
         <div className="vault-dialog">{body}</div>

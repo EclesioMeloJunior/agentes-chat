@@ -39,7 +39,7 @@ import { TAILSCALE_MARK } from "../ui/tailscale-mark";
 import { elapsedClock, fillIn } from "../ui/time";
 import { type NetworkFix, networkFix, networkWords, privateTitle } from "./network";
 import "./private.css";
-import { stuckAction } from "./stuck";
+import { answeredAs, stuckAction } from "./stuck";
 
 // In a plain browser while designing (`bun run dev`, cover.html): answers in place of the app (src/dev/fake-cover.ts).
 if (import.meta.env.DEV && !("__TAURI_INTERNALS__" in window)) await import("../dev/fake-cover");
@@ -75,6 +75,12 @@ let waitSince: { state: "starting" | "migrating"; at: number } | null = null;
 let stuckSteps = 0;
 /** The server open now is the one here (the last check): Copy details copies its diagnostics, else the window's. */
 let overHere = false;
+/**
+ * What the server open now says it is, asked once a showing while its page hasn't painted (`askItself`): null not
+ * asked yet (or asked again after a move), "app" itself (or nothing this check can tell), "other" something else
+ * answers there (said with a way out).
+ */
+let itself: "asking" | "app" | "other" | null = null;
 /** The server open now speaks an app API this app doesn't: the cover says so and stays until the person chooses. */
 let tooOld: VersionProblem | null = null;
 /** A short word in the time's place ("Copied"), until then: the explanation above it stays as it is. */
@@ -200,6 +206,7 @@ function shown() {
   unreachable = false;
   waitSince = null;
   stuckSteps = 0;
+  itself = null;
   tooOld = null;
   title(null);
   say("");
@@ -482,7 +489,47 @@ async function check() {
     void invoke("cover_retry").catch(() => {});
     return;
   }
-  stuck(waited);
+  if (itself === null) {
+    itself = "asking";
+    itself = await askItself(server);
+  }
+  if (itself === "app") stuck(waited);
+}
+
+/**
+ * Whether the server open now answers as itself (`GET /api/instance`). One on someone's computer that moved to another
+ * port of its name says so (421 `server.moved`, followed by `checkServer`): the window opens it there and the app keeps
+ * that address. Something else at that address (another program, an error page) is said with a way out, never loaded
+ * again and again.
+ */
+async function askItself(server: string): Promise<"app" | "other" | null> {
+  const answer = answeredAs(server, await checkServer(server).catch(() => null));
+  if (server !== (await currentServer())) return null;
+  if (answer.as === "moved") {
+    const moved = await invoke("cover_moved", { to: answer.to }).then(
+      () => true,
+      () => false,
+    );
+    if (!moved) return "app";
+    // A new showing at the new address: asked again there.
+    shown();
+    return null;
+  }
+  if (answer.as === "app") return "app";
+  title(fillIn(words.notAppTitle, { host: serverHost(server) }));
+  say(words.notAppLine);
+  buttons(
+    [another],
+    [
+      words.retry,
+      () => {
+        shown();
+        void invoke("cover_retry", { fresh: true, why: "try again" }).catch(() => {});
+      },
+    ],
+    showAnyway,
+  );
+  return "other";
 }
 
 /** The server answers and the page never painted: load it again, then with the web cache cleared, then say so. */

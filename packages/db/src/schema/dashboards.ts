@@ -205,3 +205,41 @@ export const dashboardWidgetUpdates = pgTable(
   },
   (t) => [index("dashboard_widget_updates_widget").on(t.widgetId, t.createdAt)],
 );
+
+/**
+ * The two or three numbers that tell one person their week went well: each points at a number the workspace already
+ * has, and the right hand reads it at the slot of that person's card and compares it with the week before. Their
+ * weekly card (and the daily one, on a sharp move) leads with them. `source_kind`: `widget` (`source_id` a widget: its
+ * one number, or its item named `label`), `routine` (`source_id` a routine: the number after `label` in its latest
+ * report) or `database` (`source_id` a database connection: the first cell of `query`, read-only under `agent_id`'s
+ * rules there, ADR 0039; `database` names one database of a whole server). A database keeps no history, so each slot's
+ * reading is kept in `readings`, oldest first.
+ */
+export const workspaceKpis = pgTable(
+  "workspace_kpis",
+  {
+    id: uuid()
+      .primaryKey()
+      .$defaultFn(() => Bun.randomUUIDv7()),
+    orgId: uuid()
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    /** Who named it: the only one whose cards show it. */
+    userId: text()
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: text().notNull(),
+    /** `widget` | `routine` | `database`. */
+    sourceKind: text().notNull(),
+    sourceId: uuid().notNull(),
+    label: text().notNull().default(""),
+    agentId: uuid(),
+    database: text(),
+    query: text(),
+    higherIsBetter: boolean().notNull().default(true),
+    position: integer().notNull().default(0),
+    readings: jsonb().$type<{ at: string; value: number }[]>().notNull().default([]),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("workspace_kpis_person").on(t.orgId, t.userId)],
+);

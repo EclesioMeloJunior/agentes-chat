@@ -415,6 +415,7 @@ export async function releaseVaultKeys(
   deps: VaultDeps,
   run: VaultRun,
   names: string[],
+  opts: { ownMcp?: boolean } = {},
 ): Promise<{ name: string; value: string; itemId: string }[]> {
   const wanted = [...new Set(names.map((n) => (typeof n === "string" ? n.trim() : "")))];
   if (wanted.length === 0) return [];
@@ -425,7 +426,7 @@ export async function releaseVaultKeys(
     if (isReservedSecretName(name))
       throw refuse.notAllowed(`${name} is reserved for how agents think. No key uses it.`);
   }
-  const person = await vaultPersonOfRun(deps.db, run);
+  const person = await vaultPersonOfRun(deps.db, run, opts);
   const place = await sharedPlaceOf(deps.db, run, null);
   const state = await keysNamed(deps.db, run.orgId, wanted);
   const out: { name: string; value: string; itemId: string }[] = [];

@@ -2,7 +2,8 @@
  * The native type scale (pure: no React Native import, so it is unit-tested).
  *
  * Body and UI text use the system font (SF Pro on iOS, Roboto on Android) at the platform's own sizes:
- * Apple's HIG text styles at the default Dynamic Type size, Material 3 on Android. The brand stays in
+ * Apple's HIG text styles at the default Dynamic Type size, Material 3's type scale on Android (each style one of its
+ * roles, in the role's weight and tracking). The brand stays in
  * a rare hero number (Doto, `Count hero`) and code (mono); large titles are the system's own (bold on iOS,
  * like Mail and Settings). Counts, badges, times and countdowns are the system font, semibold, tabular (`countStyle`).
  * Every style scales with the person's text size setting; dense chrome caps its growth with
@@ -19,6 +20,38 @@ export const weights = {
 } as const;
 
 export type Weight = (typeof weights)[keyof typeof weights];
+
+/**
+ * A weight as the system sets it. Material 3 sets its words in regular (400) and medium (500), and bold (700) only for
+ * emphasis: it has no semibold, so semibold is medium on Android.
+ */
+export const weightOn = (os: OS, fontWeight: Weight): Weight =>
+  os === "android" && fontWeight === weights.semibold ? weights.medium : fontWeight;
+
+/** A style's `fontWeight` as one of `weights`, whichever way it is written ("600", 600, "semibold"); else undefined. */
+export function weightOf(fontWeight: string | number | undefined): Weight | undefined {
+  switch (fontWeight) {
+    case "400":
+    case 400:
+    case "normal":
+    case "regular":
+      return weights.regular;
+    case "500":
+    case 500:
+    case "medium":
+      return weights.medium;
+    case "600":
+    case 600:
+    case "semibold":
+      return weights.semibold;
+    case "700":
+    case 700:
+    case "bold":
+      return weights.bold;
+    default:
+      return undefined;
+  }
+}
 
 export type TypeStyle =
   | "largeTitle"
@@ -37,6 +70,8 @@ export interface TypeMetrics {
   fontSize: number;
   lineHeight: number;
   fontWeight: Weight;
+  /** Tracking (sp): Material 3's own for each role on Android; the iOS scale sets none. */
+  letterSpacing?: number;
 }
 
 /** The most a dense piece of chrome (tab labels, chips, badges, timestamps) grows with the text size setting. */
@@ -63,19 +98,45 @@ const IOS: Record<TypeStyle, TypeMetrics> = {
   caption2: m(11, 13),
 };
 
-/** Android: Material 3 (body large 16/24, body medium 14/20, title medium 16/24 medium, label/body small 12/16). */
+/**
+ * Material 3's tracking (sp) for one of its sizes, set in regular or in medium and bold (TypeScaleTokens): at 16 body
+ * large 0.5 and title medium 0.15; at 14 body medium 0.25, title small and label large 0.1; at 12 body small 0.4 and
+ * label medium 0.5; at 11 label small 0.5; none on titles and headlines (22 and up).
+ */
+function materialTracking(fontSize: number, fontWeight: Weight): number {
+  const strong = fontWeight !== weights.regular;
+  if (fontSize === 16) return strong ? 0.15 : 0.5;
+  if (fontSize === 14) return strong ? 0.1 : 0.25;
+  if (fontSize === 12) return strong ? 0.5 : 0.4;
+  return fontSize === 11 ? 0.5 : 0;
+}
+
+/** One of Material 3's roles: its size and line (sp), its weight and its tracking. */
+const role = (fontSize: number, lineHeight: number, fontWeight: Weight = weights.regular): TypeMetrics => ({
+  fontSize,
+  lineHeight,
+  fontWeight,
+  letterSpacing: materialTracking(fontSize, fontWeight),
+});
+
+/**
+ * Android: Material 3's type scale, each style one of its roles. Large titles and title1 are headline medium (28/36,
+ * the title of the medium and large app bars), title2 and title3 title large (22/28), headline title medium (16/24
+ * medium), body and callout body large (16/24), subhead body medium (14/20), footnote and caption body small (12/16),
+ * caption2 label small (11/16 medium). No Material 3 bar sets its title at 32/40, and the scale has no 20 or 15.
+ */
 const ANDROID: Record<TypeStyle, TypeMetrics> = {
-  largeTitle: m(32, 40),
-  title1: m(28, 36),
-  title2: m(22, 28),
-  title3: m(20, 26),
-  headline: m(16, 24, weights.medium),
-  body: m(16, 24),
-  callout: m(15, 22),
-  subhead: m(14, 20),
-  footnote: m(12, 16),
-  caption: m(12, 16),
-  caption2: m(11, 16),
+  largeTitle: role(28, 36),
+  title1: role(28, 36),
+  title2: role(22, 28),
+  title3: role(22, 28),
+  headline: role(16, 24, weights.medium),
+  body: role(16, 24),
+  callout: role(16, 24),
+  subhead: role(14, 20),
+  footnote: role(12, 16),
+  caption: role(12, 16),
+  caption2: role(11, 16, weights.medium),
 };
 
 /**
@@ -101,21 +162,117 @@ export function typeScale(os: OS): Record<TypeStyle, TypeMetrics> {
   return os === "android" ? ANDROID : IOS;
 }
 
-/** One style's metrics, with another weight when asked (e.g. footnote semibold for labels). */
+/**
+ * One style's metrics, with another weight when asked (e.g. footnote semibold for labels). On Android the weight is
+ * Material 3's (`weightOn`) and the style becomes the role of its size set in that weight: in medium or bold a title or
+ * a label, as a button's, a chip's or a tab's words are (subhead as label large, footnote as label medium), in regular
+ * the body role.
+ */
 export function typeStyle(os: OS, style: TypeStyle, fontWeight?: Weight): TypeMetrics {
   const base = typeScale(os)[style];
-  return fontWeight ? { ...base, fontWeight } : base;
+  if (!fontWeight) return base;
+  return os === "android" ? role(base.fontSize, base.lineHeight, weightOn(os, fontWeight)) : { ...base, fontWeight };
+}
+
+/** The design system's text variants (`Text`). */
+export type TextVariant =
+  | "display"
+  | "display2"
+  | "title2"
+  | "title3"
+  | "title"
+  | "body"
+  | "callout"
+  | "subhead"
+  | "small"
+  | "footnote"
+  | "label"
+  | "caption"
+  | "cardTitle"
+  | "cardKind";
+
+/**
+ * Where each variant sits on each system's scale: a style, and the weight it sets over it.
+ *
+ * iOS: display 34 bold (the large titles, as Mail and Settings), display2 28 bold (a question or a heading inside a
+ * screen, an empty state), title2 22 semibold, title3 20 semibold (a list's section, a day's heading), title 17
+ * semibold (headline), body 17/22, callout 16/21, subhead/small 15/20, footnote 13/18, label 13 semibold (an action
+ * said as a word), caption 12/16. A card in a message has one hierarchy, a step under the message's words (17):
+ * `cardKind` what it is, over its title (13 semibold, muted: "Mission", "Approval"); `cardTitle` its title (15
+ * semibold, ink); `small` its own text (15); `footnote` what supports it (13); `label` an action said as a word.
+ *
+ * Android: each variant one Material 3 role, its headlines and title large in regular as Material 3 sets them. display
+ * and display2 are headline medium (28/36), title2 title large (22/28); a list's section and a day's heading (title3)
+ * title medium (16/24 medium, as title): Material 3 has nothing between 22 and 16, and the 22 is the bar's title. An
+ * action said as a word is label large (14/20 medium), a card's title title small (14/20 medium) and what it is label
+ * medium (12/16 medium).
+ */
+const VARIANT_STYLE: Record<OS, Record<TextVariant, readonly [TypeStyle, Weight?]>> = {
+  ios: {
+    display: ["largeTitle", weights.bold],
+    display2: ["title1", weights.bold],
+    title2: ["title2", weights.semibold],
+    title3: ["title3", weights.semibold],
+    title: ["headline"],
+    body: ["body"],
+    callout: ["callout"],
+    subhead: ["subhead"],
+    small: ["subhead"],
+    footnote: ["footnote"],
+    label: ["footnote", weights.semibold],
+    caption: ["caption"],
+    cardTitle: ["subhead", weights.semibold],
+    cardKind: ["footnote", weights.semibold],
+  },
+  android: {
+    display: ["largeTitle"],
+    display2: ["title1"],
+    title2: ["title2"],
+    title3: ["headline"],
+    title: ["headline"],
+    body: ["body"],
+    callout: ["callout"],
+    subhead: ["subhead"],
+    small: ["subhead"],
+    footnote: ["footnote"],
+    label: ["subhead", weights.medium],
+    caption: ["caption"],
+    cardTitle: ["subhead", weights.medium],
+    cardKind: ["footnote", weights.medium],
+  },
+};
+
+/** Each system's variants, made once. */
+const metricsOf = (os: OS) =>
+  Object.fromEntries(
+    Object.entries(VARIANT_STYLE[os]).map(([variant, [style, weight]]) => [variant, typeStyle(os, style, weight)]),
+  ) as Record<TextVariant, TypeMetrics>;
+const VARIANT_METRICS: Record<OS, Record<TextVariant, TypeMetrics>> = {
+  ios: metricsOf("ios"),
+  android: metricsOf("android"),
+};
+
+/**
+ * A variant's metrics on `os`. `fontWeight`: a weight the text sets over its variant (`Text`'s own style); on Android
+ * the variant then becomes the role of its size in that weight, as `typeStyle` makes it (a name in semibold on a body
+ * line is title medium).
+ */
+export function variantMetrics(os: OS, variant: TextVariant, fontWeight?: Weight): TypeMetrics {
+  if (!fontWeight) return VARIANT_METRICS[os][variant];
+  const [style] = VARIANT_STYLE[os][variant];
+  return typeStyle(os, style, fontWeight);
 }
 
 /**
  * A number in the chrome (unread badges, section counts, times, "expira em", the undo countdown): the system
- * font, semibold, tabular figures so it doesn't jump as it changes. Doto is only for a rare hero number.
+ * font, semibold (medium on Android, `weightOn`), tabular figures so it doesn't jump as it changes. Doto is only for a
+ * rare hero number.
  */
-export function countStyle(fontSize: number, fontWeight: Weight = weights.semibold) {
+export function countStyle(fontSize: number, fontWeight: Weight = weights.semibold, os: OS = "ios") {
   return {
     fontSize,
     lineHeight: Math.round(fontSize * 1.2),
-    fontWeight,
+    fontWeight: weightOn(os, fontWeight),
     fontVariant: ["tabular-nums"] as ["tabular-nums"],
   };
 }

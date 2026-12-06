@@ -125,6 +125,10 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       "SERVER_ROLE=worker needs a PostgreSQL DATABASE_URL: the built-in database serves one process",
     ]);
   }
+  // Product analytics: a key or a cookie domain alone means it was meant on.
+  if (!config.ANALYTICS_API_URL && (config.ANALYTICS_API_KEY || config.ANALYTICS_COOKIE_DOMAIN)) {
+    throw new ConfigError(["ANALYTICS_API_KEY and ANALYTICS_COOKIE_DOMAIN need ANALYTICS_API_URL"]);
+  }
   // Half a pair means the bot check was meant to be on: it never runs quietly off.
   if (Boolean(config.TURNSTILE_SITE_KEY) !== Boolean(config.TURNSTILE_SECRET_KEY)) {
     throw new ConfigError(["TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY go together: set both, or neither"]);
@@ -150,6 +154,32 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     config.EMAIL_FROM ??= "agentes.chat <ping@agentes.chat>";
   }
   return config;
+}
+
+/**
+ * Product analytics as this server runs it (`ANALYTICS_*`): the collector's address, its key (this server's alone,
+ * never sent to an app), and the names and domain of the web tracker's cookies. Null: none.
+ */
+export function productAnalyticsOf(
+  config: Pick<
+    Config,
+    "ANALYTICS_API_URL" | "ANALYTICS_API_KEY" | "ANALYTICS_COOKIE_PREFIX" | "ANALYTICS_COOKIE_DOMAIN"
+  >,
+): ProductAnalyticsSetup | null {
+  if (!config.ANALYTICS_API_URL) return null;
+  return {
+    url: config.ANALYTICS_API_URL,
+    key: config.ANALYTICS_API_KEY ?? null,
+    cookiePrefix: config.ANALYTICS_COOKIE_PREFIX,
+    cookieDomain: config.ANALYTICS_COOKIE_DOMAIN ?? null,
+  };
+}
+
+export interface ProductAnalyticsSetup {
+  url: string;
+  key: string | null;
+  cookiePrefix: string;
+  cookieDomain: string | null;
 }
 
 /** What signs the link to the referral service (ADR 0192): its own secret, else the billing link's. */

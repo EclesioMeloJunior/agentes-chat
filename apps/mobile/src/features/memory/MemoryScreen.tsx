@@ -16,7 +16,7 @@ import { memoryLine } from "@agenteschat/client/lib/proposals";
 import { memoryAudienceGroups, rightHandOf } from "@agenteschat/client/lib/right-hand";
 import { useDeferredValue, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
+import { Alert, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useOrg } from "@/providers/org";
@@ -29,6 +29,7 @@ import {
   GroupedRow,
   LIST_AVATAR,
   ListRow,
+  RefreshControl,
   SCREEN_X,
   SearchField,
   SectionHeader,
@@ -82,7 +83,7 @@ export function MemoryScreen({ agent: initialAgent }: { agent?: string } = {}) {
   const reduced = useReducedMotion();
   const fade = reduced ? {} : { entering: FadeIn.duration(160), exiting: FadeOut.duration(120) };
   const when = (iso: string) => relativeTime(t, i18n.language, iso);
-  // The list's own rows, as the wiki's beside it: the agent's face in the 52 column, what it learned (two lines at
+  // The list's own rows, as the wiki's beside it: the agent's face in the 40 column, what it learned (two lines at
   // most), whose memory it is and when.
   const row = (m: Memory, i: number) => (
     <ListRow
@@ -246,7 +247,7 @@ function RightHandLearning({ agentId }: { agentId: string }) {
           label={fromYou}
           labelLines={2}
           hint={{ name: t("common.about", { label: fromYou }), text: t("agentPage.memory.learning.fromYouHint") }}
-          {...(!workspaceOn ? { sub: t("agentPage.memory.learning.workspaceOff") } : {})}
+          {...(!workspaceOn ? { status: t("agentPage.memory.learning.workspaceOff") } : {})}
           toggle={workspaceOn && !prefs?.learnOff}
           disabled={!prefs || !workspaceOn}
           onPress={() => setPrefs.mutate({ learnOff: !prefs?.learnOff }, { onError: failed })}

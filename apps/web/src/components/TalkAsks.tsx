@@ -15,6 +15,7 @@ import { Button, Icon } from "@agenteschat/ui";
 import type { MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useOrg } from "@/components/org-context";
+import { PlanOwnerOnlyRow, usePlanShare } from "@/components/PlanOwnerOnly";
 import { useWidenAsk } from "@/components/ReachLines";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useToast } from "@/lib/toast";
@@ -50,6 +51,7 @@ function TalkRow({ line, message }: { line: TalkLine; message: Message }) {
   const agent = dir.agentById.get(line.agentId);
   const name = agent?.name ?? t("channel.unknownAgent");
   if (line.kind === "decide") return agent ? <DecideRow line={line} agent={agent} /> : null;
+  if (line.kind === "plan") return agent ? <PlanOwnerOnlyRow agent={agent} resend /> : null;
   const sentence =
     line.kind === "locked"
       ? t("talkAsk.locked", { name })
@@ -223,15 +225,24 @@ export function useLockedMentions(text: string): Agent[] {
 
 /** Over the composer while the draft names agents that don't answer me: said before sending, one line each. */
 export function TalkComposerHint({ agents }: { agents: readonly Agent[] }) {
-  const { t } = useTranslation();
   return (
     <>
       {agents.map((a) => (
-        <div key={a.id} className="composer-hint ac-iconline" role="status">
-          <Icon name="lock" size={16} />
-          <span>{t("talkAsk.composer", { name: a.name })}</span>
-        </div>
+        <ComposerHintLine key={a.id} agent={a} />
       ))}
     </>
+  );
+}
+
+/** One agent's line: its plan's, with the way out (`usePlanShare`), else that I may ask after sending. */
+function ComposerHintLine({ agent }: { agent: Agent }) {
+  const { t } = useTranslation();
+  const share = usePlanShare(agent, { row: true });
+  return (
+    <div className="composer-hint ac-iconline" role="status">
+      <Icon name="lock" size={16} />
+      <span>{share ? share.text : t("talkAsk.composer", { name: agent.name })}</span>
+      {share?.actions && <span className="ac-acts">{share.actions}</span>}
+    </div>
   );
 }

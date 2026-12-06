@@ -1,3 +1,4 @@
+import { CHROME_DOWNLOAD_URL } from "@agenteschat/adapters/machine-protocol";
 import {
   ApiError,
   type BrowserFrame,
@@ -17,7 +18,7 @@ import {
 } from "@agenteschat/client";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { type CopySlot, nextCopy } from "@agenteschat/client/lib/next-copy";
-import { openRefusalKey } from "@agenteschat/client/lib/sites";
+import { openRefusalKey, refusalGetsChrome } from "@agenteschat/client/lib/sites";
 import { type AgentColorName, gradientOf, mixHex } from "@agenteschat/ui/agent/engine";
 import * as Clipboard from "expo-clipboard";
 import { Image } from "expo-image";
@@ -29,6 +30,7 @@ import { useDerivedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import { fieldText, Icon, Locked, PictureEdge, PressScale, Text } from "@/ui";
 import { withAlpha } from "@/ui/palette";
+import { openPage } from "../ai/parts";
 import { AgentPointer } from "../computer/AgentPointer";
 import { useColors, useConnection } from "../shared/hooks";
 import { tapHaptic, useSurface } from "../shared/parts";
@@ -329,16 +331,19 @@ export const browserTyping = (send: (events: BrowserInputEvent[]) => void, tooLo
 /**
  * The address of the agent's browser while a person is in control of its page full screen: the site
  * opens there (a closed browser starts, to sign in ahead of time); a refusal (outside the agent's sites,
- * not an address, a page that didn't load) is said under the field, as on the web.
+ * not an address, a page that didn't load, a computer without Google Chrome) is said under the field, as on the web.
  */
 export function AddressBar({
   name,
   cloud,
+  computer,
   onOpen,
 }: {
   name: string;
   /** The workspace's own computer: its refusals never say it is off. */
   cloud: boolean;
+  /** The computer the browser runs on, as people call it: a refusal about its Chrome names it. */
+  computer: string;
   /** Opens the typed address; rejects with the server's refusal. */
   onOpen: (url: string) => Promise<unknown>;
 }) {
@@ -347,6 +352,7 @@ export function AddressBar({
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [getChrome, setGetChrome] = useState(false);
   const go = async () => {
     const typed = url.trim();
     if (!typed || busy) return;
@@ -356,7 +362,9 @@ export function AddressBar({
       await onOpen(typed);
       setUrl("");
     } catch (e) {
-      setError(t(openRefusalKey(e instanceof ApiError ? e.code : undefined, cloud), agentGrammar(name)));
+      const code = e instanceof ApiError ? e.code : undefined;
+      setError(t(openRefusalKey(code, cloud), { ...agentGrammar(name), computer }));
+      setGetChrome(refusalGetsChrome(code));
     } finally {
       setBusy(false);
     }
@@ -401,6 +409,20 @@ export function AddressBar({
       {error ? (
         <Text variant="caption" tone="danger" accessibilityRole="alert">
           {error}
+          {getChrome ? (
+            <>
+              {" "}
+              <Text
+                variant="caption"
+                tone="ink"
+                accessibilityRole="link"
+                style={styles.link}
+                onPress={() => openPage(CHROME_DOWNLOAD_URL)}
+              >
+                {t("browser.chrome.get")}
+              </Text>
+            </>
+          ) : null}
         </Text>
       ) : null}
     </View>
@@ -591,6 +613,7 @@ const KEY_SLOP = { top: 5, bottom: 5 };
 
 const styles = StyleSheet.create({
   frame: { flex: 1 },
+  link: { textDecorationLine: "underline" },
   hintRow: { position: "absolute", top: 8, left: 8, right: 8, alignItems: "center" },
   hint: { maxWidth: "100%", paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 },
   medium: { fontWeight: "500" },

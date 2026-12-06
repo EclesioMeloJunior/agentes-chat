@@ -1,7 +1,9 @@
+import type { AnalyticsStep } from "@agenteschat/analytics";
 import {
   keys,
   useAgents,
   useAiStatus,
+  useAnalyticsSwitch,
   useFirstAgents,
   useFirstDeliveryRow,
   useMe,
@@ -32,6 +34,7 @@ import { useApi } from "@/api/context";
 import { OrgProvider } from "@/components/org-context";
 import { BootSplash } from "@/components/Sky";
 import { useSignOut } from "@/hooks/useSignOut";
+import { analytics } from "@/lib/analytics";
 import { ARRIVAL_BETA_ONLY, ARRIVAL_PARAM } from "@/lib/arrival";
 import type { ConnectReturn } from "@/lib/connect-return";
 import { lookOf } from "@/lib/look";
@@ -40,9 +43,17 @@ import { AgentStep, type AgentStepAgent } from "./onboarding/AgentStep";
 import { AiHost, AiStep } from "./onboarding/AiStep";
 import { AreaStep } from "./onboarding/AreaStep";
 import { Box, BoxNote, Pass, type ShellFace, World } from "./onboarding/Shell";
+import { UsageNote } from "./onboarding/UsageNote";
 
 /** A member's onboarding: the work, its agent, and the AI only where the workspace has none for it. */
 type View = "area" | "agent" | "ai";
+
+/** Each view as a step of product analytics (its own view, the route being one for all). */
+const ANALYTICS_PAGES = {
+  area: "/member-onboarding/area",
+  agent: "/member-onboarding/agent",
+  ai: "/member-onboarding/ai",
+} as const satisfies Record<View, AnalyticsStep>;
 
 /** The steps a member counts: the work and its agent. */
 const TOTAL = 2;
@@ -118,6 +129,18 @@ export function MemberOnboardingPage({ orgId, returned = null }: { orgId: string
     if (was.current !== null) mainRef.current?.querySelector<HTMLElement>(".onbx__title")?.focus();
     was.current = key;
   });
+  // Product analytics: said in the first step's footer (no step of its own); the view on screen as a step, and the
+  // onboarding's start once (not when it resumes on an agent already made).
+  const usageShown = useAnalyticsSwitch().shown;
+  const startSaid = useRef(false);
+  useEffect(() => {
+    if (!ready || !me || !org || away) return;
+    if (makes) analytics.view(ANALYTICS_PAGES[key]);
+    if (!startSaid.current) {
+      startSaid.current = true;
+      if (!agent) analytics.track("member_onboarding_started", { makes });
+    }
+  }, [ready, me, org, away, agent, makes, key]);
 
   if (!me || !org || !ready || away) return <BootSplash />;
 
@@ -130,6 +153,7 @@ export function MemberOnboardingPage({ orgId, returned = null }: { orgId: string
   // Wherever it goes, on its arrival: the welcome wizard alone, with no Connect after it (it was offered here).
   const arrival = { [ARRIVAL_PARAM]: ARRIVAL_BETA_ONLY } as never;
   const leave = (go: () => Promise<void>) => {
+    analytics.track("member_onboarding_finished", { agent: agent !== undefined });
     setLeaving(true);
     go().catch(() => setLeaving(false));
   };
@@ -166,10 +190,12 @@ export function MemberOnboardingPage({ orgId, returned = null }: { orgId: string
   };
   const startArea = (a: FirstArea) => {
     if (row?.area === a && agent) return setView("agent");
+    analytics.track("onboarding_area_picked", { area: a, member: true });
     start.mutate(
       { ...areaAgentInput(t, a, org.name), replace: row && !row.firedAt ? row.agentId : null },
       {
         onSuccess: async (made) => {
+          analytics.track("onboarding_agent_created", { from: "area", area: a, member: true });
           const routine = openAreaRoutine(t, a, { agentId: made.agentId, timezone: zone, today: toYmd(new Date()) });
           if (routine) await api.routines.create(orgId, routine).catch(() => undefined);
           await qc.invalidateQueries({ queryKey: keys.firstDelivery(orgId) });
@@ -190,6 +216,7 @@ export function MemberOnboardingPage({ orgId, returned = null }: { orgId: string
         task: draft.does.slice(0, 500),
         replace: row && !row.firedAt ? row.agentId : null,
       });
+      analytics.track("onboarding_agent_created", { from: "custom", member: true });
       await qc.invalidateQueries({ queryKey: keys.firstDelivery(orgId) });
       return { id: made.agentId, name: draft.name, role: "", look: normalizeAppearance(CUSTOM_LOOK) };
     } catch (e) {
@@ -238,7 +265,9 @@ export function MemberOnboardingPage({ orgId, returned = null }: { orgId: string
               {t(modeKey(org, "onboarding.member.enter"), { org: org.name })}
             </Button>
           }
-        />
+        >
+          {usageShown ? <UsageNote /> : null}
+        </Box>
       );
     if (shown === "area" && !custom)
       return (
@@ -249,14 +278,23 @@ export function MemberOnboardingPage({ orgId, returned = null }: { orgId: string
           variant={personal ? "personal" : "member"}
           eyebrow={t("onboarding.flow.stepOf", { n: 1, total: TOTAL })}
           busy={busy}
+          note={usageShown ? <UsageNote as="note" /> : undefined}
           onArea={startArea}
-          onCustom={() => setCustom(true)}
-          onProposal={(p) =>
+          onCustom={() => {
+            analytics.track("onboarding_area_picked", { area: "custom", member: true });
+            setCustom(true);
+          }}
+          onProposal={(p, app) =>
             pick.mutate(
               // As an area's agent: the first agent made a moment ago gives its place to this one.
               { proposalId: p.id, index: 0, replace: row && !row.firedAt ? row.agentId : null },
               {
                 onSuccess: async () => {
+                  analytics.track("onboarding_agent_created", {
+                    from: "ai",
+                    member: true,
+                    ...(app ? { ai: app.id } : {}),
+                  });
                   await qc.invalidateQueries({ queryKey: keys.firstDelivery(orgId) });
                   setView("agent");
                 },
@@ -343,17 +381,28 @@ export function MemberOnboardingPage({ orgId, returned = null }: { orgId: string
           )
         }
       >
-        <AiStep orgId={orgId} agents={agent ? [agent] : []} />
+        <AiStep
+          orgId={orgId}
+          agents={agent ? [agent] : []}
+          onConnected={(choice) => analytics.track("onboarding_ai_connected", { ai: choice, member: true })}
+        />
         <Dialog
           open={skipAsk}
           onOpenChange={setSkipAsk}
           title={t("onboarding.flow.ai.skipTitle")}
           description={t("onboarding.flow.ai.skipText", who)}
           closeLabel={t("common.close")}
-          width={460}
+          size="sm"
         >
           <DialogFooter>
-            <Button loading={leaving} disabled={leaving} onClick={() => toAgent()}>
+            <Button
+              loading={leaving}
+              disabled={leaving}
+              onClick={() => {
+                analytics.track("onboarding_ai_skipped", { member: true });
+                toAgent();
+              }}
+            >
               {t("onboarding.flow.ai.skipGo")}
             </Button>
             <Button variant="primary" onClick={() => setSkipAsk(false)}>

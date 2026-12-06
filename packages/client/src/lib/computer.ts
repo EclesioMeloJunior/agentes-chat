@@ -1,6 +1,14 @@
 import type { TFunction } from "i18next";
 import { useSyncExternalStore } from "react";
-import type { AgentOwnMcp, AgentOwnMcpServer, ComputerSetup, ComputerSetupStep, Edition, Machine } from "../api/types";
+import type {
+  AgentOwnMcp,
+  AgentOwnMcpPick,
+  AgentOwnMcpServer,
+  ComputerSetup,
+  ComputerSetupStep,
+  Edition,
+  Machine,
+} from "../api/types";
 import { type ComputerState, computerKind, machineTitle } from "./machines";
 
 /**
@@ -9,55 +17,87 @@ import { type ComputerState, computerKind, machineTitle } from "./machines";
  */
 export const ownMcpLocked = (v: AgentOwnMcp) => Boolean(v.blocked) && !v.on;
 
-/** A server's switch this viewer can't turn on: only the computer's owner adds, and not while blocked. */
-export const ownMcpServerLocked = (v: AgentOwnMcp, s: AgentOwnMcpServer) => !s.on && (!v.canAdd || Boolean(v.blocked));
+/** Only whoever connected the computer adds a server, a key or a hidden tool back, and not while blocked. */
+export const ownMcpCanAdd = (v: AgentOwnMcp) => Boolean(v.canAdd) && !v.blocked;
 
-/** The Vault keys this viewer may still give `s`: a program on the computer only, from those shared with the agent. */
-export const ownMcpKeyChoices = (v: AgentOwnMcp, s: AgentOwnMcpServer) =>
-  v.canAdd && s.type === "stdio" ? (v.vaultKeys ?? []).filter((k) => !s.keys.includes(k)) : [];
+/** The servers "Add a tool server" offers: the computer's ones the agent doesn't use yet. */
+export const ownMcpAddable = (v: AgentOwnMcp) => (ownMcpCanAdd(v) ? (v.servers ?? []).filter((s) => !s.on) : []);
+
+/** The variables a server names: those it waits for and those with a default. */
+const namedVars = (s: AgentOwnMcpServer) => [...(s.needs ?? []), ...(s.optional ?? [])];
 
 /**
- * The line under "Usar seus servidores MCP" when it picks servers one by one: why nothing can be turned on (blocked,
- * no servers there, only the computer's owner adds), then whose plan the agent thinks with, since what these
- * servers read reaches that account. Empty when there is nothing to say.
+ * The Vault keys "Advanced" may still give `s`: a program on the computer only, only keys whose names it references,
+ * from those shared with the agent, and none it has already (picked, or linked by name).
  */
-export function ownMcpStatus(t: TFunction, v: AgentOwnMcp, machine: string): string {
-  const why = v.blocked
+export const ownMcpKeyChoices = (v: AgentOwnMcp, s: AgentOwnMcpServer) =>
+  v.canAdd && s.type === "stdio"
+    ? (v.vaultKeys ?? []).filter((k) => namedVars(s).includes(k) && !s.keys.includes(k) && !(s.auto ?? []).includes(k))
+    : [];
+
+/**
+ * Why nothing can be added on the computer now: blocked, no servers there, or only its owner adds. Empty when there
+ * is nothing to say.
+ */
+export function ownMcpNote(t: TFunction, v: AgentOwnMcp, machine: string): string {
+  return v.blocked
     ? t(`agentPage.computer.ownMcp.blocked.${v.blocked}`, { machine })
     : !v.servers?.length
       ? t("agentPage.computer.ownMcp.empty", { machine })
       : v.canAdd
         ? ""
         : t("agentPage.computer.ownMcp.onlyPairer", { machine });
-  const plan = !v.plan
-    ? ""
-    : v.plan.owner
-      ? t("agentPage.computer.ownMcp.plan", { label: v.plan.label, owner: v.plan.owner })
-      : t("agentPage.computer.ownMcp.planOwnerless", { label: v.plan.label });
-  return [why, plan].filter(Boolean).join(" ");
 }
 
-/** A server's kind, the variables it waits for and those it has a default for, on one line. */
-export const ownMcpServerLine = (t: TFunction, s: AgentOwnMcpServer) =>
-  [
-    t(`agentPage.computer.ownMcp.kind.${s.type}`),
-    s.needs?.length ? t("agentPage.computer.ownMcp.needs", { names: s.needs.join(", ") }) : "",
-    s.optional?.length ? t("agentPage.computer.ownMcp.optional", { names: s.optional.join(", ") }) : "",
-  ]
-    .filter(Boolean)
-    .join(" · ");
+/** Whose plan the agent thinks with, since what these servers read reaches that account: for the section's info. */
+export function ownMcpPlanNote(t: TFunction, v: AgentOwnMcp): string {
+  if (!v.plan) return "";
+  return v.plan.owner
+    ? t("agentPage.computer.ownMcp.plan", { label: v.plan.label, owner: v.plan.owner })
+    : t("agentPage.computer.ownMcp.planOwnerless", { label: v.plan.label });
+}
 
-/** The picked servers after one change to `name`: on or off, or its keys. */
+/**
+ * The owner's MCP servers on the Access page, in a few words: the ones on, every one (a runner before protocol 100
+ * picks none by name), or off. They follow their own setting, not Run code (ADR 0252 addendum 2026-12-03).
+ */
+export function ownMcpSummary(t: TFunction, v: AgentOwnMcp): string {
+  if (!v.on) return t("access.ownMcp.off");
+  const on = (v.servers ?? []).filter((s) => s.on).map((s) => s.name);
+  return on.length > 0 ? on.join(", ") : t("access.ownMcp.every");
+}
+
+/** A server's one status line: where it runs, then ready or the keys it still needs. */
+export function ownMcpServerStatus(t: TFunction, s: AgentOwnMcpServer, machine: string): string {
+  const where = s.type === "stdio" ? t("agentPage.toolServers.runsOn", { machine }) : t("agentPage.toolServers.online");
+  const missing = s.missing ?? [];
+  const state = missing.length
+    ? t("agentPage.toolServers.needs", { count: missing.length, names: missing.join(", ") })
+    : t("agentPage.toolServers.ready");
+  return `${where} · ${state}`;
+}
+
+/** How many of a server's tools the agent gets, in a few words (empty while its tools aren't known). */
+export function ownMcpToolsLine(t: TFunction, s: AgentOwnMcpServer): string {
+  if (!s.tools?.length) return "";
+  const hidden = (s.hidden ?? []).filter((h) => s.tools?.includes(h)).length;
+  return hidden
+    ? t("agentPage.toolServers.toolsSome", { count: s.tools.length, shown: s.tools.length - hidden })
+    : t("agentPage.toolServers.toolsAll", { count: s.tools.length });
+}
+
+/** The picked servers after one change to `name`: on or off, its keys, or its hidden tools. */
 export function ownMcpPicks(
   servers: readonly AgentOwnMcpServer[],
   name: string,
-  change: { on?: boolean; keys?: string[] },
-): { name: string; keys?: string[] }[] {
+  change: { on?: boolean; keys?: string[]; hidden?: string[] },
+): AgentOwnMcpPick[] {
   return servers.flatMap((s) => {
     const mine = s.name === name;
     if (!(mine && change.on !== undefined ? change.on : s.on)) return [];
     const keys = mine && change.keys ? change.keys : s.keys;
-    return [{ name: s.name, ...(keys.length ? { keys } : {}) }];
+    const hidden = mine && change.hidden ? change.hidden : (s.hidden ?? []);
+    return [{ name: s.name, ...(keys.length ? { keys } : {}), ...(hidden.length ? { hidden } : {}) }];
   });
 }
 

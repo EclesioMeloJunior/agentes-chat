@@ -1,4 +1,5 @@
 import { type SignInProvider, useAuthConfig } from "@agenteschat/client";
+import { deviceFailure } from "@agenteschat/client/lib/errors";
 import { jwtEmail } from "@agenteschat/client/lib/text";
 import * as AppleAuthentication from "expo-apple-authentication";
 import { type ReactNode, useEffect, useState } from "react";
@@ -6,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import { ActivityIndicator, Platform, StyleSheet, View } from "react-native";
 import { earlyAccessRequests, socialRefusalText, socialReturnText } from "@/features/auth/human-check";
 import { authClient, signInWithBrowser } from "@/lib/auth";
+import { reportError } from "@/lib/error-reports";
 import { readValueSync, writeValue } from "@/lib/storage";
 import { Button } from "../Button";
 import { Text } from "../Text";
@@ -141,7 +143,8 @@ export function SocialButtons({
         rememberSignIn(provider);
         onSignedIn?.();
       }
-    } catch {
+    } catch (e) {
+      if (deviceFailure(e)) reportError(e, { where: "signIn.browser", provider });
       onError(t("mobile.auth.errors.network"));
     } finally {
       setPending(null);
@@ -168,7 +171,10 @@ export function SocialButtons({
       }
     } catch (e) {
       // Closing Apple's sheet is not an error.
-      if ((e as { code?: string })?.code !== "ERR_REQUEST_CANCELED") onError(t("mobile.auth.social.failed"));
+      if ((e as { code?: string })?.code !== "ERR_REQUEST_CANCELED") {
+        if (deviceFailure(e)) reportError(e, { where: "signIn.apple" });
+        onError(t("mobile.auth.social.failed"));
+      }
     } finally {
       setPending(null);
     }

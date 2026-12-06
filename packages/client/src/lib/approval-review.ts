@@ -1,6 +1,7 @@
 import type { Approval, RunStep } from "../api/types";
 import { approvalAction, approvalTraits } from "./approval-kind";
 import { approvalLetter, approvalReadsOnly } from "./approval-words";
+import { toolKey } from "./tool-labels";
 
 /**
  * A request as the review on the Approvals page reads it: where it acts, the text it will publish, what it does
@@ -108,6 +109,55 @@ export function approvalPlace(a: Pick<Approval, "params">): string | null {
   const channel = str(p.channel);
   if (channel) return channel.startsWith("#") ? channel : `#${channel}`;
   return str(p.path) ?? str(p.project) ?? null;
+}
+
+/**
+ * Where a request acts, as its card says it under the title (ADR 0273): only for a connector, and only what the title
+ * doesn't already say. The place it acts ("acme/loja"), else the connector's own name. A connector shows once: its
+ * mark before the words (`marked`) when it has one of its own (`logo`), else its name in them ("acme/loja · Acme"),
+ * never a monogram on a tile, and never the values it runs with ("Owner: acme · Repo: loja"). The app's own tools and a
+ * mailbox go through nothing else to name: no line ("agentes.chat tool" said nothing; the request's screen keeps the
+ * mailbox).
+ */
+export function whereOnCard(
+  place: string | null,
+  title: string,
+  source: { kind: "mail" | "builtin" | "connector"; name: string; logo?: boolean },
+): { card: string | null; marked: boolean } {
+  if (source.kind !== "connector") return { card: null, marked: false };
+  const untold = place && !title.includes(place) ? place : null;
+  if (source.logo) return { card: untold ?? source.name, marked: true };
+  return { card: untold ? `${untold} · ${source.name}` : source.name, marked: false };
+}
+
+/** A tool's code name, as a call's own line starts with it: snake case or dotted, no spaces (`panel.goal_upsert`). */
+const CODE_NAME = /^[\w-]*[._][\w.-]*$/;
+/** The values a call's own line carries after that name (`owner=acme`, engine `connectors/mcp.ts`). */
+const CALL_VALUE = /^[\w.-]+=/;
+
+/**
+ * A request's line under its title wherever it is listed with others (a card of several, a digest, a task's screen),
+ * the same on the web and the phone. A connector's says where it acts in words, by the card's own rule (`whereOnCard`):
+ * the place its title doesn't already say ("acme/loja"), else its service's name when the caller gives it (`service`).
+ * Never the values it runs with ("Owner: acme · Repo: loja · Pull number: 131"): only the request's details show them,
+ * whole (`approvalValues` with `long`). An email: to whom and its subject. Any other's own detail, but not a call's own
+ * line (`github.merge_pull_request · owner=acme · …`, a call kept after its connection went): where it acted instead,
+ * else the rest of the line when it is words, never its `key=value` values.
+ */
+export function approvalDetail(
+  approval: Pick<Approval, "detail" | "tool" | "params" | "connector" | "email">,
+  { title = "", service = "" }: { title?: string; service?: string } = {},
+): string {
+  const email = approval.email;
+  if (email) return [email.to.join(", "), email.subject].filter(Boolean).join(" · ");
+  const where = (name: string) =>
+    whereOnCard(approvalPlace(approval), title, { kind: "connector", name, logo: true }).card ?? "";
+  if (approval.connector) return where(service);
+  const [first = "", ...rest] = approval.detail.split(" · ");
+  if (rest.length === 0) return approval.detail;
+  const named = toolKey(first).key === toolKey(approval.tool).key;
+  if ((named || CODE_NAME.test(first)) && CALL_VALUE.test(rest[0] ?? "")) return where("");
+  return named ? where("") || rest.join(" · ") : approval.detail;
 }
 
 /** What the text a request writes is, for its label (`approval.change.*`). */

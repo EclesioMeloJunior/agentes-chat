@@ -7,7 +7,7 @@ import { Button, Checkbox, Chip, DetailsDialog, DetailsSection, Icon, Skeleton, 
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
-import { AgentSpinner } from "@/components/AgentAvatar";
+import { WorkingFace } from "@/components/AgentAvatar";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useReveal } from "@/hooks/useReveal";
@@ -210,7 +210,7 @@ export function BlockedCommands({
   if (released) {
     return (
       <span className="mi-cmd-blocked" role="status">
-        {released.delivered ? <AgentSpinner agentId={m?.agentId} /> : <Icon name="check" size={14} />}
+        {released.delivered ? <WorkingFace agentId={m?.agentId} /> : <Icon name="check" size={14} />}
         <span>
           {released.delivered
             ? t("missions.command.releasedResuming", { count: released.count })

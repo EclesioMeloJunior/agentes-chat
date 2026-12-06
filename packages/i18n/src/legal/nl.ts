@@ -175,7 +175,7 @@ export const legalNl: Partial<Record<LegalKind, LegalDocument>> = {
     summary: "Wat wij verzamelen, wat agents waarheen sturen, wie uw werkruimte kan zien en welke rechten u hebt.",
     courtesy:
       "Dit is een vertaling die uitsluitend ter informatie wordt verstrekt. Indien deze afwijkt van de Engelse versie, prevaleert de Engelse versie.",
-    updated: "2026-11-20",
+    updated: "2026-12-04",
     sections: [
       {
         id: "overview",
@@ -216,6 +216,7 @@ export const legalNl: Partial<Record<LegalKind, LegalDocument>> = {
           "Om de Dienst te leveren en te beveiligen (met inbegrip van het opsporen en stoppen van misbruik), abonnementen te factureren, budgetten en limieten toe te passen, op ondersteuningsverzoeken te reageren, aan wettelijke verplichtingen te voldoen en dienstberichten te versturen, zoals e-mailbevestigingen, uitnodigingen, wachtwoordherstel, goedkeuringsverzoeken en meldingen die u hebt ingeschakeld. Wij e-mailen de wachtlijst uitsluitend om het adres te bevestigen en om u uit te nodigen.",
           "Om ondersteuningsverzoeken te beantwoorden en om storingen en vermoedelijk misbruik te onderzoeken, gebruiken wij AI-assistenten die voor ons team werken. Zij denken met Claude-modellen. De aanbieder van die modellen is Anthropic, de maker van Claude: de assistenten bereiken hem via zijn API, onder zijn commerciële voorwaarden, die hem niet toestaan zijn modellen te trainen op wat hij ontvangt. Zij lezen account- en gebruiksregistraties: identificaties, statussen en tijdstippen, de tekst van fouten die onze systemen hebben geregistreerd (met gemaskeerde inloggegevens en adressen), en een naam waar een zaak die nodig heeft. Zij kunnen een dergelijke fout op het web opzoeken. Een persoon in ons team kan een zaak ook onderzoeken met een AI-tool die deze persoon zelf gebruikt en die eveneens met Claude-modellen denkt: die tool ontvangt wat de persoon leest, en dat kan het e-mailadres van een persoon omvatten.",
           "Wanneer een werkruimte wordt aangemaakt, controleren wij de inschrijving ervan op misbruik: het domein van het e-mailadres gaat naar het register (registry) van dat domein, het netwerk van de eerste aanmelding (nooit het adres) naar Team Cymru, en de naam van de werkruimte naar TypeSafe. Op de inschrijf- en aanmeldpagina's leest een botcontrole die door onze netwerkaanbieder wordt uitgevoerd signalen uit uw browser.",
+          "**Verwijzingen:** als u een werkruimte aanmaakt via de affiliatelink of -code van iemand anders, ziet die persoon de werkruimte alleen als een code met een datum. Neemt de werkruimte een abonnement, dan ziet die persoon ook het abonnement, de status ervan, wat elk van de betalingen die persoon oplevert en, gedurende de 12 maanden waarin die persoon commissie over de betalingen ontvangt, het e-mailadres van wie betaalt, gedeeltelijk verborgen (zoals r•••••@g•••.com). Die persoon ziet nooit een naam, de naam van de werkruimte of een volledig e-mailadres. Affiliates zien ook totalen van de bezoeken via hun link: hoeveel, en van welke sites en uit welke landen. Om het pictogram van elke site te tonen, sturen we de naam van de site naar de faviconservice van Google, nooit wie de site bezocht.",
           "Wij verkopen geen persoonsgegevens, gebruiken Werkruimte-inhoud niet om machinelearningmodellen te trainen en staan onze subverwerkers niet toe dat te doen.",
         ],
       },
@@ -353,7 +354,7 @@ export const legalNl: Partial<Record<LegalKind, LegalDocument>> = {
         heading: "14. Cookies en lokale opslag",
         blocks: [
           "De werkruimte gebruikt uitsluitend de cookies en lokale opslag die nodig zijn om u aangemeld te houden, formulieren te beschermen en voorkeuren zoals thema en taal te onthouden. De openbare website agentes.chat onthoudt de taal die u hebt gekozen en gebruikt Himetrica-analyse (artikel 2). Wij gebruiken geen advertentiecookies of cookies voor tracking over websites heen.",
-          "**Verwijzingscookie:** wanneer u een verwijzingslink naar agentes.chat opent, bewaart onze factureringsdienst de verwijzing 60 dagen in één cookie in uw browser, zodat degene die de link stuurde de verwijzing krijgt als u een abonnement neemt. In de Europese Economische Ruimte, het Verenigd Koninkrijk en Zwitserland plaatsen wij die pas nadat u op agentes.chat toestemming hebt gegeven. Om de verwijzing op dit apparaat te vergeten, opent u https://agentes.chat/nl/privacy?forget-referral#cookies.",
+          "**Verwijzingscookie:** wanneer u een verwijzingslink naar agentes.chat opent, bewaart onze factureringsdienst de verwijzing 60 dagen in één cookie in uw browser, zodat de eigenaar van de link de verwijzing krijgt als u een abonnement neemt. In de Europese Economische Ruimte, het Verenigd Koninkrijk en Zwitserland plaatsen wij die pas nadat u op agentes.chat toestemming hebt gegeven. Zolang die cookie bestaat, bewaart de website op uw apparaat ook de korting van de link, om u de prijzen met korting te tonen. Als u de verwijzing vergeet, worden beide verwijderd. Om de verwijzing op dit apparaat te vergeten, opent u https://agentes.chat/nl/privacy?forget-referral#cookies.",
         ],
       },
       {
@@ -367,7 +368,7 @@ export const legalNl: Partial<Record<LegalKind, LegalDocument>> = {
         id: "changes",
         heading: "16. Wijzigingen van dit beleid",
         blocks: [
-          "Wij kunnen dit beleid bijwerken. Wezenlijke wijzigingen worden per e-mail of in de app aangekondigd voordat zij in werking treden. De actuele versie staat altijd op deze pagina. Indien een vertaling afwijkt van de Engelse versie, prevaleert de Engelse versie, behalve waar de wet anders voorschrijft.",
+          "Wij kunnen dit beleid bijwerken. De actuele versie staat altijd op deze pagina. Indien een vertaling afwijkt van de Engelse versie, prevaleert de Engelse versie, behalve waar de wet anders voorschrijft.",
         ],
       },
       {

@@ -13,6 +13,7 @@ export const keys = {
   speechLocal: ["speech-local"] as const,
   authConfig: ["auth-config"] as const,
   me: ["me"] as const,
+  signIns: ["me", "sign-ins"] as const,
   accountDeletion: ["account-deletion"] as const,
   phoneSignIn: ["phone-sign-in"] as const,
   /** My outside chat surface links (ADR 0187): per account, not per workspace. */
@@ -115,6 +116,7 @@ export const keys = {
   /** The usage views; an agent's sits under it, so one invalidation refreshes both. */
   planUsage: (orgId: string) => ["org", orgId, "plan-usage"] as const,
   agentPlanUsage: (orgId: string, agentId: string) => ["org", orgId, "plan-usage", "agent", agentId] as const,
+  agentPerformance: (orgId: string, agentId: string) => ["org", orgId, "agent-performance", agentId] as const,
   /** Uso › Pessoas and a person's month (ADR 0141); one invalidation refreshes both. */
   peopleUsage: (orgId: string, period: object = {}) => ["org", orgId, "people-usage", period] as const,
   personUsage: (orgId: string, userId: string) => ["org", orgId, "people-usage", "person", userId] as const,
@@ -268,7 +270,7 @@ export const keys = {
   taskManager: (orgId: string) => ["org", orgId, "task-manager"] as const,
   taskSteps: (orgId: string, runId: string) => ["org", orgId, "task-manager", "steps", runId] as const,
   reminders: (orgId: string) => ["org", orgId, "reminders"] as const,
-  /** The workspace's WhatsApp accounts (ADR 0274). */
+  /** The workspace's WhatsApp accounts (ADR 0900). */
   whatsapp: (orgId: string) => ["org", orgId, "whatsapp"] as const,
   /** Every mailbox read (prefix). */
   mail: (orgId: string) => ["org", orgId, "mail"] as const,

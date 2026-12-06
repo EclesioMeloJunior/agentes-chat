@@ -6,7 +6,7 @@ import { WORKING_POLL_MS } from "@agenteschat/client/lib/working";
 import { isPersonal, modeKey } from "@agenteschat/client/lib/workspace-mode";
 import { useQueryClient } from "@tanstack/react-query";
 import { Stack, useIsFocused } from "expo-router";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Platform, View } from "react-native";
 import { markFirstRows } from "@/lib/perf";
@@ -14,6 +14,8 @@ import { readValueSync, STORED, writeValue } from "@/lib/storage";
 import { useOrg } from "@/providers/org";
 import { useRealtime } from "@/providers/realtime";
 import {
+  FAB_ROOM,
+  Fab,
   type HeaderAction,
   LargeTitleScreen,
   LIST_AVATAR,
@@ -21,6 +23,7 @@ import {
   SkeletonList,
   SkeletonOver,
   useFirstLoad,
+  useToast,
   useWide,
 } from "@/ui";
 import { router } from "@/ui/navigation";
@@ -39,23 +42,34 @@ import { pickOne } from "../shared/PickerSheet";
 import { ChannelTile } from "../shared/parts";
 import { useHiddenAgents, useWorkingNow } from "../shared/queries";
 import { SheetHostProvider } from "../shared/SheetHost";
-import { useTabHeader } from "../shared/tabHeader";
+import { FAB_HERE, openNew, useTabHeader } from "../shared/tabHeader";
 import { alongInAccessory } from "../work-along/logic";
 import { useHasWorkAlong } from "../work-along/WorkAlong";
+import { useSwipeToYouFrame } from "../you-sky/SwipeToYou";
 import { ChatsSplit, OpenFirstChat, SplitHandoff } from "./ChatsSplit";
 import { ConfirmEmailNotice } from "./ConfirmEmailNotice";
 import { DeletingNotice } from "./DeletingNotice";
 import { FirstAgentEmpty, Greeting, GreetingSky } from "./Greeting";
 import { useHomeEntrance, useWake } from "./HomeEntrance";
 import { HomeRow } from "./HomeRow";
-import { CollapsibleSection, LandRow, SeeAllRow, useCollapsedSections } from "./HomeSection";
+import {
+  CollapsibleSection,
+  LandRow,
+  type SectionAction,
+  type SectionHold,
+  SeeAllRow,
+  useCollapsedSections,
+} from "./HomeSection";
 import { HomeServerError, HomeServerNotice } from "./HomeServerError";
 import { HomeWidgets } from "./HomeWidgets";
+import { type HidablePart, type HomePart, LAST_PART, setShown, shows } from "./home-layout";
 import { InvitedNotice } from "./InvitedNotice";
 import {
   agentStarters,
   type ConversationRow,
   closedUnread,
+  favoriteKeyOf,
+  favoritesFirst,
   type HomeSectorSection,
   type HomeView,
   homeViewOf,
@@ -74,6 +88,7 @@ import { RecentPlaceRow } from "./RecentPlaceRow";
 import { firstChatOf, useChatOpener } from "./split";
 import { TeamPeek } from "./TeamPeek";
 import { teamPeekers } from "./team-peek";
+import { getHomeLayout, setHomeLayout, useHomeLayout } from "./useHomeLayout";
 import { useAgentRowStates } from "./useHomeNow";
 import { useConversationRows, useRowFacts } from "./useRows";
 import { useWaitingItems } from "./useWaitingItems";
@@ -92,6 +107,11 @@ const MOVING_ROWS = 30;
 const PEEK = Platform.OS === "ios";
 /** iOS 26 holds the work-along line in the tab bar's accessory, over the bar: the faces would rise behind it. */
 const ACCESSORY = alongInAccessory(Platform.OS, Platform.Version);
+/**
+ * The view's menu in the bar: Material's filter mark on Android (the bulleted list read as "show as a list"), the
+ * list's own glyph where iOS draws it in a pane (its bar's button is the system's symbol).
+ */
+const VIEW_ICON = Platform.OS === "android" ? "filter" : "list";
 
 /**
  * How Conversas lists a team's conversations (`HomeView`), remembered on this phone: Recentes, or Seções, the person's
@@ -105,6 +125,9 @@ function useHomeView(personal: boolean): [HomeView, (next: HomeView) => void] {
   }, []);
   return [personal ? "recent" : view, choose];
 }
+
+/** Você › Personalizar Conversas, pushed from a section's hold or the view's menu. */
+const openArrange = () => router.push("/me/home-layout");
 
 /** A section's "See all", pushed: Recentes in full. */
 export const openKindList = (kind: ListKind) => router.push(`/conversations/${kind}`);
@@ -121,13 +144,16 @@ export function useHidesQuietGeneral(): boolean {
 }
 
 /**
- * Conversas, the home: the large title with Você and "+" (Novo) in the bar, over a light sky, and the right hand's own
- * field under it (no greeting: the home stays clean). Under the field, the workspace's own computer while it is being
- * prepared, and a notice per computer that went offline with agents waiting for it. Then Início's widgets (the way to
+ * Conversas, the home: the large title with Você and "+" (Novo) in the bar (on Android "Novo" is the extended FAB
+ * over the list instead), over a light sky, and the right hand's own field under it (no greeting: the home stays
+ * clean). Under the field, the workspace's own computer while it is being prepared, and a notice per computer that went
+ * offline with agents waiting for it. Then Início's widgets (the way to
  * Dashboards, ADR 0135 §15), what is pinned on a strip that scrolls sideways (`PinnedStrip`), and Recentes: every
  * conversation by its latest activity with no grouping, the first ones and "See all". Each part is collapsible
- * (remembered). An agent's row and face say it waits on your ok, waits for its computer, or what it is doing. A row
- * swiped left pins it (or takes it off), the long press's menu has the rest. While the list loads, rows of its own
+ * (remembered); which parts show, in what order, and whether the right hand's field stands under the title are the
+ * person's (Você › Personalizar Conversas, `useHomeLayout`), and a part's header held offers to hide it. An agent's
+ * row and face say it waits on your ok, waits for its computer, or what it is doing. A row swiped left pins it (or
+ * takes it off), the long press's menu has the rest. While the list loads, rows of its own
  * shape stand in (no spinner); when it lands they fade away over the rows, which come in one after the other, and from
  * then on a row that changes place travels there. Search is a tab, Threads in You › Work. Empty, it invites the first
  * agent. Nothing opens over it on its own: the offer to turn on notifications comes as a line in the right hand's
@@ -182,19 +208,23 @@ function Home() {
     if (keys.size > 0) setFresh(keys);
   }, [focused]);
   const tabHeader = useTabHeader();
+  // A swipe to the right opens You through the workspace's sky (ADR 0035); the bar's mark plays the same.
+  const swipeToYou = useSwipeToYouFrame();
   const dir = useDirectory();
   // A team's Conversas lists its conversations by latest activity or by the person's sections: the choice is a glass button beside
-  // "+" that opens the system's menu (Android: the app's picker). Its icon stays the same whichever view is on (one
-  // that changed with the choice read as a different button each time); the menu's check says which.
+  // "+" that opens the system's menu (Android: the app's picker, beside the mark, "+" being the FAB). Its icon stays
+  // the same whichever view is on (one that changed with the choice read as a different button each time); the menu's
+  // check says which.
   const personal = isPersonal(org);
   const [view, setView] = useHomeView(personal);
   const viewTitle = t("mobile.chats.view.title");
   const recentLabel = t("mobile.chats.recent");
   const sectorsLabel = t("mobile.chats.view.sections");
+  const arrangeLabel = t("mobile.homeLayout.title");
   const header = useMemo(() => {
     if (personal) return tabHeader;
     const viewAction: HeaderAction = {
-      icon: "list",
+      icon: VIEW_ICON,
       sf: "line.3.horizontal.decrease",
       label: viewTitle,
       menuTitle: viewTitle,
@@ -216,6 +246,7 @@ function Home() {
           icon: "clock",
           sf: "clock",
           checked: view === "recent",
+          section: "view",
           onPress: () => setView("recent"),
         },
         {
@@ -223,16 +254,23 @@ function Home() {
           icon: "members",
           sf: "person.2",
           checked: view === "sectors",
+          section: "view",
           onPress: () => setView("sectors"),
         },
+        // What Conversas shows and in what order, under the two views (Você › Personalizar Conversas).
+        { label: arrangeLabel, icon: "filter", sf: "slider.horizontal.3", section: "arrange", onPress: openArrange },
       ],
     };
     return { ...tabHeader, actions: [viewAction, ...tabHeader.actions] };
-  }, [personal, tabHeader, view, viewTitle, recentLabel, sectorsLabel, setView]);
+  }, [personal, tabHeader, view, viewTitle, recentLabel, sectorsLabel, arrangeLabel, setView]);
   // Each row kept while nothing in it changes, and what it says worked out here once for all of them: a row redraws
   // only when its own changed.
   const list = useConversationRows();
   const factsOf = useRowFacts();
+  // What the person shows here and in what order (Você › Personalizar Conversas), kept on this phone.
+  const layout = useHomeLayout();
+  const pinsShown = shows(layout, "pinned");
+  const toast = useToast();
   const work = useWorkingNow();
   const waiting = useWaitingItems();
   const { collapsed, toggle } = useCollapsedSections();
@@ -274,7 +312,8 @@ function Home() {
   // The right hand (ADR 0137): its own field under the title, never a row of Recentes nor a face on the strip;
   // outside its audience, none.
   const rightHand = rightHandOf(dir.agents);
-  const pinned = rightHandPin(list.rows, rightHand && canTalk(rightHand) ? rightHand : undefined);
+  // With its field turned off, the right hand's conversation is one of Recentes again.
+  const pinned = rightHandPin(list.rows, layout.field && rightHand && canTalk(rightHand) ? rightHand : undefined);
   // The team's agents never talked to, as ones to start (a pinned one stands on the strip): only those whose DM the
   // server opens for me (`agentStarters`), never one I only edit.
   const starters = useMemo(
@@ -290,8 +329,12 @@ function Home() {
   const withStarters = useMemo(() => [...list.rows, ...starters], [list.rows, starters]);
   const agentStates = useAgentRowStates(withStarters, work, waiting.items, offline);
   const pins = usePins();
-  // Recentes: every conversation by its latest activity, the pinned ones in their place (the strip holds the pins).
-  const recent = recentRows(withoutQuietGeneral(pinned.rows, hideGeneral));
+  // Recentes: every conversation by its latest activity, the pinned ones in their place (the strip holds the pins);
+  // with the strip turned off, Favoritos lead it, each with a small pin.
+  const byActivity = recentRows(withoutQuietGeneral(pinned.rows, hideGeneral));
+  const recent = pinsShown ? byActivity : favoritesFirst(byActivity, pins.favorites);
+  const favorite = useMemo(() => new Set(pins.favorites), [pins.favorites]);
+  const pinMark = (r: ConversationRow) => !pinsShown && favorite.has(favoriteKeyOf(r) ?? "");
   // Seções: the same conversations in the person's own sections, then the channels in none, then the DMs.
   const sectors = useMemo(
     () => (view === "sectors" ? sectorSections(withoutQuietGeneral(pinned.rows, hideGeneral), ownSections ?? []) : []),
@@ -332,6 +375,40 @@ function Home() {
     ) : null;
 
   const holdLabel = t("sidebarFavorites.add");
+  // A part's header, held: hide it (with the way back in the toast) or arrange them all. Recentes is never hidden.
+  const holdFor = useCallback(
+    (part: HidablePart | null, title: string): SectionHold => {
+      const arrange: SectionAction = {
+        key: "arrange",
+        label: t("mobile.homeLayout.title"),
+        icon: "filter",
+        symbol: "slider.horizontal.3",
+        onPress: openArrange,
+      };
+      if (!part) return { label: t("mobile.homeLayout.options", { name: title }), actions: [arrange] };
+      const hide: SectionAction = {
+        key: "hide",
+        label: t("mobile.homeLayout.hide"),
+        icon: "eyeoff",
+        symbol: "eye.slash",
+        onPress: () => {
+          setHomeLayout(setShown(getHomeLayout(), part, false));
+          toast({
+            title: t("mobile.homeLayout.hidden", { name: title }),
+            icon: "eyeoff",
+            action: {
+              label: t("mobile.activity.undo"),
+              onPress: () => setHomeLayout(setShown(getHomeLayout(), part, true)),
+            },
+          });
+        },
+      };
+      return { label: t("mobile.homeLayout.options", { name: title }), actions: [hide, arrange] };
+    },
+    [t, toast],
+  );
+  // Início's widgets take their header's title from the board they show: one stable function for the memoized part.
+  const widgetsHold = useCallback((title: string) => holdFor("widgets", title), [holdFor]);
   // A part of Seções: the section's name, or the channels in none, the direct messages.
   const sectionTitle = (section: HomeSectorSection) =>
     section.group
@@ -342,12 +419,144 @@ function Home() {
   // The faces that move: the pinned ones at work first (the strip leads the list), then the first rows; none of a
   // closed section.
   let live = 0;
-  const strip = pinnedRows(pinned.rows, starters, pins.favorites).map((r): PinnedItem => {
+  const strip = (pinsShown ? pinnedRows(pinned.rows, starters, pins.favorites) : []).map((r): PinnedItem => {
     const facts = factsOf(r, agentStates.get(r.key));
     const moves = !collapsed.includes("pinned") && facts.face === "run" && live < LIVE_ROWS;
     if (moves) live++;
     return { row: r, facts, live: moves };
   });
+  // Conversas' parts, each keyed, in the order the person chose (Você › Personalizar Conversas); a part turned off
+  // isn't drawn at all (collapsing only folds it under its title).
+  const parts: Record<HomePart, ReactNode> = {
+    // "Continuar de onde parou": the one place I was last, on any device (the web's card on Início shows three).
+    continue: resume ? (
+      <LandRow key="continue" land={load.landing} fresh>
+        <CollapsibleSection
+          title={t("recents.title")}
+          collapsed={collapsed.includes("continue")}
+          onToggle={() => toggle("continue")}
+          hold={holdFor("continue", t("recents.title"))}
+        >
+          <RecentPlaceRow place={resume} />
+        </CollapsibleSection>
+      </LandRow>
+    ) : null,
+    // Início's widgets, and the way to Dashboards ("See all"), not a tab (ADR 0135 §15).
+    widgets: (
+      <LandRow key="widgets" land={load.landing}>
+        <HomeWidgets collapsed={collapsed.includes("widgets")} onToggle={toggleWidgets} hold={widgetsHold} />
+      </LandRow>
+    ),
+    pinned: (
+      <LandRow key="pinned" land={load.landing} index={1} moves>
+        <PinnedStrip
+          items={strip}
+          collapsed={collapsed.includes("pinned")}
+          onToggle={() => toggle("pinned")}
+          onStart={startDm}
+          onHold={menus.openRowMenu}
+          holdActions={menus.rowActionsOf}
+          holdLabel={t("sidebarFavorites.remove")}
+          sectionHold={holdFor("pinned", t("mobile.chats.favorites"))}
+        />
+      </LandRow>
+    ),
+    recent:
+      view === "sectors" ? (
+        <Fragment key="recent">
+          {sectors.map((section) => {
+            const closed = sectorsFold.collapsed.includes(section.key);
+            const rowOf = (r: ConversationRow, i: number, kept = false) => (
+              <LandRow
+                key={r.key}
+                land={load.landing}
+                fresh={fresh.has(r.key)}
+                index={2 + i}
+                moves={section.rows.length <= MOVING_ROWS}
+              >
+                <HomeRow
+                  row={r}
+                  facts={factsOf(r, agentStates.get(r.key))}
+                  divider={!kept && i > 0}
+                  live={!closed && live++ < LIVE_ROWS}
+                  pinLabel={menus.pinLabelOf(r)}
+                  onHold={menus.openRowMenu}
+                  holdLabel={holdLabel}
+                  holdActions={menus.rowActionsOf}
+                  onMute={muteRow}
+                />
+              </LandRow>
+            );
+            const unread = closedUnread(section.rows);
+            return (
+              <CollapsibleSection
+                key={section.key}
+                title={sectionTitle(section)}
+                {...(section.group
+                  ? {
+                      // Closed, a section keeps what calls on me in sight, and one count for its channels.
+                      kept: section.rows.filter(keptWhenClosed).map((r, i) => rowOf(r, i, true)),
+                      unread: {
+                        count: unread,
+                        hot: section.rows.some(
+                          (r) => (r.kind === "dm" && r.unread > 0) || (r.kind === "channel" && r.mentions > 0),
+                        ),
+                      },
+                    }
+                  : {})}
+                collapsed={closed}
+                onToggle={() => sectorsFold.toggle(section.key)}
+              >
+                {section.rows.map((r, i) => rowOf(r, i))}
+              </CollapsibleSection>
+            );
+          })}
+        </Fragment>
+      ) : (
+        <CollapsibleSection
+          key="recent"
+          title={t("mobile.chats.recent")}
+          collapsed={collapsed.includes("recent")}
+          onToggle={() => toggle("recent")}
+          hold={holdFor(null, t("mobile.chats.recent"))}
+        >
+          {recent.length === 0 ? (
+            // The team's agents are in Agentes and on the strip, never talked to yet: the first conversation.
+            <FirstUse
+              place="chats"
+              size="panel"
+              acts
+              label={t("mobile.empty.chats.action")}
+              icon="chat"
+              onPress={() => router.push("/new-chat")}
+            />
+          ) : (
+            recent.slice(0, RECENT_MAX).map((r, i) => (
+              // Swiped left: Fixar no topo (or Tirar do topo) and a channel's Silenciar; held: the menu
+              // (`HomeRow`). The row's key is on the box that travels: a conversation that goes to the top with
+              // a new message moves there, and the ones it passes move down.
+              <LandRow key={r.key} land={load.landing} fresh={fresh.has(r.key)} index={2 + i} moves>
+                <HomeRow
+                  row={r}
+                  facts={factsOf(r, agentStates.get(r.key))}
+                  divider={i > 0}
+                  live={!collapsed.includes("recent") && live++ < LIVE_ROWS}
+                  pinLabel={menus.pinLabelOf(r)}
+                  onHold={menus.openRowMenu}
+                  holdLabel={holdLabel}
+                  holdActions={menus.rowActionsOf}
+                  onMute={muteRow}
+                  pinned={pinMark(r)}
+                />
+              </LandRow>
+            ))
+          )}
+          {recent.length > RECENT_MAX ? (
+            <SeeAllRow label={t("mobile.chats.seeAll")} onPress={() => openKindList("recent")} />
+          ) : null}
+        </CollapsibleSection>
+      ),
+  };
   return (
     <LargeTitleScreen
       title={t("mobile.chats.title")}
@@ -357,7 +566,20 @@ function Home() {
       backdrop={empty || failed ? undefined : <GreetingSky />}
       below={empty || failed ? undefined : <Greeting after={ask} />}
       pull={pull}
-      {...(peekers ? { pastEnd: (scroll) => <TeamPeek scroll={scroll} agents={peekers} /> } : {})}
+      frame={swipeToYou}
+      // Android: "Novo" is the extended FAB over the list's foot (no "+" in the bar), in the screen's fixed layer over
+      // its foot, which hands it the list: it folds to its glyph once the large title has scrolled away. The list keeps
+      // its room at its end.
+      {...(FAB_HERE
+        ? {
+            bottomInset: FAB_ROOM,
+            pastEnd: (scroll) => (
+              <Fab icon="plus" label={t("mobile.new.title")} extended scroll={scroll} onPress={openNew} />
+            ),
+          }
+        : peekers
+          ? { pastEnd: (scroll) => <TeamPeek scroll={scroll} agents={peekers} /> }
+          : {})}
     >
       {opener ? <OpenFirstChat channelId={first?.channelId ?? null} threadId={first?.threadId ?? null} /> : null}
       {/* Being deleted, its line comes first and alone: its work stopped, nothing else is news (ADR 0088 §7). */}
@@ -392,133 +614,15 @@ function Home() {
               </CollapsibleSection>
             </SkeletonOver>
           ) : null}
-          {list.loading ? null : (
-            <>
-              {resume ? (
-                <LandRow land={load.landing} fresh>
-                  <CollapsibleSection
-                    title={t("recents.title")}
-                    collapsed={collapsed.includes("continue")}
-                    onToggle={() => toggle("continue")}
-                  >
-                    <RecentPlaceRow place={resume} />
-                  </CollapsibleSection>
-                </LandRow>
-              ) : null}
-              {/* Início's widgets, and the way to Dashboards ("See all"), not a tab (ADR 0135 §15). */}
-              <LandRow land={load.landing}>
-                <HomeWidgets collapsed={collapsed.includes("widgets")} onToggle={toggleWidgets} />
-              </LandRow>
-              <LandRow land={load.landing} index={1} moves>
-                <PinnedStrip
-                  items={strip}
-                  collapsed={collapsed.includes("pinned")}
-                  onToggle={() => toggle("pinned")}
-                  onStart={startDm}
-                  onHold={menus.openRowMenu}
-                  holdActions={menus.rowActionsOf}
-                  holdLabel={t("sidebarFavorites.remove")}
-                />
-              </LandRow>
-              {view === "sectors"
-                ? sectors.map((section) => {
-                    const closed = sectorsFold.collapsed.includes(section.key);
-                    const rowOf = (r: ConversationRow, i: number, kept = false) => (
-                      <LandRow
-                        key={r.key}
-                        land={load.landing}
-                        fresh={fresh.has(r.key)}
-                        index={2 + i}
-                        moves={section.rows.length <= MOVING_ROWS}
-                      >
-                        <HomeRow
-                          row={r}
-                          facts={factsOf(r, agentStates.get(r.key))}
-                          divider={!kept && i > 0}
-                          live={!closed && live++ < LIVE_ROWS}
-                          pinLabel={menus.pinLabelOf(r)}
-                          onHold={menus.openRowMenu}
-                          holdLabel={holdLabel}
-                          holdActions={menus.rowActionsOf}
-                          onMute={muteRow}
-                        />
-                      </LandRow>
-                    );
-                    const unread = closedUnread(section.rows);
-                    return (
-                      <CollapsibleSection
-                        key={section.key}
-                        title={sectionTitle(section)}
-                        {...(section.group
-                          ? {
-                              // Closed, a section keeps what calls on me in sight, and one count for its channels.
-                              kept: section.rows.filter(keptWhenClosed).map((r, i) => rowOf(r, i, true)),
-                              unread: {
-                                count: unread,
-                                hot: section.rows.some(
-                                  (r) => (r.kind === "dm" && r.unread > 0) || (r.kind === "channel" && r.mentions > 0),
-                                ),
-                              },
-                            }
-                          : {})}
-                        collapsed={closed}
-                        onToggle={() => sectorsFold.toggle(section.key)}
-                      >
-                        {section.rows.map((r, i) => rowOf(r, i))}
-                      </CollapsibleSection>
-                    );
-                  })
-                : null}
-              {view === "sectors" ? null : (
-                <CollapsibleSection
-                  title={t("mobile.chats.recent")}
-                  collapsed={collapsed.includes("recent")}
-                  onToggle={() => toggle("recent")}
-                >
-                  {recent.length === 0 ? (
-                    // The team's agents are in Agentes and on the strip, never talked to yet: the first conversation.
-                    <FirstUse
-                      place="chats"
-                      size="panel"
-                      acts
-                      label={t("mobile.empty.chats.action")}
-                      icon="chat"
-                      onPress={() => router.push("/new-chat")}
-                    />
-                  ) : (
-                    recent.slice(0, RECENT_MAX).map((r, i) => (
-                      // Swiped left: Fixar no topo (or Tirar do topo) and a channel's Silenciar; held: the menu
-                      // (`HomeRow`). The row's key is on the box that travels: a conversation that goes to the top with
-                      // a new message moves there, and the ones it passes move down.
-                      <LandRow key={r.key} land={load.landing} fresh={fresh.has(r.key)} index={2 + i} moves>
-                        <HomeRow
-                          row={r}
-                          facts={factsOf(r, agentStates.get(r.key))}
-                          divider={i > 0}
-                          live={!collapsed.includes("recent") && live++ < LIVE_ROWS}
-                          pinLabel={menus.pinLabelOf(r)}
-                          onHold={menus.openRowMenu}
-                          holdLabel={holdLabel}
-                          holdActions={menus.rowActionsOf}
-                          onMute={muteRow}
-                        />
-                      </LandRow>
-                    ))
-                  )}
-                  {recent.length > RECENT_MAX ? (
-                    <SeeAllRow label={t("mobile.chats.seeAll")} onPress={() => openKindList("recent")} />
-                  ) : null}
-                </CollapsibleSection>
-              )}
-            </>
-          )}
+          {list.loading ? null : layout.order.filter((part) => shows(layout, part)).map((part) => parts[part])}
         </View>
       )}
-      {others.length > 0 ? (
+      {others.length > 0 && shows(layout, LAST_PART) ? (
         <CollapsibleSection
           title={t(modeKey(org, "shell.otherChannels"))}
           collapsed={collapsed.includes("otherChannels")}
           onToggle={() => toggle("otherChannels")}
+          hold={holdFor(LAST_PART, t(modeKey(org, "shell.otherChannels")))}
         >
           {/* In the list's own rows, as every channel of the home: the tile, the name, the chevron to open it. */}
           {others.map((o, i) => (

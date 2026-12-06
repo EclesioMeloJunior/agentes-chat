@@ -13,7 +13,7 @@ describe("computers that help when the team's is full or away", () => {
     expect(page).toContain("{brought && !mine && d.mayManage && !d.systemMode ? (");
     expect(page).toContain("toggle={spillOn && !helpOff}");
     expect(page).toContain("disabled={helpOff || !spillOn}");
-    expect(page).toContain('sub: t("devices.spillWorkspaceOff")');
+    expect(page).toContain('status: t("devices.spillWorkspaceOff")');
   });
 
   test("its owner makes one choice of three (never, only as backup, first for their agents), as the line offers", () => {

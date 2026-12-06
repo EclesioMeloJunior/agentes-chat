@@ -13,6 +13,8 @@ export function createFakeThreads(
 ): ApiClient["threads"] & {
   /** `chat.post` with `openThread`: the thread's row says when (made here when it had none). */
   openByReply(orgId: string, threadId: string, at: string): Promise<void>;
+  /** The server closing a thread when the run that answered there ends with nothing waiting: by nobody. */
+  closeByItself(orgId: string, threadId: string): Promise<void>;
 } {
   const store = perOrg(async () => [] as ThreadInfo[]);
   const find = async (orgId: string, threadId: string) => {
@@ -97,6 +99,12 @@ export function createFakeThreads(
       const view = await fromMessage(orgId, threadId);
       if (view) all.push({ ...view, openedByReplyAt: at });
     },
+    closeByItself: async (orgId, threadId) => {
+      const thread = await find(orgId, threadId);
+      thread.state = "closed";
+      thread.closedBy = null;
+      thread.closedAt = ctx.now().toISOString();
+    },
     create: async (orgId, input) => {
       log("threads.create", orgId, input);
       const me = await ctx.lookup.me();
@@ -135,8 +143,9 @@ export function createFakeThreads(
         needsYou: false,
         suggestedResolved: false,
         canManage: true,
-        // Tests may seed the row's mission summary (the server joins it from `missions`).
+        // Tests may seed the row's mission summary (the server joins it from `missions`) and what its work waits on.
         mission: (input as { mission?: ThreadInfo["mission"] }).mission ?? null,
+        wait: (input as { wait?: ThreadInfo["wait"] }).wait ?? null,
         createdAt: now,
       };
       (await store(orgId)).push(thread);
@@ -162,7 +171,11 @@ export function createFakeThreads(
     act: async (orgId, threadId, action) => {
       log("threads.act", orgId, threadId, action);
       const thread = await find(orgId, threadId);
-      if (action === "close") thread.state = "closed";
+      if (action === "close") {
+        thread.state = "closed";
+        thread.closedBy = (await ctx.lookup.me())?.user.id ?? null;
+        thread.closedAt = ctx.now().toISOString();
+      }
       if (action === "reopen" || action === "unarchive") thread.state = "open";
       if (action === "archive") thread.state = "archived";
       if (thread.context && (action === "move" || action === "return")) thread.context.moved = action === "move";

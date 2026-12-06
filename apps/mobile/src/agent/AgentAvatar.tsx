@@ -173,6 +173,8 @@ function AgentAvatarView({
   const paused = useLivePaused();
   const awake = useFacesAwake();
   const running = live && !reduced && !paused && awake;
+  // At work its motion is the sign of it: it keeps moving while a list does (`frameClock.holdIdle`).
+  const atWork = mode === "run" || mode === "think";
   // By the colors it resolves to: `sky` follows the workspace's accent.
   const drawn = drawnKey(color);
   // The sky never moves: drawn once per color, size and theme (`drawn`: what `color` draws as now), under every frame.
@@ -241,8 +243,8 @@ function AgentAvatarView({
     };
     show(firstAt.current ?? frameClock.time());
     firstAt.current = null;
-    return frameClock.subscribe(show);
-  }, [running, faceKey, draw, moving]);
+    return frameClock.subscribe(show, atWork);
+  }, [running, atWork, faceKey, draw, moving]);
   const label = name
     ? tr(mode === "run" ? "mobile.a11y.agentWorking" : "mobile.a11y.agent", { name })
     : tr("mobile.a11y.agentPlain");

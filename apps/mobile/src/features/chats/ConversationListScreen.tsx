@@ -2,11 +2,11 @@ import { useMuteChannel } from "@agenteschat/client";
 import { rightHandOf } from "@agenteschat/client/lib/right-hand";
 import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import { FlatList, type ListRenderItemInfo, RefreshControl, StyleSheet } from "react-native";
+import { FlatList, type ListRenderItemInfo, StyleSheet } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { SkeletonList } from "@/ui";
-import { router } from "@/ui/navigation";
-import { useReadableSide } from "@/ui/pane";
+import { RefreshControl, SkeletonList } from "@/ui";
+import { NavBarScrim, router, useScrolledBar } from "@/ui/navigation";
+import { usePane, useReadableSide } from "@/ui/pane";
 import { useRowMenus } from "../channel-sectors/menus";
 import { FirstUse, LoadFailed } from "../shared/FirstUse";
 import { useColors, useDirectory, useOrgId, usePullRefresh } from "../shared/hooks";
@@ -43,7 +43,9 @@ const NO_ROWS: readonly ConversationRow[] = [];
  * in while it loads. An agent's row says it waits on you, or what it is doing. As on the home, the right hand has its
  * own field there and isn't listed, and a personal workspace (ADR 0159) leaves a quiet #general out while its person is
  * alone in it. The rows are a virtualized list, the screen's first scroll view (the system's large title folds over it):
- * only those near the screen are drawn.
+ * only those near the screen are drawn. On Android, as on the other pushed lists with a large title, the bar takes the
+ * bars' tone once the rows scroll under it (`useScrolledBar`), and the three-button navigation keeps its band over them
+ * (`NavBarScrim`).
  */
 export function ConversationListScreen() {
   return (
@@ -59,6 +61,8 @@ function ConversationList() {
   const insets = useSafeAreaInsets();
   // On a large screen the rows keep to the readable column (ADR 0212), as `ReadableColumn` keeps a scroll view's.
   const side = useReadableSide();
+  // In a pane (ADR 0212) the bar is the pane's: no navigator's bar to tone.
+  const onScroll = useScrolledBar(usePane() === null);
   const list = useConversationRows();
   const factsOf = useRowFacts();
   const dir = useDirectory();
@@ -117,6 +121,7 @@ function ConversationList() {
           contentInsetAdjustmentBehavior="automatic"
           style={[styles.screen, { backgroundColor: c.bg }]}
           contentContainerStyle={{ paddingHorizontal: side, paddingBottom: insets.bottom + 24 }}
+          {...(onScroll ? { onScroll, scrollEventThrottle: 16 } : {})}
           refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />}
           ListEmptyComponent={
             list.loading ? (
@@ -129,6 +134,7 @@ function ConversationList() {
           }
         />
       </FocusLive>
+      <NavBarScrim color={c.bg} />
     </>
   );
 }

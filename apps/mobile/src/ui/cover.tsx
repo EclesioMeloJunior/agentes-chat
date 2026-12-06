@@ -1,6 +1,5 @@
-import { LinearGradient } from "expo-linear-gradient";
 import { type ReactNode, useEffect } from "react";
-import { Platform, type StyleProp, StyleSheet, View, type ViewStyle } from "react-native";
+import { Platform, type StyleProp, StyleSheet, type TextStyle, View, type ViewStyle } from "react-native";
 import Animated, {
   type SharedValue,
   useAnimatedScrollHandler,
@@ -10,8 +9,7 @@ import Animated, {
 import { needsHeaderBlur } from "@/lib/nav";
 import { coverTransform, progress } from "@/lib/parallax";
 import { Glass } from "./Glass";
-import { withAlpha } from "./palette";
-import { Text } from "./Text";
+import { Text, type TextVariant } from "./Text";
 import { useReducedMotion, useTheme } from "./theme";
 
 /**
@@ -80,6 +78,21 @@ export function useScrollFade(y: SharedValue<number>, from: number, to: number, 
   });
 }
 
+const ANDROID = Platform.OS === "android";
+
+/**
+ * A title the app draws in a bar (one that fades in, a pane's): on Android Material 3's small app bar title (Title
+ * Large: 22/28, regular), on iOS the system bar's semibold body.
+ */
+export const BAR_TITLE: { variant: TextVariant; style: TextStyle } = ANDROID
+  ? { variant: "title2", style: { fontWeight: "400" } }
+  : { variant: "body", style: { fontWeight: "600" } };
+
+/** The line under a bar's title: on Android Material 3's (Label Medium: 12/16, medium, +0.5), on iOS the caption. */
+export const BAR_SUBTITLE: { variant: TextVariant; style: TextStyle | null } = ANDROID
+  ? { variant: "caption", style: { fontWeight: "500", letterSpacing: 0.5 } }
+  : { variant: "caption", style: null };
+
 /** A title for the native bar that fades in with the scroll (Início: once the greeting is gone). */
 export function FadingHeaderTitle({
   y,
@@ -95,7 +108,7 @@ export function FadingHeaderTitle({
   const fade = useScrollFade(y, from, to, true);
   return (
     <Animated.View style={fade}>
-      <Text variant="body" numberOfLines={1} style={styles.title}>
+      <Text variant={BAR_TITLE.variant} numberOfLines={1} style={BAR_TITLE.style}>
         {text}
       </Text>
     </Animated.View>
@@ -106,41 +119,30 @@ const legacyBlur = needsHeaderBlur(Platform.OS, Platform.Version);
 const liquidGlass = Platform.OS === "ios" && !legacyBlur;
 
 /**
- * What a clear native bar becomes once content scrolls under it: the bar's blur on iOS before 26; on
- * Android, which has no blur, no bar at all: the content fades into the screen's color under the floating
- * buttons (as iOS 26's scroll edge does); fading in as `y` goes `from` → `to`. On iOS 26 the system
- * draws it (the scroll edge effect of the Liquid Glass bar), so this renders nothing. Place it after the
- * scroll view (it lies over the content, under the native bar), `height` = the header height.
+ * What a clear native bar becomes once content scrolls under it, fading in as `y` goes `from` → `to`: the bar's blur
+ * on iOS before 26; on Android Material 3's scrolled top app bar, a solid band in the bars' tone (`colors.chrome`, as
+ * the navigation bar's) exactly as tall as the bar, with no divider. On iOS 26 the system draws it (the scroll edge
+ * effect of the Liquid Glass bar), so this renders nothing. Place it after the scroll view (it lies over the content,
+ * under the native bar), `height` = the header height.
  */
 export function CoverBarBackdrop({
   y,
   from,
   to,
   height,
-  tone,
 }: {
   y: SharedValue<number>;
   from: number;
   to: number;
   height: number;
-  /** The screen's color the content fades into on Android (`#rrggbb`; the plain background by default). */
-  tone?: string;
 }) {
   const { colors } = useTheme();
   const fade = useScrollFade(y, from, to, true);
   if (liquidGlass) return null;
-  if (Platform.OS === "android") {
-    const base = tone ?? colors.bg;
+  if (ANDROID)
     return (
-      <Animated.View pointerEvents="none" style={[styles.backdrop, { height: height + EDGE_FADE }, fade]}>
-        <LinearGradient
-          colors={[base, withAlpha(base, 0.86), withAlpha(base, 0)]}
-          locations={[0, 0.62, 1]}
-          style={StyleSheet.absoluteFill}
-        />
-      </Animated.View>
+      <Animated.View pointerEvents="none" style={[styles.backdrop, { height, backgroundColor: colors.chrome }, fade]} />
     );
-  }
   return (
     <Animated.View pointerEvents="none" style={[styles.backdrop, { height }, fade]}>
       <Glass intensity={80} style={StyleSheet.absoluteFill} />
@@ -149,11 +151,7 @@ export function CoverBarBackdrop({
   );
 }
 
-/** How far below the bar the content's fade reaches (Android), as the conversation's under its glass header. */
-const EDGE_FADE = 28;
-
 const styles = StyleSheet.create({
-  title: { fontWeight: "600" },
   backdrop: { position: "absolute", top: 0, left: 0, right: 0 },
   hairline: { position: "absolute", left: 0, right: 0, bottom: 0, height: StyleSheet.hairlineWidth },
 });

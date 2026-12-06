@@ -44,6 +44,7 @@ import type { AskStore } from "../ask-store";
 import { useAskWatch } from "../asks";
 import { usePullPastEnd } from "../ChatPeek";
 import { OpenedMessagesContext } from "../ClippedMessage";
+import { ConsultPairRow } from "../ConsultGroup";
 import { DATE_PILL_IDLE_MS, DatePill } from "../DatePill";
 import { composerLift } from "../dock-height";
 import { EventLine } from "../EventLine";
@@ -56,7 +57,7 @@ import { peekAgentOf } from "../peek";
 import { useRowMyHandle, useRowNamesComputers } from "../row-data";
 import { useRowEnv } from "../row-env";
 import { prepareRows } from "../row-text";
-import { appendedKeys, STICK_TO_END_THRESHOLD } from "../scroll";
+import { appendedKeys, readFromTop, STICK_TO_END_THRESHOLD } from "../scroll";
 import { StoppedRunsContext, StopsMovedOnContext } from "../stopped-runs";
 import { SwipeTimeFrame } from "../swipe-time";
 import { JumpToMessageContext } from "../WorkLine";
@@ -155,6 +156,7 @@ export function useListPlacement({
     | "far"
     | "letGo"
     | "listRef"
+    | "openedAt"
     | "releaseAtEnd"
     | "roomNow"
     | "rowKeys"
@@ -179,6 +181,7 @@ export function useListPlacement({
     far,
     letGo,
     listRef,
+    openedAt,
     releaseAtEnd,
     roomNow,
     rowKeys,
@@ -479,19 +482,23 @@ export function useListPlacement({
   // between the bar and the box lands once with its first line under the bar, as on the web (`readingLanding`),
   // and the list stops following the end, so it reads top to bottom. Reaching the end, sending or the pill
   // follow again. Rows there when the conversation opens, and one arriving while the person reads above, never
-  // move it.
+  // move it, nor do the ones the server's fresh answer brings in just after it opens, written while the person was
+  // away (`readFromTop`).
   const landedRef = useRef(new Set<string>());
   const readPrevRef = useRef<string[]>([]);
   useEffect(() => {
-    const byKey = new Map(scrollRows.map((r) => [r.key, r]));
-    for (const key of appendedKeys(readPrevRef.current, rowKeys)) {
-      const r = byKey.get(key);
-      if (!r || r.kind === "other") continue;
-      // Your own message goes to the end as always; what was waiting to be read before it no longer jumps.
-      toReadRef.current = r.mine || landedRef.current.has(key) ? null : key;
-    }
+    const appended = appendedKeys(readPrevRef.current, rowKeys);
     readPrevRef.current = rowKeys;
-  }, [rowKeys, scrollRows, toReadRef]);
+    if (appended.length === 0) return;
+    const byKey = new Map(scrollRows.map((r) => [r.key, r]));
+    // Your own message goes to the end as always; what was waiting to be read before it no longer jumps.
+    const next = readFromTop(
+      appended.flatMap((key) => byKey.get(key) ?? []),
+      landedRef.current,
+      openedAt.current,
+    );
+    if (next !== undefined) toReadRef.current = next;
+  }, [rowKeys, scrollRows, toReadRef, openedAt]);
   // Taller than the room it shows in (under the bar, over the dock and the keyboard). The list says the new size before
   // it measures the row (an estimate): a row not measured yet waits for its own size, never taken for a tall one.
   const checkReading = useCallback(() => {
@@ -816,6 +823,17 @@ export function ChatList({
             </Animated.View>
           );
         case "message":
+          // A consulted agent's words no message of its asker quotes: its question's pair row in their place.
+          if (item.standIn)
+            return (
+              <View style={{ marginTop: item.afterLine ? rhythm.part : rhythm.turn }}>
+                <ConsultPairRow
+                  askerId={item.standIn.agentId}
+                  channelId={item.message.channelId}
+                  items={[item.standIn]}
+                />
+              </View>
+            );
           // What reached an agent's conversation (a routine's report, another agent's answer) and a routine
           // that ran in the background: quiet lines, never a person's or the agent's own voice.
           if (isEventLine(item.message.meta))
@@ -823,6 +841,7 @@ export function ChatList({
               <EventLine
                 message={item.message}
                 fold={consultFolds.get(item.message.id)}
+                talk={item.talk}
                 gap={item.afterLine ? rhythm.part : rhythm.turn}
               />
             );
@@ -895,7 +914,8 @@ export function ChatList({
   // The list is drawn again only when what it is handed changes (`ConversationList`): someone typing, a presence, an
   // agent's step redraw the screen many times a minute and leave it alone. So nothing it is handed is made anew there.
   const listIndicator = useMemo(() => ({ top: headerHeight }), [headerHeight]);
-  // The faces hold still while the conversation moves (their frames share the thread that places its rows).
+  // The idle faces hold still while the conversation moves (their frames share the thread that places its rows); an
+  // agent at work keeps moving, its face and its aura.
   const still = useStillWhileScrolling();
   const onDragStart = useCallback(() => {
     dragging.current = true;

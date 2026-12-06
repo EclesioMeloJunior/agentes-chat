@@ -119,23 +119,21 @@ test("reach's tile by its way (ADR 0265 §4): Tailscale's own icon, a link for t
   el.remove();
 });
 
-test("App settings › Servers and accounts: the server on the Tailscale network by Tailscale's icon, the Cloud by its glyph, then Another server", () =>
+test("App settings › Servers and accounts: the server on the Tailscale network by Tailscale's icon, the Cloud by its glyph, Add a server on the caption", () =>
   servers(
     createFakeHost("app", "selfhost"),
-    (el) => el.querySelectorAll(".dk-crow").length >= 3,
+    (el) => el.querySelectorAll(".ac-setrow").length >= 2,
     (el) => {
-      const rows = [...el.querySelectorAll(".dk-crow")].map((row) => [
-        row.querySelector(".dk-crow__title")?.textContent,
+      const rows = [...el.querySelectorAll(".ac-setrow")].map((row) => [
+        row.querySelector(".ac-setrow__title")?.textContent,
         row.querySelector(".dk-logo svg")?.getAttribute("class"),
       ]);
       expect(rows).toEqual([
         ["agentes.tail1234.ts.net", "dk-tailscale"],
         ["agentes.chat", "ac-icon"],
-        ["Another server", "ac-icon"],
       ]);
-      // One more is added from its own row, as the Overview adds a workspace.
-      const add = [...el.querySelectorAll(".dk-crow")].at(-1);
-      expect(add?.querySelector(".dk-crow__end button")?.textContent).toBe("Add a server…");
+      // One more is the section's own action, not a row that says it again.
+      expect(el.querySelector(".ac-section__action")?.textContent).toBe("Add a server");
       // Jev's key is a server's own: nothing about it for one this app only opens.
       expect(el.textContent).not.toContain("Jev");
     },
@@ -143,8 +141,8 @@ test("App settings › Servers and accounts: the server on the Tailscale network
 
 test("App settings › About: the server here leads to Jev's key in its Settings, with no state of its own", async () => {
   const jev = (el: HTMLElement) =>
-    [...el.querySelectorAll(".dk-crow")].find((row) => row.querySelector(".dk-crow__title")?.textContent === "Jev");
-  const openOf = (el: HTMLElement) => jev(el)?.querySelector<HTMLButtonElement>(".dk-crow__end button");
+    [...el.querySelectorAll(".ac-setrow")].find((row) => row.querySelector(".ac-setrow__title")?.textContent === "Jev");
+  const openOf = (el: HTMLElement) => jev(el)?.querySelector<HTMLButtonElement>(".ac-setrow__end button");
   const about = <About />;
   await servers(
     createFakeHost("app", "here", { here: { reach: true } }),
@@ -153,7 +151,7 @@ test("App settings › About: the server here leads to Jev's key in its Settings
       const row = jev(el);
       // Its title's ⓘ says what Jev is and where its key goes, no line under it, and only Open at the end.
       expect(row?.querySelector("button.ac-hint")?.getAttribute("aria-label")).toBe("About Jev");
-      expect(row?.querySelector(".dk-crow__text > small")).toBeNull();
+      expect(row?.querySelector(".ac-setrow__text > small")).toBeNull();
       expect(row?.querySelector(".ac-chip")).toBeNull();
       expect([openOf(el)?.textContent, openOf(el)?.disabled]).toEqual(["Open", false]);
       await act(async () => openOf(el)?.click());

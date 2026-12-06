@@ -49,6 +49,11 @@ export interface McpPreset {
   /** The vendor hasn't approved agentes.chat yet: listed greyed out ("Em breve"), not connectable in one click. */
   soon?: true;
   /**
+   * The vendor's server takes only an app the workspace made there (ADR 0016's own client), so it isn't one click:
+   * the Composio way goes first when this server has Composio, and the server stays the way without it.
+   */
+  ownAppOnly?: true;
+  /**
    * The Cloud offers OAuth only, no API key: the vendor's terms forbid an app asking its users for their token
    * (Intercom: "Never ask users for their Access Tokens", developers.intercom.com, Authentication). Self-hosted, a
    * workspace connects its own data, which is what those tokens are for, so the key stays.
@@ -632,6 +637,14 @@ export const MCP_PRESETS: readonly McpPreset[] = [
     serverUrl: "https://mcp.prisma.io/mcp",
   },
   {
+    id: "planetscale",
+    category: "dev",
+    label: "PlanetScale",
+    description: "PlanetScale databases, branches, schema, queries and Insights.",
+    icon: "planetscale",
+    serverUrl: "https://mcp.pscale.dev/mcp/planetscale",
+  },
+  {
     id: "netlify",
     category: "dev",
     label: "Netlify",
@@ -1033,9 +1046,48 @@ export const MCP_PRESETS: readonly McpPreset[] = [
     label: "Meta Ads",
     description: "Meta (Facebook and Instagram) ad campaigns and results.",
     icon: "meta",
-    // Meta takes only apps a business made in Meta for Developers: without this server's own Meta app (the native
-    // connector, ADR 0170), an admin pastes theirs (`setOwnOAuthClient`).
+    // Meta's server takes only apps a business made in Meta for Developers. Without this server's own Meta app (the
+    // native connector, ADR 0170) it connects through Composio's own Meta app when this server has Composio, else an
+    // admin pastes theirs (`setOwnOAuthClient`).
     serverUrl: "https://mcp.facebook.com/ads",
+    ownAppOnly: true,
+    account: { tool: "METAADS_GET_USER", args: { fields: "id,name" }, id: ["id"], name: "name" },
+    // Creating and editing campaigns, ad sets and ads can turn them on or change a budget (their `status` and budget
+    // arguments), so those ask, as turning one on does; deleting asks by its words.
+    composio: {
+      toolkit: "metaads",
+      version: "20261204_00",
+      auth: "managed",
+      actions: [
+        "METAADS_GET_AD_ACCOUNTS",
+        "METAADS_LIST_CAMPAIGNS",
+        "METAADS_READ_ADSETS",
+        "METAADS_LIST_ADS",
+        "METAADS_LIST_AD_CREATIVES",
+        "METAADS_GET_INSIGHTS",
+        "METAADS_LIST_LEADS",
+        "METAADS_LIST_CUSTOM_AUDIENCES",
+        "METAADS_LIST_PROMOTABLE_PAGES",
+        "METAADS_LIST_TARGETING_SEARCH",
+        "METAADS_UPLOAD_AD_IMAGE",
+        "METAADS_CREATE_AD_CREATIVE",
+        "METAADS_CREATE_CAMPAIGN",
+        "METAADS_CREATE_AD_SET",
+        "METAADS_CREATE_AD",
+        "METAADS_UPDATE_CAMPAIGN",
+        "METAADS_UPDATE_AD_SET_TARGETING",
+        "METAADS_RENAME_AD_OBJECT",
+        "METAADS_SET_AD_OBJECT_STATUS",
+        "METAADS_DELETE_AD_OBJECT",
+      ],
+      ask: [
+        "METAADS_CREATE_CAMPAIGN",
+        "METAADS_CREATE_AD_SET",
+        "METAADS_CREATE_AD",
+        "METAADS_UPDATE_CAMPAIGN",
+        "METAADS_SET_AD_OBJECT_STATUS",
+      ],
+    },
   },
   {
     id: "klaviyo",

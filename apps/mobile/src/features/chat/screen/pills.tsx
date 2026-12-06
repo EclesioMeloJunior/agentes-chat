@@ -1,16 +1,17 @@
 import type { DirectMessage, LiveConsult, LiveRun, RosterMember, RunConsultation } from "@agenteschat/client";
 import { activityVerb } from "@agenteschat/client/lib/activity";
 import { capitalize } from "@agenteschat/client/lib/format";
-import { type ComponentProps, memo, useMemo } from "react";
+import { memo, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
+import { LivePause } from "@/agent/live";
 import { markChatOpening, PERF_BENCH } from "@/lib/perf-bench";
 import { Icon, type IconName } from "@/ui";
 import { AgentFace, Face } from "../../shared/Face";
 import { GroupFace } from "../../shared/GroupFace";
 import { useColors, useDirectory } from "../../shared/hooks";
 import { useDmStatusLine } from "../../status/hooks";
-import { HeaderPill } from "../HeaderPill";
+import { HeaderPill, LEAD_AURA, LEAD_RADIUS } from "../HeaderPill";
 import { workingEntries } from "../logic";
 import { useValueOf, type ValueStore } from "./hooks";
 import { useLineConsults } from "./work-line";
@@ -21,8 +22,13 @@ export const who = (name: string, status: string) => (status ? `${name}, ${statu
 /** What every header pill of a conversation is handed: its presses keep their identity (`useLatest`). */
 interface PillHands {
   onPress: () => void;
-  /** Our counted views' width first in the bar's buttons (`pillRoom`). */
+  /** Our counted views' width first in the bar's buttons (`pillRoom`, and a pane's bar's room). */
   leadRoom: number;
+  /**
+   * The bar's items on each side (`HeaderPill`'s `sides`): iOS's own bar holds one a side, the back button and "…",
+   * so it stands every conversation's pill in the middle of the screen.
+   */
+  sides?: { left: number; right: number } | undefined;
   /** The conversation switcher ("Switch conversation"). */
   onHold: () => void;
   holdHint: string;
@@ -57,6 +63,10 @@ export const ThreadPill = memo(function ThreadPill({
  * A DM's pill: who it is with and how they are (ADR 0084), an agent's presence and what it does (its step, from its
  * runs here and the questions it asks), a person's line. The face moves only while the screen shows:
  * the header is drawn outside the screen's pause (`FocusLive`), and it moved under every screen pushed over it.
+ * The agent's face wears its aura while any of its tasks works (`aura`) or it works here, and its "working" badge goes:
+ * one sign of work on a face, as in the lists, on every bar (ADR 0084 §26). Its face (a person's too) is round, in its
+ * sky, with its aura round around it, so both follow the pill's curve (`LEAD_RADIUS`, `LEAD_AURA`), in a frame the
+ * face keeps as the aura comes and goes.
  */
 export const DmPill = memo(function DmPill({
   name,
@@ -68,11 +78,11 @@ export const DmPill = memo(function DmPill({
   runs,
   consults,
   consultData,
-  color,
   far,
   quietBelow,
   extraActions,
   inView,
+  aura,
   ...hands
 }: PillHands & {
   name: string;
@@ -87,12 +97,13 @@ export const DmPill = memo(function DmPill({
   runs: LiveRun[];
   consults: LiveConsult[];
   consultData: RunConsultation[] | undefined;
-  color: ComponentProps<typeof HeaderPill>["color"];
   /** More than a screen above the end (`far`) with nothing new below (`quietBelow`): only the face stays. */
   far: ValueStore<boolean>;
   quietBelow: boolean;
   extraActions: number;
   inView: boolean;
+  /** Any of the agent's tasks at work here or elsewhere (ADR 0128): its face wears its aura, as at work here. */
+  aura: boolean;
 }) {
   // Measuring builds only: the bar draws the pill in its own pass, right after the screen's commit (`perf-bench`).
   if (PERF_BENCH) markChatOpening("pill");
@@ -112,33 +123,44 @@ export const DmPill = memo(function DmPill({
   const line = useDmStatusLine(says ? { type: withType, id: withId } : null, doing, agentId ? roleLine : undefined);
   const isFar = useValueOf(far);
   const busy = Boolean(doing);
-  const lead = useMemo(
-    () =>
-      agentId ? (
-        <AgentFace
-          agentId={agentId}
-          size={32}
-          framed={false}
-          mode={busy ? "run" : "idle"}
-          presence
-          ring={c.glassSolid}
-          live={inView}
-        />
-      ) : (
-        <Face who={{ type: withType, id: withId }} size={32} live={false} presence ring={c.glassSolid} />
-      ),
-    [agentId, busy, c.glassSolid, inView, withType, withId],
-  );
+  // The presence badge's ring is what the face stands on: the pill's glass on iOS, the bar itself on Android (its
+  // opaque band, in the bars' tone).
+  const ring = Platform.OS === "android" ? c.chrome : c.glassSolid;
+  // The aura comes and goes with the agent's work, here at the start and end of each reply.
+  const glowing = Boolean(agentId) && (aura || busy);
+  const lead = useMemo(() => {
+    if (!agentId)
+      return (
+        <Face who={{ type: withType, id: withId }} size={32} live={false} presence ring={ring} radius={LEAD_RADIUS} />
+      );
+    // Sized for the pill's curve, the face keeps one frame whether it wears its aura or not (`auraSize`, `inAura`):
+    // its aura and its "working" badge come and go in it, and it is never made anew.
+    const face = (
+      <AgentFace
+        agentId={agentId}
+        size={32}
+        framed
+        radius={LEAD_RADIUS}
+        mode={busy ? "run" : "idle"}
+        presence
+        ring={ring}
+        live={inView}
+        aura={glowing}
+        auraSize={LEAD_AURA}
+      />
+    );
+    // The bar draws the pill outside the screen's pause (`FocusLive`): the aura holds still while it doesn't show.
+    // Always in the pause, aura or not, so the pause itself never comes and goes around the face.
+    return <LivePause paused={!inView}>{face}</LivePause>;
+  }, [agentId, busy, ring, inView, glowing, withType, withId]);
   return (
     <HeaderPill
       lead={lead}
       title={name}
       subtitle={line ?? doing ?? roleLine}
-      color={color}
       working={busy}
       collapsed={isFar && quietBelow}
       extraActions={extraActions}
-      inView={inView}
       label={
         agentId
           ? t("mobile.chat.headerAgent", { who: who(name, line ?? doing ?? roleLine ?? "") })
@@ -152,39 +174,38 @@ export const DmPill = memo(function DmPill({
 /**
  * A channel's pill: its name, how many are in it and the first faces; a tap opens who is in it. A personal workspace's
  * group conversation (`group`, ADR 0159) leads with its agents as its face, where a DM's face is, and has no faces after
- * its name.
+ * its name. Plain glass: the sky is an agent's, and a channel is no one agent's (one of its agents' colors read as a
+ * stray tint behind the faces).
  */
 export const ChannelPill = memo(function ChannelPill({
   title,
   subtitle,
   label,
   group,
-  color,
   roster,
   extraActions,
-  inView,
   ...hands
 }: PillHands & {
   title: string;
   subtitle: string | undefined;
   label: string;
   group: { agentIds: string[]; count: number } | null;
-  color: ComponentProps<typeof HeaderPill>["color"];
   roster: RosterMember[] | undefined;
   extraActions: number;
-  /** Its screen shows: the sky in it moves only then. */
-  inView: boolean;
 }) {
   if (PERF_BENCH) markChatOpening("pill");
   const c = useColors();
+  // A group's "+N" and empty tiles take the sunken tone, which in light is the bars' tone too: on Android's opaque bar
+  // they take the tonal step off it instead, as the kit's fills on a bar do.
+  const tile = Platform.OS === "android" ? c.tonal : undefined;
   const lead = useMemo(
     () =>
       group ? (
-        <GroupFace agentIds={group.agentIds} count={group.count} size={32} />
+        <GroupFace agentIds={group.agentIds} count={group.count} size={32} tile={tile} />
       ) : (
         <Icon name="hash" size={18} color={c.muted} />
       ),
-    [c.muted, group],
+    [c.muted, group, tile],
   );
   const trailing = useMemo(
     () =>
@@ -214,10 +235,8 @@ export const ChannelPill = memo(function ChannelPill({
       lead={lead}
       title={title}
       subtitle={subtitle}
-      color={color}
       trailing={trailing}
       extraActions={extraActions}
-      inView={inView}
       label={label}
       {...hands}
     />

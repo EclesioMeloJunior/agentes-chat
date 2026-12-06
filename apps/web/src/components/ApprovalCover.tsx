@@ -20,9 +20,10 @@ import {
   CardHeader,
   Checkbox,
   DatePicker,
-  InfoHint,
   overLimit,
   Select,
+  SettingRow,
+  SettingRows,
   Switch,
   Textarea,
 } from "@agenteschat/ui";
@@ -31,7 +32,6 @@ import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { LoadingLine } from "@/components/Loading";
-import { PrefRow } from "@/components/NoticePrefs";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
 import { usePersonalView } from "@/hooks/usePersonalView";
@@ -87,101 +87,74 @@ export function ApprovalsSection() {
     <>
       {(!solo || cover) && (
         <Card aria-labelledby="cover-title">
-          <CardHeader
-            id="cover-title"
-            icon="audiencePeople"
-            title={t("approvalCover.title")}
-            subtitle={t("approvalCover.subtitle")}
-          />
-          <div className="settings-rows">
-            <PrefRow
-              id="cover-person"
-              icon="person"
-              label={t("approvalCover.person")}
-              control={
-                <Select
-                  value={coverPerson}
-                  onValueChange={(userId) => save({ userId: userId === NOBODY ? "" : userId })}
-                  aria-label={t("approvalCover.person")}
-                  align="end"
-                  options={[{ value: NOBODY, label: t("approvalCover.nobody") }, ...people]}
-                />
-              }
-            />
+          <CardHeader id="cover-title" title={t("approvalCover.title")} subtitle={t("approvalCover.subtitle")} />
+          <SettingRows>
+            <SettingRow id="cover-person" title={t("approvalCover.person")}>
+              <Select
+                value={coverPerson}
+                onValueChange={(userId) => save({ userId: userId === NOBODY ? "" : userId })}
+                aria-label={t("approvalCover.person")}
+                align="end"
+                options={[{ value: NOBODY, label: t("approvalCover.nobody") }, ...people]}
+              />
+            </SettingRow>
             {cover && (
               <>
-                <PrefRow
-                  id="cover-when"
-                  icon="clock"
-                  label={t("approvalCover.when")}
-                  hint={t("approvalCover.whenHelp")}
-                  control={
-                    <Select
-                      value={cover.mode}
-                      onValueChange={(mode) => save({ mode })}
-                      aria-label={t("approvalCover.when")}
-                      align="end"
-                      options={[
-                        { value: "while_out", label: t("approvalCover.whileOut") },
-                        { value: "always", label: t("approvalCover.always") },
-                      ]}
-                    />
-                  }
-                />
-                <PrefRow
-                  id="cover-until"
-                  icon="calendar"
-                  label={t("approvalCover.until")}
-                  control={
-                    <DatePicker
-                      value={cover.endsAt ? toYmd(new Date(cover.endsAt)) : null}
-                      onChange={(day) => save({ endsAt: endOfDay(day) })}
-                      onClear={() => save({ endsAt: null })}
-                      min={toYmd(new Date())}
-                      placeholder={t("approvalCover.noDate")}
-                      aria-label={t("approvalCover.until")}
-                      locale={i18n.language}
-                      labels={{
-                        previousMonth: t("common.previousMonth"),
-                        nextMonth: t("common.nextMonth"),
-                        choose: t("common.chooseDate"),
-                        clear: t("approvalCover.clearDate"),
-                      }}
-                    />
-                  }
-                />
-                <PrefRow
-                  id="cover-risky"
-                  icon="alert"
-                  label={t("approvalCover.risky")}
-                  hint={t("approvalCover.riskyOn")}
-                  control={
-                    <Switch
-                      checked={cover.risky}
-                      onCheckedChange={(risky) => save({ risky })}
-                      aria-label={t("approvalCover.risky")}
-                    />
-                  }
-                />
+                <SettingRow id="cover-when" title={t("approvalCover.when")} hint={t("approvalCover.whenHelp")}>
+                  <Select
+                    value={cover.mode}
+                    onValueChange={(mode) => save({ mode })}
+                    aria-label={t("approvalCover.when")}
+                    align="end"
+                    options={[
+                      { value: "while_out", label: t("approvalCover.whileOut") },
+                      { value: "always", label: t("approvalCover.always") },
+                    ]}
+                  />
+                </SettingRow>
+                <SettingRow id="cover-until" title={t("approvalCover.until")}>
+                  <DatePicker
+                    value={cover.endsAt ? toYmd(new Date(cover.endsAt)) : null}
+                    onChange={(day) => save({ endsAt: endOfDay(day) })}
+                    onClear={() => save({ endsAt: null })}
+                    min={toYmd(new Date())}
+                    placeholder={t("approvalCover.noDate")}
+                    aria-label={t("approvalCover.until")}
+                    locale={i18n.language}
+                    labels={{
+                      previousMonth: t("common.previousMonth"),
+                      nextMonth: t("common.nextMonth"),
+                      choose: t("common.chooseDate"),
+                      clear: t("approvalCover.clearDate"),
+                    }}
+                  />
+                </SettingRow>
+                <SettingRow id="cover-risky" title={t("approvalCover.risky")} hint={t("approvalCover.riskyOn")}>
+                  <Switch
+                    checked={cover.risky}
+                    onCheckedChange={(risky) => save({ risky })}
+                    aria-label={t("approvalCover.risky")}
+                  />
+                </SettingRow>
               </>
             )}
-          </div>
+          </SettingRows>
           <CardFooter icon="lock">{t("approvalCover.lock")}</CardFooter>
         </Card>
       )}
 
       {rightHand && (
         <Card>
-          <div className="settings-rows">
-            <PrefRow
+          <SettingRows>
+            <SettingRow
               id="rh-approvals"
               lead={<AgentAvatar agentId={rightHand.id} name={rightHand.name} size="sm" />}
-              label={t("rightHandApprovals.title", { name: rightHand.name })}
+              title={t("rightHandApprovals.title", { name: rightHand.name })}
               onOpen={() =>
                 void navigate({ to: "/org/$orgId/agents/$agentId", params: { orgId: org.id, agentId: rightHand.id } })
               }
             />
-          </div>
+          </SettingRows>
         </Card>
       )}
 
@@ -189,30 +162,28 @@ export function ApprovalsSection() {
         <Card aria-labelledby="covering-title">
           <CardHeader
             id="covering-title"
-            icon="approve"
             title={t("approvalCover.coveringTitle")}
             subtitle={t("approvalCover.coveringSubtitle")}
           />
-          <div className="settings-rows">
+          <SettingRows>
             {covers.data.covering.map((c) => (
-              <PrefRow
+              <SettingRow
                 key={c.userId}
                 id={`covering-${c.userId}`}
                 lead={face(c.userId)}
-                label={dir.memberById.get(c.userId)?.name ?? ""}
+                title={dir.memberById.get(c.userId)?.name ?? ""}
                 status={coveringLine(t, i18n.language, c)}
-                control={
-                  <Button
-                    size="sm"
-                    loading={decline.isPending && decline.variables === c.userId}
-                    onClick={() => decline.mutate(c.userId, { onError: failed })}
-                  >
-                    {t("approvalCover.decline")}
-                  </Button>
-                }
-              />
+              >
+                <Button
+                  size="sm"
+                  loading={decline.isPending && decline.variables === c.userId}
+                  onClick={() => decline.mutate(c.userId, { onError: failed })}
+                >
+                  {t("approvalCover.decline")}
+                </Button>
+              </SettingRow>
             ))}
-          </div>
+          </SettingRows>
         </Card>
       )}
     </>
@@ -239,34 +210,24 @@ function CheckRow({
   disabled?: boolean;
   onChange: (on: boolean) => void;
 }) {
-  const { t } = useTranslation();
   return (
-    <div className="settings-row ac-actrow rh-check">
-      <Checkbox
-        id={id}
-        checked={checked}
-        disabled={disabled}
-        onCheckedChange={onChange}
-        aria-describedby={`${id}-help`}
-      />
-      <span className="settings-row__text ac-actrow__text">
-        <span className="ac-hintline">
-          <label className="settings-row__label" htmlFor={id}>
-            {label}
-          </label>
-          {hint && (
-            <InfoHint id={`${id}-help`} name={t("common.about", { label })}>
-              {hint}
-            </InfoHint>
-          )}
-        </span>
-        {status && (
-          <span className="settings-row__status" id={`${id}-help`}>
-            {status}
-          </span>
-        )}
-      </span>
-    </div>
+    <SettingRow
+      id={id}
+      className="rh-check"
+      lead={
+        <Checkbox
+          id={id}
+          checked={checked}
+          disabled={disabled}
+          onCheckedChange={onChange}
+          aria-describedby={hint ? `${id}-help` : status ? `${id}-status` : undefined}
+        />
+      }
+      title={label}
+      htmlFor={id}
+      hint={hint}
+      status={status}
+    />
   );
 }
 
@@ -311,7 +272,6 @@ function RightHandCard({ view, name }: { view: RightHandApprovals; name: string 
     <Card aria-labelledby="rh-title">
       <CardHeader
         id="rh-title"
-        icon="agent"
         title={title}
         subtitle={view.pausedAt ? t("rightHandApprovals.paused") : t("rightHandApprovals.subtitle")}
         action={
@@ -324,7 +284,7 @@ function RightHandCard({ view, name }: { view: RightHandApprovals; name: string 
         }
       />
       {view.enabled && !view.pausedAt && (
-        <div className="settings-rows">
+        <SettingRows>
           <CheckRow
             id="rh-new"
             label={t("rightHandApprovals.newAgents")}
@@ -343,57 +303,44 @@ function RightHandCard({ view, name }: { view: RightHandApprovals; name: string 
             disabled={!view.mayDecide.agentChanges}
             onChange={(agentChanges) => save({ agentChanges })}
           />
-          <div className="settings-row ac-actrow">
-            <span className="settings-row__text ac-actrow__text">
-              <span className="ac-hintline">
-                <label className="settings-row__label" htmlFor="rh-budget">
-                  {t("rightHandApprovals.budget")}
-                </label>
-                <InfoHint id="rh-budget-help" name={t("common.about", { label: t("rightHandApprovals.budget") })}>
-                  {t("rightHandApprovals.budgetHelp")}
-                </InfoHint>
-              </span>
-            </span>
-            <span className="settings-row__end rh-money">
-              <AffixInput
-                id="rh-budget"
-                prefix="US$"
-                inputMode="decimal"
-                value={budget ?? String(Math.round(view.budgetCapNanoUsd / USD))}
-                onChange={(e) => setBudget(e.target.value)}
-                onBlur={saveBudget}
-                onKeyDown={(e) => e.key === "Enter" && saveBudget()}
-                aria-describedby="rh-budget-help"
-              />
-              <span className="muted">{t("rightHandApprovals.perMonth")}</span>
-            </span>
-          </div>
-          <div className="settings-row ac-actrow rh-guidance">
-            <span className="settings-row__text ac-actrow__text">
-              <span className="ac-hintline">
-                <label className="settings-row__label" htmlFor="rh-guidance">
-                  {t("rightHandApprovals.guidanceLabel", { name })}
-                </label>
-                <InfoHint
-                  id="rh-guidance-help"
-                  name={t("common.about", { label: t("rightHandApprovals.guidanceLabel", { name }) })}
-                >
-                  {t("rightHandApprovals.guidanceHelp", { name })}
-                </InfoHint>
-              </span>
-            </span>
-            <Textarea
-              id="rh-guidance"
-              rows={3}
-              limit={guidanceLimit}
-              value={guidance ?? view.guidance}
-              onChange={(e) => setGuidance(e.target.value)}
-              onBlur={saveGuidance}
-              placeholder={t("rightHandApprovals.guidancePlaceholder")}
-              aria-describedby="rh-guidance-help"
+          <SettingRow
+            id="rh-budget"
+            className="rh-money"
+            title={t("rightHandApprovals.budget")}
+            htmlFor="rh-budget"
+            hint={t("rightHandApprovals.budgetHelp")}
+          >
+            <AffixInput
+              id="rh-budget"
+              prefix="US$"
+              inputMode="decimal"
+              value={budget ?? String(Math.round(view.budgetCapNanoUsd / USD))}
+              onChange={(e) => setBudget(e.target.value)}
+              onBlur={saveBudget}
+              onKeyDown={(e) => e.key === "Enter" && saveBudget()}
+              aria-describedby="rh-budget-help"
             />
-          </div>
-        </div>
+            <span className="muted">{t("rightHandApprovals.perMonth")}</span>
+          </SettingRow>
+          <SettingRow
+            id="rh-guidance"
+            title={t("rightHandApprovals.guidanceLabel", { name })}
+            htmlFor="rh-guidance"
+            hint={t("rightHandApprovals.guidanceHelp", { name })}
+            under={
+              <Textarea
+                id="rh-guidance"
+                rows={3}
+                limit={guidanceLimit}
+                value={guidance ?? view.guidance}
+                onChange={(e) => setGuidance(e.target.value)}
+                onBlur={saveGuidance}
+                placeholder={t("rightHandApprovals.guidancePlaceholder")}
+                aria-describedby="rh-guidance-help"
+              />
+            }
+          />
+        </SettingRows>
       )}
       <CardFooter icon="lock">{t("approvalCover.lock")}</CardFooter>
     </Card>

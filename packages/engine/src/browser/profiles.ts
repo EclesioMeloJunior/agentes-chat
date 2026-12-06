@@ -7,7 +7,7 @@ import { type MachineCaller, MachineRequestError } from "../machine-hub";
 import { MachineOfflineError } from "../machines";
 import { type NotificationDeps, notify } from "../notifications";
 import { can, requireActiveMembership, requireChangePermission, requirePermission } from "../organizations";
-import { BROWSER_HANDOFF_TOPIC, type PageMove, pageCommand } from "./handoff";
+import { BROWSER_HANDOFF_TOPIC, openRefusal, type PageMove, pageCommand } from "./handoff";
 
 const { agents, agentRuns, browserProfiles, browserProfileGrants, machines, organizationMembers, users } = schema;
 
@@ -882,20 +882,24 @@ export async function openProfilePage(
   }
   const { command, args } = pageCommand(to);
   if (!deps.hub) throw new ValidationError("Connected computers are not available on this server");
-  const reply = await deps.hub.call<"browser.act">(
-    row.machineId,
-    {
-      op: "browser.act",
-      agent: profileScope(profileId),
-      profile: { id: profileId },
-      command,
-      args,
-      timeoutSeconds: OPEN_PAGE_SECONDS,
-      // The person in control's own move: it runs while they drive (anything else waits for them).
-      person: true,
-    },
-    { timeoutMs: (OPEN_PAGE_SECONDS + 30) * 1000 },
-  );
+  const reply = await deps.hub
+    .call<"browser.act">(
+      row.machineId,
+      {
+        op: "browser.act",
+        agent: profileScope(profileId),
+        profile: { id: profileId },
+        command,
+        args,
+        timeoutSeconds: OPEN_PAGE_SECONDS,
+        // The person in control's own move: it runs while they drive (anything else waits for them).
+        person: true,
+      },
+      { timeoutMs: (OPEN_PAGE_SECONDS + 30) * 1000 },
+    )
+    .catch((error: unknown) => {
+      throw openRefusal(error);
+    });
   await touchProfileControl(deps.db, profileId, userId);
   await announceProfile(deps, orgId, profileId, true);
   if (!reply.success) throw new ValidationError(reply.error || "The page didn't open", "browser.open_failed");

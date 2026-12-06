@@ -11,6 +11,7 @@ import {
   CHAT_TONES,
   MAX_PHOTO_DIM,
   ONBOARDING_STEPS,
+  SHOWN_MAINTENANCE_KINDS,
   STANDING_STATES,
   START_PAGES,
   WALLPAPER_HUES,
@@ -24,9 +25,9 @@ import { z } from "@hono/zod-openapi";
 /** What we do to the workspace's own computer (`shownMaintenance`, ADR 0257), which the apps say instead of offline. */
 export const MaintenanceView = z
   .object({
-    kind: z.enum(schema.MAINTENANCE_KINDS).openapi({
+    kind: z.enum(SHOWN_MAINTENANCE_KINDS).openapi({
       description:
-        "`moving` to another server, `restarting`, `updating` its software, `converting` its disk, `host_maintenance` of the server it runs on. An app that doesn't know a kind says it is being worked on.",
+        "`moving` to another server, `restarting`, `updating` its software, `converting` its disk, `host_maintenance` of the server it runs on, or `reconnecting`: it just dropped and comes back by itself. An app that doesn't know a kind says it is being worked on.",
     }),
     since: z.string().openapi({ description: "ISO time this began." }),
     eta: z.string().nullable().openapi({ description: "ISO time it should be back (away) or done; null: unknown." }),
@@ -724,6 +725,17 @@ export const Agent = z
           description:
             "An API brain on Automático: the maker its models come from (its own key's, else the workspace's), whose logo shows beside it.",
         }),
+        planOwnerOnly: z
+          .object({
+            ownerUserId: z.string().nullable(),
+            canOpen: z.boolean(),
+            accountId: z.uuid().optional(),
+          })
+          .optional()
+          .openapi({
+            description:
+              "Its plan account's `reply` audience leaves the current person out, so it won't answer them: whose plan it is (null: nobody's), and whether they may open it to everyone (the plan's owner or an administrator; only then `accountId`, for `PUT …/ai-accounts/{id}/permissions`).",
+          }),
       })
       .optional()
       .openapi({ description: "Who thinks for it (ADR 0032), to show next to its name." }),
@@ -1266,6 +1278,30 @@ export const MachineAccount = z
       description:
         "False: the computer's last look at its sign-in said nothing for sure (runner protocol 50); `status` is the last known.",
     }),
+    signedOut: z
+      .object({
+        at: z.string(),
+        httpStatus: z.number().int().nullable(),
+        said: z.string().nullable().openapi({ description: "The CLI's own words, tokens masked; only for its owner." }),
+      })
+      .nullable()
+      .openapi({
+        description:
+          "Signed out by a refusal the computer saw: when and why. Null while signed in, or where the computer didn't say.",
+      }),
+    hold: z
+      .object({
+        at: z.string(),
+        appealUrl: z
+          .string()
+          .nullable()
+          .openapi({ description: "The provider's appeal link, when its CLI printed one." }),
+      })
+      .nullable()
+      .openapi({
+        description:
+          "Its provider put it on hold or restricted it: no turn goes to it until someone tries it again or a turn on it answers. Null: not held.",
+      }),
     ownerId: z.string().nullable().openapi({ description: "Whose account it is; null: nobody's." }),
     ownerName: z.string().nullable(),
     mine: z.boolean().openapi({ description: "The caller owns it: only they rename it or choose it for an agent." }),
@@ -1341,7 +1377,7 @@ export const AccountRights = z
     canManage: z.boolean().openapi({ description: "Rename it, remove it and set `use`." }),
     canSetManage: z.boolean().openapi({ description: "Set `manage`: its owner." }),
     canUse: z.boolean().openapi({ description: "The viewer's agents and right hand may think with it." }),
-    useReason: z.enum(["signed_out", "owner_left", "owner_only", "not_allowed"]).optional(),
+    useReason: z.enum(["signed_out", "held", "owner_left", "owner_only", "not_allowed"]).optional(),
     canReplyAll: z.boolean().openapi({ description: "Set `reply`: its owner or an administrator." }),
   })
   .openapi("AccountRights", { description: "What the viewer may do with an AI account." });

@@ -176,7 +176,7 @@ export const legalTr: Partial<Record<LegalKind, LegalDocument>> = {
       "Neleri topladığımız, ajanların neyi nereye gönderdiği, çalışma alanınızı kimlerin görebildiği ve sahip olduğunuz haklar.",
     courtesy:
       "Bu metin bir nezaket çevirisidir. İngilizce sürümden farklılık göstermesi hâlinde İngilizce sürüm esas alınır.",
-    updated: "2026-11-20",
+    updated: "2026-12-04",
     sections: [
       {
         id: "overview",
@@ -217,6 +217,7 @@ export const legalTr: Partial<Record<LegalKind, LegalDocument>> = {
           "Hizmeti sunmak ve güvenliğini sağlamak (kötüye kullanımın tespit edilmesi ve durdurulması dahil), planları faturalandırmak, bütçeleri ve sınırları uygulamak, destek taleplerini yanıtlamak, yasal yükümlülükleri yerine getirmek ve e-posta doğrulamaları, davetler, parola sıfırlamaları, onay talepleri ve açtığınız bildirimler gibi hizmet mesajları göndermek için. Bekleme listesindekilere yalnızca adresi doğrulamak ve sizi davet etmek için e-posta göndeririz.",
           "Destek taleplerini yanıtlamak ve arızalar ile şüphelenilen kötüye kullanımı incelemek amacıyla, ekibimiz için çalışan yapay zekâ asistanları kullanırız. Bu asistanlar Claude modelleriyle düşünür. Bu modellerin sağlayıcısı, Claude'u geliştiren Anthropic'tir: asistanlar ona, onun API'si üzerinden ve onun ticari koşulları kapsamında erişir. Bu koşullar, onun modellerini kendisine ulaşanlarla eğitmesine izin vermez. Asistanlar hesap ve kullanım kayıtlarını okur: tanımlayıcılar, durumlar ve zamanlar, sistemlerimizin kaydettiği hataların metni (kimlik bilgileri ve adresler maskelenmiş olarak) ve bir vaka gerektirdiğinde bir ad. Böyle bir hatayı web'de arayabilirler. Ekibimizdeki bir kişi de bir vakayı, kendisinin kullandığı ve yine Claude modelleriyle düşünen bir yapay zekâ aracıyla inceleyebilir: bu araç kişinin okuduklarını alır ve bunlar bir kişinin e-posta adresini içerebilir.",
           "Bir çalışma alanı oluşturulduğunda, kaydolma işlemini kötüye kullanıma karşı denetleriz: e-postanın alan adı o alan adının siciline, ilk oturum açmanın yapıldığı ağ (asla adres değil) Team Cymru'ya ve çalışma alanının adı TypeSafe'e gider. Kaydolma ve oturum açma sayfalarında, ağ sağlayıcımızın yürüttüğü bir bot denetimi tarayıcınızdan gelen sinyalleri okur.",
+          "**Referanslar:** başka birinin affiliate bağlantısı veya koduyla bir çalışma alanı oluşturursanız, o kişi bu çalışma alanını yalnızca bir kod ve bir tarih olarak görür. Çalışma alanı bir plana abone olursa, o kişi planı, planın durumunu ve her ödemeden ne kazandığını da görür ve ödemelerinden komisyon aldığı 12 ay boyunca ödeme yapan kişinin e-posta adresini kısmen gizlenmiş olarak (örneğin r•••••@g•••.com) görür. O kişi hiçbir zaman bir adı, çalışma alanının adını veya tam bir e-posta adresini görmez. Affiliate'ler bağlantıları üzerinden gelen ziyaretlerin toplamlarını da görür: kaç ziyaret olduğunu ve hangi sitelerden ve ülkelerden geldiğini. Her sitenin simgesini göstermek için Google'ın favicon hizmetine sitenin adını göndeririz, ziyaret edenin kim olduğunu asla göndermeyiz.",
           "Kişisel verileri satmayız, Çalışma Alanı İçeriğini makine öğrenimi modellerini eğitmek için kullanmayız ve alt işleyenlerimizin bunu yapmasına izin vermeyiz.",
         ],
       },
@@ -354,7 +355,7 @@ export const legalTr: Partial<Record<LegalKind, LegalDocument>> = {
         heading: "14. Çerezler ve yerel depolama",
         blocks: [
           "Çalışma alanı yalnızca oturumunuzu açık tutmak, formları korumak ve tema ile dil gibi tercihleri hatırlamak için gerekli çerezleri ve yerel depolamayı kullanır. Herkese açık site agentes.chat seçtiğiniz dili hatırlar ve Himetrica analitiğini (2. Bölüm) kullanır. Reklam veya siteler arası izleme çerezleri kullanmayız.",
-          "**Referans çerezi:** agentes.chat'e bir referans bağlantısı açtığınızda, faturalandırma hizmetimiz, abone olursanız bağlantıyı gönderen kişiye sayılması için referansı tarayıcınızda tek bir çerezde 60 gün saklar. Avrupa Ekonomik Alanı, Birleşik Krallık ve İsviçre'de bu çerezi yalnızca siz agentes.chat üzerinde onay verdikten sonra yerleştiririz. Bu cihazdaki referansı unutmak için https://agentes.chat/tr/privacy?forget-referral#cookies adresini açın.",
+          "**Referans çerezi:** agentes.chat'e bir referans bağlantısı açtığınızda, faturalandırma hizmetimiz, abone olursanız bağlantının sahibine sayılması için referansı tarayıcınızda tek bir çerezde 60 gün saklar. Avrupa Ekonomik Alanı, Birleşik Krallık ve İsviçre'de bu çerezi yalnızca siz agentes.chat üzerinde onay verdikten sonra yerleştiririz. Bu çerez geçerli olduğu sürece site, size indirimli fiyatları gösterebilmek için bağlantının indirimini de cihazınızda saklar. Referansı unutmak ikisini de siler. Bu cihazdaki referansı unutmak için https://agentes.chat/tr/privacy?forget-referral#cookies adresini açın.",
         ],
       },
       {
@@ -368,7 +369,7 @@ export const legalTr: Partial<Record<LegalKind, LegalDocument>> = {
         id: "changes",
         heading: "16. Bu politikadaki değişiklikler",
         blocks: [
-          "Bu politikayı güncelleyebiliriz. Esaslı değişiklikler yürürlüğe girmeden önce e-posta yoluyla veya uygulama içinde duyurulur. Güncel sürüm her zaman bu sayfada yer alır. Bir çeviri ile İngilizce sürüm arasında farklılık olması hâlinde, kanunun aksini gerektirdiği hâller dışında İngilizce sürüm esas alınır.",
+          "Bu politikayı güncelleyebiliriz. Güncel sürüm her zaman bu sayfada yer alır. Bir çeviri ile İngilizce sürüm arasında farklılık olması hâlinde, kanunun aksini gerektirdiği hâller dışında İngilizce sürüm esas alınır.",
         ],
       },
       {

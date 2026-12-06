@@ -14,6 +14,7 @@ import {
   consultLineTarget,
   consultNoticeFolds,
   consultPair,
+  consultReasonText,
   consultSeconds,
   consultsForLine,
   EXCHANGE_GAP_MS,
@@ -67,9 +68,29 @@ describe("consultLineState", () => {
   });
   test("closed: answered (with words), failed, expired", () => {
     expect(consultLineState(q({ status: "answered", answer: "Up 6 bp" }), now)).toBe("answered");
-    expect(consultLineState(q({ status: "answered", answer: "  " }), now)).toBe("failed");
     expect(consultLineState(q({ status: "failed", answer: "no reply" }), now)).toBe("failed");
     expect(consultLineState(q({ status: "expired" }), now)).toBe("expired");
+  });
+  test("closed with no words for people: an answer kept from them is still an answer, never a failure", () => {
+    expect(consultLineState(q({ status: "answered", answer: null }), now)).toBe("answered");
+    expect(consultLineState(q({ status: "answered", answer: "  " }), now)).toBe("answered");
+  });
+  test("closed by its reason: a note delivered with nothing to answer, no reply, stopped, never started", () => {
+    const delivered = q({ kind: "note", status: "answered", answer: null, closeReason: "delivered" });
+    expect(consultLineState(delivered, now)).toBe("delivered");
+    expect(consultLineKey("delivered", delivered)).toBe("chat.consultation.delivered");
+    expect(consultLineState(q({ status: "failed", closeReason: "stopped" }), now)).toBe("stopped");
+    expect(consultLineState(q({ status: "failed", closeReason: "chain_stopped" }), now)).toBe("stopped");
+    expect(consultLineState(q({ status: "failed", closeReason: "never_started" }), now)).toBe("neverStarted");
+    expect(consultLineState(q({ status: "expired", closeReason: "never_started" }), now)).toBe("neverStarted");
+    expect(consultLineState(q({ status: "failed", closeReason: "waited_computer" }), now)).toBe("neverStarted");
+    expect(consultLineState(q({ status: "failed", closeReason: "run_failed" }), now)).toBe("failed");
+    expect(consultGroupSummary([delivered], now)).toMatchObject({ closed: 1, answered: 1, open: false });
+    // A hand-off or a question whose run ended without replying: its own state, neither delivered nor unfinished.
+    const silent = q({ kind: "note", status: "failed", answer: "no reply", closeReason: "no_reply" });
+    expect(consultLineState(silent, now)).toBe("noReply");
+    expect(consultLineKey("noReply", silent)).toBe("chat.consultation.noReply");
+    expect(consultGroupSummary([silent], now)).toMatchObject({ closed: 1, answered: 0, open: false });
   });
   test("open, its part done, on what it handed to other agents: still out, on no person", () => {
     expect(consultLineState(q({ waiting: "agents" }), now)).toBe("handedOn");
@@ -415,6 +436,34 @@ describe("consultPair (the row before the reply)", () => {
     expect(consultPair([q({ waiting: "outage" })], now)?.word?.key).toBe("chat.consultPair.waitingProvider");
     expect(consultPair([q({ waiting: "agents" })], now)?.word?.key).toBe("chat.consultPair.handedOn");
   });
+  test("a note delivered with nothing to answer: 'entregue', its face lit, never 'não terminou'", () => {
+    const delivered = q({ kind: "note", status: "answered", closeReason: "delivered", answeredAt: iso(1) });
+    expect(consultPair([delivered], now)).toEqual({
+      faces: [{ agentId: "theo", off: false }],
+      opens: "q1",
+      word: { key: "chat.consultPair.delivered" },
+      tone: null,
+      seconds: 1,
+    });
+    // Beside an answer, both came back: the row has nothing to flag.
+    const answered = q({ id: "q2", consultedAgentId: "iris", status: "answered", answer: "Ok.", answeredAt: iso(9) });
+    expect(consultPair([delivered, answered], now)?.word).toBeNull();
+  });
+  test("closed without an answer, by how: stopped, never started, didn't finish, ended without replying", () => {
+    const one = (over: Partial<RunConsultation>) => consultPair([q({ kind: "note", ...over })], now);
+    expect(one({ status: "failed", closeReason: "stopped" })).toMatchObject({
+      word: { key: "chat.consultPair.stopped" },
+      tone: "bad",
+      faces: [{ agentId: "theo", off: true }],
+    });
+    expect(one({ status: "failed", closeReason: "waited_plan" })?.word?.key).toBe("chat.consultPair.neverStarted");
+    expect(one({ status: "failed", closeReason: "run_failed" })?.word?.key).toBe("chat.consultPair.notFinished");
+    expect(one({ status: "failed", closeReason: "no_reply" })).toMatchObject({
+      word: { key: "chat.consultPair.noReply" },
+      tone: "bad",
+      faces: [{ agentId: "theo", off: true }],
+    });
+  });
   test("unanswered: 'não respondeu' (a note: 'não terminou'), its face dimmed, no time", () => {
     expect(consultPair([q({ status: "expired" })], now)).toEqual({
       faces: [{ agentId: "theo", off: true }],
@@ -541,26 +590,44 @@ describe("a consulted agent's words its asker passes on (relayedAnswers)", () =>
     ...(meta ? { meta } : {}),
   });
   const relayOf = (rows: ReturnType<typeof row>[], list = [asked]) => {
-    const { relays, relayed } = relayedAnswers(rows, list);
-    return { relayed: [...relayed], relays: [...relays].map(([id, r]) => [id, r.message.id, r.consultation.id]) };
+    const { relays, relayed, standIns } = relayedAnswers(rows, list);
+    return {
+      relayed: [...relayed],
+      relays: [...relays].map(([id, r]) => [id, r.message.id, r.consultation.id]),
+      standIns: [...standIns].map(([id, c]) => [id, c.id]),
+    };
   };
 
   test("the asker's next message quotes them, and they take no row", () => {
     expect(relayOf([row("p", "ana", null), row("a", "atlas", "atlas-run"), row("t", "theo", "theo-run-2")])).toEqual({
       relayed: ["a"],
       relays: [["t", "a", "q1"]],
+      standIns: [],
     });
   });
 
-  test("until the asker writes, or with it farther than a few rows, they keep their row", () => {
-    expect(relayOf([row("p", "ana", null), row("a", "atlas", "atlas-run")]).relayed).toEqual([]);
+  test("until the asker writes, or with it farther than a few rows, the question's pair row stands in for them", () => {
+    expect(relayOf([row("p", "ana", null), row("a", "atlas", "atlas-run")])).toEqual({
+      relayed: ["a"],
+      relays: [],
+      standIns: [["a", "q1"]],
+    });
     const far = [
       row("a", "atlas", "atlas-run"),
       row("p1", "ana", null),
       row("p2", "ana", null),
       row("p3", "ana", null),
     ];
-    expect(relayOf([...far, row("t", "theo", "theo-run")]).relayed).toEqual([]);
+    expect(relayOf([...far, row("t", "theo", "theo-run")])).toEqual({
+      relayed: ["a"],
+      relays: [],
+      standIns: [["a", "q1"]],
+    });
+  });
+
+  test("one pair row per question: its later words draw nothing", () => {
+    const rows = [row("a1", "atlas", "atlas-run"), row("p", "ana", null), row("a2", "atlas", "atlas-run")];
+    expect(relayOf(rows)).toEqual({ relayed: ["a1", "a2"], relays: [], standIns: [["a1", "q1"]] });
   });
 
   test("what the consulted run posts for the person stays: a request, a file, a card", () => {
@@ -581,6 +648,31 @@ describe("a consulted agent's words its asker passes on (relayedAnswers)", () =>
     expect(relayOf([row("a1", "atlas", "atlas-run"), row("a2", "atlas", "atlas-run"), row("t", "theo", "r")])).toEqual({
       relayed: ["a1", "a2"],
       relays: [["t", "a2", "q1"]],
+      standIns: [],
     });
+  });
+});
+
+describe("consultReasonText (why one came back with nothing)", () => {
+  const t = ((key: string, values?: Record<string, unknown>) =>
+    values ? `${key} ${JSON.stringify(values)}` : key) as unknown as TFunction;
+  test("the run's own failure in the reader's words, and the way out: talk to the agent that asked", () => {
+    expect(consultReasonText(t, { closeReason: "run_failed", failure: { errorCode: "run.no_ai" } }, "Dev")).toBe(
+      `chat.consultReason.again {"why":"agentPage.activity.errors.no_ai {\\"defaultValue\\":\\"\\"}","name":"Dev"}`,
+    );
+    expect(consultReasonText(t, { closeReason: "waited_computer", failure: null }, "Dev")).toContain(
+      "chat.consultReason.waitedComputer",
+    );
+    expect(consultReasonText(t, { closeReason: "never_started", failure: null }, "Dev")).toContain(
+      "chat.consultReason.neverStarted",
+    );
+  });
+  test("a person's stop says so, with no way out to try again; delivered and unknown say nothing", () => {
+    expect(consultReasonText(t, { closeReason: "stopped", failure: null }, "Dev")).toBe("chat.consultReason.stopped");
+    expect(consultReasonText(t, { closeReason: "chain_stopped", failure: null }, "Dev")).toBe(
+      "chat.consultReason.chainStopped",
+    );
+    expect(consultReasonText(t, { closeReason: "delivered", failure: null }, "Dev")).toBeNull();
+    expect(consultReasonText(t, { closeReason: null, failure: null }, "Dev")).toBeNull();
   });
 });

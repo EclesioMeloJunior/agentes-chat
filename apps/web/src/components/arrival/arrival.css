@@ -193,12 +193,6 @@
   top: 12px;
   right: 12px;
   z-index: 1;
-  background: #00000038;
-  color: #fff;
-}
-.arrival-hero__close:hover {
-  background: #00000059;
-  color: #fff;
 }
 .arrival-lede {
   padding: 20px var(--dialog-pad) 8px;
@@ -271,11 +265,6 @@
   display: flex;
   flex-direction: column;
   gap: var(--form-gap);
-}
-.arrival-opts {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
 }
 /* From a conversation (ADR 0160, addendum): every screen is the sky with who wakes, the title, one thing in the middle
    (the accounts, the choices, or one instruction) and a footer that is always the same: a note on one line at its
@@ -1291,13 +1280,4 @@ html:not([data-pointer]) .arrival-have__link:focus-visible {
 .arrival-opts.ac-optlinks--flat .ac-optrow__lead > .ac-brand--xs img {
   width: 20px;
   height: 20px;
-}
-/* On a phone, beside the wide mark column, a plan's "One sign-in per agent" at the end of its title's line would leave
-   its tiers a column of a few words: there they run under those words too, still never under the chevron. */
-@media (max-width: 640px) {
-  .arrival-opts.ac-optlinks--flat > .ac-optrow--link.ac-optrow--lead {
-    grid-template-areas:
-      "lead title side go"
-      ". desc desc .";
-  }
 }

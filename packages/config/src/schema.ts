@@ -36,6 +36,7 @@ export interface EnvVarDefinition {
     | "Operator"
     | "Chat surfaces"
     | "Usage report"
+    | "Product analytics"
     | "Observability";
   /** Example value for docs. Never a real secret. */
   example?: string;
@@ -1063,7 +1064,7 @@ export const envVars = {
   WHATSAPP_URL: {
     schema: z.url().optional(),
     description:
-      "The WhatsApp service (ADR 0274): the compose file's `whatsapp` profile, at `http://whatsapp:8080`. With it, each workspace links a phone by its QR in Settings › Connectors, and agents granted Send WhatsApp messages send from that number, each message approved by a person unless the agent never asks. Without it: no WhatsApp.",
+      "The WhatsApp service (ADR 0900): the compose file's `whatsapp` profile, at `http://whatsapp:8080`. With it, each workspace links a phone by its QR in Settings › Connectors, and agents granted Send WhatsApp messages send from that number, each message approved by a person unless the agent never asks. Without it: no WhatsApp.",
     section: "WhatsApp",
     example: "http://whatsapp:8080",
   },
@@ -1515,6 +1516,37 @@ export const envVars = {
       "How this server was installed, as the usage report says it: `docker`, `native` or `desktop`. The desktop app sets it, and `agentes-server` (no Docker) when it isn't set. Unset: `docker` inside a container, else `native`.",
     section: "Usage report",
   },
+  ANALYTICS_API_URL: {
+    schema: z.url().optional(),
+    description:
+      "Where product analytics goes: a collector this server forwards to, never the apps. It takes two things by `POST`: the apps' tracker calls at `<url>/t/<call>` (`e` a page or screen view, `ce` an event, `i` the signed-in person, `b` a view's duration, `h` a visit coming back; JSON bodies as `@agenteschat/analytics` defines them, forwarded at once as each app sends them to this server), and what happens inside the workspaces at `<url>` itself (a JSON batch in the Segment spec's shape, `{ batch: [...] }` of `identify` and `track` calls, from the job queue). Views are routes' templates (`/org/$orgId/c/$channelId`), events come from a closed list with ids, counts and choices, and a signed-in person is said by account id, e-mail and language; never a name or anything anyone writes. On by default for each person; the onboarding says so, and each person turns it off there or under Settings › Your account. Unset (default): nothing is sent, and the apps neither track nor show the switch.",
+    section: "Product analytics",
+  },
+  ANALYTICS_API_KEY: {
+    schema: z.string().min(1).max(500).optional(),
+    description:
+      "The collector's key (`ANALYTICS_API_URL`), sent as `Authorization: Bearer <key>`. This server's alone: no app ever gets it.",
+    section: "Product analytics",
+    secret: true,
+  },
+  ANALYTICS_COOKIE_PREFIX: {
+    schema: z
+      .string()
+      .regex(/^[A-Za-z0-9_]{1,16}$/)
+      .default("pa_"),
+    description:
+      "The prefix of the web tracker's cookies and stored keys: `<prefix>vid` (the visitor, a year), `<prefix>sid` and `<prefix>sts` (the session, half an hour without anything), `<prefix>ref` and `<prefix>utm` (where the visit came from and its campaign). With `ANALYTICS_COOKIE_DOMAIN`, a website on that domain whose tracker uses the same names shares its visitor with the app, so a visit before sign-up joins the account.",
+    section: "Product analytics",
+  },
+  ANALYTICS_COOKIE_DOMAIN: {
+    schema: z
+      .string()
+      .regex(/^\.?[a-z0-9-]+(\.[a-z0-9-]+)+$/)
+      .optional(),
+    description:
+      "The parent domain the web tracker's cookies go on (`.example.com`), shared with a website there. Unset: the browser's own storage, for this server's site alone.",
+    section: "Product analytics",
+  },
   LOG_LEVEL: {
     schema: z.enum(["debug", "info", "warn", "error"]).default("info"),
     description: "Minimum log level written to stdout.",
@@ -1537,7 +1569,7 @@ export const envVars = {
   SENTRY_WEB_DSN: {
     schema: z.string().regex(DSN, DSN_MESSAGE).optional(),
     description:
-      "The same for the web and desktop apps: every browser that opens this server gets this DSN (a browser DSN is public by design) and reports its own errors there. Unset (default): browsers report nothing and load no reporting code.",
+      "The same for the web app (and the desktop app, without `SENTRY_DESKTOP_DSN`): every browser that opens this server gets this DSN (a browser DSN is public by design) and reports its own errors there. Unset (default): browsers report nothing and load no reporting code.",
     section: "Observability",
     example: "https://<key>@errors.example.com/2",
   },
@@ -1547,6 +1579,13 @@ export const envVars = {
       "The same for the phone app, so its reports land in a project of their own. Unset (default): the phone app reports where `SENTRY_WEB_DSN` says, and nowhere without it.",
     section: "Observability",
     example: "https://<key>@errors.example.com/3",
+  },
+  SENTRY_DESKTOP_DSN: {
+    schema: z.string().regex(DSN, DSN_MESSAGE).optional(),
+    description:
+      "The same for the desktop app, so its reports land in a project of their own. Unset (default): the desktop app reports where `SENTRY_WEB_DSN` says, and nowhere without it.",
+    section: "Observability",
+    example: "https://<key>@errors.example.com/4",
   },
   SENTRY_ENVIRONMENT: {
     schema: z.string().min(1).max(64).default("production"),

@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import {
   chmodSync,
@@ -1389,11 +1389,17 @@ test("a relay needs the right token and a delegated task", async () => {
     ["proc-0002", "bridge-token"],
     ["proc-0003", "bridge-token"],
   ] as const) {
-    const relay = relayTo(bridge.socketPath, id, token);
-    relay.send(rpc("tools/list", {}, 1));
-    await waitFor(() => relay.seen.length === 1);
-    expect(relay.seen[0]).toEqual({ ok: false, error: "Not allowed: this task has no agentes tools." });
-    expect(await relay.done).toBe(0);
+    // Refused: said on stderr and the relay fails, so the CLI never reads the refusal as an MCP answer.
+    const stderr = spyOn(process.stderr, "write").mockImplementation(() => true);
+    try {
+      const relay = relayTo(bridge.socketPath, id, token);
+      relay.send(rpc("tools/list", {}, 1));
+      expect(await relay.done).toBe(1);
+      expect(relay.seen).toEqual([]);
+      expect(String(stderr.mock.calls[0]?.[0])).toContain("Not allowed: this task has no agentes tools.");
+    } finally {
+      stderr.mockRestore();
+    }
   }
 });
 

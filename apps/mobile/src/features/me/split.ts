@@ -7,7 +7,7 @@ import { createSplitStore, type SplitStore } from "../shared/split-store";
 
 /**
  * Você's own pages, each opened beside the list there: Status, every preference a row pushes, About and Account (the
- * bar's Editar). What isn't one of them keeps being pushed: the workspaces, the workspace's settings, an agent, the
+ * bar's Editar). What Aparência holds is pushed from it. What isn't one of them keeps being pushed: the workspaces, the workspace's settings, an agent, the
  * work (tasks, Drive…). Sounds and Appearance change in their row's menu, with no page.
  */
 export const ME_PAGES = [
@@ -15,10 +15,8 @@ export const ME_PAGES = [
   "/me/notifications",
   "/me/approvals",
   "/me/start",
+  "/me/appearance",
   "/me/activity",
-  "/me/chat-look",
-  "/me/agent-style",
-  "/me/app-icon",
   "/me/language",
   "/me/about",
   "/me/account",

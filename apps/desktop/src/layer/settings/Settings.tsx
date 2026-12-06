@@ -1,13 +1,13 @@
 /**
- * Settings › This computer on the main window's app layer (ADR 0265 §6): a dialog over the workspace's page (a card of
- * the layer's sheets, `SheetFrame`), its sections in a list beside the page: Overview, Folders and tools, Server on
- * this computer (only while the app runs it), Activity and App settings. The page has a fixed head, the section's
- * name with × on its line, and scrolls under it with a fade (`ScrollArea`). The workspace's own settings stay on its
- * page. × , Esc and ⌘W close it; without the site behind it (offline, its server down, signed out) the same card fills
- * the window, stays, and a row on top says what waits for the connection. Everything about this computer acts
+ * Settings › This computer on the main window's app layer (ADR 0265 §6): the kit's dialog over the workspace's page,
+ * its sections (`DialogSections`) in a list beside the page: Overview, Folders and tools, Server on this computer (only
+ * while the app runs it), Activity and App settings. The head holds the title, the open section's actions and ×; the
+ * page scrolls under it. The workspace's own settings stay on its page. ×, a press outside, Esc and ⌘W close it;
+ * without the site behind it (offline, its server down, signed out) it stays, and a row on top says what waits for the
+ * connection. Everything about this computer acts
  * through its own runners and the app; nothing is granted from the site.
  */
-import { Button, Icon, type IconName, ScrollArea } from "@agenteschat/ui";
+import { Button, Dialog, DialogSections, SettingRow } from "@agenteschat/ui";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useHost, useSnapshot } from "../../app";
@@ -16,24 +16,15 @@ import { type Home, orgName, pairedHomes } from "../../control/store";
 import { type UpdateCheck, useLocalServer, useUpdateCheck } from "../../hooks";
 import type { LayerSection, LayerState } from "../../host/types";
 import { type Essentials, useEssentials } from "../../ui/essentials";
-import { LeadSlot, PrefRow, TitleInHead } from "../../ui/settings";
-import { SHEET_TITLE_ID } from "../sheets/SheetFrame";
+import { HeadActions, hintFor } from "../../ui/settings";
 import { Access } from "./Access";
 import { Activity } from "./Activity";
-import { Lead, rowsNeedingYou } from "./AlwaysOn";
+import { rowsNeedingYou } from "./AlwaysOn";
 import { AppSettings } from "./AppSettings";
 import { Overview } from "./Overview";
 import { ServerHere } from "./Server";
 import { sectionFor, sectionsOf } from "./sections";
 import "./settings.css";
-
-const SECTION_ICON: Record<LayerSection, IconName> = {
-  overview: "computerMac",
-  folders: "drive",
-  server: "globe",
-  activity: "list",
-  app: "cog",
-};
 
 /** The site's part of the layer's state, kept current (`layer://state`). */
 function useLayerSite(): LayerState["site"] {
@@ -111,6 +102,8 @@ export function Settings({ section, focus, shownAt }: { section?: LayerSection; 
   });
   const [asked, setAsked] = useState(() => ({ section, focus }));
   const [picked, setPicked] = useState<LayerSection | null>(null);
+  // The head's own line, where a section puts its actions (`PageHead`).
+  const [acts, setActs] = useState<HTMLSpanElement | null>(null);
   const open = picked && shown.includes(picked) ? picked : sectionFor(asked, shown);
 
   // Shown again, maybe on another section or row (the site's rows, the popover's menu).
@@ -147,14 +140,12 @@ export function Settings({ section, focus, shownAt }: { section?: LayerSection; 
     return () => clearInterval(timer);
   }, [askedFocus, open]);
 
-  // With no site behind it, ⌘W and Esc keep the settings (the layer's own keys would step it aside onto nothing).
+  // With no site behind it, ⌘W keeps the settings (the layer's own keys would step it aside onto nothing). Esc is the
+  // dialog's own.
   useEffect(() => {
     if (site.there) return;
     const onKey = (e: KeyboardEvent) => {
-      const close = e.key.toLowerCase() === "w" && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey;
-      // A dialog open on top closes with its own Esc.
-      if (e.key === "Escape" && document.querySelector('[role="dialog"]')) return;
-      if (close || e.key === "Escape") e.preventDefault();
+      if (e.key.toLowerCase() === "w" && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey) e.preventDefault();
     };
     // Before the layer's own keys, which take a key whose default was prevented as handled.
     window.addEventListener("keydown", onKey, true);
@@ -181,26 +172,6 @@ export function Settings({ section, focus, shownAt }: { section?: LayerSection; 
     show,
   };
 
-  const sectionItem = (id: LayerSection) => (
-    <button
-      key={id}
-      type="button"
-      aria-current={open === id ? "page" : undefined}
-      onClick={() => {
-        setPicked(id);
-        setAsked({ section: id, focus: undefined });
-      }}
-    >
-      <Icon name={SECTION_ICON[id]} size={16} />
-      <span className="dk-sx__label">{t(`desktop.settings.nav.${id}`)}</span>
-      {id === "overview" && needs > 0 && (
-        <span className="dk-sx__dot">
-          <span className="ac-visually-hidden">{t("desktop.settings.nav.needs", { count: needs })}</span>
-        </span>
-      )}
-    </button>
-  );
-
   let body: ReactNode;
   if (open === "folders") body = <Access />;
   else if (open === "server") body = <ServerHere ctx={ctx} />;
@@ -208,55 +179,97 @@ export function Settings({ section, focus, shownAt }: { section?: LayerSection; 
   else if (open === "app") body = <AppSettings ctx={ctx} />;
   else body = <Overview ctx={ctx} />;
 
+  const sections = shown.map((id) => ({
+    value: id,
+    label:
+      id === "overview" && needs > 0 ? (
+        <>
+          {t(`desktop.settings.nav.${id}`)}
+          <span className="dk-sx__dot">
+            <span className="ac-visually-hidden">{t("desktop.settings.nav.needs", { count: needs })}</span>
+          </span>
+        </>
+      ) : (
+        t(`desktop.settings.nav.${id}`)
+      ),
+  }));
+
   return (
-    <div className="dk-sx">
-      <nav className="dk-pnav dk-sx__nav" aria-label={t("desktop.settings.nav.label")}>
-        <h1 id={SHEET_TITLE_ID} className="dk-sx__title">
-          {t("desktop.settings.nav.thisDevice")}
-        </h1>
-        {shown.map(sectionItem)}
-      </nav>
-      <div className="dk-sx__page">
-        {/* The section's name stays on top, on the list title's line, with × at its end on the page's edge. */}
-        <header className="dk-sx__bar">
-          <h2 className="dk-sx__name">{t(`desktop.settings.nav.${open}`)}</h2>
-          {/* With the site behind it; without it, nothing would be under (the settings stay). */}
-          {site.there && (
-            <span className="dk-sx__close ac-acts">
-              <Button
-                variant="ghost"
-                size="sm"
-                iconOnly
-                icon="close"
-                className="ac-btn--glyph"
-                aria-label={t("desktop.common.close")}
-                onClick={() => void host.hideLayer().catch(() => {})}
-              />
-            </span>
-          )}
-        </header>
-        <ScrollArea as="main" className="dk-sx__body" key={open}>
-          <TitleInHead.Provider value>
-            <LeadSlot.Provider value>
+    <>
+      {host.platform === "mac" && <WindowDrag />}
+      <Dialog
+        open
+        // With the site behind it a press outside, Esc and × step it aside; without it there is nothing under it, so it
+        // stays (and shows no ×).
+        onOpenChange={(next) => !next && site.there && void host.hideLayer().catch(() => {})}
+        title={t("desktop.settings.nav.thisDevice")}
+        size="lg"
+        className={site.there ? "dk-sx" : "dk-sx dk-sx--stay"}
+        onEscapeKeyDown={(e) => {
+          if (e.target instanceof Element && e.target.closest("[data-own-escape]")) e.preventDefault();
+        }}
+        actions={HEAD_ACTIONS.has(open) ? <span ref={setActs} className="dk-sx__acts" /> : undefined}
+      >
+        <DialogSections
+          label={t("desktop.settings.nav.label")}
+          sections={sections}
+          value={open}
+          onValueChange={(id) => {
+            setPicked(id);
+            setAsked({ section: id, focus: undefined });
+          }}
+        >
+          <HeadActions.Provider value={acts}>
+            <TopOnChange value={open} />
+            <div className="dk-page">
               {!site.there && awayName && (
-                <div className="dk-sx__away" role="status">
-                  <PrefRow
-                    lead={<Lead icon="cloud" />}
-                    title={t("desktop.settings.away.title", { name: awayName })}
-                    desc={t("desktop.settings.away.body")}
-                    end={
-                      <Button size="sm" onClick={() => current && void host.chooseServer(current).catch(() => {})}>
-                        {t("desktop.common.retry")}
-                      </Button>
-                    }
-                  />
-                </div>
+                <SettingRow
+                  title={t("desktop.settings.away.title", { name: awayName })}
+                  hint={hintFor(
+                    t,
+                    t("desktop.settings.away.title", { name: awayName }),
+                    t("desktop.settings.away.body"),
+                  )}
+                >
+                  <Button size="sm" onClick={() => current && void host.chooseServer(current).catch(() => {})}>
+                    {t("desktop.common.retry")}
+                  </Button>
+                </SettingRow>
               )}
               {body}
-            </LeadSlot.Provider>
-          </TitleInHead.Provider>
-        </ScrollArea>
-      </div>
-    </div>
+            </div>
+          </HeadActions.Provider>
+        </DialogSections>
+      </Dialog>
+    </>
   );
+}
+
+/** The sections whose actions sit on the dialog's head, beside ×. */
+const HEAD_ACTIONS: ReadonlySet<LayerSection> = new Set(["activity", "server"]);
+
+/** Another section starts at its top, not where the last one was scrolled to. */
+function TopOnChange({ value }: { value: string }) {
+  const mark = useRef<HTMLSpanElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: again on each section
+  useEffect(() => {
+    mark.current?.closest(".ac-dialog__page")?.scrollTo?.({ top: 0 });
+  }, [value]);
+  return <span ref={mark} hidden />;
+}
+
+/**
+ * A Mac: the window's top 48pt still drags it while the dialog is up, as the site's own title bar does. Over the scrim,
+ * and its press never reaches the dialog as a press outside.
+ */
+function WindowDrag() {
+  const strip = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = strip.current;
+    if (!el) return;
+    const stop = (e: Event) => e.stopPropagation();
+    el.addEventListener("pointerdown", stop);
+    return () => el.removeEventListener("pointerdown", stop);
+  }, []);
+  return <div ref={strip} className="dk-sx__drag" data-tauri-drag-region />;
 }

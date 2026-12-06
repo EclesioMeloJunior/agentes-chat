@@ -33,6 +33,7 @@ export const DashboardEditPolicy = z.enum(["viewers", "owner", "roles"]).openapi
 });
 
 const Span = z.union([z.literal(1), z.literal(2)]);
+const Delta = z.object({ text: z.string(), up: z.boolean().openapi({ description: "The good direction, any sign." }) });
 
 export const WidgetSpec = z
   .discriminatedUnion("kind", [
@@ -76,8 +77,88 @@ export const WidgetSpec = z
         .max(WIDGET_LIMITS.rows),
     }),
     z.object({ kind: z.literal("text"), items: z.array(z.string()).max(WIDGET_LIMITS.items) }),
+    z.object({
+      kind: z.literal("stats"),
+      items: z
+        .array(
+          z.object({
+            label: z.string(),
+            value: z.number(),
+            prefix: z.string().optional(),
+            suffix: z.string().optional(),
+            delta: Delta.optional(),
+            spark: z.array(z.number()).optional(),
+          }),
+        )
+        .min(WIDGET_LIMITS.statsMin)
+        .max(WIDGET_LIMITS.statsMax),
+      note: z.string().optional(),
+    }),
+    z.object({
+      kind: z.literal("rank"),
+      rows: z
+        .array(z.object({ label: z.string(), value: z.number(), delta: Delta.optional() }))
+        .max(WIDGET_LIMITS.rows),
+      unit: z.string().optional(),
+      note: z.string().optional(),
+    }),
+    z.object({
+      kind: z.literal("days"),
+      end: z.string().openapi({ description: "The last day, YYYY-MM-DD." }),
+      values: z.array(z.number()).max(WIDGET_LIMITS.days).openapi({ description: "One per day, oldest first." }),
+      unit: z.string().optional(),
+      note: z.string().optional(),
+    }),
+    z.object({
+      kind: z.literal("status"),
+      rows: z
+        .array(
+          z.object({
+            label: z.string(),
+            state: z.enum(["ok", "warn", "down"]),
+            value: z.string(),
+            checks: z
+              .array(z.number())
+              .max(WIDGET_LIMITS.checks)
+              .openapi({ description: "The last checks, oldest first: 1 fine, 0 down, between slow." }),
+          }),
+        )
+        .max(WIDGET_LIMITS.statusRows),
+      note: z.string().optional(),
+    }),
+    z.object({
+      kind: z.literal("funnel"),
+      steps: z
+        .array(z.object({ label: z.string(), value: z.number() }))
+        .min(WIDGET_LIMITS.stepsMin)
+        .max(WIDGET_LIMITS.stepsMax),
+      note: z.string().optional(),
+    }),
+    z.object({
+      kind: z.literal("share"),
+      parts: z
+        .array(z.object({ label: z.string(), value: z.number() }))
+        .min(WIDGET_LIMITS.partsMin)
+        .max(WIDGET_LIMITS.partsMax),
+      unit: z.string().optional(),
+      note: z.string().optional(),
+    }),
   ])
   .openapi("WidgetSpec", { description: "What a widget draws (`@agenteschat/ui/widgets/spec`)." });
+
+/** The tool call a widget's run is in while it builds or updates (the card's foot says it in words). */
+const WidgetStep = z
+  .object({
+    tool: z.string(),
+    connector: z.string().nullable(),
+    service: z.string().nullable(),
+    at: z.string(),
+  })
+  .nullable()
+  .openapi({
+    description:
+      "While it is building or updating: the tool call its run is in (the app says it in words). Null between calls and otherwise.",
+  });
 
 export const HomeTile = z
   .object({ key: z.enum(["waiting", "working"]), position: z.number(), w: Span, h: Span })
@@ -208,6 +289,7 @@ export const Widget = z
     lastCostUsd: z.number().nullable().openapi({
       description: "What its latest update cost (“This test cost $0.01”); null on a plan or before it is known.",
     }),
+    step: WidgetStep,
     createdAt: z.string(),
     updatedAt: z.string(),
   })
@@ -235,18 +317,6 @@ export const WidgetDetail = Widget.extend({
   dashboard: z.object({ id: z.uuid(), kind: z.enum(["board", "home"]), title: z.string() }),
   canEdit: z.boolean(),
   history: z.array(WidgetUpdate).openapi({ description: "The latest updates, newest first." }),
-  step: z
-    .object({
-      tool: z.string(),
-      connector: z.string().nullable(),
-      service: z.string().nullable(),
-      at: z.string(),
-    })
-    .nullable()
-    .openapi({
-      description:
-        "While it is building or updating: the tool call its run is in (the app says it in words). Null between calls and otherwise.",
-    }),
 }).openapi("WidgetDetail");
 
 export const WidgetCostEstimate = z

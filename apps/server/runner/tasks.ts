@@ -74,6 +74,7 @@ import {
   type McpTaskInfo,
   missionBranchPrefix,
   missionExecutorArgs,
+  NO_MCP_RESULT_FILES_ENV,
   newMcpToken,
   shellArg,
 } from "./mcp";
@@ -1329,6 +1330,7 @@ export class TaskManager {
               away ? path.resolve(missionRoot) : undefined,
               {
                 runnerHome: path.dirname(this.opts.root),
+                home: os.homedir(),
               },
             ),
             ...accountSettings,
@@ -1448,7 +1450,7 @@ export class TaskManager {
       const base: NodeJS.ProcessEnv = {
         ...own,
         ...(secrets?.env ?? {}),
-        ...(executor === "claude" ? { CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" } : {}),
+        ...(executor === "claude" ? { CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1", ...NO_MCP_RESULT_FILES_ENV } : {}),
       };
       // As a turn's (ADR 0041 §5): the account's folder is the CLI's home and nothing else signs it in; a plan's key
       // goes in the env under the plan's name, a token only on descriptor 3 (`spawnWrapper`).

@@ -15,7 +15,7 @@ import {
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Pressable, StyleSheet, View } from "react-native";
-import { Button, EmptyState, PixelOrbit, Segmented, SHEET_X, SkeletonList, Text } from "@/ui";
+import { Button, EmptyState, Segmented, SHEET_X, SkeletonList, Text } from "@/ui";
 import { router } from "@/ui/navigation";
 import { openAgentAi } from "../ai/AgentAiScreen";
 import { AnswerAnywayButton, DontRunButton } from "../ai/UsagePauseCard";
@@ -25,7 +25,6 @@ import { confirmAction } from "../settings/parts";
 import { AgentFace, OpensAgent } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
 import { useDirectory, useMeId, useNow, useOrgId } from "../shared/hooks";
-import { agentLook } from "../shared/logic";
 import { SheetTitle } from "../shared/PromptForm";
 import { useSheetIfAny } from "../shared/SheetHost";
 
@@ -77,7 +76,7 @@ export function UsageQueueSheet({ agentId, tab: initialTab = "queued" }: { agent
     <>
       <View>
         {queue.rows.map((row, i) => (
-          <WaitingRow key={row.runId} n={i + 1} row={row} agentId={agentId} now={now} />
+          <WaitingRow key={row.runId} n={i + 1} row={row} now={now} />
         ))}
         {queue.hidden > 0 ? (
           <Text variant="footnote" tone="faint" style={styles.hidden}>
@@ -178,7 +177,7 @@ function useOpenConversation() {
 }
 
 /** "1 #suporte · Ana e Bruno · há 40 min", then "Não rodar" where the viewer may, or "Respondendo". */
-function WaitingRow({ n, row, agentId, now }: { n: number; row: UsageQueueRow; agentId: string; now: number }) {
+function WaitingRow({ n, row, now }: { n: number; row: UsageQueueRow; now: number }) {
   const { t, i18n } = useTranslation();
   const meId = useMeId() ?? "";
   const dir = useDirectory();
@@ -206,8 +205,8 @@ function WaitingRow({ n, row, agentId, now }: { n: number; row: UsageQueueRow; a
         </Text>
       </Pressable>
       {row.state === "answering" ? (
+        // The sheet's face, at work in its aura, says it works (ADR 0084 §26): the row says which, in words.
         <View style={styles.now}>
-          <PixelOrbit color={agentLook(dir.anyAgent(agentId)).color} size={12} />
           <Text variant="footnote" tone="ink2" style={styles.name}>
             {t("usageQueue.answering")}
           </Text>

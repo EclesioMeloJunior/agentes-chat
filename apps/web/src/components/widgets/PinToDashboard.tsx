@@ -20,7 +20,7 @@ import { useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { useToast } from "@/lib/toast";
-import { useWidgetAgent } from "./parts";
+import { useWidgetAgent, useWidgetWords } from "./parts";
 import "./widgets.css";
 
 /** How often a pinned chart may be redone (not "manual": that is "just pin"). */
@@ -46,6 +46,7 @@ export function PinToDashboard({
   onClose: () => void;
 }) {
   const { t, i18n } = useTranslation();
+  const words = useWidgetWords();
   const toast = useToast();
   const navigate = useNavigate();
   const read = useMemo(() => chartBlockToWidgetSpec(block), [block]);
@@ -99,7 +100,7 @@ export function PinToDashboard({
       title={t("widgets.pin.label")}
       description={t("widgets.pin.subtitle")}
       closeLabel={t("common.close")}
-      width={480}
+      size="sm"
       className="wpin"
     >
       <Locked when={pin.isPending}>
@@ -114,12 +115,8 @@ export function PinToDashboard({
                 color={color}
                 size={sizeToLayout(size)}
                 locale={i18n.language}
-                face={<AgentAvatar agentId={agentId} name={name} size="xs" />}
-                footer={
-                  <span className="wg__when">
-                    <b>{name}</b> <span className="wg__dot">·</span> {t(`widgets.schedulesInline.${chosen}`)}
-                  </span>
-                }
+                agent={{ face: <AgentAvatar agentId={agentId} name={name} size="xs" framed />, name }}
+                words={words}
               />
             </div>
           ) : (

@@ -77,6 +77,19 @@ export function builtinArea(scope: string): string | null {
 
 const isReadScope = (scope: string) => /[.:]read$/.test(scope);
 
+/**
+ * "Files only" (ADR 0252 addendum 2026-12-03): the running-code area's middle level, its file tools without commands.
+ * Running code implies it, so its "Ler e escrever" is the whole area.
+ */
+export const FILES_ONLY_SCOPE = "sandbox:files";
+
+/** A built-in area's scopes its middle level grants: its reads, and for running code its files. */
+const isMiddleScope = (scope: string) => isReadScope(scope) || scope === FILES_ONLY_SCOPE;
+
+/** The word a level goes by for an area (`access.level.*`): running code's middle level is "Files only". */
+export const levelWord = (area: string | null | undefined, level: LevelState) =>
+  area === "sandbox" && level === "read" ? "files" : level;
+
 function connectorResource(c: AgentAccess["connectors"][number]): AccessResource {
   const tools = c.scopes.flatMap((s) => s.tools);
   const readScopes = c.custom
@@ -115,7 +128,7 @@ function builtinResources(builtins: AccessScope[], all: boolean): AccessResource
     .sort(([a], [b]) => order(a) - order(b))
     .map(([area, scopes]) => {
       const names = scopes.map((s) => s.scope);
-      const readScopes = names.filter(isReadScope);
+      const readScopes = names.filter(isMiddleScope);
       const levels: Level[] = ["none"];
       if (readScopes.length > 0) levels.push("read");
       if (readScopes.length < names.length) levels.push("write");

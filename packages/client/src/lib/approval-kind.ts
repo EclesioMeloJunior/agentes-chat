@@ -74,6 +74,19 @@ export function aheadPhase(
   return a.status === "canceled" ? "canceled" : null;
 }
 
+/**
+ * When a request ended, as its decided card dates it (the same on the web and the phone): when someone decided it
+ * (approved, refused, canceled). Expiring records no decision (engine `expireApprovals`): one that expired is dated by
+ * its deadline, and one approved ahead that never ran (`lapsed`) by the time it was due. Null while it waits.
+ */
+export function approvalEndedAt(
+  a: Pick<Approval, "status" | "decidedAt" | "expiresAt" | "runAt" | "executedAt">,
+): string | null {
+  if (a.status === "pending") return null;
+  if (a.status !== "expired") return a.decidedAt;
+  return aheadPhase(a) === "lapsed" ? (a.runAt ?? a.expiresAt) : a.expiresAt;
+}
+
 /** The values that name where an action runs: only these say it goes to production. */
 const ENV_KEYS = new Set(["environment", "env", "stage", "target_env", "deploy_env", "deployment_environment"]);
 

@@ -453,7 +453,7 @@ export function busyOnComputer(
 export const eventWebhook = (event: RoutineEvent): WebhookProvider | null =>
   event === "sentry.issue_created"
     ? "sentry"
-    : event === "github.pr_opened" || event === "deploy.succeeded"
+    : event.startsWith("github.") || event === "deploy.succeeded"
       ? "github"
       : null;
 

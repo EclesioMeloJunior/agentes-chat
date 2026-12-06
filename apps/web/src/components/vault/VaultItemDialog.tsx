@@ -683,7 +683,7 @@ function ItemDialog({
         title={t("vault.move.title", { title: item.title })}
         description={t(moveTo === "team" ? "vault.move.toTeamText" : "vault.move.toPersonalText")}
         closeLabel={t("common.close")}
-        width={440}
+        size="sm"
       >
         <DialogFooter>
           <Button onClick={() => setMoving(false)}>{t("common.cancel")}</Button>
@@ -698,7 +698,7 @@ function ItemDialog({
         title={t("vault.item.deleteTitle", { title: item.title })}
         description={t("vault.item.deleteText")}
         closeLabel={t("common.close")}
-        width={440}
+        size="sm"
       >
         <DialogFooter>
           <Button onClick={() => setDeleting(false)}>{t("common.cancel")}</Button>

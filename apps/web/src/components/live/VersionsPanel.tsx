@@ -3,6 +3,7 @@ import { useArtifactVersions } from "@agenteschat/client";
 import { dayLabel, formatTime } from "@agenteschat/client/lib/format";
 import {
   Button,
+  CloseButton,
   cx,
   Dialog,
   DialogBody,
@@ -61,14 +62,7 @@ export function VersionsPanel({
     <aside className="lf-versions" aria-label={t("live.shell.versions.title")}>
       <header className="lf-versions__head">
         <h2 className="lf-versions__title">{t("live.shell.versions.title")}</h2>
-        <Button
-          variant="ghost"
-          size="sm"
-          iconOnly
-          icon="close"
-          aria-label={t("live.shell.versions.close")}
-          onClick={onClose}
-        />
+        <CloseButton label={t("live.shell.versions.close")} onClick={onClose} />
       </header>
       <div className="lf-versions__body">
         <button
@@ -172,7 +166,7 @@ export function SaveVersionDialog({
       title={t("live.shell.versions.saveTitle")}
       description={t("live.shell.versions.saveHint")}
       closeLabel={t("common.close")}
-      width={440}
+      size="sm"
       initialFocus={field}
     >
       <form

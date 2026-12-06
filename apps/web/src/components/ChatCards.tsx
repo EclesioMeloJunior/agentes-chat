@@ -20,6 +20,7 @@ import {
   proposalTarget,
   proposalTitle,
   proposerOf,
+  reviewWords,
   settingLineText,
 } from "@agenteschat/client/lib/proposals";
 import { sealSecret, secretAad } from "@agenteschat/client/lib/secret-box";
@@ -331,7 +332,7 @@ function proposalAnswer(t: TFunction, locale: string, rows: Proposal[], meId: st
   return {
     done: rows.some((p) => p.status === "accepted" && !p.stale),
     text: proposalsOutcome(t, rows, meId),
-    note: only?.review ?? undefined,
+    note: (only && reviewWords(t, only)) ?? undefined,
     time: at ? whenAt(t, locale, at) : undefined,
     action: only ? <ProposalAction p={only} /> : undefined,
   };
@@ -372,6 +373,7 @@ export function ProposalGroup({ proposalIds }: { proposalIds: string[] }) {
     <ul className="proposal-rows">
       {list.map((p) => {
         const name = p.target.type === "org_context" ? org.name : agentName(p.agentId);
+        const why = reviewWords(t, p);
         return (
           <li key={p.id} className="proposal-row ac-mediarow ac-mediarow--row">
             <span className="ac-mediarow__face">
@@ -388,10 +390,10 @@ export function ProposalGroup({ proposalIds }: { proposalIds: string[] }) {
               <span className="proposal-row__status">{proposalOutcome(t, p, me.user.id)}</span>
               <ProposalAction p={p} />
             </span>
-            {(!isText(p) || p.review) && (
+            {(!isText(p) || why) && (
               <span className="ac-mediarow__body">
                 {!isText(p) && <SettingChange p={p} />}
-                {p.review && <span className="proposal-change proposal-row__why">{p.review}</span>}
+                {why && <span className="proposal-change proposal-row__why">{why}</span>}
               </span>
             )}
           </li>
@@ -823,6 +825,7 @@ export function SecretCard({
     ? undefined
     : {
         done: current.status === "delivered",
+        refused: current.status === "declined",
         text: (
           <>
             {secretOutcome(t, current, mine, person, agentName)}
@@ -852,8 +855,9 @@ export function SecretCard({
         lead={pending ? current.purpose : undefined}
         // What it is, and where it's typed only when that's a place the person knows (a site, a file): nothing about
         // how it travels or that it's encrypted (ADR 0273).
+        // The site's mark at the text's size before where it's typed; no icon beside the title.
         heading={{
-          logo: host ? <SiteIcon host={host} /> : <Icon name="lock" size={16} />,
+          mark: host ? <SiteIcon host={host} /> : undefined,
           title: label,
           where:
             [

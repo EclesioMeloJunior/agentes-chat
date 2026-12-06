@@ -6,7 +6,7 @@ setupDom();
 import type { Issue, Message, WorkView } from "@agenteschat/client";
 import { act, cleanup } from "@testing-library/react";
 import { ADA_ID, ATLAS_ID, createFakeApi, ENG_ID, ORG_ID, seedState } from "./fake-api";
-import { renderApp, settle, showIn } from "./render";
+import { renderApp, settle, showIn, talkWords } from "./render";
 
 afterEach(() => cleanup());
 
@@ -74,46 +74,42 @@ async function chat(view: WorkView | WorkView[], more: Message[] = []) {
   await settle(8);
   await showIn(r.services, "en");
   chatRouter = r.router;
-  return document.querySelector(".handed-line") as HTMLElement | null;
+  return document.querySelector(".talk-line") as HTMLElement | null;
 }
+const stateOf = (line: HTMLElement | null) => line?.querySelector(".ac-eventpill__state");
 let chatRouter: Awaited<ReturnType<typeof renderApp>>["router"] | null = null;
 
-describe("the handed line under the reply that handed it (F1)", () => {
-  test("working: one line, handed to Atlas and the state as a badge, no · chain, View and Stop", async () => {
+describe("the talk line under the reply that handed it (F1)", () => {
+  test("working: 'Ada ⇄ Atlas' and the word in Atlas's colour, no · chain, no step or time, one button", async () => {
     const line = await chat(work());
-    expect(line?.dataset.tone).toBe("working");
-    expect(line?.querySelector(".handed-line__state")?.textContent).toBe("Working");
-    expect(line?.querySelector(".handed-line__lead")?.textContent).toBe("Handed to Atlas");
-    // Its step and time are in its tip, never a chain of dots on the line.
+    expect(talkWords(line)).toBe("Ada ⇄ Atlas");
+    expect(stateOf(line)?.textContent).toBe("working on it");
+    expect(stateOf(line)?.className).toContain("ac-eventpill__state--working");
+    expect(line?.getAttribute("style") ?? "").toContain("--agent-tone");
     expect(line?.textContent).not.toContain("·");
-    expect(line?.querySelector(".handed-line__who .ac-avatar")).not.toBeNull();
-    // View opens the two agents' talk, as the bar's does.
-    expect([...(line?.querySelectorAll(".ac-workline__action") ?? [])].map((b) => b.textContent)).toEqual([
-      "View",
-      "Stop",
-    ]);
-    // No task label, no repeated update: the chip above and the messages below say them.
+    expect(line?.textContent).not.toContain("3 of 5");
+    expect(line?.querySelectorAll(".ac-avatar")).toHaveLength(2);
+    // The line is the one way in: Stop, the result and the question are in the talk it opens.
+    expect(line?.querySelectorAll("button")).toHaveLength(1);
     expect(line?.textContent).not.toContain("Task #");
   });
 
   test("waiting on the reader: amber, with what it waits for", async () => {
     const asked = { text: "5 people or 12?", messageId: "q-1", requestedForUserId: "u-walter" };
     const line = await chat(work({ state: "waiting_input", question: asked, startedAt: ago(1) }));
-    expect(line?.dataset.tone).toBe("waiting");
-    expect(line?.querySelector(".handed-line__state")?.textContent).toBe("Waiting for your answer");
-    expect(line?.querySelector(".ac-workline__question")).toBeNull();
+    expect(stateOf(line)?.className).toContain("ac-eventpill__state--waiting");
+    expect(stateOf(line)?.textContent).toBe("waiting for your answer");
   });
 
-  test("done: its state, how long it took, and See the result", async () => {
+  test("done: no word at all, only who asked whom", async () => {
     const done = work({ status: "done", state: null, startedAt: ago(10), finishedAt: ago(0), resultMessageId: "r-1" });
     const line = await chat(done);
-    expect(line?.dataset.tone).toBe("done");
-    expect(line?.querySelector(".handed-line__state")?.textContent).toBe("Done");
-    expect([...(line?.querySelectorAll(".ac-workline__action") ?? [])].map((b) => b.textContent)).toEqual(["View"]);
+    expect(stateOf(line)).toBeNull();
+    expect(talkWords(line)).toBe("Ada ⇄ Atlas");
   });
 });
 
-test("handed from a thread: View on a done one opens that thread at the report's copy, never a jump that can't find it", async () => {
+test("handed from a thread with no talk of its own: a click on a done one opens that thread at the report's copy", async () => {
   const done = work({
     status: "done",
     state: null,
@@ -121,16 +117,15 @@ test("handed from a thread: View on a done one opens that thread at the report's
     resultMessageId: "r-1",
     threadId: "ask",
     homeThreadId: "ask",
+    handedBy: null,
+    result: { messageId: "r-1", text: "October sales are up 12%." },
   });
   const copy = message("r-1", "October sales are up 12%.", {
     author: { type: "agent", id: ATLAS_ID },
     threadId: "ask",
   });
   const line = await chat(done, [copy]);
-  const see = [...(line?.querySelectorAll<HTMLElement>(".ac-workline__action") ?? [])].find(
-    (b) => b.textContent === "View",
-  );
-  await act(async () => see?.click());
+  await act(async () => line?.querySelector<HTMLElement>(".talk-line__open")?.click());
   await settle(6);
   expect(chatRouter?.state.location.search).toMatchObject({ thread: "ask", tm: "r-1" });
   expect(document.body.textContent).not.toContain("That message isn't available");
@@ -157,27 +152,24 @@ describe("failed hand-offs are said once, on the reply that handed them", () => 
       meta: { bodyCode: "work_end_failed", workEnd: { status: "failed", errorCode: "run.no_ai" } },
     });
 
-  test("two for one reason: one line with the count and why, whose View lists them", async () => {
+  test("two for one reason: one line naming both, red, why in its tip; a click lists each", async () => {
     const works = [failed("w-1", ATLAS_ID), failed("w-2", ADA_ID)];
     await chat(works, works.map(report));
-    const lines = () => [...document.querySelectorAll<HTMLElement>(".handed-line")];
+    const lines = () => [...document.querySelectorAll<HTMLElement>(".talk-line")];
     expect(lines()).toHaveLength(1);
-    expect(lines()[0]?.querySelector(".handed-line__group")?.textContent).toBe(
-      "2 agents didn't finish: no AI available",
-    );
+    expect(talkWords(lines()[0])).toBe("Ada ⇄ Atlas and Ada");
+    expect(lines()[0]?.querySelector(".ac-eventpill__state--failed")?.textContent).toBe("didn't finish");
     // Neither helper's own report is drawn again.
     for (const w of works) expect(document.querySelector(`[data-message-id="${w.resultMessageId}"]`)).toBeNull();
-    await act(async () => lines()[0]?.querySelector<HTMLElement>(".ac-workline__action")?.click());
+    await act(async () => lines()[0]?.querySelector<HTMLElement>(".talk-line__open")?.click());
     expect(lines()).toHaveLength(3);
   });
 
-  test("one alone: its own line with View, its report not drawn twice", async () => {
+  test("one alone: its own red line, why in its tip, its report not drawn twice", async () => {
     const one = failed("w-1", ATLAS_ID);
     const line = await chat(one, [report(one)]);
-    expect(line?.dataset.tone).toBe("failed");
-    expect(line?.querySelector(".handed-line__state")?.textContent).toBe("Didn't finish");
-    expect(line?.querySelector(".handed-line__why")?.textContent).toBe("no AI available");
-    expect([...(line?.querySelectorAll(".ac-workline__action") ?? [])].map((b) => b.textContent)).toEqual(["View"]);
+    expect(line?.querySelector(".ac-eventpill__state--failed")?.textContent).toBe("didn't finish");
+    expect(line?.querySelector(".talk-line__open")?.getAttribute("aria-description")).toBe("no AI available");
     expect(document.querySelector('[data-message-id="end-w-1"]')).toBeNull();
   });
 });

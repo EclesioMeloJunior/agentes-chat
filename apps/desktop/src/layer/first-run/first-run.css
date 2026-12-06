@@ -47,17 +47,17 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: var(--layer-bar, 48px) 24px 24px;
+  padding: var(--layer-bar, 48px) var(--space-6) var(--space-6);
 }
 .dk-first__card {
   flex: none;
   width: 100%;
   max-width: 640px;
   margin: auto 0;
-  padding: 24px;
+  padding: var(--space-6);
   display: flex;
   flex-direction: column;
-  border-radius: 20px;
+  border-radius: var(--radius-section);
   background: var(--raised);
   box-shadow: var(--e3), var(--top);
 }
@@ -67,7 +67,7 @@
   position: relative;
   flex: none;
   height: 60px;
-  margin-bottom: 16px;
+  margin-bottom: var(--space-4);
 }
 .dk-first__art .ac-hosting {
   background: none;
@@ -91,30 +91,30 @@
 
 /* ── the step's parts on the card ── */
 .dk-flow__step {
-  margin-bottom: 8px;
+  margin-bottom: var(--space-2);
   font-size: 12px;
   line-height: 16px;
   font-weight: 600;
   color: var(--muted);
 }
 .dk-flow__body {
-  margin-top: 24px;
+  margin-top: var(--space-6);
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--space-4);
 }
 /* The card's last row: Back on its left edge, the actions ending on its right edge, 8 apart. */
 .dk-flow__foot {
-  padding-top: 24px;
+  padding-top: var(--space-6);
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
 }
 .dk-flow__acts {
   margin-left: auto;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 /* ── type ── */
@@ -133,7 +133,7 @@
 }
 /* One or two lines: balanced, as older Mac web views ignore `pretty` (no word left alone on the last line). */
 .dk-first__lead {
-  margin: 8px 0 0;
+  margin: var(--space-2) 0 0;
   color: var(--muted);
   font-size: 14.5px;
   line-height: 21px;
@@ -165,7 +165,7 @@
   margin: 0;
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-3);
   font-size: 13px;
   line-height: 18px;
   color: var(--muted);
@@ -175,7 +175,7 @@
 }
 /* A line led by a mark (what's wrong with an address): the mark in the 20 px slot, the words at 32. */
 :is(.dk-first, .dk-linksheet) .ac-iconline {
-  gap: 12px;
+  gap: var(--space-3);
 }
 :is(.dk-first, .dk-linksheet) .ac-iconline > .ac-icon:first-child {
   margin-inline: 2px;
@@ -204,8 +204,8 @@
 .dk-first__pick {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 12px 0;
+  gap: var(--space-3);
+  padding: var(--space-3) 0;
   border-bottom: 1px solid var(--line);
 }
 label.dk-first__pick {
@@ -237,8 +237,8 @@ label.dk-first__pick {
 }
 .dk-first .dk-first__links > .ac-optrow {
   min-height: 0;
-  padding: 12px 0;
-  gap: 12px;
+  padding: var(--space-3) 0;
+  gap: var(--space-3);
   border-radius: 0;
   background: none;
   box-shadow: none;
@@ -276,7 +276,7 @@ label.dk-first__pick {
   left: 24px;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   font-family: var(--font-brand);
   font-weight: 600;
   font-size: 16px;
@@ -299,20 +299,20 @@ label.dk-first__pick {
 .dk-welcome__top {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  margin-bottom: 24px;
+  gap: var(--space-2);
+  margin-bottom: var(--space-6);
 }
 .dk-welcome__signin {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  margin-top: 24px;
+  gap: var(--space-2);
+  margin-top: var(--space-6);
 }
 /* Each sign-in's mark 16 in, in a 20 px slot, its words at 48: the rows' columns under them. */
 .dk-welcome .dk-welcome__provider {
   justify-content: flex-start;
-  gap: 12px;
-  padding-inline: 16px;
+  gap: var(--space-3);
+  padding-inline: var(--space-4);
 }
 .dk-welcome__mark {
   flex: none;
@@ -327,10 +327,10 @@ label.dk-first__pick {
   margin-inline: 1px;
 }
 .dk-welcome .dk-first__foot {
-  margin-top: 16px;
+  margin-top: var(--space-4);
 }
 .dk-welcome__or {
-  margin: 24px 0 8px;
+  margin: var(--space-6) 0 var(--space-2);
   font-size: 12px;
   line-height: 16px;
   font-weight: 600;
@@ -340,28 +340,28 @@ label.dk-first__pick {
 }
 .dk-welcome .dk-first__row,
 .dk-welcome .dk-first__links > .ac-optrow {
-  padding-inline: 16px;
+  padding-inline: var(--space-4);
 }
 .dk-welcome__top > .dk-first__problem {
-  padding-inline: 16px;
+  padding-inline: var(--space-4);
 }
 
 /* ── Run here: the owner ── */
 .dk-first__owner {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--space-4);
 }
 .dk-first__fields {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 16px;
+  gap: var(--space-4);
 }
 /* The usage line: the checkbox in the icon column, centred on the first line. */
 .dk-first__check {
   display: flex;
   align-items: flex-start;
-  gap: 12px;
+  gap: var(--space-3);
   cursor: pointer;
 }
 .dk-first__check > .dk-first__glyph {
@@ -376,7 +376,7 @@ label.dk-first__pick {
 /* ── the setup's steps: the shared list (`.dk-fr__steps`), its lines in the first run's sizes ── */
 .dk-fr__steps.dk-first__steps {
   margin: 0;
-  gap: 12px;
+  gap: var(--space-3);
 }
 .dk-first__steps .dk-fr__stepname b {
   line-height: 20px;
@@ -409,15 +409,15 @@ label.dk-first__pick {
 }
 .dk-first__askacts {
   flex-wrap: wrap;
-  row-gap: 8px;
-  margin-top: 8px;
+  row-gap: var(--space-2);
+  margin-top: var(--space-2);
 }
 
 /* ── the phone's code: the code, its steps beside it from its top, the address under ── */
 .dk-first__phone {
   display: grid;
   grid-template-columns: 168px minmax(0, 1fr);
-  gap: 24px;
+  gap: var(--space-6);
   align-items: start;
 }
 /* A QR code keeps its white with a hairline, no shadow. */
@@ -425,7 +425,7 @@ label.dk-first__pick {
   display: grid;
   place-items: center;
   aspect-ratio: 1;
-  padding: 8px;
+  padding: var(--space-2);
   border-radius: 12px;
   background: #fff;
   color: #1e1e1f;
@@ -439,7 +439,7 @@ label.dk-first__pick {
 .dk-first__addr {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-3);
   margin: 0;
   font-size: 13px;
   line-height: 18px;
@@ -461,14 +461,14 @@ label.dk-first__pick {
   counter-reset: dk-first-step;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--space-4);
 }
 .dk-first__numbered li {
   counter-increment: dk-first-step;
   display: grid;
   grid-template-columns: 20px minmax(0, 1fr);
-  column-gap: 12px;
-  row-gap: 4px;
+  column-gap: var(--space-3);
+  row-gap: var(--space-1);
 }
 .dk-first__numbered li::before {
   content: counter(dk-first-step);
@@ -500,9 +500,9 @@ label.dk-first__pick {
 }
 /* A command to copy: drawn as a field (a control, so it stands on the card), its words in the mono's 12. */
 .dk-first .dk-fr__cmd:not(.dk-fr__cmd--inline) {
-  gap: 8px;
+  gap: var(--space-2);
   min-height: 40px;
-  padding: 3px 4px 3px 12px;
+  padding: 3px var(--space-1) 3px var(--space-3);
   border-radius: var(--control-r-md);
   background: var(--field-bg);
   box-shadow: inset 0 0 0 1px var(--field-line);
@@ -516,19 +516,19 @@ label.dk-first__pick {
 .dk-first__address {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-2);
 }
 .dk-first__found {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-2);
 }
 /* The list's caption on its edge, looking again at its end (the row keeps its height while it looks). */
 .dk-first__caption {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--space-3);
   min-height: var(--control-h-sm);
 }
 
@@ -544,7 +544,7 @@ label.dk-first__pick {
 .dk-linksheet__body {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 @keyframes dk-first-in {

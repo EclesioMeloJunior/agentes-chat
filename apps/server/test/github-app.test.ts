@@ -1,7 +1,8 @@
 import { afterEach, expect, test } from "bun:test";
 import { createHmac, generateKeyPairSync } from "node:crypto";
 import { createFakeErrorReporter } from "@agenteschat/adapters";
-import { eq, schema } from "@agenteschat/db";
+import { eq, like, schema } from "@agenteschat/db";
+import { desktopBackLink } from "@agenteschat/engine";
 import { browser, createTestServer, joinByInvitation, seedOrg, signUp, type TestServer } from "./harness";
 
 let t: TestServer;
@@ -18,6 +19,16 @@ const env = {
   GITHUB_APP_CLIENT_SECRET: "client-secret",
   GITHUB_APP_WEBHOOK_SECRET: "hook-secret",
 };
+
+/** The GitHub account behind the code GitHub hands back when a person links theirs. */
+const ANA_GH = { id: 4100, login: "ana-gh" };
+let githubUser = ANA_GH;
+/** The server's app's homepage as `GET /app` says it; null: GitHub doesn't answer that. */
+let appHomepage: string | null = null;
+afterEach(() => {
+  githubUser = ANA_GH;
+  appHomepage = null;
+});
 
 /** What the fake GitHub was asked, as "METHOD url". */
 const asked: string[] = [];
@@ -42,6 +53,10 @@ const http = (async (input: string | URL | Request, init?: RequestInit) => {
   asked.push(`${init?.method ?? "GET"} ${url}`);
   if (url === "https://github.com/login/oauth/access_token") return Response.json({ access_token: "ghu_person" });
   if (url.startsWith("https://api.github.com/user/installations")) return Response.json({ installations: SEEN });
+  if (url === "https://api.github.com/user") return Response.json(githubUser);
+  if (url === "https://api.github.com/app" && appHomepage) {
+    return Response.json({ slug: "agentes-chat-mini", events: [], owner: null, external_url: appHomepage });
+  }
   if (url.startsWith("https://api.github.com/user/memberships/orgs/")) {
     return Response.json({ state: "active", role: "admin" });
   }
@@ -76,6 +91,7 @@ type Info = {
   setup: { source: string | null; slug: string | null; canCreate: boolean } | null;
   ownerCreates: boolean;
   polled: boolean;
+  me: { linked: boolean; login: string | null };
 };
 
 const signHook = (body: string, secret: string) => `sha256=${createHmac("sha256", secret).update(body).digest("hex")}`;
@@ -94,6 +110,7 @@ test("install from the app: state, callback binding, list, and the webhook unbin
     ownerCreates: false,
     // localhost: GitHub's webhook can't reach it, so agents read GitHub every minute.
     polled: true,
+    me: { linked: false, login: null },
   } as unknown as Info);
 
   const { installUrl } = (await (
@@ -593,6 +610,60 @@ test("from the desktop app or the phone: the system browser signs in with a one-
   expect(new URL(plain.startUrl).hash).toBe("");
 });
 
+test("from the desktop app's window: GitHub's returns finish in the browser, then go back to the app", async () => {
+  t = await createTestServer({ http, env: { ALLOW_SIGNUP: "true" } });
+  const app = browser(t);
+  await signUp(app, "owner@example.com");
+  const { orgId } = await seedOrg(app);
+  const returnTo = `desktop:/org/${orgId}/settings/connectors`;
+  const handBack = (res: Response) => {
+    const location = res.headers.get("location") ?? "";
+    expect(new URL(location).pathname).toBe("/desktop/back");
+    const link = new URL(desktopBackLink(location));
+    expect(`${link.protocol}//${link.host}${link.pathname}`).toBe("agenteschat://desktop/connectors/oauth");
+    return Object.fromEntries(link.searchParams);
+  };
+  const link = (result: string) => ({
+    org: orgId,
+    state: "github_app",
+    ...Object.fromEntries(new URLSearchParams(result)),
+  });
+
+  // Creating the server's app: the org rides in the link, read from the path the window started on.
+  const { startUrl } = (await (await app("/api/app/github-app/manifest", { json: { returnTo } })).json()) as {
+    startUrl: string;
+  };
+  const state = encodeURIComponent(new URL(startUrl).searchParams.get("state") ?? "");
+  const stranger = browser(t);
+  await signUp(stranger, "stranger@example.com");
+  expect(handBack(await stranger(`/api/app/github-app/manifest/callback?code=made-code&state=${state}`))).toEqual(
+    link("error=other_account"),
+  );
+  expect(handBack(await app(`/api/app/github-app/manifest/callback?state=${state}`))).toEqual(link("error=failed"));
+  expect(handBack(await app(`/api/app/github-app/manifest/callback?code=made-code&state=${state}`))).toEqual(
+    link("code=created"),
+  );
+
+  // Installing it: finished in the browser as on the web, then the app hears how it went.
+  const start = async (to: string) => {
+    const res = await app(`/api/app/organizations/${orgId}/github-app/install`, { json: { returnTo: to } });
+    return new URL(((await res.json()) as { installUrl: string }).installUrl).searchParams.get("state") ?? "";
+  };
+  const back = async (query: string, to = returnTo) =>
+    app(`/api/app/github-app/callback?state=${await start(to)}&${query}`);
+  expect(handBack(await back("setup_action=request"))).toEqual(link("error=requested"));
+  expect(handBack(await back("code=c&installation_id=8&setup_action=install"))).toEqual(link("error=not_visible"));
+  expect(handBack(await back("code=c&installation_id=7&setup_action=install"))).toEqual(link("code=installed"));
+  expect(handBack(await back("code=c&installation_id=7&setup_action=update"))).toEqual(link("code=installed"));
+  const listed = (await (await app(`/api/app/organizations/${orgId}/github-app`)).json()) as Info;
+  expect(listed.installations.map((i) => i.installationId)).toEqual([7]);
+
+  // Started on the web: back to the web app, as before.
+  expect((await back("code=c&installation_id=7&setup_action=update", "/c")).headers.get("location")).toBe(
+    "http://localhost:3000/c?github_app=installed",
+  );
+});
+
 test("the server's app is the environment's when set (409), and nobody's on agentes.chat (404)", async () => {
   t = await createTestServer({ http, env });
   const owner = browser(t);
@@ -616,4 +687,236 @@ test("the server's app is the environment's when set (409), and nobody's on agen
   ).json()) as { organization: { id: string } };
   const seen = await first(`/api/app/organizations/${made.organization.id}/github-app`, { origin });
   expect((await seen.json()) as Info).toMatchObject({ setup: null, ownerCreates: false });
+});
+
+test("the owner picks who owns the app on GitHub, an organization of theirs or their own account, and its name", async () => {
+  t = await createTestServer({ http, env: { ALLOW_SIGNUP: "true" } });
+  const owner = browser(t);
+  await signUp(owner, "owner@example.com");
+  await seedOrg(owner);
+  expect((await owner("/api/app/github-app/manifest", { json: { org: "not an org!" } })).status).toBe(400);
+  const started = await owner("/api/app/github-app/manifest", {
+    json: { returnTo: "/settings/connectors", org: "acme-labs", name: "Acme agents" },
+  });
+  const start = new URL(((await started.json()) as { startUrl: string }).startUrl);
+  const state = encodeURIComponent(start.searchParams.get("state") ?? "");
+  const html = await (await owner(start.pathname + start.search)).text();
+  expect(html).toContain(`action="https://github.com/organizations/acme-labs/settings/apps/new?state=${state}"`);
+  expect(html).toContain("&#34;name&#34;:&#34;Acme agents&#34;");
+});
+
+test("a person links their GitHub account through the app's own sign-in, so their comments wake agents", async () => {
+  t = await createTestServer({ http, env: { ...env, ALLOW_SIGNUP: "true" } });
+  const ana = browser(t);
+  await signUp(ana, "ana@example.com");
+  const { orgId } = await seedOrg(ana);
+  const bo = browser(t);
+  await signUp(bo, "bo@example.com");
+  const me = async (who: typeof ana) =>
+    ((await (await who(`/api/app/organizations/${orgId}/github-app`)).json()) as Info).me;
+  expect(await me(ana)).toEqual({ linked: false, login: null });
+  const linkState = async (who: typeof ana) => {
+    const res = await who("/api/app/github-app/link", { json: { returnTo: "/settings/account" } });
+    const start = new URL(((await res.json()) as { startUrl: string }).startUrl);
+    return { start: start.pathname + start.search, state: encodeURIComponent(start.searchParams.get("state") ?? "") };
+  };
+
+  const { start, state } = await linkState(ana);
+  const toGitHub = new URL((await ana(start)).headers.get("location") ?? "");
+  expect(toGitHub.origin + toGitHub.pathname).toBe("https://github.com/login/oauth/authorize");
+  expect(toGitHub.searchParams.get("client_id")).toBe("Iv1.client");
+  expect(toGitHub.searchParams.get("redirect_uri")).toBe("http://localhost:3000/api/app/github-app/callback");
+  // Someone else's browser can't finish it; a refusal on GitHub changes nothing.
+  const back = (who: typeof ana, query: string) =>
+    who(`/api/app/github-app/callback?${query}`).then((r) => r.headers.get("location"));
+  expect(await back(bo, `code=c&state=${state}`)).toBe(
+    "http://localhost:3000/settings/account?github_link_error=other_account",
+  );
+  expect(await back(ana, `error=access_denied&state=${state}`)).toBe(
+    "http://localhost:3000/settings/account?github_link_error=cancelled",
+  );
+  expect(await back(ana, `code=c&state=${state}`)).toBe("http://localhost:3000/settings/account?github_link=linked");
+  expect(await me(ana)).toEqual({ linked: true, login: "ana-gh" });
+  // One GitHub account is one person's here.
+  expect(await back(bo, `code=c&state=${(await linkState(bo)).state}`)).toBe(
+    "http://localhost:3000/settings/account?github_link_error=other_user",
+  );
+
+  // Sua conta: GitHub linked through the app; it unlinks while a password signs in, never as the last way in.
+  const signIns = async () => (await (await ana("/api/app/me/sign-ins")).json()) as { providers: unknown[] };
+  expect(await signIns()).toEqual({ providers: [{ id: "github", linked: true, login: "ana-gh", link: "app" }] });
+  expect((await ana("/api/app/me/sign-ins/github", { method: "DELETE" })).status).toBe(204);
+  expect(await signIns()).toEqual({ providers: [{ id: "github", linked: false, login: null, link: "app" }] });
+  expect(await back(ana, `code=c&state=${(await linkState(ana)).state}`)).toBe(
+    "http://localhost:3000/settings/account?github_link=linked",
+  );
+  await t.db.delete(schema.accounts).where(eq(schema.accounts.providerId, "credential"));
+  const last = await ana("/api/app/me/sign-ins/github", { method: "DELETE" });
+  expect(last.status).toBe(409);
+  expect(await last.json()).toMatchObject({ error: { code: "sign_in.last" } });
+  expect((await ana("/api/app/me/sign-ins/google", { method: "DELETE" })).status).toBe(404);
+});
+
+/** Links `who`'s GitHub account (the fake's `user`, as GitHub answers it) the way the app does: where it lands. */
+async function linkAs(who: ReturnType<typeof browser>, user: { id: number; login: string }) {
+  githubUser = user;
+  const res = await who("/api/app/github-app/link", { json: { returnTo: "/settings/account" } });
+  const state = new URL(((await res.json()) as { startUrl: string }).startUrl).searchParams.get("state") ?? "";
+  return (await who(`/api/app/github-app/callback?code=c&state=${encodeURIComponent(state)}`)).headers.get("location");
+}
+
+const LINKED = "http://localhost:3000/settings/account?github_link=linked";
+const EVE_GH = { id: 6600, login: "eve-gh" };
+
+test("each GitHub account linked emails the person; “This wasn't me” unlinks it once, signed out, and ends every session", async () => {
+  t = await createTestServer({ http, env: { ...env, ALLOW_SIGNUP: "true" } });
+  const ana = browser(t);
+  await signUp(ana, "ana@example.com");
+  await seedOrg(ana);
+  const bo = browser(t);
+  await signUp(bo, "bo@example.com");
+  const emails = async () =>
+    (await t.db.select().from(schema.outbox).where(eq(schema.outbox.kind, "email.send")))
+      .map((j) => j.payload as { to: string[]; template: { kind: string; login: string; url: string } })
+      .filter((p) => p.template.kind === "github_linked");
+  const github = () =>
+    t.db
+      .select({ userId: schema.accounts.userId, accountId: schema.accounts.accountId })
+      .from(schema.accounts)
+      .where(eq(schema.accounts.providerId, "github"));
+
+  // Ana's own GitHub account, then another one (a stolen session's), which moves her link to it.
+  expect(await linkAs(ana, ANA_GH)).toBe(LINKED);
+  expect(await linkAs(ana, EVE_GH)).toBe(LINKED);
+  // The same account again changes nothing and tells nobody, nor does a link that fails.
+  expect(await linkAs(ana, EVE_GH)).toBe(LINKED);
+  expect(await linkAs(bo, EVE_GH)).toBe("http://localhost:3000/settings/account?github_link_error=other_user");
+  const sent = await emails();
+  expect(sent.map((p) => [p.to, p.template.login])).toEqual([
+    [["ana@example.com"], "ana-gh"],
+    [["ana@example.com"], "eve-gh"],
+  ]);
+  expect(sent[1]?.template).toMatchObject({ locale: "pt-BR", at: expect.any(String), timeZone: "UTC" });
+  const tokenOf = (i: number) => {
+    const url = new URL(sent[i]?.template.url ?? "");
+    expect(url.pathname + url.searchParams.get("kind")).toBe("/email-undogithub");
+    return url.searchParams.get("token") ?? "";
+  };
+  const token = tokenOf(1);
+
+  // Signed out: the page is opened from the email in any browser.
+  const stranger = browser(t);
+  const undo = (value: string) => stranger("/api/app/github-link-undo", { json: { token: value } });
+  const refused = async (value: string) => {
+    const res = await undo(value);
+    return [res.status, ((await res.json()) as { error: { code: string } }).error.code];
+  };
+  const gone = [404, "github_link.undo_gone"];
+  expect(await refused(`${token.slice(0, -2)}${token.endsWith("AA") ? "BB" : "AA"}`)).toEqual(gone);
+  const first = await undo(token);
+  expect([first.status, await first.json()]).toEqual([200, { unlinked: true, login: "eve-gh" }]);
+  // Her own GitHub account is back, and every session of hers ended, the one that linked it too.
+  const [anaRow] = await t.db.select().from(schema.users).where(eq(schema.users.email, "ana@example.com"));
+  expect(await github()).toEqual([{ userId: anaRow?.id ?? "", accountId: "4100" }]);
+  expect((await ana("/api/app/me/sign-ins")).status).toBe(401);
+  expect(await refused(token)).toEqual(gone);
+  // An undo past its 7 days does nothing.
+  await t.db
+    .update(schema.verifications)
+    .set({ expiresAt: new Date(Date.now() - 1000) })
+    .where(like(schema.verifications.identifier, "github-undo:%"));
+  expect(await refused(tokenOf(0))).toEqual(gone);
+  expect(await github()).toHaveLength(1);
+});
+
+test("a server that sends no email tells of a linked GitHub account in the inbox", async () => {
+  t = await createTestServer({ http, emailDelivers: false, env: { ...env, ALLOW_SIGNUP: "true" } });
+  const ana = browser(t);
+  await signUp(ana, "ana@example.com");
+  await seedOrg(ana);
+  expect(await linkAs(ana, EVE_GH)).toBe(LINKED);
+  const rows = await t.db.select().from(schema.notifications).where(eq(schema.notifications.kind, "new_sign_in"));
+  expect(rows.map((r) => r.latest)).toEqual([{ reason: "github", title: "eve-gh" }]);
+  const jobs = await t.db.select().from(schema.outbox).where(eq(schema.outbox.kind, "email.send"));
+  expect(jobs.filter((j) => (j.payload as { template: { kind: string } }).template.kind === "github_linked")).toEqual(
+    [],
+  );
+});
+
+test("an app made at the server's old address: linking returns there while it leads here, else its owner adds the new callback", async () => {
+  const site = "https://agentes-mini.tail1234.ts.net";
+  const callback = `${site}/api/app/github-app/callback`;
+  // A native server (it trusts its loopback origin): its old port leads here (`native-hosts.ts`).
+  t = await createTestServer({
+    http,
+    env: { ALLOW_SIGNUP: "true", PUBLIC_URL: site, PORT: "4310", EXTRA_TRUSTED_ORIGINS: "http://127.0.0.1:4310" },
+  });
+  const owner = browser(t, site);
+  await signUp(owner, "owner@example.com");
+  const { orgId } = await seedOrg(owner);
+  const other = browser(t, site);
+  await signUp(other, "other@example.com");
+  const started = await owner("/api/app/github-app/manifest", { json: {} });
+  const made = new URL(((await started.json()) as { startUrl: string }).startUrl).searchParams.get("state") ?? "";
+  await owner(`/api/app/github-app/manifest/callback?code=made-code&state=${encodeURIComponent(made)}`);
+  const holder = t.engine.githubApp;
+  // The manifest's callback is kept with the app.
+  expect(holder.current()?.callbackUrls).toEqual([callback]);
+  const [first] = await t.db.select({ id: schema.users.id }).from(schema.users).limit(1);
+  const ownerId = first?.id ?? "";
+  const madeAt = async (callbackUrls: string[] | undefined) => {
+    const { callbackUrls: _, ...app } = holder.current() ?? { appId: "", privateKey: "" };
+    await holder.save(callbackUrls ? { ...app, callbackUrls } : app, ownerId);
+  };
+  const setup = async () =>
+    ((await (await owner(`/api/app/organizations/${orgId}/github-app`)).json()) as { setup: Record<string, unknown> })
+      .setup;
+  const link = () => owner("/api/app/github-app/link", { json: { returnTo: "/settings/account" } });
+  const toGitHub = async () => {
+    const start = new URL(((await (await link()).json()) as { startUrl: string }).startUrl);
+    const to = (await owner(start.pathname + start.search)).headers.get("location") ?? "";
+    return to.startsWith("https://github.com/") ? new URL(to).searchParams.get("redirect_uri") : to;
+  };
+
+  // Made when the server was on port 8443: GitHub sends people back there, which leads here.
+  const old = `${site}:8443/api/app/github-app/callback`;
+  await madeAt([old]);
+  expect(await toGitHub()).toBe(old);
+  expect(await setup()).toMatchObject({ callback: { url: callback, reachable: true } });
+  const pending = new URL(((await (await link()).json()) as { startUrl: string }).startUrl);
+  const back = (query: string) => owner(`/api/app/github-app/callback?${query}`).then((r) => r.headers.get("location"));
+  // GitHub refusing the address it was to send the person back to says why.
+  expect(await back(`error=redirect_uri_mismatch&state=${pending.searchParams.get("state")}`)).toBe(
+    `${site}/settings/account?github_link_error=callback`,
+  );
+
+  // Made at another name: nothing GitHub would take, so nobody is sent there, not even from a link started before.
+  await madeAt(["https://old.example.com/api/app/github-app/callback"]);
+  expect(await setup()).toMatchObject({ callback: { url: callback, reachable: false } });
+  const refused = await link();
+  expect(refused.status).toBe(409);
+  expect(await refused.json()).toMatchObject({
+    error: { code: "github_app.callback_missing", params: { url: callback } },
+  });
+  expect((await owner(pending.pathname + pending.search)).headers.get("location")).toBe(
+    `${site}/settings/account?github_link_error=callback`,
+  );
+
+  // Only the owner says it was added on GitHub; then people go back to this address.
+  expect((await other("/api/app/github-app/settings/callback", { json: {} })).status).toBe(404);
+  const added = await owner("/api/app/github-app/settings/callback", { json: {} });
+  expect(added.status).toBe(200);
+  expect(await added.json()).not.toHaveProperty("callback");
+  expect(holder.current()?.callbackUrls).toEqual(["https://old.example.com/api/app/github-app/callback", callback]);
+  expect(await toGitHub()).toBe(callback);
+
+  // An app made before callbacks were kept: its homepage on GitHub (the manifest's address) says which, kept from then.
+  await madeAt(undefined);
+  appHomepage = `${site}:8443`;
+  expect(await toGitHub()).toBe(old);
+  expect(holder.current()?.callbackUrls).toEqual([old]);
+  // GitHub doesn't say: as before, this address.
+  await madeAt(undefined);
+  appHomepage = null;
+  expect(await toGitHub()).toBe(callback);
 });

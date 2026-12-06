@@ -24,10 +24,10 @@ describe("a conversation of bubbles breathes", () => {
     expect(ROW_BODY_INSET.bubbles.right).toBe(BUBBLES_END);
     const look = src("features/chat/look.ts");
     expect(look).toContain("bubblesRow: { paddingLeft: BUBBLES_INSET, paddingRight: BUBBLES_END, gap: 8 },");
-    // One line is 40 tall: 24 and 8 above and under, 14 at the sides.
-    expect(src("features/chat/bubble-cap.ts")).toContain("export const BUBBLE_PAD_V = 8;");
+    // One line is 48 tall: 24 and 12 above and under, 16 at the sides.
+    expect(src("features/chat/bubble-cap.ts")).toContain("export const BUBBLE_PAD_V = 12;");
     expect(look).toMatch(
-      /bubble: \{\s+alignSelf: "flex-start",\s+maxWidth: "100%",\s+paddingVertical: BUBBLE_PAD_V,\s+paddingHorizontal: 14,/,
+      /bubble: \{\s+alignSelf: "flex-start",\s+maxWidth: "100%",\s+paddingVertical: BUBBLE_PAD_V,\s+paddingHorizontal: 16,/,
     );
   });
 

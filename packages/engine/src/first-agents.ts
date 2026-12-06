@@ -24,7 +24,6 @@ import {
 } from "./first-delivery";
 import { handleFromName } from "./imports";
 import { can, getMembership, requireActiveMembership, updateOrganization } from "./organizations";
-import { personLocale } from "./requester";
 import { settleWelcome } from "./right-hand-welcome";
 import { SETUP_APPS_MAX } from "./setup-checklist";
 import { workRefusalBeforePlan } from "./standing";
@@ -564,54 +563,38 @@ interface FirstAgentPlan {
 /**
  * One first agent, made through the team card a template makes (`checkTeam`, then `createTeamNow`): its id, or the
  * card's failure. Its own channel in a team's workspace (a personal one's lives in its DM), the apps every agent has
- * for an admin's, the AI suggested for the person, a checklist row for each app still to connect, and the right hand's
- * weekly check with a team's first agent.
+ * for an admin's, the AI suggested for the person and a checklist row for each app still to connect.
  */
 async function makeFirstAgent(deps: FirstAgentsPickDeps, orgId: string, userId: string, plan: FirstAgentPlan) {
   const { db } = deps;
   const personal = await isPersonalWorkspace(db, orgId);
-  const [taken, at, locale, team, later] = await Promise.all([
+  const [taken, at, later] = await Promise.all([
     takenHandles(db, orgId),
     rightHandDm(db, orgId, userId),
-    personLocale(db, userId),
-    // Any agent of the team ever made, archived ones included: picking another work archives the earlier pick, and
-    // the right hand's weekly check made with that one stays (one weekly check, however many picks).
-    db
-      .select({ id: agents.id })
-      .from(agents)
-      .where(and(eq(agents.orgId, orgId), isNull(agents.builtin)))
-      .limit(1),
     appsToConnect(db, orgId, plan.apps, deps.catalog),
   ]);
   const handle = taken.has(plan.handle) ? freeHandle(plan.handle, taken) : plan.handle;
   const place: DraftPlace = { orgId, channelId: at.dm.id, personId: userId };
   const read = plan.routine ? await readSchedule(deps, place, plan.routine) : null;
-  const params = await checkTeam(
-    deps,
-    place,
-    {
-      lead: plan.lead,
-      agents: [
-        {
-          name: plan.name,
-          handle,
-          role: plan.role,
-          line: plan.line,
-          instructions: plan.instructions,
-          look: plan.appearance,
-          channel: personal ? "" : await channelFor(db, orgId, userId, plan.role, handle),
-          routines:
-            plan.routine && read
-              ? [{ schedule: read.phrase, prompt: plan.routine.prompt, title: plan.routine.title }]
-              : [],
-          first_task: plan.firstTask,
-        },
-      ],
-      // The right hand's weekly check comes with a team's first agent, as with a template's team.
-      weekly_check: !personal && team.length === 0,
-    },
-    locale,
-  );
+  const params = await checkTeam(deps, place, {
+    lead: plan.lead,
+    agents: [
+      {
+        name: plan.name,
+        handle,
+        role: plan.role,
+        line: plan.line,
+        instructions: plan.instructions,
+        look: plan.appearance,
+        channel: personal ? "" : await channelFor(db, orgId, userId, plan.role, handle),
+        routines:
+          plan.routine && read
+            ? [{ schedule: read.phrase, prompt: plan.routine.prompt, title: plan.routine.title }]
+            : [],
+        first_task: plan.firstTask,
+      },
+    ],
+  });
   const made = await createTeamNow(deps, userId, orgId, at, {
     ...params,
     agents: params.agents.map((a) => (later.length > 0 ? { ...a, later } : a)),

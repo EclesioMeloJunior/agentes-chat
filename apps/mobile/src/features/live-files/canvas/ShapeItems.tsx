@@ -310,7 +310,10 @@ function Stroke({ shape }: { shape: ShapeView }) {
   );
 }
 
-/** A picture on its way (ADR 0197): the sky forming in the asker's tone, who asked and the prompt; failed, why. */
+/**
+ * A picture on its way (ADR 0197): the sky forming in the asker's tone, who asked and the prompt; failed, why. An agent
+ * that asked wears its aura on its face while it comes (ADR 0084 §26); for a person, a neutral orbit says it.
+ */
 function Pending({ shape, k, readOnly }: { shape: ShapeView; k: number; readOnly: boolean }) {
   const { t } = useTranslation();
   const { colors: c } = useTheme();
@@ -365,7 +368,7 @@ function Pending({ shape, k, readOnly }: { shape: ShapeView; k: number; readOnly
             </>
           ) : (
             <View style={[styles.line, { gap: 8 * k }]}>
-              {face >= 8 ? <PixelOrbit color={tone} size={Math.round(16 * k)} /> : null}
+              {face >= 8 && !agent ? <PixelOrbit color={tone} size={Math.round(16 * k)} /> : null}
               <RNText allowFontScaling={false} style={[styles.strong, { fontSize: size, color: c.ink }]}>
                 {t(pendingWords(shape))}
               </RNText>
@@ -383,7 +386,12 @@ function Pending({ shape, k, readOnly }: { shape: ShapeView; k: number; readOnly
           {by ? (
             <View style={[styles.line, { gap: 8 * k }]}>
               {face >= 8 ? (
-                <Face who={{ type: by.kind === "agent" ? "agent" : "person", id: by.id }} size={face} live={false} />
+                <Face
+                  who={{ type: by.kind === "agent" ? "agent" : "person", id: by.id }}
+                  size={face}
+                  live={false}
+                  mode={agent && !failed ? "run" : "idle"}
+                />
               ) : null}
               <RNText allowFontScaling={false} numberOfLines={1} style={{ fontSize: 13 * k, color: c.muted }}>
                 {t("live.images.askedBy", { name })}

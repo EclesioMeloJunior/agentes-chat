@@ -115,8 +115,9 @@ describe("a mission's thread: the header is the mission's", () => {
     expect(header.textContent).toContain("Claude Code");
     expect(header.textContent).toContain("1 de 3 itens");
     expect(header.textContent).toContain("1 rodando");
-    // The running pill is the agent's pixel orbit, not a ring or a pause icon.
-    expect(header.querySelector(".mh__strip canvas.ac-pixspin")).toBeTruthy();
+    // What runs is said by the agent's face in its aura (ADR 0084 §26): the pill is its words, no loader.
+    expect(header.querySelector(".mh__lead .ac-avatar--running")).toBeTruthy();
+    expect(header.querySelector(".mh__strip .ac-pixspin")).toBeNull();
     expect(within(header).getByRole("button", { name: /3 sessões/ })).toBeTruthy();
     expect(within(header).getByRole("button", { name: "Arquivos" })).toBeTruthy();
     expect(document.querySelector(".mi-pinned")).toBeNull();
@@ -135,12 +136,13 @@ describe("a mission's thread: the header is the mission's", () => {
     expect(header.querySelector(".mh__title")?.hasAttribute("title")).toBe(false);
   });
 
-  test("nothing running: no 'nada rodando' pill (it read as paused), no orbit", async () => {
+  test("nothing running: no 'nada rodando' pill (it read as paused), no aura", async () => {
     await missionThread({ runningTasks: 0 }, ["done"]);
     const header = theHeader();
     expect(header.textContent).not.toContain("nada rodando");
     expect(header.textContent).not.toContain("rodando");
-    expect(header.querySelector(".mh__strip canvas.ac-pixspin")).toBeNull();
+    expect(header.querySelector(".mh__strip .ac-pixspin")).toBeNull();
+    expect(header.querySelector(".mh__lead .ac-avatar--running")).toBeNull();
   });
 
   test("no computer: the owner's note, its icon on the words' line and Escolher computador beside it", async () => {

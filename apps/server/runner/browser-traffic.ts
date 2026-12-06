@@ -287,7 +287,8 @@ function requestBytes(headers: unknown): number {
 /**
  * Counts the Chrome whose browser endpoint is `wsUrl` (`ws://127.0.0.1:<port>/devtools/browser/<id>`). `onPage` hears
  * of each tab it has or opens, and whether another page opened it (a popup: `window.open`, a sign-in window);
- * `onPageClosed` of each that closes.
+ * `onPageClosed` of each that closes. `skipContext`: browser contexts that aren't the agent's (a screen's layout, ADR
+ * 0276), whose targets it never attaches to, counts or resizes.
  */
 export function countChromeTraffic(
   wsUrl: string,
@@ -295,6 +296,7 @@ export function countChromeTraffic(
   onCrash?: (page: CrashedPage) => void,
   onPage?: (targetId: string, popup: boolean) => void,
   onPageClosed?: (targetId: string) => void,
+  skipContext?: (browserContextId: string) => boolean,
 ): TrafficCounter {
   let up = 0;
   let down = 0;
@@ -507,6 +509,7 @@ export function countChromeTraffic(
       case "Target.targetCreated": {
         const target = isObject(p.targetInfo) ? p.targetInfo : {};
         if (sessionId || typeof target.targetId !== "string" || !TOP_LEVEL.has(String(target.type))) return;
+        if (typeof target.browserContextId === "string" && skipContext?.(target.browserContextId)) return;
         attaching++;
         send("Target.attachToTarget", { targetId: target.targetId, flatten: true }, undefined, undefined, () => {
           attaching--;

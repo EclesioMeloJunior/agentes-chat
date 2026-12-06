@@ -36,14 +36,6 @@ test("'Falar com o Theo' hands '@theo ' to that conversation's composer, once", 
   expect(currentComposerRequest()).toBeNull();
 });
 
-test("the agents' row before a reply: the names give way to nothing but the subject, how it went never cut", () => {
-  const group = readFileSync(join(import.meta.dir, "../../src/features/chat/ConsultGroup.tsx"), "utf8");
-  const row = group.slice(group.indexOf("export function ConsultPairRow("));
-  expect(row).toContain('name: { fontWeight: "600", flexShrink: 1 },');
-  expect(row).toContain("whole: { flexShrink: 0 },");
-  expect(row).toContain('<Text variant="footnote" tone="faint" numberOfLines={1} style={row.whole}>');
-});
-
 test("two agents' conversation is a sheet over the one that asked, as the web's dialog", () => {
   const layout = readFileSync(join(import.meta.dir, "../../app/(app)/_layout.tsx"), "utf8");
   expect(layout).toContain('<Sheet.Screen name="consultation/[id]" options={full} />');
@@ -68,15 +60,16 @@ test("the composer names whom it writes to in its placeholder only: no face in a
   for (const screen of [chatScreenSource(), agentScreen]) expect(screen).not.toMatch(/\bface[=:]\s*[{<]<?AgentFace/);
 });
 
-test("an agent's reply that passes on another agent's words quotes them, and their bubble folds away", () => {
-  const relay = readFileSync(join(import.meta.dir, "../../src/features/chat/RelayQuote.tsx"), "utf8");
-  // The same plate as the pair's quote, opening the two agents' conversation.
-  expect(relay).toContain("style={({ pressed }) => [quote.box,");
-  expect(relay).toContain("router.push(consultationHref(consultation.id, channelId))");
+test("an agent's reply that passes on another agent's words quotes nothing: their bubble folds away", () => {
   const rows = readFileSync(join(import.meta.dir, "../../src/features/chat/screen/useChatRows.ts"), "utf8");
   expect(rows).toContain("relayedAnswers(");
   expect(rows).toContain("relays.relayed.has(m.id)");
+  // Words no message of the asker passes on: the question's talk line in their place, never a message row.
+  expect(rows).toContain("if (standIn) return { ...row, standIn, grouped: false };");
+  expect(rows).toContain("relays.standIns.has(prev.message.id)");
+  const list = readFileSync(join(import.meta.dir, "../../src/features/chat/screen/ChatList.tsx"), "utf8");
+  expect(list).toContain("askerId={item.standIn.agentId}");
   const row = readFileSync(join(import.meta.dir, "../../src/features/chat/MessageRow.tsx"), "utf8");
-  expect(row).toContain("<RelayQuote relay={relay} channelId={m.channelId} />");
-  expect(row).toContain("c.id !== relay?.consultation.id");
+  expect(row).not.toContain("RelayQuote");
+  expect(row).not.toContain("relay?.consultation");
 });

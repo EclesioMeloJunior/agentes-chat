@@ -15,14 +15,12 @@ import {
   decisionOutcome,
   requesterDecidesLine,
 } from "@agenteschat/client/lib/approval-words";
-import { changesWhenAsks } from "@agenteschat/client/lib/approvals-level";
 import { nextLabel, upperFirst, whenAt } from "@agenteschat/client/lib/format";
 import { Button, Icon, Locked } from "@agenteschat/ui";
 import { useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { ApprovalChange, useApprovalGlance, useOwnerName } from "@/components/ApprovalAsk";
-import { AheadLine, ApproveAlways, CancelAhead } from "@/components/ApprovalItem";
-import { WhenAsksLink } from "@/components/ApprovalsLevelDialog";
+import { AheadLine, ApprovalMore, CancelAhead } from "@/components/ApprovalItem";
 import { EmailLetter } from "@/components/EmailLetter";
 import { useOrg } from "@/components/org-context";
 import { RequestMore, useExpired } from "@/components/RequestCard";
@@ -137,11 +135,6 @@ export function ApprovalRead({
             )}
           </div>
         )}
-        {pending && approval.canDecide && agent && changesWhenAsks(agent, approval) && (
-          <div className="rqp__next">
-            <WhenAsksLink approval={approval} agent={agent} />
-          </div>
-        )}
       </section>
       <div className="rqp__dock">
         {pending ? (
@@ -155,7 +148,7 @@ export function ApprovalRead({
                   <Button size="sm" onClick={() => setRefusing(true)}>
                     {t("approval.refuse")}
                   </Button>
-                  <ApproveAlways approval={approval} agent={agent} />
+                  <ApprovalMore approval={approval} agent={agent} />
                 </div>
               )}
             </Locked>

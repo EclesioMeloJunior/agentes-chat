@@ -32,10 +32,12 @@ export const THEIR_BUBBLE_CORNERS = MESSAGE_CARD_CORNERS;
 export const MY_BUBBLE_CORNERS = corners(RADIUS.xl, RADIUS.sm, RADIUS.xl, RADIUS.xl);
 
 /**
- * A message with no words whose one card is a request (an approval, a question, a secret): in bubbles its name line
- * goes inside the card, at its top, and its time at the card's end, as a bubble's. Null elsewhere.
+ * A message with no words whose one card is a request (an approval, a question, a secret): the card dates the message
+ * (`time`, while the request waits; once it ends, when it ended instead), and in bubbles its name (`who`) leads the
+ * card's top line. Null elsewhere.
  */
 export interface BubbleHead {
+  /** The message's name line, in bubbles; null in the other looks, where it stays over the card. */
   who: ReactNode;
   time: string;
 }

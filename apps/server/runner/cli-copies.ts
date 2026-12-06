@@ -432,7 +432,7 @@ export class CliCopies {
 export function unpackCommand(
   archive: string,
   into: string,
-  build: CliBuild,
+  build: Pick<CliBuild, "archive" | "strip">,
   platform: NodeJS.Platform = process.platform,
   env: NodeJS.ProcessEnv = process.env,
 ): [string, string[]] {
@@ -445,7 +445,8 @@ export function unpackCommand(
   return [tar, [build.archive === "zip" ? "-xf" : "-xzf", archive, "-C", into, ...strip]];
 }
 
-function unpack(archive: string, into: string, build: CliBuild): Promise<void> {
+/** `archive` unpacked into `into` (`unpackCommand`); rejects with why it couldn't be. */
+export function unpack(archive: string, into: string, build: Pick<CliBuild, "archive" | "strip">): Promise<void> {
   const [file, args] = unpackCommand(archive, into, build);
   return new Promise((done, fail) =>
     execFile(file, args as string[], { timeout: FETCH_MS, windowsHide: true }, (err) =>

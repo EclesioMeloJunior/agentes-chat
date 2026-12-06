@@ -518,19 +518,6 @@ html:not([data-pointer]) .brw-ac__tt:focus-visible {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* An agent's long name wraps its line (`.ac-who`): the spinner stays on the first line's capitals' middle, as an
-   `.ac-iconline` lead does. */
-.brw-ac__tx small > .ac-pixspin,
-.brw-mf__now > .ac-pixspin {
-  /* Browsers without the lh unit: the page's 22px line. */
-  translate: 0 calc(11px - var(--cap-mid) - 50%);
-}
-@supports (top: 1lh) {
-  .brw-ac__tx small > .ac-pixspin,
-  .brw-mf__now > .ac-pixspin {
-    translate: 0 calc(0.5lh - var(--cap-mid) - 50%);
-  }
-}
 .brw-ac__acts {
   display: flex;
   align-items: center;

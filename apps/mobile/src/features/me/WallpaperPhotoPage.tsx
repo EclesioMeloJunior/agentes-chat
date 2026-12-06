@@ -6,12 +6,12 @@ import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import type { AgentColorName } from "@agenteschat/ui/agent/engine";
 import { WALLPAPER_PAGE, wallpaperStrength } from "@agenteschat/ui/sky/wallpaper";
 import { Canvas, Fill, Image } from "@shopify/react-native-skia";
-import { useIsFocused } from "expo-router";
+import { Stack, useIsFocused } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { type LayoutChangeEvent, StyleSheet, View } from "react-native";
+import { type LayoutChangeEvent, Platform, StyleSheet, View } from "react-native";
 import { GestureDetector, useExclusiveGestures, usePanGesture, useTapGesture } from "react-native-gesture-handler";
 import Animated, {
   type SharedValue,
@@ -39,6 +39,12 @@ import { ChatPreview, SAMPLE_HUE } from "./ChatLookPage";
 
 /** The dim slider's thumb, as Text size's. */
 const THUMB = 26;
+const ANDROID = Platform.OS === "android";
+/**
+ * Android's back arrow over the photo: white, as the title beside it and the status bar over it (the bar's ink vanished
+ * on a dark photo). iOS draws its own button.
+ */
+const WHITE_BACK = { headerTintColor: "#ffffff" } as const;
 /** The dim's label and a screen reader's step: 5 points of darkness. */
 const DIM_STEPS = 20;
 
@@ -223,9 +229,19 @@ function PhotoPreview({ photo }: { photo: PickedPhoto }) {
   const chooseLabel = sending
     ? t("settings.account.chat.wallpaper.sending")
     : t("settings.account.chat.wallpaper.usePhoto");
+  const dock = (
+    <>
+      {dark ? <DimSlider dim={dim} /> : null}
+      <Text variant="footnote" tone="muted" style={styles.hint}>
+        {t("settings.account.chat.wallpaper.dragHint")}
+      </Text>
+      <Button variant="primary" wide label={chooseLabel} loading={sending} onPress={() => void choose()} />
+    </>
+  );
   return (
     <View style={[styles.fill, { backgroundColor: page }]}>
       {focused ? <StatusBar style="light" /> : null}
+      {ANDROID ? <Stack.Screen options={WHITE_BACK} /> : null}
       <PushedHeader
         title={
           <Text variant="body" style={styles.title}>
@@ -258,18 +274,25 @@ function PhotoPreview({ photo }: { photo: PickedPhoto }) {
           </View>
         </View>
       </GestureDetector>
-      <View
-        style={[styles.dockAt, { bottom: Math.max(insets.bottom, 12) }]}
-        onLayout={(e) => setDockHeight(e.nativeEvent.layout.height + Math.max(insets.bottom, 12))}
-      >
-        <Glass liquid interactive={false} style={styles.dock}>
-          {dark ? <DimSlider dim={dim} /> : null}
-          <Text variant="footnote" tone="muted" style={styles.hint}>
-            {t("settings.account.chat.wallpaper.dragHint")}
-          </Text>
-          <Button variant="primary" wide label={chooseLabel} loading={sending} onPress={() => void choose()} />
-        </Glass>
-      </View>
+      {ANDROID ? (
+        // Android: Material 3's docked bar across the photo's foot (16 at its sides, 12 over it and under it, over the
+        // navigation bar's inset), in the bars' tone, instead of a capsule floating over it.
+        <View
+          style={[styles.docked, { paddingBottom: insets.bottom + 12, backgroundColor: colors.chrome }]}
+          onLayout={(e) => setDockHeight(e.nativeEvent.layout.height)}
+        >
+          {dock}
+        </View>
+      ) : (
+        <View
+          style={[styles.dockAt, { bottom: Math.max(insets.bottom, 12) }]}
+          onLayout={(e) => setDockHeight(e.nativeEvent.layout.height + Math.max(insets.bottom, 12))}
+        >
+          <Glass liquid interactive={false} style={styles.dock}>
+            {dock}
+          </Glass>
+        </View>
+      )}
     </View>
   );
 }
@@ -300,6 +323,7 @@ const styles = StyleSheet.create({
   semibold: { fontWeight: "600" },
   dockAt: { position: "absolute", left: 12, right: 12 },
   dock: { borderRadius: 28, padding: 16, gap: 14 },
+  docked: { position: "absolute", left: 0, right: 0, bottom: 0, paddingHorizontal: 16, paddingTop: 12, gap: 14 },
   hint: { textAlign: "center" },
   dimHead: { flexDirection: "row", justifyContent: "space-between", alignItems: "baseline", marginBottom: 4 },
   track: { height: 36, justifyContent: "center" },

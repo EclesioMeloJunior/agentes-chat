@@ -8,6 +8,18 @@
   "common.close": {
     "value": "Close"
   },
+  "common.more": {
+    "value": "More options"
+  },
+  "common.discardChanges": {
+    "value": "Discard changes?"
+  },
+  "common.discard": {
+    "value": "Discard"
+  },
+  "common.keepEditing": {
+    "value": "Keep editing"
+  },
   "common.details": {
     "value": "Details"
   },
@@ -221,18 +233,6 @@
   "rolesPage.orderHint": {
     "value": "Whoever is higher manages the roles and the people below. Each person's name color comes from their highest role. Drag to change the order."
   },
-  "rolesPage.reorder": {
-    "value": "Reorder"
-  },
-  "rolesPage.reorderDone": {
-    "value": "Done"
-  },
-  "rolesPage.moveUp": {
-    "value": "Move {{name}} up"
-  },
-  "rolesPage.moveDown": {
-    "value": "Move {{name}} down"
-  },
   "rolesPage.back": {
     "value": "Roles"
   },
@@ -241,9 +241,6 @@
       "one": "{{count}} person",
       "other": "{{count}} people"
     }
-  },
-  "rolesPage.canDo": {
-    "value": "What {{name}} can do"
   },
   "rolesPage.administrator": {
     "value": "Administrator"
@@ -266,24 +263,6 @@
   "rolesPage.levels.custom": {
     "value": "Custom"
   },
-  "rolesPage.levelsOf": {
-    "value": "Level in {{area}}"
-  },
-  "rolesPage.adjust": {
-    "value": "Adjust {{area}} item by item"
-  },
-  "rolesPage.areaFoot": {
-    "value": "In each area, what adds to what Everyone can already do. “Adjust” shows each item."
-  },
-  "rolesPage.areaFootBase": {
-    "value": "One level in each area. “Adjust” shows each item."
-  },
-  "rolesPage.fromEveryone": {
-    "value": "From Everyone"
-  },
-  "rolesPage.fromAdmin": {
-    "value": "From Administrator"
-  },
   "rolesPage.viaAdmin": {
     "value": "Everything, as Administrator"
   },
@@ -292,33 +271,6 @@
   },
   "rolesPage.computer.title": {
     "value": "Agents' computers"
-  },
-  "rolesPage.computer.levels.none": {
-    "value": "None"
-  },
-  "rolesPage.computer.levels.browser": {
-    "value": "Browser only"
-  },
-  "rolesPage.computer.levels.full": {
-    "value": "Whole computer"
-  },
-  "rolesPage.computer.every.none": {
-    "value": "Only what Everyone can already do"
-  },
-  "rolesPage.computer.every.browser": {
-    "value": "Any agent's browser and sign-in requests, never the full screen or the terminal"
-  },
-  "rolesPage.computer.every.full": {
-    "value": "Any agent's full screen, control and terminal"
-  },
-  "rolesPage.computer.own.none": {
-    "value": "Nobody sees or uses the agents' computers or browsers, sign-in requests included"
-  },
-  "rolesPage.computer.own.browser": {
-    "value": "Their own agents' browser and sign-in requests made to them, never the full screen"
-  },
-  "rolesPage.computer.own.full": {
-    "value": "The full screen and terminal of their own agents and of the computers they connected"
   },
   "rolesPage.computer.steps.off": {
     "value": "No access"
@@ -364,9 +316,6 @@
   },
   "rolesPage.everyoneNote": {
     "value": "Applies to every person in the workspace. Other roles only add to it."
-  },
-  "rolesPage.summary.owner": {
-    "value": "Can do everything, always. Every workspace has at least one owner."
   },
   "rolesPage.summary.admin": {
     "value": "Can do everything but what only the owner does."
@@ -419,12 +368,6 @@
   "rolesPage.peopleTitle": {
     "value": "People"
   },
-  "rolesPage.peopleSub": {
-    "value": {
-      "one": "{{count}} person with {{name}}",
-      "other": "{{count}} people with {{name}}"
-    }
-  },
   "rolesPage.addPeople": {
     "value": "Add people"
   },
@@ -436,9 +379,6 @@
   },
   "rolesPage.nobody": {
     "value": "Nobody has {{name}} yet."
-  },
-  "rolesPage.everyonePeople": {
-    "value": "Every person in the workspace has Everyone."
   },
   "rolesPage.soleOwner": {
     "value": "The only owner can't leave the role: make someone else an owner first."
@@ -512,9 +452,6 @@
   "rolesPage.newTitle": {
     "value": "Create role"
   },
-  "rolesPage.newSub": {
-    "value": "You can change everything later."
-  },
   "rolesPage.namePlaceholder": {
     "value": "E.g. Support"
   },
@@ -574,9 +511,6 @@
       "one": "1 person with {{name}}",
       "other": "{{count}} people with {{name}}"
     }
-  },
-  "rolesPage.rolesOf": {
-    "value": "{{name}}'s roles"
   },
   "rolesPage.rolesCta": {
     "value": "Roles"
@@ -999,13 +933,25 @@
     "value": "Talk to agents"
   },
   "permissions.talk_to_agents.desc": {
-    "value": "Call them by name and message them directly."
+    "value": "Call them by name in channels."
   },
   "permissions.talk_to_agents.short": {
     "value": "talk"
   },
   "permissions.talk_to_agents.say": {
     "value": "talks to the agents"
+  },
+  "permissions.dm_agents.title": {
+    "value": "Talk to agents in DMs"
+  },
+  "permissions.dm_agents.desc": {
+    "value": "Open a direct conversation with an agent. Without this, the person calls agents in channels. Lodi isn't covered by this rule."
+  },
+  "permissions.dm_agents.short": {
+    "value": "talk in DMs"
+  },
+  "permissions.dm_agents.say": {
+    "value": "talks to the agents in DMs"
   },
   "permissions.view_all_agents.title": {
     "value": "See all agents"
@@ -1778,6 +1724,18 @@
   "auth.desktop.handoverFailedLead": {
     "value": "Sign in with your email, or show a new code on the other device."
   },
+  "auth.desktop.notFinished": {
+    "value": "{{service}} didn't finish"
+  },
+  "auth.desktop.signInService": {
+    "value": "Sign-in"
+  },
+  "auth.desktop.noAnswerIn": {
+    "value": "Nothing came back in 3 minutes."
+  },
+  "auth.desktop.noAnswer": {
+    "value": "The server didn't answer."
+  },
   "auth.desktop.connecting": {
     "value": "Finishing the connection…"
   },
@@ -2468,6 +2426,18 @@
   },
   "onboarding.flow.switchNote": {
     "value": "You can switch later without losing anything."
+  },
+  "onboarding.flow.usage.on": {
+    "value": "To improve the app, we record how you use it, along with your email. Never what you write."
+  },
+  "onboarding.flow.usage.off": {
+    "value": "Usage data is off."
+  },
+  "onboarding.flow.usage.turnOff": {
+    "value": "Turn off"
+  },
+  "onboarding.flow.usage.turnOn": {
+    "value": "Turn on"
   },
   "onboarding.back": {
     "value": "Back"
@@ -4123,7 +4093,7 @@
     "value": "name@company.com"
   },
   "onboarding.team.more": {
-    "value": "More emails…"
+    "value": "More emails"
   },
   "onboarding.team.emailsHint": {
     "value": "Each person gets an invitation by email and joins directly."
@@ -4819,6 +4789,18 @@
   "onboarding.hire.perMonth": {
     "value": "a month"
   },
+  "onboarding.hire.discount": {
+    "value": {
+      "one": "−{{percent}}% for {{count}} month",
+      "other": "−{{percent}}% for {{count}} months"
+    }
+  },
+  "onboarding.hire.discountWas": {
+    "value": "was"
+  },
+  "onboarding.hire.discountAtCheckout": {
+    "value": "The discount is applied at checkout."
+  },
   "onboarding.hire.fine": {
     "value": {
       "one": "Unlimited agents and up to {{count}} person. Cancel in one click.",
@@ -5080,6 +5062,9 @@
   "contextMenu.saveToWiki": {
     "value": "Save to wiki"
   },
+  "contextMenu.quote": {
+    "value": "Quote"
+  },
   "contextMenu.pin": {
     "value": "Pin message"
   },
@@ -5110,12 +5095,6 @@
   "contextMenu.copyImageFailed": {
     "value": "The image couldn't be copied. Use Download instead."
   },
-  "contextMenu.conversation": {
-    "value": "Message"
-  },
-  "contextMenu.agentPage": {
-    "value": "View page"
-  },
   "contextMenu.back": {
     "value": "Back"
   },
@@ -5126,7 +5105,7 @@
     "value": "Reload"
   },
   "contextMenu.search": {
-    "value": "Search or ask…"
+    "value": "Search or ask"
   },
   "contextMenu.look": {
     "value": "Right click"
@@ -6169,6 +6148,12 @@
   "shell.openNav": {
     "value": "Open menu"
   },
+  "shell.navWaiting": {
+    "value": {
+      "one": "{{count}} waiting for you in the menu",
+      "other": "{{count}} waiting for you in the menu"
+    }
+  },
   "shell.closeNav": {
     "value": "Close menu"
   },
@@ -6361,6 +6346,21 @@
       "other": "{{count}} unread notifications"
     }
   },
+  "aiChoice.autoEffort": {
+    "value": "Picks how much to think for each task, on the model you picked."
+  },
+  "agentsBulk.change": {
+    "value": "Change"
+  },
+  "agentsBulk.aiFor": {
+    "value": {
+      "one": "Change AI for {{count}} agent",
+      "other": "Change AI for {{count}} agents"
+    }
+  },
+  "agentsBulk.stays": {
+    "value": "Agents that stay as they are"
+  },
   "agentGroups.group": {
     "value": "Department"
   },
@@ -6371,7 +6371,7 @@
     "value": "New department"
   },
   "agentGroups.newFromAgent": {
-    "value": "New department…"
+    "value": "New department"
   },
   "agentGroups.nameLabel": {
     "value": "Name"
@@ -7615,6 +7615,12 @@
   "channel.replyingTo": {
     "value": "Replying to {{name}}"
   },
+  "channel.quoteFull": {
+    "value": "This message already has {{max}} quotes. Send it and continue in the next one."
+  },
+  "channel.selectText": {
+    "value": "Select text"
+  },
   "channel.cancelReply": {
     "value": "Cancel reply"
   },
@@ -7665,6 +7671,18 @@
   },
   "channel.routineReportHide": {
     "value": "Hide the report"
+  },
+  "channel.routineKind": {
+    "value": "Routine"
+  },
+  "channel.reminderForYou": {
+    "value": "For you"
+  },
+  "channel.reminderFor": {
+    "value": "For {{name}}"
+  },
+  "channel.reminderTip": {
+    "value": "Open the reminder"
   },
   "channel.messages": {
     "value": "Messages"
@@ -7770,6 +7788,15 @@
   },
   "channel.replyInThreads": {
     "value": "Agents reply in threads"
+  },
+  "channel.agentsReply": {
+    "value": "Agents reply"
+  },
+  "channel.replyWhere.channel": {
+    "value": "In the channel"
+  },
+  "channel.replyWhere.thread": {
+    "value": "In a thread"
   },
   "channel.replyInChannel": {
     "value": "Agents reply in the channel"
@@ -8244,9 +8271,6 @@
   },
   "rightHand.actsAsYou": {
     "value": "acts with your permissions"
-  },
-  "rightHand.composerHint": {
-    "value": "nothing changes without you"
   },
   "rightHand.intro.greeting": {
     "value": "Hi, I'm {{name}}. I'll build the team with you."
@@ -8737,6 +8761,27 @@
   "rightHand.value.skillOff": {
     "value": "Off"
   },
+  "rightHand.rules.spreadTitle": {
+    "value": "A rule for every agent"
+  },
+  "rightHand.rules.conflictTitle": {
+    "value": "Instructions that disagree"
+  },
+  "rightHand.rules.applyAll": {
+    "value": "Apply to all"
+  },
+  "rightHand.rules.justAgent": {
+    "value": "Just {{agent}}"
+  },
+  "rightHand.rules.appliedAll": {
+    "value": "Applied to every agent"
+  },
+  "rightHand.rules.keptFor": {
+    "value": "Kept for {{agent}} only"
+  },
+  "rightHand.rules.picked": {
+    "value": "Picked: {{label}}"
+  },
   "rightHand.remove.archiveTitle": {
     "value": {
       "one": "Archive {{count}} agent?",
@@ -8941,6 +8986,9 @@
   "rightHand.action.set_agent_approvals_level_workspace": {
     "value": "Make <b>{{agent}}</b> follow the workspace's approvals"
   },
+  "rightHand.action.approve_always": {
+    "value": "Always approve <b>{{actions}}</b> for <b>{{agent}}</b>"
+  },
   "rightHand.action.invite_people": {
     "value": "Invite <b>{{emails}}</b> to the workspace."
   },
@@ -8959,6 +9007,24 @@
   "rightHand.action.remove_ai_key": {
     "value": "Delete the API key \"{{name}}\"."
   },
+  "rightHand.action.track_kpi": {
+    "value": "Lead your weekly card with <b>{{names}}</b>"
+  },
+  "rightHand.action.stop_kpi": {
+    "value": "Stop tracking <b>{{name}}</b>"
+  },
+  "rightHand.action.kpiWidget": {
+    "value": "{{name}}, from the widget {{source}}"
+  },
+  "rightHand.action.kpiRoutine": {
+    "value": "{{name}}, from the reports of {{source}}"
+  },
+  "rightHand.action.kpiDatabase": {
+    "value": "{{name}}, from a query on {{source}}"
+  },
+  "rightHand.action.kpiLower": {
+    "value": "lower is better"
+  },
   "teamWeek.title": {
     "value": "Team week"
   },
@@ -8972,7 +9038,7 @@
     }
   },
   "teamWeek.stat.done": {
-    "value": "tasks done"
+    "value": "runs finished"
   },
   "teamWeek.stat.stuck": {
     "value": "got stuck"
@@ -9190,11 +9256,95 @@
   "teamWeek.model.line": {
     "value": "It uses {{from}} today."
   },
+  "teamWeek.quality.redo": {
+    "value": {
+      "one": "Asked to redo its work {{count}} time this week",
+      "other": "Asked to redo its work {{count}} times this week"
+    }
+  },
+  "teamWeek.quality.setbacks": {
+    "value": {
+      "one": "{{count}} setback this week, like a task reopened or a change reverted",
+      "other": "{{count}} setbacks this week, like tasks reopened or changes reverted"
+    }
+  },
+  "teamWeek.quality.failed": {
+    "value": "{{now}} of its runs failed this week"
+  },
+  "teamWeek.quality.refused": {
+    "value": "{{now}} of its requests for approval were refused this week"
+  },
+  "teamWeek.quality.slow": {
+    "value": "Took {{now}} for a typical run this week"
+  },
+  "teamWeek.quality.cost": {
+    "value": "{{now}} for each task it finished this week"
+  },
+  "teamWeek.quality.usual": {
+    "value": "Usually {{usual}}."
+  },
+  "teamWeek.quality.usualWeek": {
+    "value": "Usually {{usual}} a week."
+  },
+  "teamWeek.quality.fix.instructions": {
+    "value": "Applying asks for a change to its instructions."
+  },
+  "teamWeek.quality.fix.settings": {
+    "value": "Applying asks for a change to its settings."
+  },
+  "teamWeek.quality.action": {
+    "value": "Propose a change"
+  },
+  "teamWeek.quality.message.instructions": {
+    "value": "{{name}}: {{what}}. {{usual}} Look into why and propose a change to its instructions."
+  },
+  "teamWeek.quality.message.settings": {
+    "value": "{{name}}: {{what}}. {{usual}} Look into why and propose a change to its settings."
+  },
   "teamWeek.skip": {
     "value": "Dismiss"
   },
   "teamWeek.skipped": {
     "value": "Dismissed"
+  },
+  "teamWeek.less": {
+    "value": "Less of this"
+  },
+  "teamWeek.lessDone": {
+    "value": "No more of these. Ask me to bring them back."
+  },
+  "teamWeek.keepDaily": {
+    "value": "Keep it daily"
+  },
+  "teamWeek.kpi.title": {
+    "value": "{{name}}: {{value}}"
+  },
+  "teamWeek.kpi.up": {
+    "value": "Up {{change}}% on last week"
+  },
+  "teamWeek.kpi.down": {
+    "value": "Down {{change}}% on last week"
+  },
+  "teamWeek.kpi.same": {
+    "value": "Same as last week"
+  },
+  "teamWeek.kpi.from": {
+    "value": "Last week it was {{before}}"
+  },
+  "teamWeek.kpi.first": {
+    "value": "Nothing from last week to compare yet"
+  },
+  "teamWeek.kpi.action": {
+    "value": "Open where it comes from"
+  },
+  "teamWeek.kpi.stop": {
+    "value": "Stop tracking"
+  },
+  "teamWeek.kpi.stopped": {
+    "value": "No longer tracked. Ask me to track it again."
+  },
+  "teamWeek.kpi.helpPick": {
+    "value": "Help me pick"
   },
   "teamWeek.why.idle": {
     "value": "No work in 4 weeks, no routine and no open task."
@@ -9302,13 +9452,13 @@
     "value": "Each plan picks only for its owner's messages."
   },
   "routing.by.rules": {
-    "value": "Agents answer mentions, replies and follow-ups."
+    "value": "Agents answer mentions, replies and follow-ups. A channel's responsible agent also answers what is said to the room."
   },
   "routing.by.off": {
     "value": "Agents answer only when mentioned."
   },
   "routing.by.noSmall": {
-    "value": "{{provider}} has no small model for this. Agents answer mentions, replies and follow-ups."
+    "value": "{{provider}} has no small model for this. Agents answer mentions, replies and follow-ups. A channel's responsible agent also answers what is said to the room."
   },
   "noAi.banner.org": {
     "value": "Your agents don't have an AI yet."
@@ -9332,6 +9482,24 @@
   "noAi.signedOut": {
     "value": "{{name}} won't reply because his AI is signed out.",
     "female": "{{name}} won't reply because her AI is signed out."
+  },
+  "noAi.signedOutAccount": {
+    "value": "{{name}} can't think: {{account}} is signed out."
+  },
+  "noAi.signedOutVia": {
+    "value": "{{account}} is signed out: {{name}} thinks with {{via}} for now."
+  },
+  "noAi.accountOnHold": {
+    "value": "{{name}} won't reply: Claude put the account on hold."
+  },
+  "noAi.heldAccount": {
+    "value": "{{name}} can't think: Claude put {{account}} on hold."
+  },
+  "noAi.heldVia": {
+    "value": "Claude put {{account}} on hold: {{name}} thinks with {{via}} for now."
+  },
+  "noAi.heldSwitch": {
+    "value": "Choose another account"
   },
   "noAi.notSignedIn.claude_code": {
     "value": "Claude Code isn't signed in on this computer. Connect a Claude account on {{name}}'s page."
@@ -10186,11 +10354,17 @@
   "approvalsLevel.always.text": {
     "value": "Asks before changing anything, here, on its computer or in an app."
   },
+  "approvalsLevel.always.when": {
+    "value": "Always"
+  },
   "approvalsLevel.risky.title": {
     "value": "Only what is risky"
   },
   "approvalsLevel.risky.text": {
     "value": "Asks before deleting, sending or paying."
+  },
+  "approvalsLevel.risky.when": {
+    "value": "Only when risky"
   },
   "approvalsLevel.never.title": {
     "value": "Never ask"
@@ -10198,8 +10372,20 @@
   "approvalsLevel.never.text": {
     "value": "Never asks, merge, deploy, payments and routines included."
   },
+  "approvalsLevel.never.when": {
+    "value": "Never"
+  },
   "approvalsLevel.change": {
     "value": "Change when it asks"
+  },
+  "approvalsLevel.whenAsks": {
+    "value": "Ask before acting"
+  },
+  "approvalsLevel.likeWorkspace": {
+    "value": "like the workspace"
+  },
+  "approvalsLevel.whenAsksLine": {
+    "value": "Ask before acting: {{level}}"
   },
   "approvalsLevel.now": {
     "value": "{{name}} now: {{level}}."
@@ -11089,11 +11275,20 @@
   "agentActions.workspace.changed_set_agent_approvals_level_workspace": {
     "value": "<b>{{agent}}</b> follows the workspace's approvals again"
   },
+  "agentActions.workspace.changed_approve_always": {
+    "value": "<b>{{agent}}</b> does <b>{{actions}}</b> without asking"
+  },
   "agentActions.workspace.changed_invite_people": {
     "value": "Invited <b>{{invited}}</b> to the workspace"
   },
   "agentActions.workspace.changed_remove_ai_key": {
     "value": "Deleted the API key <b>{{name}}</b>"
+  },
+  "agentActions.workspace.changed_track_kpi": {
+    "value": "Your weekly card now leads with <b>{{names}}</b>"
+  },
+  "agentActions.workspace.changed_stop_kpi": {
+    "value": "Stopped tracking <b>{{name}}</b>"
   },
   "agentActions.other": {
     "value": "Made a change"
@@ -11127,6 +11322,9 @@
   },
   "agentActions.issueFields.githubUrl": {
     "value": "the GitHub link"
+  },
+  "agentActions.issueFields.after": {
+    "value": "the order"
   },
   "agentActions.issueFields.criteria": {
     "value": "the criteria"
@@ -12002,6 +12200,9 @@
   },
   "accountSwitch.busy": {
     "value": "Went on with the <to/> account because the <from/> account was already answering as many conversations as it can at once"
+  },
+  "accountSwitch.signed_out": {
+    "value": "Went on with the <to/> account because the <from/> account is signed out"
   },
   "channelRefs.list": {
     "value": "Channels"
@@ -13405,34 +13606,34 @@
     "value": "Another answer"
   },
   "ask.bar.approval": {
-    "value": "<b>{{name}}</b> is waiting for your approval · {{what}}"
+    "value": "<b>{{name}}</b> is waiting for your approval"
   },
   "ask.bar.secret": {
-    "value": "<b>{{name}}</b> is waiting for a secret · {{what}}"
+    "value": "<b>{{name}}</b> is waiting for a secret"
   },
   "ask.bar.question": {
-    "value": "<b>{{name}}</b> is waiting for an answer · {{what}}"
+    "value": "<b>{{name}}</b> is waiting for an answer"
   },
   "ask.bar.browser": {
-    "value": "<b>{{name}}</b> needs you in the browser · {{what}}"
+    "value": "<b>{{name}}</b> needs you in the browser"
   },
   "ask.bar.desktop": {
-    "value": "<b>{{name}}</b> needs you on the computer · {{what}}"
+    "value": "<b>{{name}}</b> needs you on the computer"
   },
   "ask.bar.proposal": {
-    "value": "<b>{{name}}</b> proposes a change · {{what}}"
+    "value": "<b>{{name}}</b> proposes a change"
   },
   "ask.bar.agent": {
-    "value": "<b>{{name}}</b> proposes a new agent · {{what}}"
+    "value": "<b>{{name}}</b> proposes a new agent"
   },
   "ask.bar.team": {
-    "value": "<b>{{name}}</b> proposes a team · {{what}}"
+    "value": "<b>{{name}}</b> proposes a team"
   },
   "ask.bar.firstTask": {
-    "value": "<b>{{name}}</b> suggests a first task · {{what}}"
+    "value": "<b>{{name}}</b> suggests a first task"
   },
   "ask.bar.code": {
-    "value": "<b>{{name}}</b> suggests a code session · {{what}}"
+    "value": "<b>{{name}}</b> suggests a code session"
   },
   "ask.bar.more": {
     "value": "+{{count}}"
@@ -13998,11 +14199,11 @@
   "home.summary.calm": {
     "value": "Nothing waiting on you right now."
   },
-  "home.summary.new": {
-    "value": "Your workspace is ready. Start here."
+  "home.summary.ready": {
+    "value": "Your workspace is ready."
   },
-  "home.summary.newPersonal": {
-    "value": "Everything's ready. Start here."
+  "home.summary.readyPersonal": {
+    "value": "Everything's ready."
   },
   "home.start.label": {
     "value": "When the app opens"
@@ -14077,7 +14278,7 @@
     "value": "Your agents will tell you here when they need you."
   },
   "home.firstRun": {
-    "value": "Pick up where you left off · {{done}} of {{total}}"
+    "value": "First steps · {{done}} of {{total}}"
   },
   "notifications.title": {
     "value": "Inbox"
@@ -14104,6 +14305,18 @@
     "value": {
       "one": "The sign-in for {{names}} ended.",
       "other": "The sign-ins for {{names}} ended."
+    }
+  },
+  "notifications.teamWatch.sign_in_soon": {
+    "value": {
+      "one": "The sign-in for {{names}} ends within 3 days. Sign in again before then.",
+      "other": "The sign-ins for {{names}} end within 3 days. Sign in again before then."
+    }
+  },
+  "notifications.teamWatch.sign_in_hold": {
+    "value": {
+      "one": "Claude put {{names}} on hold. Appeal, or choose another account for its agents.",
+      "other": "Claude put {{names}} on hold. Appeal, or choose other accounts for their agents."
     }
   },
   "notifications.teamWatch.connector": {
@@ -14147,6 +14360,9 @@
   },
   "notifications.teamWatch.act.sign_in": {
     "value": "Sign in again"
+  },
+  "notifications.teamWatch.act.held": {
+    "value": "See the account"
   },
   "notifications.teamWatch.act.reconnect": {
     "value": "Reconnect"
@@ -14342,6 +14558,9 @@
   },
   "notifications.newSignIn.app": {
     "value": "agentes app"
+  },
+  "notifications.newSignIn.github": {
+    "value": "GitHub account @{{login}} was linked to your account. Not you? Unlink it in your account."
   },
   "notifications.what.mention": {
     "value": "<b>{{name}}</b> mentioned you"
@@ -15487,15 +15706,6 @@
   "agent.notFound": {
     "value": "This agent doesn't exist or was archived."
   },
-  "agentPage.work.sentenceMember": {
-    "value": "Thinks with <brain/><end>.</end>"
-  },
-  "agentPage.work.sentenceCloud": {
-    "value": "Thinks with <brain/> in the <computer/> and <browser/><end>.</end>"
-  },
-  "agentPage.work.sentenceMachine": {
-    "value": "Thinks with <brain/> on <computer/> and <browser/><end>.</end>"
-  },
   "agentPage.work.cell.label": {
     "value": "How he works",
     "female": "How she works"
@@ -16033,13 +16243,22 @@
     "value": "Open again"
   },
   "agentPage.work.brain.add.stepTwo": {
-    "value": "Paste the code Claude shows"
+    "value": "Paste the code Claude shows after you sign in"
+  },
+  "agentPage.work.brain.add.codeHint": {
+    "value": "A long code with a # in the middle. If Claude shows a 6-digit verification code, type it on the Claude page that opened from here, and that page shows the long code. If that page is gone, choose “Sign in here instead” and finish there."
   },
   "agentPage.work.brain.add.codeLabel": {
     "value": "Claude code"
   },
   "agentPage.work.brain.add.notCode": {
     "value": "That doesn't look like Claude's code."
+  },
+  "agentPage.work.brain.add.notCodeEmail": {
+    "value": "That's Claude's 6-digit verification code. Type it on the Claude page that opened from here, then paste the long code it shows. If that page is gone, choose “Sign in here instead” and finish there."
+  },
+  "agentPage.work.brain.add.stalled": {
+    "value": "Still no code? If Claude showed a 6-digit verification code, type it on the Claude page that opened from here, then paste the long code here. If that page is gone, choose “Sign in here instead”, or try again."
   },
   "agentPage.work.brain.add.stepTwoGoogle": {
     "value": "Paste the code Google shows"
@@ -16191,9 +16410,6 @@
   "agentPage.work.brain.v2.seeUsage": {
     "value": "See usage"
   },
-  "agentPage.work.brain.v2.modelTitle": {
-    "value": "{{name}}'s model"
-  },
   "agentPage.work.brain.v2.moreTitle": {
     "value": "More options for {{name}}"
   },
@@ -16325,7 +16541,7 @@
     "value": "Open agentes"
   },
   "agentPage.work.steps.menuPrefs": {
-    "value": "This {{device}} settings…"
+    "value": "This {{device}} settings"
   },
   "agentPage.work.steps.menuPause": {
     "value": "Pause"
@@ -16407,9 +16623,6 @@
   },
   "agentPage.before": {
     "value": "Before:"
-  },
-  "agentPage.change": {
-    "value": "Change"
   },
   "agentPage.empty": {
     "value": "(empty)"
@@ -16507,15 +16720,6 @@
   "agentPage.budgetDefaultAmount": {
     "value": "Default ({{amount}})"
   },
-  "agentPage.tier.1": {
-    "value": "Cheapest"
-  },
-  "agentPage.tier.2": {
-    "value": "Mid cost"
-  },
-  "agentPage.tier.3": {
-    "value": "Most expensive"
-  },
   "agentPage.lock.admins": {
     "value": "Only admins change this"
   },
@@ -16564,47 +16768,8 @@
   "agentPage.readOnly.ownerAccessPersonal": {
     "value": "Only the people who run this space give or take away access and repositories."
   },
-  "agentPage.status.idle": {
-    "value": "Available"
-  },
-  "agentPage.status.idleSub": {
-    "value": "Answers when someone calls @{{handle}}"
-  },
-  "agentPage.status.working": {
-    "value": "Working"
-  },
-  "agentPage.status.workingIn": {
-    "value": "Working in #{{channel}}"
-  },
-  "agentPage.status.using": {
-    "value": "using {{tool}}"
-  },
-  "agentPage.status.waiting": {
-    "value": "Waiting for approval"
-  },
-  "agentPage.status.pending": {
-    "value": {
-      "one": "{{count}} request",
-      "other": "{{count}} requests"
-    }
-  },
-  "agentPage.numbers.runs": {
-    "value": {
-      "one": "{{count}} run in {{month}}",
-      "other": "{{count}} runs in {{month}}"
-    }
-  },
   "agentPage.numbers.budget": {
     "value": "{{percent}} of the budget used"
-  },
-  "agentPage.numbers.lessons": {
-    "value": {
-      "one": "{{count}} lesson learned",
-      "other": "{{count}} lessons learned"
-    }
-  },
-  "agentPage.stats.runs": {
-    "value": "Runs in {{month}}"
   },
   "agentPage.stats.failures": {
     "value": {
@@ -16613,26 +16778,11 @@
       "other": "{{count}} failures"
     }
   },
-  "agentPage.stats.spent": {
-    "value": "Spent in {{month}}"
-  },
   "agentPage.stats.of": {
     "value": "of {{amount}}"
   },
   "agentPage.stats.budget": {
     "value": "Monthly budget"
-  },
-  "agentPage.stats.used": {
-    "value": "used"
-  },
-  "agentPage.stats.lessons": {
-    "value": "Lessons learned"
-  },
-  "agentPage.stats.facts": {
-    "value": {
-      "one": "and {{count}} fact",
-      "other": "and {{count}} facts"
-    }
   },
   "agentPage.copyHandle": {
     "value": "Copy @{{handle}}"
@@ -16759,12 +16909,6 @@
   "agentPage.overview.percentDefault": {
     "value": "{{percent}} of the workspace default budget"
   },
-  "agentPage.overview.warnsOwner": {
-    "value": "{{name}} is alerted at 80%."
-  },
-  "agentPage.overview.warnsAdmins": {
-    "value": "Admins are alerted at 80%."
-  },
   "agentPage.instructions.showDiff": {
     "value": "See what changed"
   },
@@ -16795,9 +16939,6 @@
   "agentPage.access.setAll": {
     "value": "Change all"
   },
-  "agentPage.access.connectors": {
-    "value": "{{org}}'s connectors"
-  },
   "agentPage.access.connectorsPersonal": {
     "value": "Your connectors"
   },
@@ -16809,9 +16950,6 @@
   },
   "agentPage.access.noneHere": {
     "value": "Nothing in this filter"
-  },
-  "agentPage.access.library": {
-    "value": "Skills library"
   },
   "agentPage.access.fineTune": {
     "value": "Fine-tuning, tool by tool, lives in the connector. Here it's one level per app."
@@ -16987,45 +17125,50 @@
   "agentPage.memory.learning.everyone": {
     "value": "Everyone who can see it"
   },
-  "agentPage.memory.skills": {
-    "value": "Skills it made"
+  "agentPage.performance.title": {
+    "value": "Performance"
   },
-  "agentPage.memory.skillUses": {
+  "agentPage.performance.hint": {
+    "value": "Its last 7 days against its usual week, the average of the 4 weeks before. When a number is far off its usual, its owner hears about it once."
+  },
+  "agentPage.performance.week": {
+    "value": "Last 7 days"
+  },
+  "agentPage.performance.runs": {
     "value": {
-      "zero": "never loaded",
-      "one": "loaded once",
-      "other": "loaded {{count}} times"
+      "one": "{{count}} run done in the last 7 days",
+      "other": "{{count}} runs done in the last 7 days"
     }
   },
-  "agentPage.memory.view": {
-    "value": "View"
+  "agentPage.performance.redo": {
+    "value": "Asked to redo"
   },
-  "agentPage.memory.hide": {
-    "value": "Hide"
+  "agentPage.performance.failed": {
+    "value": "Runs that failed"
   },
-  "agentPage.memory.undoChange": {
-    "value": "Undo last change"
+  "agentPage.performance.slow": {
+    "value": "Time for a typical run"
   },
-  "agentPage.memory.undone": {
-    "value": "Back to how it was before its last change."
+  "agentPage.performance.refused": {
+    "value": "Approvals refused"
   },
-  "agentPage.memory.lock": {
-    "value": "Lock"
+  "agentPage.performance.setbacks": {
+    "value": "Setbacks"
   },
-  "agentPage.memory.unlock": {
-    "value": "Unlock"
+  "agentPage.performance.cost": {
+    "value": "Cost per finished task"
   },
-  "agentPage.memory.locked": {
-    "value": "Locked"
+  "agentPage.performance.none": {
+    "value": "None"
   },
-  "agentPage.memory.share": {
-    "value": "Give to other agents"
+  "agentPage.performance.noUsual": {
+    "value": "Its usual shows after 2 weeks of work."
   },
-  "agentPage.memory.archivedSkill": {
-    "value": "Archived for disuse"
+  "agentPage.performance.off": {
+    "value": "Far off its usual"
   },
-  "agentPage.memory.restore": {
-    "value": "Restore"
+  "agentPage.performance.empty": {
+    "value": "No runs in the last 7 days."
   },
   "agentPage.activity.title": {
     "value": "Runs"
@@ -17033,14 +17176,8 @@
   "agentPage.activity.runs": {
     "value": "Runs"
   },
-  "agentPage.activity.inMonth": {
-    "value": "in {{month}}"
-  },
   "agentPage.activity.tokens": {
     "value": "Tokens"
-  },
-  "agentPage.activity.tokensHelp": {
-    "value": "input and output"
   },
   "agentPage.activity.perDay": {
     "value": "runs per day"
@@ -17240,6 +17377,9 @@
   "agentPage.activity.errors.computer_timeout": {
     "value": "The computer took too long to answer."
   },
+  "agentPage.activity.errors.computer_recovering": {
+    "value": "The computer ran into a problem and we're restarting it. Send the message again in a few minutes, once it's back."
+  },
   "agentPage.activity.errors.disk_full": {
     "value": "This computer's disk is full. Delete files you no longer need on it (an agent can do it once there's a little room), or ask an admin to free space."
   },
@@ -17305,9 +17445,6 @@
   "agentPage.computer.ownMcp.hint": {
     "value": "Claude Code also loads the MCP servers you added on {{machine}} with user scope (`claude mcp add --scope user`) and your user settings there, and what they allow runs without asking in the chat. Anyone who can talk to {{name}} can use them."
   },
-  "agentPage.computer.ownMcp.hintPick": {
-    "value": "Claude Code on {{machine}} loads the servers turned on here, from those added there with user scope (`claude mcp add --scope user`). Each of their tools asks in the chat as the agent's approvals say, and Always approve keeps one tool. Anyone who can talk to {{name}} can use them."
-  },
   "agentPage.computer.ownMcp.blocked.brain": {
     "value": "Works only when the agent uses Claude Code."
   },
@@ -17332,21 +17469,6 @@
   "agentPage.computer.ownMcp.planOwnerless": {
     "value": "Thinks with {{label}}: what these servers read goes to that account."
   },
-  "agentPage.computer.ownMcp.kind.stdio": {
-    "value": "Program on the computer"
-  },
-  "agentPage.computer.ownMcp.kind.http": {
-    "value": "Address on the network"
-  },
-  "agentPage.computer.ownMcp.kind.sse": {
-    "value": "Address on the network"
-  },
-  "agentPage.computer.ownMcp.needs": {
-    "value": "Waits for {{names}}"
-  },
-  "agentPage.computer.ownMcp.optional": {
-    "value": "Optional (has a default): {{names}}"
-  },
   "agentPage.computer.ownMcp.keys.title": {
     "value": "Vault keys"
   },
@@ -17364,6 +17486,66 @@
   },
   "agentPage.computer.ownMcp.keys.none": {
     "value": "No Vault key is shared with {{name}} yet."
+  },
+  "agentPage.toolServers.title": {
+    "value": "Tool servers on {{machine}}"
+  },
+  "agentPage.toolServers.hint": {
+    "value": "MCP servers added on {{machine}} with `claude mcp add --scope user`. {{name}} uses only the ones listed here, and each of their tools asks as its approvals say. Anyone who can talk to {{name}} can use them."
+  },
+  "agentPage.toolServers.none": {
+    "value": "{{name}} uses none of them yet."
+  },
+  "agentPage.toolServers.add": {
+    "value": "Add a tool server"
+  },
+  "agentPage.toolServers.remove": {
+    "value": "Stop using {{server}}"
+  },
+  "agentPage.toolServers.runsOn": {
+    "value": "Runs on {{machine}}"
+  },
+  "agentPage.toolServers.online": {
+    "value": "Online service"
+  },
+  "agentPage.toolServers.ready": {
+    "value": "Ready"
+  },
+  "agentPage.toolServers.needs": {
+    "value": {
+      "one": "Needs 1 key: {{names}}",
+      "other": "Needs {{count}} keys: {{names}}"
+    }
+  },
+  "agentPage.toolServers.openVault": {
+    "value": "Open the Vault"
+  },
+  "agentPage.toolServers.chooseTools": {
+    "value": "Choose tools"
+  },
+  "agentPage.toolServers.toolsAll": {
+    "value": {
+      "one": "Its {{count}} tool",
+      "other": "All {{count}} tools"
+    }
+  },
+  "agentPage.toolServers.toolsSome": {
+    "value": {
+      "one": "{{shown}} of {{count}} tool",
+      "other": "{{shown}} of {{count}} tools"
+    }
+  },
+  "agentPage.toolServers.toolsUnknown": {
+    "value": "Its tools show here once {{name}} has used it."
+  },
+  "agentPage.toolServers.toolsHint": {
+    "value": "{{name}} never sees an unchecked tool, and a call to one is refused."
+  },
+  "agentPage.toolServers.advanced": {
+    "value": "Advanced"
+  },
+  "agentPage.toolServers.linked": {
+    "value": "Linked by name: {{names}}"
   },
   "agentPage.settings.sections": {
     "value": "Settings sections"
@@ -17623,15 +17805,6 @@
   "memory.verified": {
     "value": "Verified"
   },
-  "memory.unverified": {
-    "value": "Not verified"
-  },
-  "memory.verifiedTitle": {
-    "value": "Confirmed by a person or a real outcome."
-  },
-  "memory.unverifiedTitle": {
-    "value": "Only agents said this. It goes into context as a marked hint."
-  },
   "memory.pinned": {
     "value": "Always in context"
   },
@@ -17668,6 +17841,21 @@
   },
   "memory.restore": {
     "value": "Restore"
+  },
+  "memory.actions.decision": {
+    "value": "Actions for this decision"
+  },
+  "memory.actions.fact": {
+    "value": "Actions for this fact"
+  },
+  "memory.actions.preference": {
+    "value": "Actions for this preference"
+  },
+  "memory.actions.lesson": {
+    "value": "Actions for this lesson"
+  },
+  "memory.actions.rule": {
+    "value": "Actions for this rule"
   },
   "memory.emptySearch": {
     "value": "Nothing found for “{{q}}”."
@@ -17806,6 +17994,27 @@
   },
   "proposals.leftOut": {
     "value": "Left out"
+  },
+  "proposals.reviewLine.noReview": {
+    "value": "Not applied: no AI account here could review it. Add one with an API key in Settings › AI and usage, or make the change yourself."
+  },
+  "proposals.reviewLine.noAnswer": {
+    "value": "The review gave no answer about it."
+  },
+  "proposals.reviewLine.leftOut": {
+    "value": "The review saw no reason to apply it now."
+  },
+  "proposals.reviewLine.ruleRefused": {
+    "value": "The rule it would add was refused by the content checks."
+  },
+  "proposals.reviewLine.noRule": {
+    "value": "The lesson didn't make a rule that fits the current instructions."
+  },
+  "proposals.reviewLine.nobodyMay": {
+    "value": "Nobody in the workspace may make this change."
+  },
+  "proposals.reviewLine.notApplied": {
+    "value": "It couldn't be applied as proposed."
   },
   "proposals.undoneBy": {
     "value": "Undone by {{name}}"
@@ -19975,7 +20184,7 @@
     "value": "Emails"
   },
   "members.dialog.moreEmails": {
-    "value": "More emails…"
+    "value": "More emails"
   },
   "members.dialog.checkMarked": {
     "value": "Check the marked emails: they won't get an invitation."
@@ -20480,13 +20689,13 @@
     "value": "Who the person works with. They sit at the top of their list. A restricted agent starts answering them."
   },
   "invites.addChannel": {
-    "value": "Add a channel…"
+    "value": "Add a channel"
   },
   "invites.addChannelPersonal": {
-    "value": "Add a conversation…"
+    "value": "Add a conversation"
   },
   "invites.addAgent": {
-    "value": "Add an agent…"
+    "value": "Add an agent"
   },
   "invites.noChannel": {
     "value": "No channel matches “{{query}}”."
@@ -21040,6 +21249,12 @@
   },
   "scopes.sandbox_run.description": {
     "value": "Run code and skill scripts on the agent's computer. Files stay between conversations."
+  },
+  "scopes.sandbox_files.label": {
+    "value": "Files only"
+  },
+  "scopes.sandbox_files.description": {
+    "value": "Read and edit files in its folders on the agent's computer, with no commands."
   },
   "scopes.browser_use.label": {
     "value": "Use a browser"
@@ -22035,6 +22250,30 @@
   "issues.askTitle": {
     "value": "Ask {{name}} to do this task"
   },
+  "issues.after.label": {
+    "value": "After a task"
+  },
+  "issues.after.value": {
+    "value": "After #{{number}}"
+  },
+  "issues.after.placeholder": {
+    "value": "After a task"
+  },
+  "issues.after.search": {
+    "value": "Find a task"
+  },
+  "issues.after.noResults": {
+    "value": "No open task with these words"
+  },
+  "issues.after.clear": {
+    "value": "Remove the order"
+  },
+  "issues.after.waits": {
+    "value": "{{name}} starts when #{{number}} is done"
+  },
+  "issues.after.startNow": {
+    "value": "Start now"
+  },
   "issues.askText": {
     "value": "{{name}} reads what he needs, comments the plan here and does it. Anything sensitive, like publishing, asks for your approval.",
     "female": "{{name}} reads what she needs, comments the plan here and does it. Anything sensitive, like publishing, asks for your approval."
@@ -22269,6 +22508,12 @@
   },
   "issues.event.github_unlinked": {
     "value": "removed the GitHub link"
+  },
+  "issues.event.after_set": {
+    "value": "set it to start after #{{number}}"
+  },
+  "issues.event.after_cleared": {
+    "value": "removed the order"
   },
   "issues.event.project_set": {
     "value": "moved it to the project {{project}}"
@@ -22999,6 +23244,9 @@
   "routines.panel.onAirLine": {
     "value": "Runs by itself when it's time"
   },
+  "routines.panel.waitingWhy": {
+    "value": "Why it's waiting"
+  },
   "routines.panel.offAirLine": {
     "value": "Doesn't run until you turn it on"
   },
@@ -23362,6 +23610,15 @@
   "routines.event.github.pr_opened": {
     "value": "PR opened on GitHub"
   },
+  "routines.event.github.pr_updated": {
+    "value": "New commits on a PR on GitHub"
+  },
+  "routines.event.github.pr_comment": {
+    "value": "Comment on a PR on GitHub"
+  },
+  "routines.event.github.pr_closed": {
+    "value": "PR merged or closed on GitHub"
+  },
   "routines.event.issue.created": {
     "value": "Task created in agentes"
   },
@@ -23373,6 +23630,75 @@
   },
   "routines.when.event": {
     "value": "When: {{event}}"
+  },
+  "routines.github.title": {
+    "value": "Which pull requests"
+  },
+  "routines.github.repos": {
+    "value": "Repositories"
+  },
+  "routines.github.reposExample": {
+    "value": "owner/name or owner/*. Empty: every repository the agent may use."
+  },
+  "routines.github.reposInvalid": {
+    "value": "Write each repository as owner/name, such as octo-org/app."
+  },
+  "routines.github.reposPlaceholder": {
+    "value": "octo-org/app"
+  },
+  "routines.github.byOurAgents": {
+    "value": "Only pull requests our agents opened"
+  },
+  "routines.github.authors": {
+    "value": "Opened by"
+  },
+  "routines.github.authorsExample": {
+    "value": "GitHub usernames. Empty: anyone."
+  },
+  "routines.github.authorsInvalid": {
+    "value": "Write GitHub usernames, such as octocat."
+  },
+  "routines.github.authorsPlaceholder": {
+    "value": "octocat"
+  },
+  "routines.github.commenters": {
+    "value": "Comments from"
+  },
+  "routines.github.commentersHint": {
+    "value": "Members count by the GitHub account they sign in with. Nobody picked: only people with write access to the repository."
+  },
+  "routines.github.commentersSearch": {
+    "value": "Search members"
+  },
+  "routines.github.paths": {
+    "value": "Only when these files change"
+  },
+  "routines.github.pathsExample": {
+    "value": "Patterns such as src/** or *.md. Empty: any file."
+  },
+  "routines.github.ignorePaths": {
+    "value": "Ignore changes to"
+  },
+  "routines.github.ignorePathsExample": {
+    "value": "Patterns such as docs/ or *.lock."
+  },
+  "routines.github.pathsInvalid": {
+    "value": "Keep each pattern under 200 characters."
+  },
+  "routines.github.pathsPlaceholder": {
+    "value": "src/**"
+  },
+  "routines.github.sameRepoOnly": {
+    "value": "Skip pull requests from forks"
+  },
+  "routines.github.cap": {
+    "value": "Runs per pull request a day"
+  },
+  "routines.github.capExample": {
+    "value": "At most this many. From 1 to {{max}}."
+  },
+  "routines.github.capInvalid": {
+    "value": "Pick a whole number from 1 to {{max}}."
   },
   "routines.form.active": {
     "value": "Active: runs on schedule"
@@ -24100,7 +24426,7 @@
     "value": "Share"
   },
   "missions.actions.close": {
-    "value": "Close mission…"
+    "value": "Close mission"
   },
   "missions.toast.start": {
     "value": "The plan started"
@@ -25229,7 +25555,7 @@
     "value": "Interrupts the running tasks and pauses the mission."
   },
   "missions.menu.share": {
-    "value": "Share…"
+    "value": "Share"
   },
   "missions.menu.shareHint": {
     "value": "Bring someone in to see or decide."
@@ -25241,7 +25567,7 @@
     "value": "Ends the mission. Nothing else runs."
   },
   "missions.menu.settings": {
-    "value": "Mission settings…"
+    "value": "Mission settings"
   },
   "missions.settings.eyebrow": {
     "value": "Mission"
@@ -25676,6 +26002,18 @@
       "other": "{{count}} selected"
     }
   },
+  "threads.selectAll": {
+    "value": {
+      "one": "Select {{count}}",
+      "other": "Select all {{count}}"
+    }
+  },
+  "threads.selectGroup": {
+    "value": {
+      "one": "Select the thread in {{place}}",
+      "other": "Select all {{count}} threads in {{place}}"
+    }
+  },
   "threads.clearSelection": {
     "value": "Clear selection"
   },
@@ -25953,7 +26291,7 @@
     "value": "Open full screen"
   },
   "threads.side.close": {
-    "value": "Close the thread"
+    "value": "Close panel"
   },
   "threads.view.in": {
     "value": "thread in #{{channel}}"
@@ -28141,10 +28479,10 @@
     "value": "{{name}} and admins"
   },
   "aiHub.modes.roles": {
-    "value": "Roles…"
+    "value": "Roles"
   },
   "aiHub.modes.people": {
-    "value": "People…"
+    "value": "People"
   },
   "aiHub.modes.everyone": {
     "value": "Everyone"
@@ -28152,8 +28490,35 @@
   "aiHub.modes.replyOwner": {
     "value": "Only the agent's owner"
   },
+  "aiAccounts.addFlow.title": {
+    "value": "Add an AI account"
+  },
+  "aiAccounts.addFlow.done": {
+    "value": "{{label}} is connected"
+  },
+  "aiAccounts.addFlow.another": {
+    "value": "Add another {{brand}} account"
+  },
+  "aiAccounts.held.state": {
+    "value": "On hold"
+  },
+  "aiAccounts.held.note": {
+    "value": "{{maker}} put this account on hold. Appeal, or choose another account for its agents."
+  },
+  "aiAccounts.held.appeal": {
+    "value": "Appeal"
+  },
+  "aiAccounts.held.retry": {
+    "value": "Try again"
+  },
+  "aiAccounts.held.retried": {
+    "value": "The next message tries this account again."
+  },
   "aiAccounts.useReason.signed_out": {
     "value": "Signed out"
+  },
+  "aiAccounts.useReason.held": {
+    "value": "On hold"
   },
   "aiAccounts.useReason.owner_left": {
     "value": "{{owner}} left the workspace"
@@ -28385,6 +28750,15 @@
   "aiAccounts.page.signedOut": {
     "value": "Signed out. Sign in again so your agents can use it."
   },
+  "aiAccounts.page.signedOutWhy": {
+    "value": "Signed out {{when}}: {{reason}}. Sign in again so your agents can use it."
+  },
+  "aiAccounts.page.refusedReason": {
+    "value": "the sign-in was refused"
+  },
+  "aiAccounts.page.refusedReasonHttp": {
+    "value": "the sign-in was refused (HTTP {{status}})"
+  },
   "aiAccounts.page.signedOutFor": {
     "value": {
       "one": "{{agents}} is signed out.",
@@ -28473,7 +28847,7 @@
     "value": "Use for {{name}} too"
   },
   "aiAccounts.page.useForMenu": {
-    "value": "Use for…"
+    "value": "Use for"
   },
   "aiAccounts.page.useAll": {
     "value": "Use on every agent"
@@ -28803,6 +29177,9 @@
   "audience.notice.noTalk": {
     "value": "Your roles don't include “Talk to agents”. An admin can add it to one of them."
   },
+  "audience.notice.noDm": {
+    "value": "Your roles don't include direct conversations with agents. Call {{name}} in a channel, where the team follows along."
+  },
   "audience.notice.planOwnerOnly": {
     "value": "{{name}} thinks with a plan that answers only its owner. Whoever looks after {{name}} can turn on “Answers other people” on its page."
   },
@@ -28811,6 +29188,33 @@
   },
   "audience.messageOwner": {
     "value": "Message {{owner}}"
+  },
+  "audience.goToChannel": {
+    "value": "Go to #{{channel}}"
+  },
+  "audience.plan.only": {
+    "value": "{{name}} answers only {{owner}}, with {{owner}}'s plan."
+  },
+  "audience.plan.open": {
+    "value": "Let everyone use it"
+  },
+  "audience.plan.confirm": {
+    "value": "Agents on {{owner}}'s plan will answer everyone who can talk to them."
+  },
+  "audience.plan.confirmMine": {
+    "value": "Agents on your plan will answer everyone who can talk to them."
+  },
+  "audience.plan.confirmThis": {
+    "value": "Agents on this plan will answer everyone who can talk to them."
+  },
+  "audience.plan.opened": {
+    "value": "{{name}} answers everyone now."
+  },
+  "audience.plan.openedResend": {
+    "value": "{{name}} answers everyone now. Send your message again."
+  },
+  "audience.plan.ask": {
+    "value": "Ask {{owner}}"
   },
   "editors.section": {
     "value": "Who can edit"
@@ -28871,6 +29275,36 @@
   },
   "composer.pcInsert": {
     "value": "run this on your PC: "
+  },
+  "composer.add.button": {
+    "value": "Add"
+  },
+  "composer.add.tipAttach": {
+    "value": "attach"
+  },
+  "composer.add.tipEmoji": {
+    "value": "emoji"
+  },
+  "composer.add.tipAgent": {
+    "value": "agent"
+  },
+  "composer.add.tipCommand": {
+    "value": "command"
+  },
+  "composer.add.attachText": {
+    "value": "From your computer, or drag it here"
+  },
+  "composer.add.emojiText": {
+    "value": "Or type : and the name"
+  },
+  "composer.add.mention": {
+    "value": "Call an agent"
+  },
+  "composer.add.mentionText": {
+    "value": "Or type @ and the name"
+  },
+  "composer.add.commandsText": {
+    "value": "Or type / at the start"
   },
   "composer.format.toolbar": {
     "value": "Formatting"
@@ -29259,6 +29693,123 @@
   "voice.setup.ownerPhone": {
     "value": "Choose it in Settings › Voice on the web or in the desktop app. Until then, voice messages go as audio people can play, and agents can't hear them."
   },
+  "voiceSetup.title": {
+    "value": "What turns voice into text"
+  },
+  "voiceSetup.switch.title": {
+    "value": "Voice messages"
+  },
+  "voiceSetup.switch.on": {
+    "value": "People here can send audio, and agents read it as text."
+  },
+  "voiceSetup.switch.onNoEngine": {
+    "value": "People here can send audio. Agents can't hear it until you choose below what turns voice into text."
+  },
+  "voiceSetup.switch.onNoEngineAsk": {
+    "value": "People here can send audio. Agents can't hear it until whoever runs this server chooses what turns voice into text."
+  },
+  "voiceSetup.switch.off": {
+    "value": "Nobody here can send audio."
+  },
+  "voiceSetup.switch.unavailable": {
+    "value": "Nothing turns voice into text on this server yet. Choose it below."
+  },
+  "voiceSetup.switch.unavailableAsk": {
+    "value": "Nothing turns voice into text on this server yet. Whoever runs it chooses what does, on this same page."
+  },
+  "voiceSetup.here.title": {
+    "value": "Your own server"
+  },
+  "voiceSetup.here.textServer": {
+    "value": "Parakeet, a {{size}} download. Voice stays on this server. 25 European languages."
+  },
+  "voiceSetup.here.textHere": {
+    "value": "Parakeet, a {{size}} download. Voice stays on this computer. 25 European languages."
+  },
+  "voiceSetup.here.tooSmall": {
+    "value": "Needs 8 GB of memory, and this computer has {{memory}}."
+  },
+  "voiceSetup.here.noDisk": {
+    "value": "Needs {{need}} free on the disk, and there's {{free}}."
+  },
+  "voiceSetup.here.noBuild": {
+    "value": "There's no voice model for this computer yet."
+  },
+  "voiceSetup.here.download": {
+    "value": "Download and turn on"
+  },
+  "voiceSetup.here.downloading": {
+    "value": "Downloading the voice model"
+  },
+  "voiceSetup.here.progress": {
+    "value": "{{done}} of {{total}}"
+  },
+  "voiceSetup.here.starting": {
+    "value": "Turning it on…"
+  },
+  "voiceSetup.here.on": {
+    "value": "On"
+  },
+  "voiceSetup.here.licenses": {
+    "value": "Model licenses"
+  },
+  "voiceSetup.here.stopped": {
+    "value": "The download stopped: {{detail}}"
+  },
+  "voiceSetup.here.diskFull": {
+    "value": "The disk filled up during the download. Free some space and try again."
+  },
+  "voiceSetup.here.didntStart": {
+    "value": "The voice model didn't start: {{detail}}"
+  },
+  "voiceSetup.here.resume": {
+    "value": "Resume"
+  },
+  "voiceSetup.here.copy": {
+    "value": "Copy details"
+  },
+  "voiceSetup.here.copied": {
+    "value": "Details copied"
+  },
+  "voiceSetup.server.title": {
+    "value": "Another server you run"
+  },
+  "voiceSetup.server.text": {
+    "value": "Whisper or Parakeet at an address you give. The audio stays there."
+  },
+  "voiceSetup.server.address": {
+    "value": "Server address"
+  },
+  "voiceSetup.server.saved": {
+    "value": "In use: {{address}}"
+  },
+  "voiceSetup.provider.title": {
+    "value": "A provider"
+  },
+  "voiceSetup.provider.text": {
+    "value": "Audio goes to the provider you pick, with your key."
+  },
+  "voiceSetup.provider.label": {
+    "value": "Provider"
+  },
+  "voiceSetup.provider.key": {
+    "value": "{{name}} key"
+  },
+  "voiceSetup.provider.placeholder": {
+    "value": "Paste here"
+  },
+  "voiceSetup.provider.saved": {
+    "value": "In use. The key ends in {{hint}}."
+  },
+  "voiceSetup.provider.invalid": {
+    "value": "The saved key doesn't open on this server. Paste it again."
+  },
+  "voiceSetup.test": {
+    "value": "Test"
+  },
+  "voiceSetup.tested": {
+    "value": "It works. Voice messages now reach the agents as text."
+  },
   "media.word.gif": {
     "value": "GIF"
   },
@@ -29476,7 +30027,7 @@
     "value": "New wiki page"
   },
   "palette.jump": {
-    "value": "Go to…"
+    "value": "Go to"
   },
   "palette.open": {
     "value": "Go to, or ask an agent"
@@ -29507,9 +30058,6 @@
   },
   "palette.person": {
     "value": "direct message"
-  },
-  "palette.settings": {
-    "value": "settings"
   },
   "palette.page": {
     "value": "page"
@@ -29823,9 +30371,6 @@
   "codeSessions.gitTab.more": {
     "value": "And older commits."
   },
-  "codeSessions.gitTab.back": {
-    "value": "Back"
-  },
   "codeSessions.gitTab.split": {
     "value": "Side by side"
   },
@@ -30013,9 +30558,6 @@
   },
   "codeSessions.suggestion.here": {
     "value": "Do it here"
-  },
-  "codeSessions.suggestion.opening": {
-    "value": "Opening the session…"
   },
   "codeSessions.suggestion.opened": {
     "value": "You opened the session"
@@ -32771,6 +33313,9 @@
   "access.level.custom": {
     "value": "Custom"
   },
+  "access.level.files": {
+    "value": "Files only"
+  },
   "access.levelOf": {
     "value": "Level in {{name}}"
   },
@@ -32797,6 +33342,21 @@
   },
   "access.lockedShell": {
     "value": "Off: it thinks on its computer but acts only through agentes.chat tools, with no shell or files."
+  },
+  "access.filesOnlyShell": {
+    "value": "Files only: it reads and edits files in its folders with its program's own file tools, with no shell."
+  },
+  "access.filesOnlyLocked": {
+    "value": "Files only: this agent's program can't be limited to its file tools, so it reads and edits files through agentes.chat tools instead, with no shell."
+  },
+  "access.ownMcp.off": {
+    "value": "Off"
+  },
+  "access.ownMcp.every": {
+    "value": "Every server there"
+  },
+  "access.ownMcp.note": {
+    "value": "A setting of their own, apart from Run code: they stay on with no shell, and each tool asks as the approvals say."
   },
   "access.noTools": {
     "value": "No tools yet."
@@ -32900,6 +33460,9 @@
   },
   "access.areaText.schedule.write": {
     "value": "Creates reminders and routines for whoever asked."
+  },
+  "access.areaText.sandbox.read": {
+    "value": "Reads and edits files in its folders on its computer, with no commands."
   },
   "access.areaText.sandbox.write": {
     "value": "Runs code on the agent's computer."
@@ -33750,7 +34313,7 @@
     "value": "Move"
   },
   "drive.moveToMenu": {
-    "value": "Move to…"
+    "value": "Move to"
   },
   "drive.moveTitle": {
     "value": {
@@ -34550,6 +35113,120 @@
   "githubApp.signature.alone": {
     "value": "{{agent}}, an agent on agentes.chat"
   },
+  "githubApp.create.title": {
+    "value": "Create the GitHub app"
+  },
+  "githubApp.create.owner": {
+    "value": "Who owns it on GitHub"
+  },
+  "githubApp.create.mine": {
+    "value": "My account"
+  },
+  "githubApp.create.org": {
+    "value": "An organization"
+  },
+  "githubApp.create.orgLabel": {
+    "value": "Organization"
+  },
+  "githubApp.create.orgHelp": {
+    "value": "Its name on GitHub, as in github.com/acme. You must be one of its owners."
+  },
+  "githubApp.create.name": {
+    "value": "{{workspace}} agents"
+  },
+  "githubApp.face.title": {
+    "value": "Its face on GitHub"
+  },
+  "githubApp.face.text": {
+    "value": "Until the app has a logo, GitHub shows {{owner}}'s picture on everything agents write there. Upload ours under Display information."
+  },
+  "githubApp.face.download": {
+    "value": "Download the logo"
+  },
+  "githubApp.transfer.title": {
+    "value": "Move it to {{org}}"
+  },
+  "githubApp.transfer.text": {
+    "value": "It belongs to {{owner}}'s own account. On GitHub, open Advanced, then Transfer ownership. It keeps its installations and keys."
+  },
+  "githubApp.me.linkedAs": {
+    "value": "Your GitHub account: linked as @{{login}}."
+  },
+  "githubApp.me.linked": {
+    "value": "Your GitHub account: linked."
+  },
+  "githubApp.me.notLinked": {
+    "value": "Your GitHub account isn't linked, so your comments on GitHub don't wake agents."
+  },
+  "githubApp.me.link": {
+    "value": "Link my GitHub account"
+  },
+  "githubApp.me.isYou": {
+    "value": "Is {{owner}} you?"
+  },
+  "githubApp.me.isYouText": {
+    "value": "Link your GitHub account so your comments on agents' pull requests wake them."
+  },
+  "githubApp.me.thisIsMe": {
+    "value": "This is me"
+  },
+  "githubApp.linked": {
+    "value": "GitHub account linked. Your comments on GitHub now wake agents."
+  },
+  "githubApp.linkOtherUser": {
+    "value": "That account is already linked to another account here. Unlink it there first."
+  },
+  "githubApp.callback.title": {
+    "value": "Callback URL"
+  },
+  "githubApp.callback.text": {
+    "value": "Add this callback URL in the app's settings:"
+  },
+  "githubApp.callback.askOwner": {
+    "value": "Ask this server's owner to add this callback URL in the GitHub app's settings:"
+  },
+  "githubApp.callback.need": {
+    "value": "Add its new callback URL"
+  },
+  "githubApp.callback.open": {
+    "value": "Open app settings"
+  },
+  "githubApp.callback.done": {
+    "value": "Done, try again"
+  },
+  "githubApp.callback.copy": {
+    "value": "Copy the callback URL"
+  },
+  "githubApp.callback.missing": {
+    "value": "GitHub can't send you back to this server's new address yet. Whoever runs the server adds it as a callback URL in the GitHub app's settings."
+  },
+  "githubApp.undo.title": {
+    "value": "Unlink the GitHub account?"
+  },
+  "githubApp.undo.lead": {
+    "value": "A GitHub account was just linked to your account. If that wasn't you, unlink it here. Every session of your account is signed out too."
+  },
+  "githubApp.undo.button": {
+    "value": "Unlink it"
+  },
+  "githubApp.undo.done": {
+    "value": "@{{login}} unlinked"
+  },
+  "githubApp.undo.doneLead": {
+    "value": "Its comments on GitHub no longer wake agents as you. Every session of your account was signed out, in case someone else had one. Sign in again."
+  },
+  "githubApp.undo.ended": {
+    "value": "Already unlinked"
+  },
+  "githubApp.undo.endedLead": {
+    "value": "@{{login}} was unlinked before. Every session of your account was signed out, in case someone else had one. Sign in again."
+  },
+  "githubApp.undo.gone": {
+    "value": "This link no longer works"
+  },
+  "githubApp.undo.goneLead": {
+    "value": "It was already used or ran out. Unlink GitHub from your account's sign-in methods instead."
+  },
   "githubApp.manifestPage.title": {
     "value": "Creating the GitHub app"
   },
@@ -34563,7 +35240,10 @@
     "value": "With it, agents show up on GitHub as the app, not as someone's account."
   },
   "githubApp.server.without": {
-    "value": "GitHub creates the app under your account with everything filled in, then comes back here. To keep it under an organization, transfer it on GitHub afterwards."
+    "value": "GitHub creates the app with everything filled in, then comes back here."
+  },
+  "githubApp.server.permissions": {
+    "value": "The app asks for broad repository permissions, but each call gets a token for only what its tool needs."
   },
   "githubApp.server.create": {
     "value": "Create the app on GitHub"
@@ -34606,6 +35286,42 @@
   },
   "githubApp.server.removed": {
     "value": "GitHub app removed from this server."
+  },
+  "signIns.title": {
+    "value": "Ways to sign in"
+  },
+  "signIns.linked": {
+    "value": "Linked"
+  },
+  "signIns.linkedAs": {
+    "value": "Linked as @{{login}}"
+  },
+  "signIns.notLinked": {
+    "value": "Not linked"
+  },
+  "signIns.link": {
+    "value": "Link"
+  },
+  "signIns.unlink": {
+    "value": "Unlink"
+  },
+  "signIns.linkName": {
+    "value": "Link {{provider}}"
+  },
+  "signIns.unlinkName": {
+    "value": "Unlink {{provider}}"
+  },
+  "signIns.unlinked": {
+    "value": "{{provider}} unlinked."
+  },
+  "signIns.linkedToast": {
+    "value": "Linked. You can sign in with it now."
+  },
+  "signIns.last": {
+    "value": "This is your only way to sign in. Add a password or link another one first."
+  },
+  "signIns.emailMismatch": {
+    "value": "That account uses another email address. Link one with this account's address."
   },
   "oauthReturn.cancelled": {
     "value": "The connection was cancelled. Nothing changed."
@@ -34861,7 +35577,7 @@
     "value": "{{names}} and more."
   },
   "connectors.store.appMissing": {
-    "value": "This server's app isn't created yet"
+    "value": "Not created yet"
   },
   "connectors.store.appEvents": {
     "value": "The app is missing events"
@@ -35288,6 +36004,12 @@
   },
   "connectors.can.prisma.2": {
     "value": "Create databases and change data"
+  },
+  "connectors.can.planetscale.1": {
+    "value": "See databases, branches and schema"
+  },
+  "connectors.can.planetscale.2": {
+    "value": "Run queries and find the slow ones"
   },
   "connectors.can.netlify.1": {
     "value": "See sites and deploys"
@@ -35984,6 +36706,9 @@
   },
   "connectors.descriptions.prisma": {
     "value": "Prisma Postgres databases, backups and queries."
+  },
+  "connectors.descriptions.planetscale": {
+    "value": "Databases, branches, schema, queries and Insights."
   },
   "connectors.descriptions.netlify": {
     "value": "Sites, deploys and settings."
@@ -38394,6 +39119,15 @@
   "toolNames.label.read_agent": {
     "value": "Read agent setup"
   },
+  "toolNames.label.why_no_answer": {
+    "value": "Check why an agent didn't answer"
+  },
+  "toolNames.label.explain_agent": {
+    "value": "Check an agent's setup"
+  },
+  "toolNames.label.explain_routine": {
+    "value": "Check a routine"
+  },
   "toolNames.label.ask_user": {
     "value": "Ask a question"
   },
@@ -38432,6 +39166,9 @@
   },
   "toolNames.label.share_artifact": {
     "value": "Share file"
+  },
+  "toolNames.label.send_file_to_url": {
+    "value": "Send a file to an app"
   },
   "toolNames.label.read_spreadsheet": {
     "value": "Read spreadsheet"
@@ -39126,9 +39863,6 @@
   "connectFlow.composioHelp": {
     "value": "You sign in on Composio's page, in English, and come back here. {{name}} shows the permission as “Composio”."
   },
-  "connectFlow.or": {
-    "value": "or"
-  },
   "connectFlow.withKey": {
     "value": "Connect with an API key"
   },
@@ -39140,6 +39874,24 @@
   },
   "connectFlow.serverSaid": {
     "value": "The server answered: {{detail}}"
+  },
+  "connectFlow.keyGuide.title": {
+    "value": "How to get the API key"
+  },
+  "connectFlow.keyGuide.open": {
+    "value": "Open {{name}}"
+  },
+  "connectFlow.keyGuide.planetscale.1": {
+    "value": "In PlanetScale, open your organization's **Settings → Service tokens** and click **New service token**."
+  },
+  "connectFlow.keyGuide.planetscale.2": {
+    "value": "Name it, choose when it expires and click **Create service token**. Copy the token that starts with `pscale_tkn_`, not the ID: it's shown only once."
+  },
+  "connectFlow.keyGuide.planetscale.3": {
+    "value": "Click **Edit token permissions**. In Organization access add `read_organization` and `read_databases`. In Database access pick each database and add `read_database` and `read_branch`."
+  },
+  "connectFlow.keyGuide.planetscale.4": {
+    "value": "For agents to run queries, also add `connect_branch`, `connect_production_read_only_branch`, `delete_branch_password` and `delete_production_read_only_branch_password`. Then paste the token below."
   },
   "connectFlow.ownClient.title": {
     "value": "Use your own OAuth app"
@@ -41637,6 +42389,15 @@
   "errors.routine.agentNotInChannel": {
     "value": "Add the agent to the conversation first."
   },
+  "errors.routine.githubRepoInvalid": {
+    "value": "Write each repository as owner/name ({{repo}} isn't one)."
+  },
+  "errors.routine.githubAuthorInvalid": {
+    "value": "{{login}} isn't a GitHub username. Check how it's written."
+  },
+  "errors.routine.githubRepoNotAllowed": {
+    "value": "The agent can't use {{repo}}. Add it to the agent's repositories, or take it out here."
+  },
   "errors.routine.webhookPaused": {
     "value": "Turn the routine on to test it."
   },
@@ -41968,10 +42729,13 @@
     "value": "Two of the skills picked are named {{name}}. Pick only one of them."
   },
   "errors.skill.draftUnavailable": {
-    "value": "No AI model can write the skill right now. Try again in a moment."
+    "value": "The AI that writes the skill is busy with an agent's work. Try again when it's done."
   },
   "errors.skill.draftNoAi": {
     "value": "The workspace has no AI to write the skill yet. Connect a plan or an API key."
+  },
+  "errors.skill.draftPlanFailed": {
+    "value": "The connected AI plan didn't answer. Connect it again, or connect another AI."
   },
   "errors.skill.draftFailed": {
     "value": "The skill couldn't be written. Try again."
@@ -42312,6 +43076,9 @@
   "machines.maintenance.short.host_maintenance": {
     "value": "Maintenance"
   },
+  "machines.maintenance.short.reconnecting": {
+    "value": "Reconnecting"
+  },
   "machines.maintenance.short.other": {
     "value": "Maintenance"
   },
@@ -42332,6 +43099,9 @@
   },
   "machines.maintenance.what.host_maintenance": {
     "value": "Its server is under maintenance"
+  },
+  "machines.maintenance.what.reconnecting": {
+    "value": "Reconnecting"
   },
   "machines.maintenance.what.other": {
     "value": "Being worked on"
@@ -42380,6 +43150,9 @@
   },
   "machines.maintenance.why.host_maintenance": {
     "value": "The server it runs on is getting maintenance."
+  },
+  "machines.maintenance.why.reconnecting": {
+    "value": "Its connection dropped for a moment. It comes back by itself."
   },
   "machines.maintenance.why.other": {
     "value": "We're doing some work on it."
@@ -42575,6 +43348,15 @@
   },
   "machines.nameHelp": {
     "value": "How people and agents see it."
+  },
+  "machines.defaultName.model": {
+    "value": "{{name}}'s {{model}}"
+  },
+  "machines.defaultName.linux": {
+    "value": "{{name}}'s Linux computer"
+  },
+  "machines.defaultName.other": {
+    "value": "{{name}}'s computer"
   },
   "machines.os.linux": {
     "value": "Linux"
@@ -43281,7 +44063,7 @@
     "value": "Only as backup: anyone's agents come here when their computer is full or away, using the AI account their owner signed in on this computer. First for my agents: your agents' asks, routines and long work start here whenever it is free."
   },
   "devices.helpWorkspace": {
-    "value": "Computers help when the team's is full or away"
+    "value": "Computers help when the team's computer is full or away"
   },
   "devices.helpWorkspaceHint": {
     "value": "Each computer helps only if its owner allows it. Off: none helps, whatever its owner chose."
@@ -46700,6 +47482,12 @@
   "settings.account.activityFailed": {
     "value": "Couldn't save that. Try again."
   },
+  "settings.account.usage": {
+    "value": "Send usage data"
+  },
+  "settings.account.usageHelp": {
+    "value": "Helps improve the app: how you use it, along with your email, never what you write. Applies on all your devices."
+  },
   "settings.account.chat.title": {
     "value": "Conversations"
   },
@@ -46938,10 +47726,10 @@
     "value": "Your photo"
   },
   "settings.account.chat.wallpaper.choose": {
-    "value": "Choose…"
+    "value": "Choose"
   },
   "settings.account.chat.wallpaper.menu": {
-    "value": "Conversation background…"
+    "value": "Conversation background"
   },
   "settings.account.chat.wallpaper.preview": {
     "value": "Preview"
@@ -48437,6 +49225,9 @@
   "work.working": {
     "value": "In the background"
   },
+  "agentTalk.talking": {
+    "value": "{{from}} talking with {{to}}"
+  },
   "chat.request.asksYou": {
     "value": "{{name}} asks you"
   },
@@ -48515,15 +49306,6 @@
   "chat.wait.said": {
     "value": "“{{text}}”"
   },
-  "chat.trail.label": {
-    "value": "What {{name}} did so far"
-  },
-  "chat.trail.earlier": {
-    "value": {
-      "one": "{{count}} earlier step",
-      "other": "{{count}} earlier steps"
-    }
-  },
   "chat.consult.asking": {
     "value": "{{from}} is asking {{to}}"
   },
@@ -48569,6 +49351,18 @@
   "chat.consultation.failedNote": {
     "value": "{{name}} couldn't finish"
   },
+  "chat.consultation.delivered": {
+    "value": "{{name}} got it: nothing to answer"
+  },
+  "chat.consultation.stopped": {
+    "value": "{{name}} stopped before finishing"
+  },
+  "chat.consultation.neverStarted": {
+    "value": "{{name}} never started on it"
+  },
+  "chat.consultation.noReply": {
+    "value": "{{name}} ended without replying"
+  },
   "chat.consultation.asked": {
     "value": "{{name}} asked"
   },
@@ -48580,6 +49374,33 @@
   },
   "chat.consultation.private": {
     "value": "A talk only between {{from}} and {{to}}"
+  },
+  "chat.consultReason.noReply": {
+    "value": "It ended without an answer."
+  },
+  "chat.consultReason.stopped": {
+    "value": "Someone stopped the work on purpose."
+  },
+  "chat.consultReason.chainStopped": {
+    "value": "It stopped together with the work that asked for it."
+  },
+  "chat.consultReason.neverStarted": {
+    "value": "No work on it ever started."
+  },
+  "chat.consultReason.waitedComputer": {
+    "value": "Its computer couldn't take it for hours."
+  },
+  "chat.consultReason.waitedPlan": {
+    "value": "Its AI plan or budget stayed at its limit for hours."
+  },
+  "chat.consultReason.waitedAi": {
+    "value": "Its AI stayed unavailable for hours."
+  },
+  "chat.consultReason.waitedWork": {
+    "value": "It stayed behind a long task it was already doing."
+  },
+  "chat.consultReason.again": {
+    "value": "{{why}} To try again, talk to {{name}}."
   },
   "chat.consultGroup.progress": {
     "value": "{{done}} of {{total}}"
@@ -48646,6 +49467,18 @@
   },
   "chat.consultPair.notFinished": {
     "value": "didn't finish"
+  },
+  "chat.consultPair.delivered": {
+    "value": "delivered"
+  },
+  "chat.consultPair.stopped": {
+    "value": "stopped"
+  },
+  "chat.consultPair.neverStarted": {
+    "value": "never started"
+  },
+  "chat.consultPair.noReply": {
+    "value": "ended without replying"
   },
   "chat.consultPair.someAnswered": {
     "value": "{{done}} of {{total}} answered"
@@ -48963,6 +49796,48 @@
   },
   "chat.work.autoApprovedNobody": {
     "value": "Approved automatically"
+  },
+  "chat.work.leftOut.line": {
+    "value": "Left out: {{name}} ({{why}})"
+  },
+  "chat.work.leftOut.lineFix": {
+    "value": "Left out: {{name}} ({{why}}). {{fix}}"
+  },
+  "chat.work.leftOut.every": {
+    "value": "the computer owner's MCP servers"
+  },
+  "chat.work.leftOut.why.app": {
+    "value": "an integration app's message started this run"
+  },
+  "chat.work.leftOut.why.notLent": {
+    "value": "the routine doesn't lend {{keys}}"
+  },
+  "chat.work.leftOut.why.computer": {
+    "value": "the computer couldn't take its Vault keys"
+  },
+  "chat.work.leftOut.why.vaultOff": {
+    "value": "See the Vault is off for this agent"
+  },
+  "chat.work.leftOut.why.creator": {
+    "value": "the routine's creator no longer has Create routines"
+  },
+  "chat.work.leftOut.why.vault": {
+    "value": "the Vault didn't release {{keys}} for this run"
+  },
+  "chat.work.leftOut.fix.notLent": {
+    "value": "Add it under Vault keys it uses in the routine."
+  },
+  "chat.work.leftOut.fix.computer": {
+    "value": "Check that the computer is on and its agentes.chat program is up to date."
+  },
+  "chat.work.leftOut.fix.vaultOff": {
+    "value": "Turn on See the Vault in the agent's tools."
+  },
+  "chat.work.leftOut.fix.creator": {
+    "value": "Give them a role with Create routines."
+  },
+  "chat.work.leftOut.fix.vault": {
+    "value": "Check in Settings, Vault that the key is shared with this agent."
   },
   "chat.work.error": {
     "value": "error"
@@ -49798,6 +50673,36 @@
   "chat.body.team_day": {
     "value": "How the team's day went, up to {{day}}"
   },
+  "chat.body.no_reply_mention_only": {
+    "value": "Your messages in #{{channel}} got no answer today. {{agent}} answers there only when mentioned. Mention {{agent}}, or set {{agent}} to answer on its own in the channel's members."
+  },
+  "chat.body.no_reply_may_not_talk": {
+    "value": "Your messages in #{{channel}} got no answer today. {{agent}}, who is responsible for it, isn't set to talk to you. Whoever manages {{agent}} can add you on its page."
+  },
+  "chat.body.no_reply_no_ai": {
+    "value": "Your messages in #{{channel}} got no answer today. {{agent}}, who is responsible for it, has no AI to think with right now. Connect one on its page."
+  },
+  "chat.body.no_reply_budget": {
+    "value": "Your messages in #{{channel}} got no answer today. {{agent}}, who is responsible for it, used up this month's budget. Whoever manages {{agent}} can raise it on its page."
+  },
+  "chat.body.no_reply_cap": {
+    "value": "Your messages in #{{channel}} got no answer today. The channel reached its hourly limit of answers nobody asked for by name. Mention {{agent}} to get one."
+  },
+  "chat.body.no_reply_not_needed": {
+    "value": "Your messages in #{{channel}} got no answer today. They read as not needing an agent, so {{agent}} stayed quiet. Mention {{agent}} to get an answer."
+  },
+  "chat.body.lodi_slowed": {
+    "value": "I noticed the daily summaries aren't helping, so I'll write less often. When something needs you, I'll still tell you that day."
+  },
+  "chat.body.weekly_check_stopped": {
+    "value": "I stopped your weekly check routine. The weekly card I send you on Fridays already covers it, with numbers taken straight from the records. Ask me if you want the routine back."
+  },
+  "chat.body.weekly_check_stoppedDaily": {
+    "value": "I stopped your weekly check routine. Your daily summary already tells you when something needs you. Ask me if you want the routine back."
+  },
+  "chat.body.kpi_ask": {
+    "value": "Which two or three numbers tell you the week went well? Sales, sign-ups, anything a widget, a routine or a database of yours already tracks. Name them and I'll lead your weekly card with them, compared with the week before."
+  },
   "chat.body.autonomy_loop": {
     "value": "I stopped working on this on my own. It came back {{count}} times in a day ({{title}}). Tell me how you want it handled."
   },
@@ -50086,6 +50991,9 @@
   "chat.body.no_ai_commands_off": {
     "value": "I can't answer now: commands are turned off on my plan's computer."
   },
+  "chat.body.no_ai_account_on_hold": {
+    "value": "I can't answer yet: Claude put the account I think with on hold."
+  },
   "chat.body.no_ai_cli_missing": {
     "value": "I can't answer yet: my AI's program isn't installed on my computer."
   },
@@ -50127,6 +51035,12 @@
   },
   "chat.body.welcome_member_agent": {
     "value": "You just joined {{org}}, and your first agent is already on the team. Whenever you need me, just call."
+  },
+  "chat.body.rule_spread": {
+    "value": "You told {{agent}}: \"{{rule}}\". Should that hold for all {{total}} agents?"
+  },
+  "chat.body.rule_conflict": {
+    "value": "The instructions of {{agents}} disagree. Which one holds?"
   },
   "chat.body.action_open_page": {
     "value": "Open a screen"
@@ -50358,6 +51272,12 @@
   },
   "builtinTools.share_artifact.description": {
     "value": "Brings into the conversation a file it made in another one (such as a DM), if the person asking has access."
+  },
+  "builtinTools.send_file_to_url.label": {
+    "value": "Send a file to an app"
+  },
+  "builtinTools.send_file_to_url.description": {
+    "value": "Sends a Drive file to an upload address an app connected here gave it, or a person wrote."
   },
   "builtinTools.create_artifact.label": {
     "value": "Create file"
@@ -50896,6 +51816,12 @@
   "browser.title": {
     "value": "Browser"
   },
+  "browser.chrome.get": {
+    "value": "Get Google Chrome"
+  },
+  "browser.chrome.notFound": {
+    "value": "Needs Google Chrome: not found on {{computer}}"
+  },
   "browser.agent.description": {
     "value": "A browser just for {{name}}, on this computer. It opens sites, reads pages and fills in forms."
   },
@@ -51153,6 +52079,15 @@
   },
   "browser.machine.notReady": {
     "value": "Not ready yet"
+  },
+  "browser.machine.needsChrome": {
+    "value": "Needs Google Chrome"
+  },
+  "browser.machine.noChrome": {
+    "value": "Google Chrome wasn't found on {{computer}}, so the agents' browsers can't start there. Install it, and it's used without a restart."
+  },
+  "browser.machine.chromeForTesting": {
+    "value": "This computer has no Google Chrome, so the agents use Chrome for Testing, which doesn't update itself."
   },
   "browser.machine.turnOff": {
     "value": "Turn off"
@@ -51671,6 +52606,18 @@
   "browser.inCard.goFailed": {
     "value": "The site didn't open. Check the address."
   },
+  "browser.inCard.chromeMissing": {
+    "value": "{{computer}} has no Google Chrome, which the browser runs on. Install it there, then try again."
+  },
+  "browser.inCard.chromeMissingAdmin": {
+    "value": "{{computer}} has no Google Chrome, which the browser runs on. Its admin should run the agentes.chat installer on it again."
+  },
+  "browser.inCard.chromeMissingCloud": {
+    "value": "{{computer}} is missing Google Chrome, which agentes.chat fixes. Try again later."
+  },
+  "browser.inCard.chromeOutdated": {
+    "value": "Google Chrome on {{computer}} is older than the one this browser last ran on. Update it there, then try again."
+  },
   "browser.inCard.backTitle": {
     "value": "Hand back to {{name}}"
   },
@@ -51987,7 +52934,7 @@
     "value": "{{name}} turns read-only for everyone now. It's deleted for good after 7 days."
   },
   "deleteOrg.card.button": {
-    "value": "Delete workspace…"
+    "value": "Delete workspace"
   },
   "deleteOrg.title": {
     "value": "Delete {{name}}?"
@@ -52146,7 +53093,7 @@
     "value": "Deletes your account in 7 days, in every workspace."
   },
   "deleteAccount.card.button": {
-    "value": "Delete account…"
+    "value": "Delete account"
   },
   "deleteAccount.title": {
     "value": "Delete your whole account?"
@@ -52585,9 +53532,6 @@
   },
   "computerSetup.managedHint": {
     "value": "The workspace's own computer: always on, with a user of its own for each agent."
-  },
-  "computerSetup.continue": {
-    "value": "You can go on meanwhile."
   },
   "computerSetup.eta.minutes": {
     "value": {
@@ -53778,6 +54722,24 @@
   "widgets.kinds.text": {
     "value": "Summary"
   },
+  "widgets.kinds.stats": {
+    "value": "Side by side"
+  },
+  "widgets.kinds.rank": {
+    "value": "Ranking"
+  },
+  "widgets.kinds.days": {
+    "value": "Days"
+  },
+  "widgets.kinds.status": {
+    "value": "Health"
+  },
+  "widgets.kinds.funnel": {
+    "value": "Funnel"
+  },
+  "widgets.kinds.share": {
+    "value": "Parts of a whole"
+  },
   "widgets.schedules.half": {
     "value": "Every 30 min"
   },
@@ -53845,13 +54807,13 @@
     "value": "Large"
   },
   "widgets.sizeHints.s": {
-    "value": "One square"
+    "value": "One column"
   },
   "widgets.sizeHints.m": {
     "value": "Two columns"
   },
   "widgets.sizeHints.l": {
-    "value": "Two columns, two rows"
+    "value": "Two columns, bigger charts"
   },
   "widgets.status.building": {
     "value": "{{name}} is building the widget and the routine that will update it…"
@@ -53864,6 +54826,21 @@
   },
   "widgets.foot": {
     "value": "{{name}} · {{when}} · {{schedule}}"
+  },
+  "widgets.doing.building": {
+    "value": "building…"
+  },
+  "widgets.doing.updating": {
+    "value": "updating…"
+  },
+  "widgets.kindWords.went": {
+    "value": "{{pct}} went on"
+  },
+  "widgets.kindWords.fewer": {
+    "value": "fewer"
+  },
+  "widgets.kindWords.more": {
+    "value": "more"
   },
   "widgets.failure.resolve": {
     "value": "Resolve"
@@ -54112,7 +55089,7 @@
     "value": "Ask for a change"
   },
   "widgets.panel.askPlaceholder": {
-    "value": "E.g.: split it by channel, or compare with the same week last year"
+    "value": "E.g.: another period or another comparison"
   },
   "widgets.panel.askTo": {
     "value": "to {{name}}"
@@ -54394,7 +55371,7 @@
     "value": "Doesn't see this dashboard"
   },
   "dashboards.edit.someRoles": {
-    "value": "Some roles…"
+    "value": "Some roles"
   },
   "dashboards.edit.rolesNote": {
     "value": "People with these roles edit it when they also see it. You and admins always do."
@@ -54785,6 +55762,24 @@
   },
   "dashboards.newWidget.formatHints.text": {
     "value": "A few sentences that sum it up"
+  },
+  "dashboards.newWidget.formatHints.stats": {
+    "value": "A few numbers of one subject, side by side"
+  },
+  "dashboards.newWidget.formatHints.rank": {
+    "value": "A ranking with bars lying down"
+  },
+  "dashboards.newWidget.formatHints.days": {
+    "value": "A square per day, over weeks"
+  },
+  "dashboards.newWidget.formatHints.status": {
+    "value": "How each service stands, with its last checks"
+  },
+  "dashboards.newWidget.formatHints.funnel": {
+    "value": "Steps that lose people on the way"
+  },
+  "dashboards.newWidget.formatHints.share": {
+    "value": "The parts of a whole"
   },
   "dashboards.pinTop": {
     "value": "Pin to the top"
@@ -55869,23 +56864,8 @@
   "paidMoment.hi": {
     "value": "Hi there"
   },
-  "paidMoment.say": {
-    "value": "We're all here. Let's get to work."
-  },
-  "paidMoment.sayOn": {
-    "value": "We're all here, and the computer is on. Let's get to work."
-  },
-  "paidMoment.sayStarting": {
-    "value": "We're all here. We'll tell you when the computer is on."
-  },
   "paidMoment.next.ai": {
     "value": "Connect an AI"
-  },
-  "paidMoment.next.people": {
-    "value": "Invite people"
-  },
-  "paidMoment.next.open": {
-    "value": "Go to the workspace"
   },
   "paidMoment.next.talk": {
     "value": "Talk to {{name}}"
@@ -56570,7 +57550,7 @@
     "value": "Text font"
   },
   "live.type.bring": {
-    "value": "Bring a font from the Drive…"
+    "value": "Bring a font from the Drive"
   },
   "live.type.bringButton": {
     "value": "Bring from the Drive"
@@ -57620,7 +58600,7 @@
     "value": "Versions"
   },
   "live.shell.menu.saveVersion": {
-    "value": "Save version…"
+    "value": "Save version"
   },
   "live.shell.menu.duplicate": {
     "value": "Duplicate"

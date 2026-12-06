@@ -139,3 +139,21 @@ same rules the model reads, applied at 0.5 or more, with no `why`. A lesson stil
 without one it stays in memory. `reviewAskedSkill` falls back the same way. When the judge can't answer either, the
 change is left out with a line that names the cause and the way out (`NO_REVIEW`: an AI account with an API key, or the
 change made by hand).
+
+*Addendum 2026-12-02 (the review's line, for people in their language):* the review's `why` is what people read under
+a change ("Left out by Lodi", then why), but it was written "in the language the current text is written in": a
+settings change has no text, so the line came in English, and it read the setting as the change block wrote it
+(`channel_add`), so it named the setting by its id. Each change now names the language its line is written in
+(`reviewLanguage`: the app language of the person who asked for it, the week's card's reader too, else of who looks
+after the agent, else of the workspace's first owner), the review is told to say the change in everyday words and never
+a tool's, a setting's or a field's name or id, code or JSON (`WHY_RULE`, and the output schema's description of `why`),
+and a settings change reads in words itself (`settingWords`: "Its seat in #general: not in it → in it", money in
+dollars, people and agents by name). The lines the server writes itself (no AI account could review it, no answer, a
+lesson's rule refused, nobody may make it, the editors refused it) are written in that language too
+(`proposals.reviewLine.*`); the editors' own English reason stays in the audit log. The row keeps the language its line
+was written in (`context_proposals.review_locale`, the view's `reviewLocale`). The apps show a line only through
+`reviewWords`: one written for people, or one from before on a text change (it took the text's language), or one of the
+server's own lines from before, said in the reader's language, and never one that names how the app stores things
+(`namesInternals`); every other line from before shows nothing but how the change ended, with "Apply anyway" or Undo.
+On the phone and the web a reviewed row's line stops at three lines (the whole of it where the change shows alone, in
+Agent improvements) and its action starts the line under the words, never beside them, where it took half the row.

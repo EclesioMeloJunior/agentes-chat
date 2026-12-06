@@ -31,7 +31,15 @@ const { liveAssets } = schema;
  * `drawn`: an SVG an agent wrote; `web`: downloaded from a public address (`origin` says which); `mark`: the app's
  * picture of the place a comment points at in a picture, a video or a PDF (ADR 0208).
  */
-export type AssetSource = "upload" | "generated" | "copied" | "imported" | "drawn" | "web" | "mark";
+export type AssetSource = "upload" | "generated" | "copied" | "imported" | "drawn" | "web" | "mark" | "screen";
+
+/**
+ * A screen's markup (ADR 0276 §2): kept with the file's pictures, never served (the asset route serves pictures and
+ * fonts only) and never listed among them; read back only by the tools.
+ */
+export const SCREEN_SOURCE_TYPE = "text/html; charset=utf-8";
+/** The largest screen markup kept, in bytes. */
+export const SCREEN_SOURCE_BYTES = 2 * 1024 * 1024;
 
 /** Where a picture from the web came from: its address, and the credit an agent gave it (author, license, site). */
 export interface LiveAssetOrigin {
@@ -101,6 +109,80 @@ export async function putAsset(
 ): Promise<LiveAsset> {
   await requireLiveFile(deps, actor, orgId, fileId, { write: true });
   return storeAsset(deps, actor, orgId, fileId, input);
+}
+
+/**
+ * Keeps a screen's markup as an asset of a live file the actor may change (ADR 0276 §2). The same markup is that
+ * asset again, stored once. Returns its id.
+ */
+export async function putScreenSource(
+  deps: ArtifactDeps,
+  actor: ArtifactActor,
+  orgId: string,
+  fileId: string,
+  html: string,
+): Promise<string> {
+  await requireLiveFile(deps, actor, orgId, fileId, { write: true });
+  const bytes = new TextEncoder().encode(html);
+  if (bytes.byteLength > SCREEN_SOURCE_BYTES) {
+    throw new ValidationError("The screen's markup is too large: split it", "live.html_too_large");
+  }
+  const sha256 = sha256Hex(bytes);
+  const [same] = await deps.db
+    .select({ id: liveAssets.id, contentType: liveAssets.contentType })
+    .from(liveAssets)
+    .where(
+      and(eq(liveAssets.artifactId, fileId), eq(liveAssets.sha256, sha256), eq(liveAssets.size, bytes.byteLength)),
+    );
+  if (same?.contentType === SCREEN_SOURCE_TYPE) return same.id;
+  const id = Bun.randomUUIDv7();
+  const blob = await writeLiveAssetBlob(deps, orgId, fileId, id, bytes, SCREEN_SOURCE_TYPE);
+  const by = actorRef(actor);
+  const runId = by.type === "agent" && by.runId && UUID.test(by.runId) ? by.runId : null;
+  try {
+    await deps.db.transaction(async (tx) => {
+      await tx.insert(liveAssets).values({
+        id,
+        orgId,
+        artifactId: fileId,
+        storageConfigId: blob.storageConfigId,
+        blobKey: blob.key,
+        contentType: SCREEN_SOURCE_TYPE,
+        size: bytes.byteLength,
+        sha256,
+        source: "screen",
+        createdByType: by.type,
+        createdById: by.id,
+        runId,
+      });
+      await recordAudit(tx, {
+        orgId,
+        actor: { type: by.type, id: by.id },
+        action: "artifact.asset_added",
+        target: { type: "artifact", id: fileId },
+        details: { asset: id, source: "screen", contentType: SCREEN_SOURCE_TYPE, size: bytes.byteLength },
+        runId,
+      });
+    });
+    return id;
+  } catch (error) {
+    const store = await deps.blobs.forConfig(orgId, blob.storageConfigId).catch(() => null);
+    await store?.delete(blob.key).catch(() => undefined);
+    throw error;
+  }
+}
+
+/** A screen's markup, for whoever reads the file; null when it is gone or isn't a screen's. */
+export async function readScreenSource(
+  deps: ArtifactDeps,
+  actor: ArtifactActor,
+  orgId: string,
+  fileId: string,
+  assetId: string,
+): Promise<string | null> {
+  const asset = await readAsset(deps, actor, orgId, fileId, assetId);
+  if (!asset || asset.row.contentType !== SCREEN_SOURCE_TYPE) return null;
+  return new TextDecoder().decode(asset.bytes);
 }
 
 /** The largest picture of a comment's place: the app sends a small JPEG or PNG. */
@@ -373,5 +455,9 @@ export async function listAssets(deps: ArtifactDeps, actor: ArtifactActor, orgId
     .select()
     .from(liveAssets)
     .where(and(eq(liveAssets.artifactId, fileId), eq(liveAssets.orgId, orgId)));
-  return rows.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()).map(viewOf);
+  // A screen's markup is no picture (ADR 0276 §2).
+  return rows
+    .filter((row) => row.contentType !== SCREEN_SOURCE_TYPE)
+    .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+    .map(viewOf);
 }

@@ -39,12 +39,11 @@ const WORDS_LINE = 20;
 /** Under the sentence (it took more than a line, or the phone is too narrow): the actions are words on its column. */
 const UnderContext = createContext(false);
 const MARK = 14;
-/** The small controls' corner, cut at the top left (the app's "cut corner", as a message's). */
+/** The corner of the plate an opened text sits on. */
 const RADIUS = 10;
-const CUT = 3;
-/** Above and below the sentence, inside the frame. */
+/** Above and below the sentence. */
 const MAIN_Y = 6;
-/** An action's height beside the sentence (the frame's 32 less its border) and under it, each grown to a finger's 44. */
+/** An action's height beside the sentence and under it, each grown to a finger's 44. */
 const ACTION_H = 30;
 const ACTION_UNDER_H = 28;
 /** Half the 16 between two words under the sentence: each word's target reaches that far to its sides. */
@@ -59,23 +58,19 @@ export interface EventPillProps {
   children: ReactNode;
   /** When it happened, after the sentence ("14:16", "4 nov"). */
   time?: string;
-  /** Its `EventPillAction`s (a list or a fragment; empty ones left out), inside the frame, each after a hairline. */
+  /** Its `EventPillAction`s (a list or a fragment; empty ones left out): words after the sentence, set apart by space. */
   actions?: ReactNode;
-  /** Under the frame, never inside it: the opened text (`EventPillText`), a reason's field. */
+  /** Under the line: the opened text (`EventPillText`), a reason's field. */
   below?: ReactNode;
-  /**
-   * A request still waiting for someone: its sentence in ink (the breathing mark and a `primary` action say the rest).
-   * The frame keeps its hairline, never a colored border.
-   */
+  /** A request still waiting for someone: its sentence in ink (the breathing mark and a `primary` action say the rest). */
   waiting?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
 /**
- * An automatic event of a conversation (an agent stopped, a follow-up set, a routine's report, a decided request) as
- * one object: a thin frame holding the sentence, its time and what can be done about it. Never a voice, never a
- * card: no fill, one hairline, the small controls' corner cut at the top left; left aligned where the caller puts
- * it (the messages' text column). What opens text is an action like the others, with a chevron that turns.
+ * The one automatic line of a conversation (an agent stopped, a follow-up set, a routine's report, a decided request),
+ * as the web's: centred, no frame and no hairlines, the sentence, its time and what can be done about it as words.
+ * Never a voice, never a card. What opens text is an action like the others, with a chevron that turns.
  */
 export function EventPill({ mark, markColor, children, time, actions, below, waiting = false, style }: EventPillProps) {
   const { colors: c } = useTheme();
@@ -114,7 +109,7 @@ export function EventPill({ mark, markColor, children, time, actions, below, wai
       style={[styles.pill, style]}
       onLayout={stacked ? undefined : (e: LayoutChangeEvent) => setRoom(Math.round(e.nativeEvent.layout.width))}
     >
-      <View style={[styles.frame, stacked ? styles.frameStacked : null, { borderColor: c.line2 }]}>
+      <View style={[styles.frame, stacked ? styles.frameStacked : null]}>
         <View ref={main} style={[styles.main, stacked ? null : styles.mainBeside]}>
           {markNode}
           <Text variant="small" tone={waiting ? "ink" : "ink2"} style={styles.words}>
@@ -134,10 +129,8 @@ export function EventPill({ mark, markColor, children, time, actions, below, wai
               style={[styles.actions, stacked ? styles.actionsWrap : null]}
             >
               {list.map((action, i) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: the actions in order, each after its hairline
+                // biome-ignore lint/suspicious/noArrayIndexKey: the actions in order
                 <View key={i} style={stacked ? styles.slotUnder : styles.slot}>
-                  {/* Beside the sentence, a hairline before each; under it, words on its column with no rule. */}
-                  {stacked ? null : <View style={[styles.rule, { backgroundColor: c.line }]} />}
                   <UnderContext.Provider value={stacked}>{action}</UnderContext.Provider>
                 </View>
               ))}
@@ -175,7 +168,7 @@ export interface EventPillActionProps {
   accessibilityHint?: string;
 }
 
-/** One action inside an `EventPill` ("Continue", "Add a reason", "Cancel", "Show"), after a hairline. */
+/** One action of an `EventPill` ("Continue", "Add a reason", "Cancel", "Show"): its words, apart from the next by space. */
 export function EventPillAction({
   label,
   onPress,
@@ -204,7 +197,7 @@ export function EventPillAction({
       accessibilityLabel={label}
       accessibilityHint={accessibilityHint}
       accessibilityState={{ disabled: disabled || loading, busy: loading, expanded: opens ? expanded : undefined }}
-      // 30 tall in the frame (28 under the sentence): the slop gives a finger its 44, and a word under the sentence
+      // 30 tall beside the sentence (28 under it): the slop gives a finger its 44, and a word under the sentence
       // reaches into half the room between it and the next.
       hitSlop={under ? UNDER_SLOP : BESIDE_SLOP}
       style={({ pressed }) => [
@@ -245,28 +238,16 @@ const UNDER_SLOP = {
   right: UNDER_SLOP_X,
 };
 
-/** The text an `EventPill` opens, under its frame: on a plate a step off the conversation (no bar at its left edge). */
+/** The text an `EventPill` opens, under its line: on a plate a step off the conversation (no bar at its left edge). */
 export function EventPillText({ children }: { children: ReactNode }) {
   const { colors: c } = useTheme();
   return <View style={[styles.text, { backgroundColor: c.plate }]}>{children}</View>;
 }
 
 const styles = StyleSheet.create({
-  pill: { alignSelf: "stretch", alignItems: "flex-start", gap: 4 },
-  frame: {
-    flexDirection: "row",
-    alignItems: "stretch",
-    maxWidth: "100%",
-    minHeight: 32,
-    borderWidth: 1,
-    borderTopLeftRadius: CUT,
-    borderTopRightRadius: RADIUS,
-    borderBottomRightRadius: RADIUS,
-    borderBottomLeftRadius: RADIUS,
-    // The pressed plate stays inside the corners.
-    overflow: "hidden",
-  },
-  frameStacked: { flexDirection: "column" },
+  pill: { alignSelf: "stretch", alignItems: "center", gap: 4 },
+  frame: { flexDirection: "row", alignItems: "stretch", maxWidth: "100%", minHeight: 32 },
+  frameStacked: { flexDirection: "column", alignItems: "center" },
   // The mark and the time on the sentence's first line when it wraps.
   main: {
     flexDirection: "row",
@@ -277,26 +258,23 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
   },
   mainBeside: { flexShrink: 1, minWidth: 0 },
-  words: { flexShrink: 1, minWidth: 0 },
+  words: { flexShrink: 1, minWidth: 0, textAlign: "center" },
   time: { lineHeight: WORDS_LINE, fontVariant: ["tabular-nums"] },
   beside: { flexShrink: 0, flexDirection: "row" },
-  // Under the sentence: on its column (the frame's 12, the mark, the 8 after it), no hairline. Its label's line ends 7
-  // from the frame's outer edge (1 + 5 of the 28 + the border), as the sentence's line starts 7 from the top (6 + 1).
-  under: { alignItems: "flex-start", paddingLeft: 12 + MARK + 8, paddingBottom: 1, marginTop: -2 },
+  // Under the sentence: centred under it, as the sentence is.
+  under: { alignItems: "center", paddingBottom: 1, marginTop: -2 },
   actions: { flexDirection: "row", alignItems: "stretch", minHeight: ACTION_H },
-  actionsWrap: { flexWrap: "wrap" },
-  // An action with the hairline before it: one piece, so a wrap never leaves a hairline alone at a line's end.
+  actionsWrap: { flexWrap: "wrap", justifyContent: "center" },
   slot: { flexDirection: "row", alignItems: "stretch", minHeight: ACTION_H },
-  rule: { width: 1 },
   action: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 12 },
-  // A word on the sentence's column: no plate of its own but the press, 16 between two.
+  // A word under the sentence: no plate of its own but the press, 16 between two.
   actionUnder: { paddingHorizontal: 0, minHeight: ACTION_UNDER_H, borderRadius: 6 },
-  slotUnder: { flexDirection: "row", marginRight: 2 * UNDER_SLOP_X },
+  slotUnder: { flexDirection: "row", marginHorizontal: UNDER_SLOP_X },
   actionUnderPrimary: { paddingHorizontal: 10, minHeight: ACTION_UNDER_H, borderRadius: 8 },
   onLine: { height: 18, justifyContent: "center" },
   spinner: { transform: [{ scale: 0.7 }] },
   dim: { opacity: 0.6 },
   turned: { transform: [{ rotate: "90deg" }] },
-  // A plate under the pill: the plates' room and the scale's item corner (the pill's own `RADIUS` is the same 10).
-  text: { marginLeft: 10, paddingHorizontal: 12, paddingVertical: 10, borderRadius: RADIUS },
+  // A plate under the line: the plates' room and the scale's item corner.
+  text: { alignSelf: "stretch", paddingHorizontal: 12, paddingVertical: 10, borderRadius: RADIUS },
 });

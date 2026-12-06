@@ -64,7 +64,7 @@ const nameClash = {
 const CONNECTS = { limit: 10, windowMs: 60_000 };
 
 /**
- * The workspace's WhatsApp accounts (ADR 0274 and its addendum on several accounts), for whoever manages connectors:
+ * The workspace's WhatsApp accounts (ADR 0900 and its addendum on several accounts), for whoever manages connectors:
  * which phones are linked, the QR to link one, its name and its logout. A QR never leaves these routes but to that
  * person.
  */

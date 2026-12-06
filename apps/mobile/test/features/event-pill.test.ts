@@ -73,10 +73,12 @@ describe("one stop, one pill", () => {
 });
 
 describe("the event pill", () => {
-  test("a hairline frame with the cut corner, no fill; actions after hairlines; what opens text is an action", () => {
+  test("centred, no frame, no fill and no hairlines, as the web's; what opens text is an action", () => {
     const pill = src("ui/EventPill.tsx");
-    expect(pill).toContain("borderTopLeftRadius: CUT");
-    expect(pill).not.toMatch(/frame: \{[^}]*backgroundColor/);
+    expect(pill).toContain('pill: { alignSelf: "stretch", alignItems: "center", gap: 4 },');
+    expect(pill).toContain('words: { flexShrink: 1, minWidth: 0, textAlign: "center" },');
+    expect(pill).not.toMatch(/frame: \{[^}]*(backgroundColor|borderWidth)/);
+    expect(pill).not.toContain("styles.rule");
     expect(pill).toContain('<Icon name="right" size={12} color={c.faint} />');
     expect(pill).toContain('turned: { transform: [{ rotate: "90deg" }] }');
     expect(src("ui/index.ts")).toContain('} from "./EventPill";');
@@ -89,8 +91,6 @@ describe("the event pill", () => {
     expect(pill).toMatch(/under: \{[^}]*paddingBottom: 1,/);
     expect(pill).toContain("const ACTION_UNDER_H = 28;");
     expect(pill).toContain("actionUnder: { paddingHorizontal: 0, minHeight: ACTION_UNDER_H,");
-    // No hairline before an action under the sentence, so the frame's edge is never doubled.
-    expect(pill).toContain("{stacked ? null : <View style={[styles.rule, { backgroundColor: c.line }]} />}");
   });
 
   test("a sentence that wraps keeps its mark and its time on its first line, not between two lines (#8)", () => {
@@ -103,15 +103,14 @@ describe("the event pill", () => {
     expect(pill).not.toContain("fontSize");
   });
 
-  test("a sentence that takes more than a line puts its actions under it, on its column, with no rule", () => {
+  test("a sentence that takes more than a line puts its actions under it, centred", () => {
     const pill = src("ui/EventPill.tsx");
     // More than a line beside the actions (the sentence's row past one line of the small text), or too little room
     // left for it: under.
     expect(pill).toContain("const wraps = (main.current?.offsetHeight ?? 0) - 2 * MAIN_Y > line * 1.5;");
     expect(pill).toContain("if (wraps || room - beside < ACT_TEXT_MIN) setUnder(true);");
     expect(pill).toContain("const stacked = list.length > 0 && under;");
-    expect(pill).toContain("{stacked ? null : <View style={[styles.rule");
-    expect(pill).toContain("paddingLeft: 12 + MARK + 8");
+    expect(pill).toContain('under: { alignItems: "center",');
   });
 
   test("beside or under is decided before the pill is drawn, never after it showed one way (no jump)", () => {
@@ -139,7 +138,7 @@ describe("the event pill", () => {
     expect(28 + 2 * ((44 - 28) / 2)).toBe(44);
     // The words under the sentence reach half the room to the next one: their targets never overlap.
     expect(pill).toContain("const UNDER_SLOP_X = 8;");
-    expect(pill).toContain('slotUnder: { flexDirection: "row", marginRight: 2 * UNDER_SLOP_X },');
+    expect(pill).toContain('slotUnder: { flexDirection: "row", marginHorizontal: UNDER_SLOP_X },');
     expect(pill).toContain("unstable_pressDelay={PRESS_DELAY}");
   });
 
@@ -166,7 +165,9 @@ describe("the event pill", () => {
       cards.indexOf("function ApprovalGroupAsk("),
     );
     expect(answer).toContain("words: decisionOutcome(t, a, meId, (id) => dir.memberById.get(id)?.name)");
-    expect(answer).toContain("time: a.decidedAt ? when.short(a.decidedAt) : undefined");
+    // When it ended: its decision's time, or an expired one's deadline (expiring records no decision).
+    expect(answer).toContain("const endedAt = approvalEndedAt(a);");
+    expect(answer).toContain("time: endedAt ? when.short(endedAt) : undefined");
     expect(answer).toContain('label={t("approval.ahead.cancel")}');
     expect(answer).toContain('t("approval.reasonLine", { reason: a.reason })');
     // The same card waiting and decided, alone or with others: no pill takes its place.
@@ -186,11 +187,10 @@ describe("the event pill", () => {
 });
 
 describe("a request still waiting, as a pill", () => {
-  test("waiting: the words in ink, the frame's hairline kept (no attention border); primary: a soft attention tint", () => {
+  test("waiting: the words in ink, no border of any colour; primary: a soft attention tint", () => {
     const pill = src("ui/EventPill.tsx");
     expect(pill).toContain('tone={waiting ? "ink" : "ink2"}');
-    expect(pill).toContain("borderColor: c.line2");
-    expect(pill).not.toContain("borderColor: c.amber");
+    expect(pill).not.toContain("borderColor");
     expect(pill).toContain("withAlpha(c.amber, pressed ? 0.18 : 0.1)");
     expect(pill).toContain('tone={primary ? "ink" : "ink2"}');
   });

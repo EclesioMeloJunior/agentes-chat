@@ -48,6 +48,7 @@ export const CONNECTOR_BRANDS: Record<string, { file: string; color: string | nu
   git: { file: "git", color: "#F05032" },
   neon: { file: "neon", color: "#00E599" },
   prisma: { file: "prisma", color: null },
+  planetscale: { file: "planetscale", color: null },
   netlify: { file: "netlify", color: "#00C7B7" },
   vercel: { file: "vercel", color: null },
   railway: { file: "railway", color: null },
@@ -165,11 +166,15 @@ export interface ServerCatalog {
 
 /**
  * The one way a preset connects here (ADR 0107 §1): the vendor's server when it connects today, else Composio when this
- * server is set up for it, else "Em breve" for a vendor that hasn't approved agentes.chat, else unavailable.
+ * server is set up for it, else "Em breve" for a vendor that hasn't approved agentes.chat, else unavailable. A server
+ * that takes only the workspace's own app (`ownAppOnly`) comes after Composio.
  */
 function presetWay(p: McpPreset, composio: ComposioConnectors | null | undefined) {
   const viaComposio = p.composio ? composioToolkitUrl(p.composio.toolkit) : null;
-  if (!p.soon && p.serverUrl !== viaComposio) return { serverUrl: p.serverUrl, available: true, soon: false };
+  const composioFirst = Boolean(p.ownAppOnly && viaComposio && composio);
+  if (!p.soon && p.serverUrl !== viaComposio && !composioFirst) {
+    return { serverUrl: p.serverUrl, available: true, soon: false };
+  }
   if (viaComposio && composio) {
     return { serverUrl: viaComposio, available: true, soon: false, via: "composio" as const };
   }

@@ -47,10 +47,12 @@ export function AppLayer() {
   const route = state?.route ?? null;
   const mode: LayerMode = route ? (state?.mode ?? "hidden") : "hidden";
   const fullScreen = state?.fullScreen === true;
+  const mac = host.platform === "mac";
   useEffect(() => {
     document.body.dataset.mode = mode;
+    document.body.toggleAttribute("data-mac", mac);
     document.documentElement.toggleAttribute("data-fullscreen", fullScreen);
-  }, [mode, fullScreen]);
+  }, [mode, fullScreen, mac]);
 
   // Painted: the app shows the layer now (Rust waits a moment for this, then shows it anyway).
   const seq = state?.seq;
@@ -68,7 +70,8 @@ export function AppLayer() {
   const screen = route?.screen;
   useEffect(() => {
     if (!screen || screen === "firstRun") return;
-    const ownEscape = screen === "link" || screen === "iphone";
+    // This computer's settings are the kit's dialog: Esc and a press outside are its own.
+    const ownEscape = screen === "link" || screen === "iphone" || screen === "settings";
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
       const close = e.key.toLowerCase() === "w" && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey;
@@ -82,8 +85,9 @@ export function AppLayer() {
   }, [screen, hide]);
 
   if (!route || !state) return <div className="dk-layer" data-mode="hidden" />;
-  const mac = host.platform === "mac";
   const shown = <RouteScreen key={routeKey(route)} route={route} seq={state.seq} onClose={hide} />;
+  // This computer's settings: the kit's dialog, its own scrim over the site (or over the app's background without it).
+  if (route.screen === "settings") return shown;
   // A sheet: a card over the site (a Mac with the site there), else the same card on the app's background. Every card
   // is as large as what it holds, a connect link from the first run too.
   if (isSheet(route))

@@ -11,7 +11,7 @@ import { compareInOrder } from "@agenteschat/providers/plans";
 import { audienceAllowsSql } from "./ai-accounts/serves";
 import { recordPlanUsage, toolOff } from "./brains/claude-code";
 import { publishChannelEvent } from "./events";
-import type { MachineCaller } from "./machine-hub";
+import { type MachineCaller, MachineRequestError } from "./machine-hub";
 import { parseRouterJson, RouterSkip, type RouterStrategy, routerPrompt, scoresOf } from "./router";
 
 const { agents, instanceTelemetry, machineAccounts, machines } = schema;
@@ -185,15 +185,16 @@ export async function planSignInsOf(
 /**
  * One answer in `schema`'s shape from a plan (`brain.route`, every tool off), for a person's own ask where the
  * workspace has no key: their own sign-ins first, then the ones the agents in `agentIds` think with where that plan
- * answers them ("Atender todos"). Recorded on the plan as a summary. `none`: no such sign-in online; `busy`: each one
- * was busy or failed.
+ * answers them ("Atender todos"). Recorded on the plan as a summary. The person waits on it, so a process kept idle on a
+ * sign-in between turns gives way (`yieldIdle`); only a turn running there makes it busy. `none`: no such sign-in online;
+ * `busy`: one was busy and none answered (a wait); `failed`: each one failed (signed out, its CLI erred), never a wait.
  */
 export async function answerOnPlan(
   deps: { db: Database; hub: Pick<MachineCaller, "call" | "status"> },
   orgId: string,
   who: { userId: string; agentIds: readonly string[] },
   ask: { system: string; prompt: string; schema: Record<string, unknown> },
-): Promise<{ json: Record<string, unknown> } | "none" | "busy"> {
+): Promise<{ json: Record<string, unknown> } | "none" | "busy" | "failed"> {
   const [own, all] = await Promise.all([
     planSignInsOf(deps.db, deps.hub, orgId, who.userId, { routing: false }),
     who.agentIds.length ? planSignInsOf(deps.db, deps.hub, orgId, undefined, { routing: false }) : [],
@@ -222,6 +223,7 @@ export async function answerOnPlan(
     (s, i, list) => list.findIndex((o) => o.machineId === s.machineId && o.accountId === s.accountId) === i,
   );
   if (signIns.length === 0) return "none";
+  let busy = false;
   for (const s of signIns) {
     const reply = await deps.hub
       .call(
@@ -234,11 +236,20 @@ export async function answerOnPlan(
           system: ask.system.slice(0, ROUTE_LIMITS.system),
           prompt: ask.prompt.slice(0, ROUTE_LIMITS.prompt),
           schema: ask.schema,
+          // The person waits on it: a process kept idle on the sign-in between turns gives way.
+          yieldIdle: true,
         },
         { timeoutMs: ROUTE_TIMEOUT_MS },
       )
-      .catch(() => ({ busy: true as const }));
-    if ("busy" in reply) continue;
+      // A route stopped by a turn starting on that sign-in (`no_slot`) is a wait like `busy`; anything else failed.
+      .catch((e: unknown) =>
+        e instanceof MachineRequestError && e.code === "no_slot" ? { busy: true as const } : null,
+      );
+    if (!reply) continue;
+    if ("busy" in reply) {
+      busy = true;
+      continue;
+    }
     await recordPlanUsage(deps.db, {
       orgId,
       agentId: s.agent.id,
@@ -255,7 +266,7 @@ export async function answerOnPlan(
     }).catch(() => null);
     return { json: reply.json };
   }
-  return "busy";
+  return busy ? "busy" : "failed";
 }
 
 const tokens = (n: unknown) => (typeof n === "number" && Number.isFinite(n) ? Math.max(0, Math.round(n)) : 0);

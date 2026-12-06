@@ -31,7 +31,7 @@ import {
 } from "../src";
 import { addMember, type Fixture, setup } from "./fixtures";
 
-// WhatsApp for agents (ADR 0274): the workspace's linked number as who manages connectors sees it,
+// WhatsApp for agents (ADR 0900): the workspace's linked number as who manages connectors sees it,
 // `send_whatsapp`, granted on its own and approved by a person before a message leaves, to a number or a group, and
 // `read_whatsapp`, which lists the phone's groups and reads one (addendum of 2026-11-27).
 
@@ -515,7 +515,7 @@ describe("send_whatsapp with a picture", () => {
   });
 });
 
-// Several accounts (ADR 0274, addendum on several accounts): the old phone, its session named by the workspace, and
+// Several accounts (ADR 0900, addendum on several accounts): the old phone, its session named by the workspace, and
 // a second one with a session of its own.
 const PROMO = { id: "120363111111111111@g.us", name: "Promoções da Semana", size: 2300, adminsOnly: true };
 

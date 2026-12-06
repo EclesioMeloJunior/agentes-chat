@@ -76,4 +76,17 @@ test("its line in the channel, then its work and its answer in the line's thread
   expect(within(row).getByRole("button", { name: /1 resposta/ }).className).toContain("thread-line");
   expect(within(row).queryByRole("button", { name: /respondendo na thread/ })).toBeNull();
   expect(rowOf("42 assinaturas novas")).toBeUndefined();
+
+  // Done with nothing waiting: the thread closed by itself. Its line stays, the closed line under it.
+  await state.closeThreadByItself?.(ORG_ID, line.id);
+  await push(socket, { type: "thread.updated", threadId: line.id, change: "closed", state: "closed" });
+  await settle(6);
+  const closed = rowOf(LINE) as HTMLElement;
+  expect(closed).toBeDefined();
+  expect(
+    within(closed)
+      .getByText(/Thread fechada/)
+      .closest(".thread-closed")?.className,
+  ).toContain("thread-closed--under");
+  expect(within(closed).queryByRole("button", { name: /1 resposta/ })).toBeNull();
 });

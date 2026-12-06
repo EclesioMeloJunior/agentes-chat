@@ -33,7 +33,7 @@ import { useSent } from "@/components/EditInPlace";
 import { useOrg } from "@/components/org-context";
 import { useNow } from "@/hooks/useNow";
 import { useToast } from "@/lib/toast";
-import { failureText, useWidgetAgent, WidgetFace, WidgetFoot, widgetBodyText, widgetTitle } from "./parts";
+import { failureText, useWidgetAgent, useWidgetCardParts, widgetTitle } from "./parts";
 import { RemoveWidgetDialog } from "./RemoveWidgetDialog";
 import "./widgets.css";
 
@@ -119,7 +119,7 @@ export function WidgetPanel({
           : undefined
       }
       closeLabel={t("common.close")}
-      width={480}
+      size="sm"
       className="wd"
       actions={
         widget?.canEdit ? (
@@ -171,13 +171,16 @@ function PanelBody({ orgId, widget, onClose }: { orgId: string; widget: WidgetDe
   const { t, i18n } = useTranslation();
   const toast = useToast();
   const now = useNow(60_000);
-  const { name, color } = useWidgetAgent(widget.agentId);
   const refresh = useRefreshWidget(orgId);
   useBuildOnceAi(orgId, widget, widget.canEdit);
   const [removing, setRemoving] = useState(false);
   const say = (e: unknown) => toast.show(errorText(t, e, i18n.language), "error");
   const removeLabel = t(widget.dashboard.kind === "home" ? "widgets.menu.removeHome" : "widgets.menu.removeBoard");
-  const status = widgetCardStatus(widget, now);
+  const { name, color, status, ...parts } = useWidgetCardParts(widget, {
+    now,
+    resolving: refresh.isPending,
+    onResolve: widget.canEdit ? () => refresh.mutate(widget.id, { onError: say }) : undefined,
+  });
   return (
     <>
       <WidgetCard
@@ -188,18 +191,7 @@ function PanelBody({ orgId, widget, onClose }: { orgId: string; widget: WidgetDe
         color={color}
         size={{ w: 2, h: 2 }}
         locale={i18n.language}
-        buildingText={status === widget.status ? widgetBodyText(t, widget, name) : undefined}
-        face={<WidgetFace agentId={widget.agentId} name={name} />}
-        footer={
-          <WidgetFoot
-            widget={widget}
-            name={name}
-            color={color}
-            now={now}
-            resolving={refresh.isPending}
-            onResolve={widget.canEdit ? () => refresh.mutate(widget.id, { onError: say }) : undefined}
-          />
-        }
+        {...parts}
       />
       <HowItUpdates orgId={orgId} widget={widget} name={name} now={now} />
       <section className="wd__sec" aria-label={t("widgets.panel.history")}>
@@ -469,9 +461,10 @@ function AskChange({ orgId, widget, name }: { orgId: string; widget: WidgetDetai
           );
         }}
         pills={
-          <span className="wd__to">
-            <AgentAvatar agentId={widget.agentId} name={name} size="xs" />
-            {t("widgets.panel.askTo", { name })}
+          // Who the change goes to, in the field's own chip (as in a conversation), the face in its tile as on Home.
+          <span className="ac-composer__pill">
+            <AgentAvatar agentId={widget.agentId} name={name} size="xs" framed />
+            <span className="ac-composer__pill-text">{t("widgets.panel.askTo", { name })}</span>
           </span>
         }
       />

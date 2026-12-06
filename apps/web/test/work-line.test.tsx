@@ -68,17 +68,18 @@ async function open(view: WorkView) {
   );
   rendered = await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
   await settle(8);
-  return document.querySelector(".ac-workline") as HTMLElement;
+  return document.querySelector(".work-card") as HTMLElement;
 }
 
-describe("Aguardando sua resposta, in the chat", () => {
-  test("the row says what it asks, in place of the last update, and Abrir thread opens the panel beside the chat", async () => {
+describe("Esperando sua resposta, in the chat", () => {
+  test("the card says what it asks, in place of the last update, and Abrir thread opens the panel beside the chat", async () => {
     const line = await open(work());
-    expect(line.querySelector(".ac-workline__text")?.textContent).toContain("Aguardando sua resposta");
-    const asked = line.querySelector(".ac-workline__question") as HTMLElement;
+    expect(line.querySelector(".work-card__title")?.textContent).toBe("Em segundo plano");
+    expect(line.querySelector(".work-card__badge")?.textContent).toBe("Esperando sua resposta");
+    const asked = line.querySelector(".work-card__question") as HTMLElement;
     expect(asked.textContent).toBe(QUESTION);
     expect(asked.getAttribute("title")).toBe(QUESTION);
-    expect(line.querySelector(".ac-workline__update")).toBeNull();
+    expect(line.querySelector(".work-card__update")).toBeNull();
     await act(async () => fireEvent.click(within(line).getByRole("button", { name: "Abrir thread" })));
     await settle(6);
     const panel = document.querySelector(".thread-panel") as HTMLElement;
@@ -107,8 +108,27 @@ describe("Aguardando sua resposta, in the chat", () => {
     cleanup();
     const busy = await open(work({ state: "working", question: null }));
     expect(within(busy).queryByRole("button", { name: "Abrir thread" })).toBeNull();
-    expect(busy.querySelector(".ac-workline__question")).toBeNull();
-    expect(busy.querySelector(".ac-workline__update")?.textContent).toBe("Revisei a lista.");
+    expect(busy.querySelector(".work-card__badge")?.textContent).toBe("Trabalhando");
+    expect(busy.querySelector(".work-card__question")).toBeNull();
+    expect(busy.querySelector(".work-card__update")?.textContent).toBe("Revisei a lista.");
+    // The stop square says what it stops.
+    expect(within(busy).getByRole("button", { name: "Parar: Migrar os lembretes" })).toBeTruthy();
+  });
+});
+
+describe("when it says more", () => {
+  test("a working agent's promised update is a line of its own under the last one", async () => {
+    const at = new Date(Date.now() + 9 * 60_000 + 20_000).toISOString();
+    const busy = await open(work({ state: "working", question: null, nextUpdateAt: at }));
+    expect(busy.querySelector(".work-card__next")?.textContent).toBe("Próximo update em ~9 min");
+    // Not on the state's line any more.
+    expect(busy.querySelector(".work-card__state")?.textContent).not.toContain("update");
+  });
+
+  test("waiting on someone it says none", async () => {
+    const at = new Date(Date.now() + 9 * 60_000).toISOString();
+    const line = await open(work({ nextUpdateAt: at }));
+    expect(line.querySelector(".work-card__next")).toBeNull();
   });
 });
 
@@ -128,9 +148,9 @@ describe("the last update, once", () => {
     // Its link opens it beside its channel: the thread is the panel.
     const panel = await waitFor(() => screen().getByRole("complementary", { name: "Thread" }));
     await settle(4);
-    const line = panel.querySelector(".ac-workline") as HTMLElement;
-    expect(line.querySelector(".ac-workline__text")?.textContent).toContain("Em segundo plano");
-    expect(line.querySelector(".ac-workline__update")).toBeNull();
+    const line = panel.querySelector(".work-card") as HTMLElement;
+    expect(line.querySelector(".work-card__title")?.textContent).toBe("Em segundo plano");
+    expect(line.querySelector(".work-card__update")).toBeNull();
     const shown = Array.from(panel.querySelectorAll(".ac-msg")).filter((m) => m.textContent?.includes(UPDATE));
     expect(shown).toHaveLength(1);
   });
@@ -153,6 +173,6 @@ test("an anchor in a thread its updates no longer go to keeps the last update on
   // Its link opens it beside its channel: the thread is the panel.
   const panel = await waitFor(() => screen().getByRole("complementary", { name: "Thread" }));
   await settle(4);
-  const line = panel.querySelector(".ac-workline") as HTMLElement;
-  expect(line.querySelector(".ac-workline__update")?.textContent).toBe(UPDATE);
+  const line = panel.querySelector(".work-card") as HTMLElement;
+  expect(line.querySelector(".work-card__update")?.textContent).toBe(UPDATE);
 });

@@ -3,13 +3,14 @@ import { parsePatch } from "@agenteschat/client/lib/artifacts";
 import type { DiffLine } from "@agenteschat/ui/diff";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
+import { ScrollView, StyleSheet, View } from "react-native";
 import {
   DiffView,
   GROUPED_ROW,
   GroupedHeader,
   GroupedList,
   GroupedRow,
+  RefreshControl,
   SCREEN_X,
   SkeletonList,
   Text,

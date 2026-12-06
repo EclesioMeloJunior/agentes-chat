@@ -14,6 +14,7 @@ import { ConnectorIcon } from "@/components/ConnectorIcon";
 import { ConnectHereContext } from "@/components/connect-here";
 import { MailConnectFlow, type MailFlowState } from "@/components/MailConnect";
 import { AppsPickerDialog } from "@/components/new-agent/AppsPicker";
+import { analytics } from "@/lib/analytics";
 import { fromApiRule, ruleSentence } from "@/lib/recurrence";
 import { type AreaApp, useAreaApps } from "./areas";
 import { Box, Meet, type ShellFace } from "./Shell";
@@ -190,6 +191,7 @@ export function AgentStep({
   };
   const connect = async (app: AreaApp) => {
     if (!(await ensureAgent())) return;
+    analytics.track("onboarding_app_connect", { app: app.mailbox ? "gmail" : app.id });
     if (app.mailbox) setMailFlow({ step: 0, choice: "gmail" });
     else if (app.catalog) setFlow({ step: 0, def: app.catalog });
   };
@@ -316,6 +318,8 @@ export function AgentStep({
               // "Other" makes its agent first; the page's own data has it only on its next render.
               const made = custom ? await ensureAgent() : agent;
               if (custom && !made) return;
+              const on = rows.filter((r) => connectedOf(r) !== null);
+              analytics.track("onboarding_agent_done", { apps: on.length, connected: on.map((r) => r.id).join(",") });
               onContinue(made);
             }}
           >

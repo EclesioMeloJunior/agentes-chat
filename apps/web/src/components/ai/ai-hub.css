@@ -86,37 +86,37 @@
   min-width: 0;
 }
 
-/* The detail: one section rhythm, the divider in the middle of its room (20 above and under it). */
-.aa-detail .ac-dialog__body:has(> .ac-setsec) {
-  gap: 0;
-}
-.aa-detail .ac-setsec {
-  padding-block: 20px;
-}
-.aa-detail .ac-setsec:first-child {
-  padding-top: 0;
-}
-.aa-detail .ac-setsec:last-child {
-  padding-bottom: 0;
-}
 .aa-detail .ac-setrow__text {
   flex-basis: 140px;
+}
+/* What the detail says before its sections: a signed-out account's way back in first, then who it is. */
+.aa-notes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+/* The permissions' selects share one width, whatever each one's value says. */
+.aa-detail .ac-setrow__end .ac-select {
+  width: 13rem;
+  max-width: 100%;
+}
+/* On a phone the select goes under its words, as wide as the row. */
+@media (max-width: 560px) {
+  .aa-detail .ac-setrow__end {
+    flex-basis: 100%;
+  }
+  .aa-detail .ac-setrow__end .ac-select {
+    width: 100%;
+  }
 }
 .aa-detail .ac-setrow + .ac-setrow {
   margin-top: var(--space-4);
 }
 
-/* Ordem de uso: a box per maker and computer, its rows numbered; no ring while a row moves (only the keys' focus). */
-.ac-dialog.aa-order .ac-dialog__body {
-  gap: 0;
-}
 .ac-dialog.aa-order .plan-order {
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
   overflow: hidden;
-}
-.ac-dialog.aa-order .plan-order + .plan-order {
-  margin-top: var(--space-3);
 }
 .ac-dialog.aa-order .plan-order__head {
   padding-bottom: var(--space-1);
@@ -152,10 +152,6 @@
 }
 .ac-dialog.aa-order .plan-row[data-skipped] .plan-row__title {
   color: var(--ink-muted);
-}
-.ac-dialog.aa-order .ac-setsec {
-  margin-top: 20px;
-  padding: 20px 0 0;
 }
 
 @media (max-width: 560px) {

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Button } from "./Button";
+import { CloseButton } from "./CloseButton";
 import { Dialog, DialogBody, DialogFooter } from "./Dialog";
 import { Locked } from "./Field";
 import { SearchSelect } from "./SearchSelect";
@@ -104,11 +105,7 @@ function AccessRow({
         disabled={disabled || options.length < 2}
       />
       {/* A slot in every row, so the levels line up whether or not this one can be taken out. */}
-      <span className="ac-access__remove">
-        {onRemove && (
-          <Button size="sm" variant="ghost" iconOnly icon="close" aria-label={removeLabel} onClick={onRemove} />
-        )}
-      </span>
+      <span className="ac-access__remove">{onRemove && <CloseButton label={removeLabel} onClick={onRemove} />}</span>
     </div>
   );
 }
@@ -144,7 +141,6 @@ export function AccessDialog<L extends string = string>({
       title={title}
       description={description}
       closeLabel={labels.close}
-      width={560}
     >
       <Locked when={Boolean(saving)}>
         <DialogBody className="ac-access">

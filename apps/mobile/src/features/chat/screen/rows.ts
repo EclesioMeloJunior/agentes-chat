@@ -1,4 +1,11 @@
-import type { BrowserHandoff, LiveRun, Message, TalkKind } from "@agenteschat/client";
+import {
+  type BrowserHandoff,
+  browserCardAt,
+  browserShownAt,
+  type LiveRun,
+  type Message,
+  type TalkKind,
+} from "@agenteschat/client";
 import type { ConversationWait } from "@agenteschat/client/lib/computer-queue";
 import { issueTakenOf } from "@agenteschat/client/lib/issues";
 import { messageMediaOf } from "@agenteschat/client/lib/media";
@@ -28,8 +35,44 @@ export type Row =
   | { kind: "unseen"; key: string };
 
 export const rowKey = (r: Row) => r.key;
+
+/**
+ * The messages' rows, then the live ones, except an agent's browser card: it stays where it showed (`browserCardAt`),
+ * so what people send while the agent browses reads under it.
+ */
+export function withLiveRows(messageRows: Row[], liveRows: Row[]): Row[] {
+  if (liveRows.length === 0) return messageRows;
+  const messageOf = (r: Row) => (r.kind === "message" ? r.message : null);
+  const out = [...messageRows];
+  const end: Row[] = [];
+  const placed: { at: number; i: number; row: Row }[] = [];
+  for (const [i, row] of liveRows.entries()) {
+    const at =
+      row.kind === "browser" && row.run
+        ? browserCardAt(
+            messageRows,
+            { shownAt: browserShownAt(row.run.work), triggerMessageId: row.run.triggerMessageId },
+            messageOf,
+          )
+        : messageRows.length;
+    if (at < messageRows.length) placed.push({ at, i, row });
+    else end.push(row);
+  }
+  // From the last place up, so the places above stay where they were.
+  for (const { at, row } of placed.sort((a, b) => b.at - a.at || b.i - a.i)) out.splice(at, 0, row);
+  if (placed.length === 0) return [...out, ...end];
+  // A card between two rows of one author's run ends it: the row under it shows its face and name again.
+  const split = out.map((r, i): Row => {
+    if (r.kind !== "message") return r;
+    if (r.grouped && out[i - 1]?.kind === "browser") return { ...r, grouped: false, above: undefined };
+    if (r.continued && out[i + 1]?.kind === "browser") return { ...r, continued: false };
+    return r;
+  });
+  return [...split, ...end];
+}
 export const isQuietLine = (r: Row | undefined) =>
-  r?.kind === "message" && (isEventLine(r.message.meta) || issueTakenOf(r.message.meta) !== null);
+  r?.kind === "message" &&
+  (r.standIn !== undefined || isEventLine(r.message.meta) || issueTakenOf(r.message.meta) !== null);
 /**
  * A row's type for the list, which keeps sizes per type: messages by how long they are and whether they carry a card,
  * so a row not measured yet is guessed close to its size and older pages land without a jump. Worked out once per
@@ -37,6 +80,7 @@ export const isQuietLine = (r: Row | undefined) =>
  */
 export const rowType = (r: Row) => {
   if (r.kind !== "message") return r.kind;
+  if (r.standIn) return "consult-line";
   const kept = typesKept.get(r.message);
   if (kept !== undefined) return kept;
   const type = messageType(r.message);

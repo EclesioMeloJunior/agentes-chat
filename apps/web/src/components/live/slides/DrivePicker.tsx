@@ -51,7 +51,6 @@ export function DrivePicker({
       onOpenChange={(o) => !o && onClose()}
       title={fonts ? t("live.type.bringTitle") : t("live.slides.image.driveTitle")}
       closeLabel={t("common.close")}
-      width={720}
     >
       <DialogBody className="sl-drivepick">
         <SearchField

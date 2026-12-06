@@ -1,6 +1,6 @@
 import type { AgentSection, AgentTab, BrainScreen } from "@agenteschat/client/lib/agent-edit";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
-import { Button } from "@agenteschat/ui";
+import { CloseButton } from "@agenteschat/ui";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useOrg } from "@/components/org-context";
@@ -56,15 +56,7 @@ export function AgentPanel({
       label={t("agentPage.panel.label", agentGrammar(name))}
       onClose={request}
     >
-      <Button
-        size="sm"
-        iconOnly
-        icon="close"
-        className="agp-glass thread-panel__close"
-        aria-label={t("common.close")}
-        title={t("common.close")}
-        onClick={request}
-      />
+      <CloseButton className="agp-glass thread-panel__close" onClick={request} />
       <div className="thread-panel__page">
         <AgentPage
           agentId={agentId}

@@ -270,6 +270,16 @@ export type PlanId = keyof typeof CODING_PLANS;
 export const PLAN_IDS = Object.keys(CODING_PLANS) as PlanId[];
 export const isPlanId = (v: unknown): v is PlanId => typeof v === "string" && Object.hasOwn(CODING_PLANS, v);
 
+/** A subscription plan as people read it: "max" → "Max". */
+export const planName = (plan: string) => plan.charAt(0).toUpperCase() + plan.slice(1);
+
+/**
+ * An AI account's name with its plan once, as every app and the server's own lines show it ("ana@example.com · Team",
+ * "Trabalho · Max"). A name that already says its plan stays as it is: older automatic names did ("Claude Max 2").
+ */
+export const withPlan = (name: string, plan: string | null | undefined) =>
+  plan && !name.toLowerCase().split(/\s+/).includes(plan.toLowerCase()) ? `${name} · ${planName(plan)}` : name;
+
 /** Each plan as its `modelsUrl` last said: per process, and empty until the list is read (always on a computer). */
 const learned = new Map<PlanId, CodingPlan>();
 
@@ -549,16 +559,20 @@ export const loginPerAgent = (kind: string, provider?: string | null) =>
  * (protocol 38) a copy of the `auth.json` root signed in to, whose refreshed copies come back to root; for Gemini
  * (protocol 58) a copy of the Google sign-in root's Antigravity CLI keeps; for Grok Build (protocol 67, amended
  * 2026-11-12) a copy of the `auth.json` in root's `GROK_HOME`, whose refreshed copies come back to root too (its
- * sign-in is a grok.com session token with a refresh token, and `GROK_HOME` is its whole store). Set a kind to
- * false to go back to one login per agent there. Where every agent is the runner's own user, any sign-in thinks
- * for all of them, as the computer's own always has. Accounts made for all agents keep thinking when a kind is
- * switched off, until signed in again or removed.
+ * sign-in is a grok.com session token with a refresh token, and `GROK_HOME` is its whole store); for OpenCode
+ * (protocol 104, amended 2026-12-04) its key, as a coding plan's. Set a kind to false to go back to one login per
+ * agent there. Where every agent is the runner's own user, any sign-in thinks for all of them, as the computer's own
+ * always has. Accounts made for all agents keep thinking when a kind is switched off, until signed in again or
+ * removed.
  */
-export const SHARED_SIGN_INS: Readonly<Record<"claude_code" | "codex" | "antigravity" | "grok" | "key", boolean>> = {
+export const SHARED_SIGN_INS: Readonly<
+  Record<"claude_code" | "codex" | "antigravity" | "grok" | "opencode" | "key", boolean>
+> = {
   claude_code: true,
   codex: true,
   antigravity: true,
   grok: true,
+  opencode: true,
   key: true,
 };
 
@@ -594,12 +608,17 @@ export const compareInOrder =
     Number(person !== null && b.ownerId === person) - Number(person !== null && a.ownerId === person) ||
     placeOf(a) - placeOf(b);
 
-/** Whether a new sign-in of an account (its CLI's kind, and a coding plan's `provider`) is made for all agents. */
+/**
+ * Whether a new sign-in of an account (its CLI's kind, and a coding plan's `provider`, `zen` for an OpenCode key) is
+ * made for all agents.
+ */
 export const sharedSignIn = (kind: string, provider?: string | null) =>
   isPlanId(provider)
     ? SHARED_SIGN_INS.key
-    : (kind === "claude_code" || kind === "codex" || kind === "antigravity" || kind === "grok") &&
-      SHARED_SIGN_INS[kind];
+    : kind === "opencode"
+      ? provider === "zen" && SHARED_SIGN_INS.opencode
+      : (kind === "claude_code" || kind === "codex" || kind === "antigravity" || kind === "grok") &&
+        SHARED_SIGN_INS[kind];
 
 /**
  * OpenCode's free tier (ADR 0132): models OpenCode serves at no cost and only to its own CLI ("Free-tier chat models

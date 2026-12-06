@@ -136,3 +136,21 @@ cover, General, Servers and Updates, and some of it can be skipped once and neve
 - A phone and a team reach a server on someone's computer through the Tailscale they already trust, or a tunnel of
   their own; the app guides the first and checks the second, and carries neither.
 - Tests and help pages about the welcome window and Preferences move to the layer and This Mac's settings.
+
+## Addendum 2026-12-03: the address people saved keeps working
+
+A server shared through Tailscale on 8443 (443 was taken then) came back after a restart on 443 once 443 was free,
+while Tailscale's old share on 8443 still led to it. Every device that saved the 8443 address got the guard's 421 (§5),
+and the desktop window loaded it again and again with no explanation.
+
+- The port is sticky: sharing again after a start keeps the HTTPS port of the current `PUBLIC_URL` while nothing else
+  is shared there (`tailscale.rs` `https_port`), and moves only when that port is taken.
+- The guard answers `PUBLIC_URL`'s own host name on another port (only an https `PUBLIC_URL`, never another name, so
+  DNS rebinding is still refused): a page (an HTML GET) gets a 308 to `PUBLIC_URL` with its path and query, anything
+  else a 421 `{ "code": "server.moved", "url": "<PUBLIC_URL>" }` that pages of the apps may read.
+- The apps follow it: `checkServer` (`@agenteschat/client`) asks the new address once when the saved one says it moved
+  there, only another https port of the same name. The desktop cover, over a page that hasn't painted, asks the server
+  once a showing: moved, the app's list keeps the new address in the old one's place and the window opens it
+  (`cover_moved`; the redirect itself, while the cover is up, is never sent to the browser); something other than
+  agentes.chat at the address is said with a way out (another server, Try again), never loaded again and again. The
+  phone moves every place, session and account on the old address to the new one when its server check finds the move.

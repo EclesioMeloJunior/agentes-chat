@@ -185,7 +185,6 @@ export function EventDialog({
       title={event ? t("calendar.form.editTitle") : t("calendar.new")}
       closeLabel={t("common.close")}
       unsaved={unsaved}
-      width={600}
     >
       <form
         style={{ display: "contents" }}

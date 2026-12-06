@@ -46,6 +46,7 @@ export function chainWhereSql(
     eq(machineAccounts.orgId, orgId),
     eq(machineAccounts.machineId, machineId),
     eq(machineAccounts.kind, kind),
+    isNull(machineAccounts.providerHold),
     movableKindSql,
     ownOnly ? (person ? eq(machineAccounts.createdBy, person) : sql`false`) : accountServesSql(person),
     keep.length > 0

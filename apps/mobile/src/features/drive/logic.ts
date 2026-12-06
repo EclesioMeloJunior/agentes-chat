@@ -113,6 +113,17 @@ export function driveFilters(q: string, type: DriveType): ArtifactFilters {
 }
 
 /**
+ * What a Drive screen lists (`useArtifacts`, whose key they are): the words and the chip (`driveFilters`), which look
+ * through the whole Drive, or with neither, the folder it shows (`folderId`, null: the top level).
+ */
+export function driveListFilters(q: string, type: DriveType, folderId: string | null): ArtifactFilters {
+  return { ...driveFilters(q, type), ...(q === "" && type === "all" ? { folderId } : {}) };
+}
+
+/** The Drive's top level as its first screen lists it, nothing searched, every type (`driveListFilters`). */
+export const DRIVE_TOP = driveListFilters("", "all", null);
+
+/**
  * Whether the Drive asks for the server's next page by itself: fewer files of the type than it shows, more pages on
  * the server, none on its way, the first page in (not the last filter's, shown while the new one loads) and the last
  * page asked for not failed (that one waits for the person: asking again at once would never stop).

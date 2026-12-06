@@ -66,6 +66,8 @@ async function world() {
       machineId,
       kind: "claude_code",
       label,
+      // Older automatic names said their plan ("Claude Max"): people read them as "Claude · Max".
+      plan: label.split(" ")[1]?.toLowerCase() ?? null,
       status: "active",
       createdBy: fx.owner.id,
       shared: true,
@@ -223,7 +225,7 @@ test("a plan on a laptop that is away: the chat and its routines answer on the k
   const deps = { db: fx.db, gateway: fx.gateway, machines };
   expect(await agentAiState(deps, agent, undefined, fx.owner.id)).toMatchObject({
     state: "ready",
-    standIn: { via: "main", plan: "Claude Max", code: "machine_offline" },
+    standIn: { via: "main", plan: "Claude · Max", code: "machine_offline" },
   });
   expect(await backgroundAiState(deps, agent)).toMatchObject({ state: "ready", standIn: { via: "main" } });
   const brain: Brain = {
@@ -239,7 +241,7 @@ test("a plan on a laptop that is away: the chat and its routines answer on the k
   const [run] = await fx.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.agentId, agent.id));
   expect(run).toMatchObject({ status: "done", brain: "model" });
   expect((await lines(dm.id)).map((m) => m.body)).toEqual([
-    "Answered with main: the computer Claude Max is on is away.",
+    "Answered with main: the computer Claude · Max is on is away.",
   ]);
 });
 
@@ -365,7 +367,7 @@ test("another plan online stands in before the key, and thinks on its own comput
   await drainOutbox(fx.db, handlers);
   expect(thought).toEqual([office]);
   expect((await lines(dm.id)).map((m) => m.body)).toEqual([
-    "Answered with Claude Team: the computer Claude Max is on is away.",
+    "Answered with Claude · Team: the computer Claude · Max is on is away.",
   ]);
 });
 

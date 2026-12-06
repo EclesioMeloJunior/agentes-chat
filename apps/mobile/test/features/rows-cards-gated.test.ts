@@ -33,7 +33,7 @@ describe("an agent's row mounts only the cards its message carries", () => {
     ])
       expect({ gate, drawn: row.includes(gate) }).toEqual({ gate, drawn: true });
     expect(row).toContain(
-      'const settingsCard = actionKind === "settings_proposal" || actionKind === "workspace_action";',
+      'actionKind === "settings_proposal" || actionKind === "workspace_action" || actionKind === "rule_choice";',
     );
   });
 

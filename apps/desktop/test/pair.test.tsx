@@ -74,9 +74,10 @@ const layer = <WindowView name="app" />;
 
 const button = (root: ParentNode | undefined, text: string) =>
   [...(root?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((b) => b.textContent === text);
+/** A row by its title: a sheet's own, or the kit's in This Mac. */
 const rowOf = (el: HTMLElement, title: string) =>
-  [...el.querySelectorAll<HTMLElement>(".dk-crow")].find(
-    (r) => r.querySelector(".dk-crow__title")?.textContent === title,
+  [...el.querySelectorAll<HTMLElement>(".dk-crow, .ac-setrow")].find(
+    (r) => r.querySelector(".dk-crow__title, .ac-setrow__title")?.textContent === title,
   );
 const toggle = (el: HTMLElement, title: string) =>
   rowOf(el, title)?.querySelector<HTMLElement>('[role="switch"]')?.click();
@@ -536,7 +537,9 @@ describe("pairing from the app", () => {
 
   test("Settings › This Mac › Overview: the permissions' row turns each on again; asking for the screen keeps Settings to reopen", async () => {
     const perms = (el: HTMLElement) => rowOf(el, "macOS permissions");
-    await mount(SETTINGS, <Settings />, async (el, host) => {
+    await mount(SETTINGS, <Settings />, async (_el, host) => {
+      // This Mac is the kit's dialog, drawn in a portal.
+      const el = document.body;
       await until(() => button(perms(el), "Allow"));
       expect(perms(el)?.querySelector("small")?.textContent).toBe(
         "Still off: Notifications, Screen Recording, and Full Disk Access.",
@@ -559,7 +562,8 @@ describe("pairing from the app", () => {
     await mount(
       SETTINGS,
       <Settings />,
-      async (el, host) => {
+      async (_el, host) => {
+        const el = document.body;
         await until(() => el.textContent?.includes("agentes.chat opened again with your changes."));
         expect(host.mac.setup).toBeNull();
       },
@@ -571,7 +575,9 @@ describe("pairing from the app", () => {
       },
     );
     // No Local Network on any macOS: it is asked only when an Android phone pairs over Wi-Fi (ADR 0265 §7).
-    await mount(SETTINGS, <Settings />, async (el) => {
+    await mount(SETTINGS, <Settings />, async (_el) => {
+      // This Mac is the kit's dialog, drawn in a portal.
+      const el = document.body;
       await until(() => button(perms(el), "Allow"));
       expect(el.textContent).not.toContain("Local network");
     });
@@ -580,7 +586,9 @@ describe("pairing from the app", () => {
   test(
     "Settings › This Mac › Overview: a switch for every workspace here, Allow for one not here yet, which pairs it",
     () =>
-      mount(SETTINGS, <Settings />, async (el, host, store) => {
+      mount(SETTINGS, <Settings />, async (_el, host, store) => {
+        // This Mac is the kit's dialog, drawn in a portal.
+        const el = document.body;
         const norte = "Estúdio Norte";
         // Until the pairing is read every workspace reads as not here yet ("Its agents don't use this Mac"): wait for
         // Acme's agents.
@@ -603,11 +611,11 @@ describe("pairing from the app", () => {
           "agentes.chat Cloud · Its agents don't use this Mac",
         );
         // Another workspace closes the card (opening at login is App settings' now).
-        const card = rowOf(el, norte)?.closest(".dk-card");
-        expect([...(card?.querySelectorAll(".dk-crow__title") ?? [])].slice(-1).map((n) => n.textContent)).toEqual([
+        const card = rowOf(el, norte)?.closest(".ac-section");
+        expect([...(card?.querySelectorAll(".ac-setrow__title") ?? [])].slice(-1).map((n) => n.textContent)).toEqual([
           "Another workspace",
         ]);
-        await act(async () => button(rowOf(el, "Another workspace"), "Add a workspace…")?.click());
+        await act(async () => button(rowOf(el, "Another workspace"), "Add a workspace")?.click());
         expect(host.layer.route).toEqual({ screen: "firstRun", mode: "add" });
 
         // Pausing one workspace pauses only its own agents. Every switch waits while another request is pending, and

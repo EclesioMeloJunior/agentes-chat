@@ -1,7 +1,9 @@
+import { deviceFailure, networkThrow } from "@agenteschat/client/lib/errors";
 import { passwordState } from "@agenteschat/client/lib/text";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { authClient } from "@/lib/auth";
+import { reportError } from "@/lib/error-reports";
 import { useSession } from "@/providers/session";
 import { Button, Locked, Text } from "@/ui";
 import { AuthScaffold, CENTER } from "@/ui/auth/AuthScaffold";
@@ -46,7 +48,8 @@ export function ResetPasswordScreen({ token }: { token: string | null }) {
       setState("done");
     } catch (e) {
       // Only a request that never got an answer is "no connection"; anything else reads as the generic failure.
-      const network = e instanceof TypeError && /network|fetch/i.test(e.message);
+      const network = networkThrow(e);
+      if (deviceFailure(e)) reportError(e, { where: "signIn" });
       haptics.warning();
       setError(t(network ? "mobile.auth.errors.network" : "mobile.auth.errors.generic"));
     } finally {

@@ -1,6 +1,6 @@
 import { type Hold, useAgentHolds, useStopHold } from "@agenteschat/client";
 import { holdLine } from "@agenteschat/client/lib/holds";
-import { Button, Icon, Menu, MenuHeading, MenuItem, MenuNote, MenuSeparator } from "@agenteschat/ui";
+import { Button, Icon, Menu, MenuHeading, MenuItem, MenuNote, MenuSeparator, MoreMenu } from "@agenteschat/ui";
 import { Fragment } from "react";
 import { useTranslation } from "react-i18next";
 import { useOrg } from "@/components/org-context";
@@ -39,15 +39,11 @@ function HoldMenu({ hold, onStop }: { hold: Hold; onStop: () => void }) {
   const { t } = useTranslation();
   const label = t("agentComputer.kept.actions", { what: hold.what });
   return (
-    <Menu
-      align="end"
-      label={label}
-      trigger={<Button size="sm" variant="ghost" iconOnly icon="more" aria-label={label} />}
-    >
+    <MoreMenu label={label}>
       <MenuItem icon="stop" danger onSelect={onStop}>
         {t("agentComputer.kept.stop")}
       </MenuItem>
-    </Menu>
+    </MoreMenu>
   );
 }
 

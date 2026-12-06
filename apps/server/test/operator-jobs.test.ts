@@ -327,7 +327,7 @@ beforeAll(async () => {
       kind: "router",
       provider: "typesafe",
       model: "jev-1",
-      requestedModel: "jev-1",
+      requestedModel: "follow_through",
       inputTokens: 30,
       outputTokens: 0,
       costNanoUsd: 300,
@@ -385,7 +385,7 @@ const EVERY_READ = [
   `/jobs?runId=${RUN}`,
   `/jobs?summary=true&${JANUARY}`,
   `/usage?${JANUARY}`,
-  ...["agent", "day", "hour", "model", "provider", "payer"].map((by) => `/usage?groupBy=${by}&${JANUARY}`),
+  ...["agent", "day", "hour", "model", "provider", "payer", "purpose"].map((by) => `/usage?groupBy=${by}&${JANUARY}`),
   `/usage?orgId=${ADA}&groupBy=agent&${JANUARY}`,
   `/usage?agentId=${DEV}&groupBy=model&${JANUARY}`,
   `/usage?runId=${RUN}&groupBy=hour&to=2026-02-01T00:00:00Z`,
@@ -623,6 +623,12 @@ test("usage: in all and by group, of the instance, a workspace, an agent or a ru
     ["claude-opus-5", 1],
     ["claude-sonnet-5-5", 3],
     ["jev-1", 1],
+  ]);
+  // A platform judgment by its kind, any other call by the model it asked for.
+  expect(await groups("groupBy=purpose")).toEqual([
+    ["claude-opus-5", 1],
+    ["claude-sonnet-5-5", 3],
+    ["follow_through", 1],
   ]);
   expect(await groups("groupBy=provider")).toEqual([
     ["claude_code", 1],

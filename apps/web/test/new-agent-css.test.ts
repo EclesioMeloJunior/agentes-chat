@@ -107,12 +107,12 @@ test("the step's head keeps its gap: the onboarding's unlayered head rule never 
   expect(sect).toContainEqual(["align-items", "center"]);
 });
 
-test("a select's trigger is the kit's one control tall: no screen class sets its height, bar the two-line row", async () => {
+test("a select's trigger is the kit's one control tall: no screen class sets its height", async () => {
   const sheets = `${await sheet("layout.css")}\n${await sheet("pages/new-agent.css")}`;
   const tall = rules(sheets)
     .filter((r) => r.declarations.some(([p]) => p === "min-height" || p === "height"))
     .flatMap((r) => r.selectors.filter((s) => /\.(newag__sel|agp-brainsel)\b.*\.ac-select__trigger/.test(s)));
-  expect(tall).toEqual([".agp-brainsel.agp-advrow .ac-select__trigger"]);
+  expect(tall).toEqual([]);
 });
 
 test("the review's rows: kit steps, and the name, the value and Editar start on one line height", async () => {

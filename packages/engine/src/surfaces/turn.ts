@@ -56,7 +56,13 @@ const OWN_ONLY = new Set([
 const SETTINGS_TOOLS = new Set(["propose_settings_change", "propose_instruction_change"]);
 
 /** `workspace_action`'s actions that touch only the person themself; `find` alone only looks. */
-const OWN_WORKSPACE_ACTIONS = new Set(["set_my_status", "set_notifications", "set_my_timezone"]);
+const OWN_WORKSPACE_ACTIONS = new Set([
+  "set_my_status",
+  "set_notifications",
+  "set_my_timezone",
+  "track_kpi",
+  "stop_kpi",
+]);
 
 /** Built-ins that start work which runs later, apart from this turn, with the person's standing. */
 const DEFERS = new Set(["run_routine_now"]);

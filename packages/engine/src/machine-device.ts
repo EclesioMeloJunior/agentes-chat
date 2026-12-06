@@ -20,6 +20,7 @@ import {
 } from "./machines";
 import { notifyMachineConnected } from "./notification-producers";
 import { can, getMembership, requireActiveMembership } from "./organizations";
+import { firstIn, productEvent } from "./product-events";
 import { closedRefusal } from "./standing";
 import { withoutTrailingSlashes } from "./url-text";
 
@@ -654,6 +655,13 @@ export async function confirmPendingCode(
       action: "machine.connected",
       target: { type: "machine", id: row.id },
       details: where,
+    });
+    await productEvent(deps.db, {
+      orgId,
+      userId: actorId,
+      event: "computer_connected",
+      props: { os: row.os },
+      first: { event: "first_computer_connected", is: firstIn.computer(orgId) },
     });
   }
   await publishOrgEvent(deps.pubsub, {

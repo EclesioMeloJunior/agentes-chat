@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
-import { OPENCODE_PROTOCOL } from "@agenteschat/adapters";
-import { isOpencodeFreeModel, loginPerAgent, OPENCODE_FREE_MODELS } from "@agenteschat/providers/plans";
+import { OPENCODE_PROTOCOL, SHARED_ACCOUNTS_PROTOCOL, SHARED_OPENCODE_PROTOCOL } from "@agenteschat/adapters";
+import { isOpencodeFreeModel, loginPerAgent, OPENCODE_FREE_MODELS, sharedSignIn } from "@agenteschat/providers/plans";
 import { brainOptions, defaultBrainModel, isBrainKind, normalizeBrainModel } from "../src/brain-settings";
 import { type BrainTurnRequest, type ComputerBrainLink, OpencodeBrain } from "../src/brains/codex";
 import { computerBrainUnavailable, NO_AI_CODES, runBrainOf, UNAVAILABLE_CODES } from "../src/brains/select";
 import type { BrainEvent, BrainTurn } from "../src/brains/types";
-import { defaultAccountLabel } from "../src/machine-accounts";
+import { defaultAccountLabel, sharesSignIns } from "../src/machine-accounts";
 import type { MachineStatus } from "../src/machine-hub";
 
 const SESSION = "0193aaaa-0000-7000-8000-00000000f0de";
@@ -246,4 +246,15 @@ test("OpenCode's free tier and accounts: free ids, named OpenCode, a key thinks 
   expect(isOpencodeFreeModel("other/thing-free")).toBe(false);
   expect(defaultAccountLabel("opencode")).toBe("OpenCode");
   expect(loginPerAgent("opencode", "zen")).toBe(true);
+});
+
+test("an OpenCode key is kept for all agents, where each is its own OS user from protocol 104", () => {
+  expect(sharedSignIn("opencode", "zen")).toBe(true);
+  expect(sharedSignIn("opencode")).toBe(false);
+  const system = (protocol: number) => ({ protocol, executors: { mode: "system" as const } });
+  expect(sharesSignIns(system(SHARED_OPENCODE_PROTOCOL - 1) as never, "opencode")).toBe(false);
+  expect(sharesSignIns(system(SHARED_OPENCODE_PROTOCOL) as never, "opencode")).toBe(true);
+  // Cursor's stays one per agent there.
+  expect(sharesSignIns(system(SHARED_OPENCODE_PROTOCOL) as never, "cursor")).toBe(false);
+  expect(sharesSignIns({ protocol: SHARED_ACCOUNTS_PROTOCOL, executors: {} } as never, "opencode")).toBe(true);
 });

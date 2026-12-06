@@ -8,7 +8,7 @@ import {
   useThreadTasks,
 } from "@agenteschat/client";
 import { useTranslation } from "react-i18next";
-import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
+import { ScrollView, StyleSheet, View } from "react-native";
 import Animated, { FadeIn, FadeOut, LayoutAnimationConfig, LinearTransition } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ComputerIcon, ComputerPortrait, useComputerKind } from "@/computer/ComputerPortrait";
@@ -20,9 +20,8 @@ import {
   Count,
   EmptyState,
   Icon,
-  LineIcon,
-  PixelOrbit,
   PlanTrack,
+  RefreshControl,
   SCREEN_X,
   Section,
   SkeletonList,
@@ -60,6 +59,7 @@ import {
   takenDecisions,
   waitingCards,
 } from "./logic";
+import { PlanSteps } from "./PlanSteps";
 
 /**
  * A mission (ADR 0029): "Missão" in the bar with its options (the thread's) as the system's bar button, the mission's
@@ -208,20 +208,16 @@ function Mission({ id }: { id: string }) {
               <AgentFace agentId={m.agentId} size={30} mode={m.status === "active" ? "run" : "idle"} />
             </View>
             <PlanTrack color={color} items={missionTrack(m)} />
+            {/* Its face over them wears its aura at work (ADR 0084 §26): the chips say what goes on in words. */}
             {where || preparing || setupFailed || m.runningTasks > 0 ? (
               <View style={styles.chips}>
                 {where ? (
                   <Chip leading={<ComputerIcon kind={computer} size={13} color={c.muted} />} label={where} />
                 ) : null}
-                {preparing ? (
-                  <Chip leading={<PixelOrbit color={color} size={10} />} label={t("mobile.mission.setup.preparing")} />
-                ) : null}
+                {preparing ? <Chip label={t("mobile.mission.setup.preparing")} /> : null}
                 {setupFailed ? <Chip icon="flag" label={t("mobile.mission.setup.failedShort")} /> : null}
                 {!preparing && m.runningTasks > 0 ? (
-                  <Chip
-                    leading={<PixelOrbit color={color} size={10} />}
-                    label={t("mobile.mission.running", { count: m.runningTasks })}
-                  />
+                  <Chip label={t("mobile.mission.running", { count: m.runningTasks })} />
                 ) : null}
               </View>
             ) : null}
@@ -319,48 +315,7 @@ function Mission({ id }: { id: string }) {
         {rows.length > 0 ? (
           <Section title={t("mobile.mission.plan.section")} count={rows.length}>
             <Card>
-              {/* The marks there when the plan shows don't fade in; only a step that moves on does. */}
-              <LayoutAnimationConfig skipEntering>
-                {rows.map((it, i) => (
-                  <View
-                    key={it.id}
-                    style={[
-                      styles.planRow,
-                      i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.line },
-                    ]}
-                  >
-                    {/* On the item's first line, however many lines it takes; the orbit on its capitals. */}
-                    <LineIcon variant="body" size={18} mark={it.status === "doing"}>
-                      {/* Keyed by the step's state: a step moving on cross-fades its mark. */}
-                      <Animated.View key={it.status} {...fade} style={styles.st}>
-                        {it.status === "done" ? (
-                          <Icon name="check" size={18} color={c.ok} />
-                        ) : it.status === "doing" ? (
-                          <PixelOrbit color={color} size={14} />
-                        ) : it.status === "waiting_you" ? (
-                          <Icon name="clock" size={18} color={c.muted} />
-                        ) : (
-                          <Icon name="circle" size={18} color={c.faint} />
-                        )}
-                      </Animated.View>
-                    </LineIcon>
-                    <View style={styles.grow}>
-                      <Text
-                        variant="body"
-                        tone={it.status === "done" ? "muted" : it.status === "todo" ? "ink2" : "ink"}
-                        style={it.status === "doing" || it.status === "waiting_you" ? styles.bold : undefined}
-                      >
-                        {it.title}
-                      </Text>
-                      {it.status === "doing" || it.status === "waiting_you" ? (
-                        <Text variant="small" tone="muted">
-                          {t(it.status === "doing" ? "mobile.mission.plan.doing" : "mobile.mission.plan.waiting")}
-                        </Text>
-                      ) : null}
-                    </View>
-                  </View>
-                ))}
-              </LayoutAnimationConfig>
+              <PlanSteps items={rows} agentId={m.agentId} />
             </Card>
           </Section>
         ) : null}
@@ -440,8 +395,6 @@ const styles = StyleSheet.create({
   caret: { width: 2, height: 12 },
   meta: { alignItems: "flex-end", gap: 4, maxWidth: 110 },
   mono: { fontFamily: MONO, fontSize: 12 },
-  planRow: { flexDirection: "row", alignItems: "flex-start", gap: 10, paddingHorizontal: 14, paddingVertical: 12 },
-  st: { width: 22, height: 18, alignItems: "center", justifyContent: "center" },
   dec: { flexDirection: "row", alignItems: "flex-start", gap: 12, paddingHorizontal: 14, paddingVertical: 12 },
   decText: { fontWeight: "500" },
 });

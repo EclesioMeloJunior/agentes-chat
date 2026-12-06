@@ -17,6 +17,7 @@ import { createFakeHost, type HereOptions, SCENARIOS, type Scenario } from "./ho
 import { createTauriHost, inTauri } from "./host/tauri";
 import { type Host, type LayerRoute, WINDOW_NAMES, type WindowName } from "./host/types";
 import { LOCALE_PREF, loadDesktopI18n, pickLocale, switchDesktopLocale, systemLocale } from "./i18n";
+import { KitText } from "./ui/kit-words";
 import { ToastProvider } from "./ui/Toast";
 import { baseName } from "./ui/time";
 import { WindowError, WindowView } from "./WindowView";
@@ -128,14 +129,16 @@ if (root) {
   createRoot(root).render(
     <StrictMode>
       <I18nextProvider i18n={i18n}>
-        <AppProvider host={host} store={store}>
-          <ToastProvider>
-            {/* A window that breaks shows why and a way to try again, never an empty window. */}
-            <ErrorBoundary fallback={() => <WindowError />}>
-              {fakeHost ? <DevFrame host={fakeHost} /> : <WindowView name={host.window} />}
-            </ErrorBoundary>
-          </ToastProvider>
-        </AppProvider>
+        <KitText>
+          <AppProvider host={host} store={store}>
+            <ToastProvider>
+              {/* A window that breaks shows why and a way to try again, never an empty window. */}
+              <ErrorBoundary fallback={() => <WindowError />}>
+                {fakeHost ? <DevFrame host={fakeHost} /> : <WindowView name={host.window} />}
+              </ErrorBoundary>
+            </ToastProvider>
+          </AppProvider>
+        </KitText>
       </I18nextProvider>
     </StrictMode>,
   );

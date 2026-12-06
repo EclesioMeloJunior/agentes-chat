@@ -111,12 +111,17 @@ export async function coveringRules(db: Executor, at: RuleScope, kind: Remembere
   return wanted.every((a) => have.has(a)) ? rows.map((r) => r.id) : null;
 }
 
-/** Keeps a kind for good (in the decision's transaction); rules already there stay as they are. */
+/**
+ * Keeps a kind for good (in the decision's transaction); rules already there stay as they are. The ids of the rules it
+ * added, the ones an Undo removes.
+ */
 export async function addApprovalRules(tx: Executor, at: RuleScope, kind: RememberedKind, createdByUserId: string) {
-  await tx
+  const added = await tx
     .insert(approvalRules)
     .values(actionsOf(kind).map((action) => ({ ...at, tool: kind.tool, action, createdByUserId })))
-    .onConflictDoNothing();
+    .onConflictDoNothing()
+    .returning({ id: approvalRules.id });
+  return added.map((r) => r.id);
 }
 
 /**

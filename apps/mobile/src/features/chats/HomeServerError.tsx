@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import { AgentAvatar } from "@/agent/AgentAvatar";
-import { serverUrl } from "@/lib/server";
+import { followServerMove, serverUrl } from "@/lib/server";
 import { Button, LineIcon, Text } from "@/ui";
 import { problemText } from "../server";
 import { RETRY_EVERY_MS, RetryWick } from "../server/ServerDown";
@@ -31,6 +31,7 @@ function useServerTrouble(retry: () => Promise<unknown>) {
   useEffect(() => {
     let alive = true;
     void checkServer(serverUrl()).then((c) => {
+      void followServerMove(c);
       if (alive) setCheck(c);
     });
     return () => {
@@ -62,7 +63,13 @@ function useServerTrouble(retry: () => Promise<unknown>) {
   const again = () => {
     setChecking(true);
     setNextRetryAt(Date.now() + RETRY_EVERY_MS);
-    void Promise.allSettled([checkServer(serverUrl()).then(setCheck), retry()]).then(() => setChecking(false));
+    void Promise.allSettled([
+      checkServer(serverUrl()).then((c) => {
+        void followServerMove(c);
+        setCheck(c);
+      }),
+      retry(),
+    ]).then(() => setChecking(false));
   };
   return { title, plain, checking, nextRetryAt, again };
 }

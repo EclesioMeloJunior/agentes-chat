@@ -3,7 +3,7 @@ import type { LegalDocument } from "./types";
 export const privacyEn: LegalDocument = {
   title: "Privacy Policy",
   summary: "What we collect, what agents send where, who can see your workspace, and the rights you have.",
-  updated: "2026-11-20",
+  updated: "2026-12-04",
   sections: [
     {
       id: "overview",
@@ -44,6 +44,7 @@ export const privacyEn: LegalDocument = {
         "To provide and secure the Service (including detecting and stopping abuse), bill for plans, apply budgets and limits, respond to support requests, meet legal obligations, and send service messages such as email confirmations, invitations, password resets, approval requests and notifications you turned on. We email the waiting list only to confirm the address and to invite you.",
         "To answer support requests and to look into faults and suspected abuse, we use AI assistants that work for our team. They think with Claude models. The provider of those models is Anthropic, which makes Claude: the assistants reach it through its API, under its commercial terms, which do not allow it to train its models on what it receives. They read account and usage records: identifiers, states and times, the text of errors our systems recorded (with credentials and addresses masked), and a name where a case needs one. They may look such an error up on the web. A person on our team may also look into a case with an AI tool they use themselves, which thinks with Claude models as well: that tool receives what the person reads, and that can include a person's email address.",
         "When a workspace is created we check its sign-up for abuse: the email's domain goes to the domain's registry, the network of the first sign-in (never the address) to Team Cymru, and the workspace's name to TypeSafe. On the sign-up and sign-in pages, a bot check run by our network provider reads signals from your browser.",
+        "**Referrals:** if you create a workspace through another person's affiliate link or code, that person sees it only as a code and a date. If the workspace subscribes to a plan, they also see the plan, its status, what each of its payments earns them and, for the 12 months in which they earn a commission from its payments, the email address of the person who pays, partly hidden (such as r•••••@g•••.com). They never see a name, the workspace's name or a full email address. Affiliates also see totals of the visits through their link: how many, and from which sites and countries. To show each site's icon, we send the site's name, never who visited, to Google's favicon service.",
         "We do not sell personal data, do not use Workspace Content to train machine-learning models, and do not permit our subprocessors to do so.",
       ],
     },
@@ -181,7 +182,7 @@ export const privacyEn: LegalDocument = {
       heading: "14. Cookies and local storage",
       blocks: [
         "The workspace uses only the cookies and local storage needed to keep you signed in, protect forms, and remember preferences such as theme and language. The public site agentes.chat remembers the language you chose and uses Himetrica analytics (Section 2). We do not use advertising or cross-site tracking cookies.",
-        "**Referral cookie:** when you open a referral link to agentes.chat, our billing service keeps the referral in one cookie in your browser for 60 days, so the person who sent the link gets credit if you subscribe. In the European Economic Area, the United Kingdom and Switzerland, we set it only after you agree on agentes.chat. To forget the referral on this device, open https://agentes.chat/privacy?forget-referral#cookies.",
+        "**Referral cookie:** when you open a referral link to agentes.chat, our billing service keeps the referral in one cookie in your browser for 60 days, so the person whose link it is gets credit if you subscribe. In the European Economic Area, the United Kingdom and Switzerland, we set it only after you agree on agentes.chat. While that cookie lasts, the site also keeps the link's discount on your device to show you the discounted prices. Forgetting the referral removes both. To forget the referral on this device, open https://agentes.chat/privacy?forget-referral#cookies.",
       ],
     },
     {
@@ -195,7 +196,7 @@ export const privacyEn: LegalDocument = {
       id: "changes",
       heading: "16. Changes to this policy",
       blocks: [
-        "We may update this policy. Material changes will be announced by email or in the app before they take effect. The current version always lives at this page. If a translation and the English version differ, the English version prevails, except where the law requires otherwise.",
+        "We may update this policy. The current version always lives at this page. If a translation and the English version differ, the English version prevails, except where the law requires otherwise.",
       ],
     },
     {

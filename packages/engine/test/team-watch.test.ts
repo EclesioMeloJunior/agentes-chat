@@ -2,7 +2,10 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { and, eq, schema } from "@agenteschat/db";
 import {
   closeRoutineRun,
+  createChannel,
+  DEFAULT_CAP,
   executeRoutineRun,
+  insertMessage,
   liveLodiSwitches,
   markNotificationDone,
   RIGHT_HAND,
@@ -19,6 +22,7 @@ import { OUTSIDE_RUN_ERRORS, outsideRoutineFailure, ROUTINE_RETRY_AFTER_MS } fro
 import {
   enqueueTeamWatches,
   runTeamWatch,
+  SETUP_TOKEN_LIFE_MS,
   TEAM_WATCH_DAILY_ROWS,
   TEAM_WATCH_JOB,
   teamWatchLane,
@@ -361,6 +365,16 @@ describe("what it tells", () => {
     await watch(new Date(NOW.getTime() + 10 * MIN));
     expect((await rows())[0]?.doneAt).not.toBeNull();
     expect(f.provider.calls).toHaveLength(0);
+  });
+
+  test("a sign-in nobody named is told by its email and plan, never its automatic name", async () => {
+    f = await setup({ rightHand: true });
+    await plan({ label: "Claude 3", email: "ana@example.com", plan: "team" });
+    await watch();
+    expect((await rows())[0]?.latest).toMatchObject({
+      names: ["ana@example.com · Team"],
+      text: "O login de ana@example.com · Team acabou.",
+    });
   });
 
   test("put away with Feito, the same problem never returns, and a new one of that cause does", async () => {
@@ -711,13 +725,13 @@ describe("what it tells", () => {
     expect(await pushes()).toBe(2);
   });
 
-  test("a plan on a busy computer is told though its row never rests, and again when it ends after working", async () => {
+  test("a plan on a busy computer is told though its row never rests, and again at once when it ends after working", async () => {
     f = await setup({ rightHand: true });
     // Its row moved a minute ago, its last turn an hour ago.
     const accountId = await plan({ updatedAt: ago(MIN) });
     await watch();
     expect(await rows()).toHaveLength(1);
-    // Signed out a moment after a turn: a blip tells nobody yet.
+    // Signed out a moment after a turn: the runner says so only on a conclusive look, so it is told at once.
     const again = new Date(NOW.getTime() + 5 * HOUR);
     await f.db
       .update(schema.machineAccounts)
@@ -729,10 +743,87 @@ describe("what it tells", () => {
       .update(schema.machineAccounts)
       .set({ status: "signed_out" })
       .where(eq(schema.machineAccounts.id, accountId));
-    await watch(new Date(again.getTime() + 10 * MIN));
-    expect(await rows()).toHaveLength(1);
-    await watch(new Date(again.getTime() + 30 * MIN));
+    await watch(new Date(again.getTime() + MIN));
     expect(await rows()).toHaveLength(2);
+  });
+
+  test("a plan's sign-in that ended is told at once with no right hand, pushed, to an admin once its owner left", async () => {
+    f = await setup();
+    const admin = await addMember(f.db, f.org.id, "admin", "bia");
+    await registerPushDevice(f.db, f.owner.id, {
+      token: "ExponentPushToken[ana-phone-0002]",
+      platform: "ios",
+      locale: "pt-BR",
+    });
+    // Signed out a minute after its last turn: no grace.
+    const accountId = await plan({ lastUsedAt: ago(MIN) });
+    expect(await enqueueTeamWatches(f.db, NOW)).toBe(1);
+    await watch();
+    expect(await rows()).toMatchObject([
+      { userId: f.owner.id, waiting: true, actors: [], source: { accountId }, latest: { reason: "sign_in" } },
+    ]);
+    expect(await pushes()).toBe(1);
+    expect((await rows()).some((r) => r.userId === admin.id)).toBe(false);
+    await f.close();
+
+    // Nobody's plan any more (its owner left): whoever may set the workspace up hears it.
+    f = await setup();
+    await plan({ createdBy: null });
+    await watch();
+    expect((await rows())[0]?.userId).toBe(f.owner.id);
+    await f.close();
+
+    // Its owner left the workspace, their user kept: the admin told never reads that owner's email.
+    f = await setup();
+    const gone = await addMember(f.db, f.org.id, "member", "caio");
+    await f.db
+      .delete(schema.organizationMembers)
+      .where(and(eq(schema.organizationMembers.orgId, f.org.id), eq(schema.organizationMembers.userId, gone.id)));
+    await plan({ createdBy: gone.id, label: "Claude 3", email: "caio@example.com", plan: "team" });
+    await watch();
+    expect(await rows()).toMatchObject([{ userId: f.owner.id, latest: { names: ["Claude · Team"] } }]);
+  });
+
+  test("a plan whose status can't be read while its turns are refused for their sign-in is told", async () => {
+    f = await setup({ rightHand: true });
+    const refused = {
+      status: "active",
+      statusUnknown: true,
+      lastFailureCause: "auth_rejected",
+      lastFailureAt: ago(10 * MIN),
+      lastSuccessAt: ago(HOUR),
+    };
+    // Worked again after the refusal: nothing wrong.
+    await plan({ ...refused, lastSuccessAt: ago(5 * MIN) });
+    await watch();
+    expect(await rows()).toHaveLength(0);
+    const accountId = await plan(refused);
+    await watch();
+    expect(await rows()).toMatchObject([{ source: { accountId }, latest: { reason: "sign_in" } }]);
+  });
+
+  test("a Claude token that ends within 3 days is told ahead, once, and leaves once signed in again", async () => {
+    f = await setup();
+    const almostAYear = ago(SETUP_TOKEN_LIFE_MS - 2 * 24 * HOUR);
+    // The CLI's own sign-in keeps no end date: never told ahead.
+    await plan({ status: "active", authMethod: "cli_login", signedInAt: almostAYear });
+    const accountId = await plan({ status: "active", authMethod: "setup_token", signedInAt: almostAYear });
+    expect(await enqueueTeamWatches(f.db, NOW)).toBe(1);
+    await watch();
+    await watch(new Date(NOW.getTime() + HOUR));
+    expect(await rows()).toMatchObject([
+      {
+        userId: f.owner.id,
+        source: { accountId },
+        latest: {
+          reason: "sign_in_soon",
+          text: "O login de Trabalho acaba em até 3\u00a0dias. Entre de novo antes disso.",
+        },
+      },
+    ]);
+    await f.db.update(schema.machineAccounts).set({ signedInAt: NOW }).where(eq(schema.machineAccounts.id, accountId));
+    await watch(new Date(NOW.getTime() + 2 * HOUR));
+    expect((await rows())[0]?.doneAt).not.toBeNull();
   });
 
   test("at most three new rows a person a day, the rest told on a later day", async () => {
@@ -801,16 +892,16 @@ describe("a computer's own sign-in (ADR 0177 addendum)", () => {
     expect(f.provider.calls).toHaveLength(0);
   });
 
-  test("with the switch off or no right hand it is still told, with nobody's name on it; a plan's sign-in is not", async () => {
+  test("with the switch off or no right hand it is still told, with nobody's name on it, a plan's sign-in too", async () => {
     f = await setup({ rightHand: true });
     await setSwitch(false);
-    await plan();
+    await plan({ lastUsedAt: ago(2 * HOUR) });
     await signedOut();
     expect(await enqueueTeamWatches(f.db, NOW)).toBe(1);
     await watch();
     const all = await rows();
     expect(all).toHaveLength(1);
-    expect(all[0]).toMatchObject({ actors: [], latest: { names: ["Claude Code no Mac da Ana"] } });
+    expect(all[0]).toMatchObject({ actors: [], latest: { names: ["Trabalho", "Claude Code no Mac da Ana"] } });
     await f.close();
 
     f = await setup();
@@ -1334,5 +1425,107 @@ describe("what it reminds of", () => {
     expect(
       renderPush("en", { kind: "team_watch", waiting: true, text: "The sign-in for Claude Code on Mac ended." }),
     ).toEqual({ title: "Something is waiting for you", body: "The sign-in for Claude Code on Mac ended." });
+  });
+});
+
+describe("messages nobody answered (cause no_reply)", () => {
+  /** A person's message in `channelId` that routing gave to nobody, with the router's `reason`. */
+  const unanswered = async (userId: string, channelId: string, reason: string | null = null) => {
+    const m = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId,
+      author: { type: "person", userId },
+      body: "alguém pode ver o pedido 123?",
+    });
+    await f.db.insert(schema.routingDecisions).values({
+      orgId: f.org.id,
+      channelId,
+      messageId: m.id,
+      strategy: "jev",
+      candidates: [],
+      selectedAgentIds: [],
+      reason,
+    });
+    return m;
+  };
+  const lines = async () =>
+    (
+      await f.db
+        .select()
+        .from(schema.messages)
+        .where(eq(schema.messages.authorAgentId, (await lodiOf()).id))
+    ).filter((m) => String(m.meta.bodyCode ?? "").startsWith("no_reply_"));
+
+  test("twice in a day in a channel with a responsible agent: one line in the person's DM, with the fix's card", async () => {
+    f = await setup({ rightHand: true });
+    const bia = await addMember(f.db, f.org.id, "member", "bia");
+    const sales = await createChannel(f.db, f.owner.id, f.org.id, { name: "vendas" });
+    await f.db.insert(schema.channelMembers).values([
+      { orgId: f.org.id, channelId: sales.id, userId: bia.id },
+      { orgId: f.org.id, channelId: sales.id, agentId: f.agent.id, autoReply: false },
+    ]);
+    await f.db.update(schema.channels).set({ leadAgentId: f.agent.id }).where(eq(schema.channels.id, sales.id));
+
+    // Once is not yet a pattern, and a message for people or an ok never counts.
+    await unanswered(bia.id, sales.id);
+    await unanswered(bia.id, sales.id, "for people");
+    await unanswered(bia.id, sales.id, "held back");
+    await runTeamWatch(f.jobDeps, f.org.id, new Date());
+    expect(await lines()).toHaveLength(0);
+
+    await unanswered(bia.id, sales.id);
+    expect(await enqueueTeamWatches(f.db, new Date())).toBeGreaterThan(0);
+    await runTeamWatch(f.jobDeps, f.org.id, new Date());
+    const [line, ...more] = await lines();
+    expect(more).toHaveLength(0);
+    expect(line?.meta).toMatchObject({
+      bodyCode: "no_reply_mention_only",
+      bodyParams: { agent: f.agent.name, channel: "vendas" },
+      actionCard: { kind: "open_page", forUserId: bia.id, params: { page: "channel", channelId: sales.id } },
+    });
+    expect(line?.body).toContain("#vendas");
+    expect(line?.body).not.toContain(";");
+
+    // Told once: more of the same tells nothing new.
+    await unanswered(bia.id, sales.id);
+    await runTeamWatch(f.jobDeps, f.org.id, new Date(Date.now() + 20 * MIN));
+    expect(await lines()).toHaveLength(1);
+  });
+
+  test("messages someone answered, a person included, are not unanswered", async () => {
+    f = await setup({ rightHand: true });
+    const bia = await addMember(f.db, f.org.id, "member", "bia");
+    const sales = await createChannel(f.db, f.owner.id, f.org.id, { name: "vendas" });
+    await f.db.insert(schema.channelMembers).values([
+      { orgId: f.org.id, channelId: sales.id, userId: bia.id },
+      { orgId: f.org.id, channelId: sales.id, agentId: f.agent.id, autoReply: false },
+    ]);
+    await f.db.update(schema.channels).set({ leadAgentId: f.agent.id }).where(eq(schema.channels.id, sales.id));
+    for (let i = 0; i < 2; i++) {
+      const q = await unanswered(bia.id, sales.id);
+      await insertMessage(f.db, {
+        orgId: f.org.id,
+        channelId: sales.id,
+        threadId: q.id,
+        author: { type: "person", userId: f.owner.id },
+        body: "vejo sim",
+      });
+    }
+    await runTeamWatch(f.jobDeps, f.org.id, new Date());
+    expect(await lines()).toHaveLength(0);
+  });
+
+  test("the reason is the agent's state now: answering on its own, the router read them as needing nobody", async () => {
+    f = await setup({ rightHand: true });
+    const sales = await createChannel(f.db, f.owner.id, f.org.id, { name: "vendas" });
+    await f.db
+      .insert(schema.channelMembers)
+      .values({ orgId: f.org.id, channelId: sales.id, agentId: f.agent.id, autoReply: true });
+    await f.db.update(schema.channels).set({ leadAgentId: f.agent.id }).where(eq(schema.channels.id, sales.id));
+    await unanswered(f.owner.id, sales.id, "under need gate");
+    await unanswered(f.owner.id, sales.id, `under need gate; ${DEFAULT_CAP}`);
+    await runTeamWatch(f.jobDeps, f.org.id, new Date());
+    const [line] = await lines();
+    expect(line?.meta).toMatchObject({ bodyCode: "no_reply_cap", actionCard: { params: { page: "channel" } } });
   });
 });

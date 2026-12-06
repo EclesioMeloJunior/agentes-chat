@@ -12,6 +12,7 @@ import {
   type CommandProfile,
   type CommandScope,
   commandCall,
+  homeSecretBashRules,
   INLINE_CODE_DENY_RULES,
   localVerdict,
   MISSION_DENY_RULES,
@@ -37,7 +38,7 @@ import {
 } from "@agenteschat/adapters/machine-protocol";
 import { commandApproval, lonePush, pushesOwnBranches, pushThroughProxy } from "./command-gate";
 import { RUNNER_VERSION } from "./errors";
-import { type LocalSpawn, serveLocal } from "./local-mcp";
+import { type LocalSpawn, serveLocal, toolPrefixOf } from "./local-mcp";
 
 /**
  * The local `agentes` MCP server of a mission task (protocol 5, ADR 0029).
@@ -683,6 +684,7 @@ export class McpBridge {
     const info = typeof req.taskId === "string" ? this.opts.task(req.taskId) : null;
     const def = typeof req.tool === "string" ? info?.local?.get(req.tool) : undefined;
     if (!info || !def || typeof req.token !== "string" || !sameToken(info.token, req.token)) {
+      this.opts.log?.(`mcp local ${String(req.tool)} refused: no such server for this process`);
       socket.end(`${JSON.stringify({ ok: false, error: "Not allowed: no such MCP server for this process." })}\n`);
       return;
     }
@@ -1296,17 +1298,42 @@ export function runMcpRelay(options: {
 }): Promise<number> {
   return new Promise((resolve) => {
     const socket = createConnection(options.socketPath);
+    const output = options.output ?? process.stdout;
+    let code = 0;
     socket.once("error", () => resolve(1));
-    socket.once("close", () => resolve(0));
+    socket.once("close", () => resolve(code));
     socket.once("connect", () => {
       const hello: IpcRequest = options.local
         ? { kind: "local", taskId: options.taskId, token: options.token, tool: options.local, args: {} }
         : { kind: "session", taskId: options.taskId, token: options.token, tool: "", args: {} };
       socket.write(`${JSON.stringify(hello)}\n`);
       (options.input ?? process.stdin).pipe(socket);
-      socket.pipe(options.output ?? process.stdout);
+      // The daemon's refusal (or a local server that never started) is no MCP: said on stderr, which the CLI logs, and
+      // the relay fails, so the CLI shows the server as failed rather than reading the line as its answer.
+      socket.once("data", (first: Buffer) => {
+        const refused = relayRefusal(first.toString("utf8"));
+        if (refused) {
+          process.stderr.write(`agentes-runner mcp: ${refused}\n`);
+          code = 1;
+          socket.destroy();
+          return;
+        }
+        output.write(first);
+        socket.pipe(output);
+      });
     });
   });
+}
+
+/** The error of a `{ ok: false }` line the daemon ends a relay with, or null for the MCP server's own bytes. */
+function relayRefusal(chunk: string): string | null {
+  if (!chunk.startsWith('{"ok":false')) return null;
+  try {
+    const line = JSON.parse(chunk.split("\n")[0] as string) as { ok?: unknown; error?: unknown };
+    return line.ok === false ? String(line.error ?? "refused") : null;
+  } catch {
+    return null;
+  }
 }
 
 // ── How executors get it ─────────────────────────────────────────────────────
@@ -1383,6 +1410,15 @@ const NOBODY_TO_ASK = "nobody can approve commands inside a background task";
 
 /** The tools of such a task's MCP process: the prompt alone. */
 const PROMPT_ONLY = MISSION_MCP_TOOLS.filter((t) => t.name === PERMISSION_TOOL);
+
+/**
+ * Claude Code saves an MCP result past `MAX_MCP_OUTPUT_TOKENS` to `<CLAUDE_CONFIG_DIR>/projects/<cwd>/<session>/
+ * tool-results/` and tells the model to Read it there. A sign-in's folder sits in the runner's home, which every turn's
+ * deny rules keep from its tools (deny outranks every allow, and no rule leaves one folder out), and a locked turn has
+ * no Read at all: the model never saw the output. Off, the CLI cuts the result inline and tells the model to page
+ * (`ENABLE_MCP_LARGE_OUTPUT_FILES`, read off the 2.1.336 binary; a version without it ignores it).
+ */
+export const NO_MCP_RESULT_FILES_ENV = { ENABLE_MCP_LARGE_OUTPUT_FILES: "false" } as const;
 
 /** The MCP config Claude Code reads (`--mcp-config <file>`): our server, bound to the task. */
 export function claudeMcpConfig(input: {
@@ -1570,22 +1606,46 @@ export const CHAT_DENIED_TOOLS = [
 ] as const;
 
 /**
+ * A `files` turn's own tools (ADR 0252 addendum 2026-12-03): its files in its folders, and ToolSearch for ours. Never a
+ * shell.
+ */
+export const FILES_TOOLS = ["Read", "Edit", "Write", "Glob", "Grep", "ToolSearch"] as const;
+/** Everything a `chat` turn is denied but a `files` turn's own tools. */
+export const FILES_DENIED_TOOLS = CHAT_DENIED_TOOLS.filter((t) => !(FILES_TOOLS as readonly string[]).includes(t));
+
+/**
  * A `chat` turn's guard, read on Claude Code's `system` `init` (it lists every tool the model gets, and the MCP
  * servers): anything but our bridge (`mcp__agentes__…`, server `agentes`) is a breach, and so is an `init` without
  * the lists. A tool a new version adds that `--tools ""` doesn't take away stops the turn before it can run.
+ * `servers`: the owner's servers the turn loads (`localMcp`, named as in its MCP config), with their tools.
  */
-export const chatToolsBreach = (init: Record<string, unknown>) => toolsBreach(init, []);
+export const chatToolsBreach = (init: Record<string, unknown>, servers: readonly string[] = []) =>
+  toolsBreach(init, [], servers);
+
+/** A `files` turn's (ADR 0252 addendum 2026-12-03): `chatToolsBreach` with Claude Code's own file tools too. */
+export const filesToolsBreach = (init: Record<string, unknown>, servers: readonly string[] = []) =>
+  toolsBreach(init, FILES_TOOLS, servers);
 
 /** The same for a delegated CLI, which keeps ToolSearch to load our tools and nothing else of its own. */
 export const delegatedToolsBreach = (init: Record<string, unknown>) => toolsBreach(init, ["ToolSearch"]);
 
-function toolsBreach(init: Record<string, unknown>, own: readonly string[]): string | null {
+function toolsBreach(
+  init: Record<string, unknown>,
+  own: readonly string[],
+  local: readonly string[] = [],
+): string | null {
   const version = typeof init.claude_code_version === "string" ? ` ${init.claude_code_version.slice(0, 40)}` : "";
   if (!Array.isArray(init.tools) || !Array.isArray(init.mcp_servers)) {
     return `Claude Code${version} didn't list its tools, so the turn stopped before it began.`;
   }
-  const tools = init.tools.filter((t) => typeof t !== "string" || !(t.startsWith("mcp__agentes__") || own.includes(t)));
-  const servers = init.mcp_servers.filter((s) => (s as { name?: unknown } | null)?.name !== "agentes");
+  const prefixes = ["mcp__agentes__", ...local.map(toolPrefixOf)];
+  const tools = init.tools.filter(
+    (t) => typeof t !== "string" || !(prefixes.some((p) => t.startsWith(p)) || own.includes(t)),
+  );
+  const servers = init.mcp_servers.filter((s) => {
+    const name = (s as { name?: unknown } | null)?.name;
+    return name !== "agentes" && !(typeof name === "string" && local.includes(name));
+  });
   if (tools.length === 0 && servers.length === 0) return null;
   const names = [
     ...tools.map((t) => String(t)),
@@ -1593,6 +1653,28 @@ function toolsBreach(init: Record<string, unknown>, own: readonly string[]): str
   ];
   return `Claude Code${version} offers tools of its own here (${names.slice(0, 8).join(", ")}), so the turn stopped before it could use them.`;
 }
+
+/**
+ * A turn with hidden tools of the owner's servers (`hiddenToolRules`): its `init` must list its tools, and none of
+ * them. One still listed means the deny rule didn't take it off the model's list, and the turn stops before it runs.
+ */
+export function hiddenToolsBreach(init: Record<string, unknown>, rules: readonly string[]): string | null {
+  const version = typeof init.claude_code_version === "string" ? ` ${init.claude_code_version.slice(0, 40)}` : "";
+  if (!Array.isArray(init.tools))
+    return `Claude Code${version} didn't list its tools, so the turn stopped before it began.`;
+  const listed = init.tools.filter((t): t is string => typeof t === "string" && rules.includes(t));
+  if (listed.length === 0) return null;
+  return `Claude Code${version} still offers tools hidden from this agent (${listed.slice(0, 8).join(", ")}), so the turn stopped before it could use them.`;
+}
+
+/** A turn's settings with its hidden tools denied too (`hiddenToolRules`). */
+export const withHiddenTools = <T extends { permissions: { deny: string[] } }>(
+  settings: T,
+  rules: readonly string[],
+) =>
+  rules.length
+    ? { ...settings, permissions: { ...settings.permissions, deny: [...settings.permissions.deny, ...rules] } }
+    : settings;
 
 /**
  * Denied in every profile (Claude Code checks deny rules before allow rules):
@@ -1626,7 +1708,7 @@ const PLAN_DENY = ["Edit", "Write", "NotebookEdit"];
  * rules), so the prompt tool reads where it goes; `plan` and `chat` deny inline code.
  */
 export function claudePermissionSettings(
-  mode: "plan" | "work" | "chat",
+  mode: "plan" | "work" | "chat" | "files",
   missionAllow: string[] = [],
   /** An item's mission folder when it runs elsewhere (its worktree or subfolder). */
   missionFolder?: string,
@@ -1638,6 +1720,8 @@ export function claudePermissionSettings(
     promptReads?: boolean;
     /** The runner's home when it isn't under `.agentes-runner` (system mode): read by no tool or command either. */
     runnerHome?: string;
+    /** The CLI's home, where shell reads are allow rules: its `~/.claude` and the like by their real path too. */
+    home?: string;
     /**
      * The agent always asks (ADR 0173): a `work` turn allows only what reads, so every edit and every other command
      * reaches our prompt tool, and from there the server.
@@ -1646,14 +1730,29 @@ export function claudePermissionSettings(
   } = {},
 ) {
   const shellReads = opts.promptReads ? [] : readOnlyShell();
-  const home = opts.runnerHome?.startsWith("/") && !opts.runnerHome.includes("*") ? opts.runnerHome : null;
-  const homeDeny = home ? [`Read(/${home}/**)`, `Bash(*${home}/*)`] : [];
+  const plain = (p: string | undefined) => (p?.startsWith("/") && !p.includes("*") ? p : null);
+  const home = plain(opts.runnerHome);
+  const personal = plain(opts.home);
+  const homeDeny = [
+    ...(home ? [`Read(/${home}/**)`, `Bash(*${home}/*)`] : []),
+    ...(personal ? homeSecretBashRules(personal) : []),
+  ];
   // The team's right hand on a person's plan (protocol 41): our tools only, every tool of Claude Code's own refused.
   if (mode === "chat") {
     return {
       permissions: {
         allow: ["mcp__agentes"],
         deny: [...CHAT_DENIED_TOOLS, ...ALWAYS_DENY_RULES, ...INLINE_CODE_DENY_RULES, ...homeDeny],
+      },
+    };
+  }
+  // "Files only" (ADR 0252 addendum 2026-12-03): its file tools in its folders, edits accepted there by the launch's
+  // mode; any other of its own tools refused, and an edit elsewhere reaches our prompt tool, which refuses it.
+  if (mode === "files") {
+    return {
+      permissions: {
+        allow: ["mcp__agentes"],
+        deny: [...FILES_DENIED_TOOLS, ...ALWAYS_DENY_RULES, ...INLINE_CODE_DENY_RULES, ...homeDeny],
       },
     };
   }

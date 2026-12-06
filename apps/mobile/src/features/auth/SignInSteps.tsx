@@ -1,4 +1,5 @@
 import { useAuthConfig } from "@agenteschat/client";
+import { deviceFailure, networkThrow } from "@agenteschat/client/lib/errors";
 import { type HumanAction, humanCheckHeaders, withHumanCheck } from "@agenteschat/client/lib/human-check";
 import { emailTypoFix, isEmail, nameIsPassword, passwordState, webmailOf } from "@agenteschat/client/lib/text";
 import { useLocalSearchParams } from "expo-router";
@@ -6,6 +7,7 @@ import { type ComponentRef, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Linking, type TextInput, View } from "react-native";
 import { authClient } from "@/lib/auth";
+import { reportError } from "@/lib/error-reports";
 import { writeValue } from "@/lib/storage";
 import { AuthField } from "@/ui/auth/AuthField";
 import { AuthScaffold } from "@/ui/auth/AuthScaffold";
@@ -69,8 +71,9 @@ function useStep(action: HumanAction | null) {
      */
     thrown: (e: unknown) => {
       if (e instanceof CheckCancelled) return;
-      const network = e instanceof TypeError && /network|fetch/i.test(e.message);
+      const network = networkThrow(e);
       if (!network) console.warn("[auth]", e);
+      if (deviceFailure(e)) reportError(e, { where: "signIn" });
       setError(t(network ? "mobile.auth.errors.network" : "mobile.auth.errors.generic"));
     },
   };

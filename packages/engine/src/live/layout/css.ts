@@ -1,8 +1,8 @@
 /**
  * The CSS `add_html` reads (ADR 0220 §4): style rules with simple selectors (tags, classes, ids, attribute presence,
  * `*`, `:root`, descendant and child combinators, `:first-child` / `:last-child`, and `::before` / `::after`),
- * declarations with their shorthands and custom properties (`--name`, read with `var()`), `@font-face` names, and
- * values (lengths, colors, gradients, shadows). What it doesn't take is skipped and named, never an error: the agent is
+ * declarations with their shorthands (`overflow` and `line-clamp` among them, ADR 0276 §7) and custom properties
+ * (`--name`, read with `var()`), `@font-face` names, and values (lengths, colors, gradients, shadows). What it doesn't take is skipped and named, never an error: the agent is
  * told what was left out.
  */
 
@@ -371,6 +371,18 @@ function expand(prop: string, value: string, out: Declarations): void {
     }
     case "text-decoration-line":
       out.set("text-decoration", value);
+      return;
+    case "overflow": {
+      // One value for both axes, or x then y (ADR 0276 §7: what clips).
+      const [x = "visible", y = x] = words(value);
+      out.set("overflow-x", x);
+      out.set("overflow-y", y);
+      return;
+    }
+    case "-webkit-line-clamp":
+    case "line-clamp":
+      // The prefixed property and the standard one say the same: the last one written wins (ADR 0276 §7).
+      out.set("line-clamp", value);
       return;
     case "place-items": {
       const [align = "stretch", justify = align] = words(value);

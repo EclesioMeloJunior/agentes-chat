@@ -4,7 +4,7 @@ import type { AgentColorName } from "@agenteschat/ui/agent/engine";
 import { useTranslation } from "react-i18next";
 import { ActivityIndicator, Pressable, StyleSheet, TextInput, View } from "react-native";
 import Animated, { FadeIn } from "react-native-reanimated";
-import { Button, fieldText, Icon, LineIcon, PixelOrbit, PixelStop, PixelStopped, Text, useReducedMotion } from "@/ui";
+import { Button, fieldText, Icon, LineIcon, PixelStop, PixelStopped, Text, useReducedMotion } from "@/ui";
 import { useFailed } from "../routines/hooks";
 import { useColors, useDirectory, useOrgId } from "../shared/hooks";
 import { agentLook } from "../shared/logic";
@@ -21,13 +21,16 @@ const REASON_MAX = 500;
 /** A task mark's glyph; its box is 4 pt wider, so a clock's corners aren't cut. */
 const MARK = 12;
 
-/** A task's mark: the agent's orbit while it works, the waiting clock (amber: it waits on you), queued, stopping. */
-export function TaskMark({ state, color, size = MARK }: { state: RowState; color: AgentColorName; size?: number }) {
+/**
+ * A task's mark: the clock in ink while it works (the agent's face beside it, in its aura, says it works: ADR 0084
+ * §26), the waiting mark (amber: it waits on you), the faint clock while queued or held, stopping.
+ */
+export function TaskMark({ state, size = MARK, tone }: { state: RowState; size?: number; tone?: string }) {
   const c = useColors();
   return (
     <View style={[styles.mark, { width: size + 4, height: size + 4 }]}>
       {state === "working" ? (
-        <PixelOrbit color={color} size={size} />
+        <Icon name="clock" size={size + 1} color={tone ?? c.ink2} />
       ) : state === "stopping" ? (
         <PixelStopped size={size} />
       ) : state === "queued" || isHeld(state) ? (
@@ -63,15 +66,17 @@ export function StateLine({
 }) {
   const { t, i18n } = useTranslation();
   const c = useColors();
-  const color = useAgentColor(task.agentId);
   const waits = state === "ok" || state === "answer";
   const own = taskStateWords(t, i18n.language, task, state, now);
   const words = said ? { state: said, next: null } : own;
   const line = (
     <View style={styles.first}>
-      <LineIcon variant="small" size={MARK + 4} mark>
-        <TaskMark state={state} color={color} />
-      </LineIcon>
+      {/* At work, the agent's face over it wears its aura (ADR 0084 §26): the words alone say what it does. */}
+      {state === "working" ? null : (
+        <LineIcon variant="small" size={MARK + 4} mark>
+          <TaskMark state={state} />
+        </LineIcon>
+      )}
       <Text variant="small" style={[styles.shrink, { color: waits ? c.amber : c.ink2 }]}>
         {words.state}
         {state === "stopping" ? null : (

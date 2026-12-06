@@ -12,14 +12,17 @@ import {
   imageCostNanoUsd,
   imageModelInfo,
   imagePixels,
+  imageReferencesAtMost,
   imageTypeOf,
   isImageBlocked,
   looksLikeImageModel,
+  MAX_IMAGE_REFERENCES,
   MODEL_CATALOG,
   type ModelProvider,
   maxImageCostNanoUsd,
   nearestAspect,
   ProviderError,
+  providerCause,
   typicalImageCostNanoUsd,
 } from "../src";
 import { createFakeProvider, fakeImagePng } from "../src/fake";
@@ -95,6 +98,16 @@ describe("the image catalog", () => {
     expect(Object.values(IMAGE_CATALOG).map((m) => m.provider)).toEqual(
       expect.arrayContaining(["gemini", "openai", "openrouter"]),
     );
+  });
+
+  test("pictures to start from stay within what each model's API takes", () => {
+    const flash = imageModelInfo("openrouter:google/gemini-2.5-flash-image");
+    const banana = imageModelInfo("gemini-nano-banana-2.1");
+    if (!flash || !banana) throw new Error("not in the catalog");
+    expect(imageReferencesAtMost(flash)).toBe(3);
+    expect(flash.perCall).toBe(1);
+    expect(imageReferencesAtMost(banana)).toBe(MAX_IMAGE_REFERENCES);
+    expect(imageReferencesAtMost({ refs: false, maxRefs: 3 })).toBe(0);
   });
 
   test("a workspace endpoint's model is priced by the workspace; anything else is unknown", () => {
@@ -366,7 +379,18 @@ describe("OpenRouter (Images API)", () => {
     expect((sent[1]?.body as Record<string, unknown> | undefined)?.n).toBe(1);
   });
 
-  test("its moderation refusing the prompt is a refusal; no credit is the usual failure", async () => {
+  test("a model that makes one picture a call is asked once for each", async () => {
+    const one = json({ data: [{ b64_json: PNG_B64 }], usage: { cost: 0.039 } });
+    const { fetcher, sent } = answers(one, one);
+    const result = await createOpenRouterProvider({ fetch: fetcher }).generateImage?.(
+      request({ model: "google/gemini-2.5-flash-image", count: 2, perCall: 1 }),
+      { apiKey: "k" },
+    );
+    expect(result?.images).toHaveLength(2);
+    expect(sent.map((s) => (s.body as Record<string, unknown> | null)?.n)).toEqual([1, 1]);
+  });
+
+  test("its moderation refusing the prompt is a refusal; any other failure keeps OpenRouter's words", async () => {
     const refused = answers(json({ error: { code: 403, message: "Input was flagged by moderation" } }, 403));
     const one = await failure(
       imagesOf(createOpenRouterProvider({ fetch: refused.fetcher }))(request(), { apiKey: "k" }),
@@ -374,7 +398,13 @@ describe("OpenRouter (Images API)", () => {
     expect(isImageBlocked(one)).toBe(true);
     const broke = answers(json({ error: { code: 402, message: "Insufficient credits" } }, 402));
     const two = await failure(imagesOf(createOpenRouterProvider({ fetch: broke.fetcher }))(request(), { apiKey: "k" }));
-    expect(two?.status).toBe(402);
+    expect(two).toMatchObject({ status: 402, said: "Insufficient credits" });
+    expect(two && providerCause(two)).toBe("no_credit");
+    const ruled = answers(json({ error: { code: 404, message: "No endpoints found matching your data policy" } }, 404));
+    const viaRuled = imagesOf(createOpenRouterProvider({ fetch: ruled.fetcher }));
+    const three = await failure(viaRuled(request(), { apiKey: "k" }));
+    expect(three).toMatchObject({ status: 404, said: "No endpoints found matching your data policy" });
+    expect(three && providerCause(three)).toBe("model_unavailable");
   });
 
   test("a workspace endpoint speaking Chat Completions makes no pictures through this route", () => {

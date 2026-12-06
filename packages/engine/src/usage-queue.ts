@@ -1,6 +1,7 @@
 import type { PubSub } from "@agenteschat/adapters";
 import { and, type Database, desc, eq, gt, gte, inArray, ne, schema, sql } from "@agenteschat/db";
 import { planCheckedAt } from "@agenteschat/ui/plan-state";
+import { accountDisplayName, accountNameColumns } from "./ai-accounts/name";
 import { managesAgent, ownsAgent, REACH_COLUMNS } from "./audience";
 import { cancelRun, mayStopRun, runRequester } from "./cancel";
 import { writtenSince } from "./catch-up";
@@ -226,7 +227,7 @@ export async function usageQueue(db: Database, viewerId: string, orgId: string, 
         )
     : [];
   const budget = head?.code === "budget" || head?.source === "budget";
-  const read = !budget && head?.waitKey ? await planKeyRead(db, orgId, head.waitKey) : null;
+  const read = !budget && head?.waitKey ? await planKeyRead(db, orgId, head.waitKey, viewerId) : null;
   // Its owner and who manages it (`managesAgent`, ADR 0085 addendum of 2026-11-17) stop all of it.
   const mayAll = ownsAgent(agent, viewerId, membership.roleIds) || managesAgent(agent, viewerId, membership);
   return {
@@ -253,17 +254,18 @@ async function planKeyRead(
   db: Database,
   orgId: string,
   key: string,
+  viewerId: string,
 ): Promise<{ checkedAt: string | null; account: { id: string; label: string } | null } | null> {
   const [, machineId, kind, account] = key.split(":");
   if (!machineId || !kind || !account) return null;
   if (account !== "own") {
     const [row] = await db
-      .select({ usage: schema.machineAccounts.usage, label: schema.machineAccounts.label })
+      .select({ usage: schema.machineAccounts.usage, ...accountNameColumns })
       .from(schema.machineAccounts)
       .where(and(eq(schema.machineAccounts.orgId, orgId), eq(schema.machineAccounts.id, account)));
     return {
       checkedAt: planCheckedAt(row?.usage as { at?: string; checkedAt?: string } | null | undefined),
-      account: row ? { id: account, label: row.label } : null,
+      account: row ? { id: account, label: accountDisplayName(row, viewerId) } : null,
     };
   }
   const [row] = await db

@@ -52,8 +52,6 @@ test("every card in a message takes the message card's corners, last over its ow
     "features/chat/Receipts.tsx",
     "features/chat/asks.tsx",
     "features/chat/ToolCalls.tsx",
-    "features/chat/TeamChecks.tsx",
-    "features/chat/ReachLines.tsx",
     "features/chat/FeedbackOffer.tsx",
     "features/chat/ChatMedia.tsx",
     "features/chat/issue-work.tsx",

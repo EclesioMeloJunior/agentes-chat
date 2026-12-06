@@ -264,6 +264,14 @@ export const Machine = z
         code: z.string().nullable().openapi({
           description: "That reason as a code the apps word (`browser_download`…); null from older runners.",
         }),
+        chromeMissing: z.boolean().openapi({
+          description:
+            "No Google Chrome there, nor the runner's own Chrome for Testing: its agents' browsers fail until one is installed (ADR 0133).",
+        }),
+        chromeForTesting: z.boolean().openapi({
+          description:
+            "`chrome` is the runner's own Chrome for Testing, fetched since the computer has no browser of its own (protocol 101).",
+        }),
       })
       .nullable()
       .openapi({

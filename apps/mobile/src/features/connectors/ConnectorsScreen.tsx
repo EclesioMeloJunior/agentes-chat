@@ -34,7 +34,7 @@ import { modeKey } from "@agenteschat/client/lib/workspace-mode";
 import { useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { RefreshControl, StyleSheet, useWindowDimensions, View } from "react-native";
+import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { useOrg } from "@/providers/org";
 import {
   Button,
@@ -47,6 +47,7 @@ import {
   GroupedRow,
   Locked,
   PressScale,
+  RefreshControl,
   RowPressable,
   SearchField,
   SectionHeader,
@@ -56,6 +57,7 @@ import {
   Text,
   useToast,
 } from "@/ui";
+import type { HeaderAction } from "@/ui/headerActions";
 import { router } from "@/ui/navigation";
 import { chooseAction, confirmAction } from "../settings/parts";
 import { FirstUse, LoadFailed } from "../shared/FirstUse";
@@ -82,6 +84,7 @@ import {
   suggestionsOf,
 } from "./logic";
 import { MailboxSheet } from "./MailboxSheet";
+import { connectorsHref } from "./nav";
 import { openTools } from "./ToolsScreen";
 
 /** A catalog row's mark; the text column starts after it, where its hairline does. */
@@ -99,7 +102,11 @@ const SHELF_MAX = 360;
 
 /** A service's own page (`ServicePage`), from Pessoal (`personal`) or the team's. */
 export const openService = (id: string, personal: boolean) =>
-  router.push({ pathname: "/connectors/service/[id]", params: { id, ...(personal ? { personal: "1" } : {}) } });
+  router.push(connectorsHref(`/service/${encodeURIComponent(id)}`, { personal: personal ? "1" : undefined }) as never);
+
+/** A category's every service, from its shelf's "See all". */
+export const openCategory = (category: string, personal: boolean) =>
+  router.push(connectorsHref("/category", { c: category, personal: personal ? "1" : undefined }) as never);
 
 /**
  * Conectores on the phone, the large title and the search of the system with "+" in the bar, on the grouped gray of
@@ -305,15 +312,17 @@ function Gallery() {
     );
   }, [connected, connections.data, servers.data, catalog.data, everything, me, manages, frozen, sheet]);
   const shelfTitle = (shelf: Shelf) => t(`connectors.category.${shelf.key}`);
+  // As a section sheet's first screen (the iPhone's toolbar) the sheet's close leads the bar (`SheetClose`).
+  const bar: HeaderAction[] = mayAdd
+    ? [{ icon: "plus", sf: "plus", label: t("connectors.otherConnect"), onPress: openAddress }]
+    : [];
 
   return (
     <PushedLargeTitle
       title={t("mobile.connectors.title")}
       grouped
       // Adding by an address lives in the bar, as every list's "+".
-      {...(mayAdd
-        ? { actions: [{ icon: "plus", sf: "plus", label: t("connectors.otherConnect"), onPress: openAddress }] }
-        : {})}
+      {...(bar.length > 0 ? { actions: bar } : {})}
       refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />}
       // The search's results make room for the keyboard, which a drag takes away.
       keyboard
@@ -452,11 +461,7 @@ function Gallery() {
                 // The whole category on a screen of its own, when the shelf has more than its first column.
                 {...(shelf.defs.length > SHELF_ROWS
                   ? {
-                      onAll: () =>
-                        router.push({
-                          pathname: "/connectors/category",
-                          params: { c: shelf.key, ...(personal ? { personal: "1" } : {}) },
-                        }),
+                      onAll: () => openCategory(shelf.key, personal),
                     }
                   : {})}
               />

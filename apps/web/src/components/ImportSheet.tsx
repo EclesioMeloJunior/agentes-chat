@@ -16,6 +16,7 @@ import {
   AffixInput,
   Alert,
   Button,
+  CloseButton,
   Dialog,
   DialogBody,
   DialogFooter,
@@ -433,21 +434,12 @@ export function ImportSheet({
       }}
       title={title}
       closeLabel={t("common.close")}
-      width={520}
       bare
       className="hosting-sheet imp-sheet"
     >
       <div className="hosting-sheet__hero">
         <JourneyScene journey={stage} at={choice?.at} />
-        <Button
-          variant="ghost"
-          size="sm"
-          iconOnly
-          icon="close"
-          className="hosting-sheet__close"
-          aria-label={t("common.close")}
-          onClick={onClose}
-        />
+        <CloseButton glass className="hosting-sheet__close" onClick={onClose} />
       </div>
       <p className="hosting-sheet__title" aria-hidden="true">
         {title}

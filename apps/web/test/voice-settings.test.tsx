@@ -20,7 +20,7 @@ const go = async (patch: Partial<FakeState> = {}) => {
 };
 const card = () => screen().getByRole("region", { name: "Mensagens de voz" });
 const field = () => within(card()).getByLabelText("Chave da AssemblyAI") as HTMLInputElement;
-const test_ = () => within(card()).getByRole("button", { name: "Testar" });
+const test_ = () => within(field().parentElement as HTMLElement).getByRole("button", { name: "Testar" });
 
 describe("voice messages in Configurações (ADR 0100)", () => {
   test("nobody but the server's owner picks a provider, and no cost shows", async () => {
@@ -32,13 +32,11 @@ describe("voice messages in Configurações (ADR 0100)", () => {
   test("no engine: anyone else is told who turns voice on, the server's owner that the choice below does", async () => {
     await go({ media: { voiceAvailable: false } });
     expect(card().textContent).toContain(
-      "Por enquanto as mensagens de voz vão como áudio, e os agentes não conseguem ouvi-las. Quem cuida deste servidor escolhe o que transforma a voz em texto, nesta mesma página.",
+      "Nada transforma a voz em texto neste servidor ainda. Quem cuida dele escolhe o que faz isso, nesta mesma página.",
     );
     cleanup();
     await go({ speechKey: OFF, media: { voiceAvailable: false } });
-    expect(card().textContent).toContain(
-      "As mensagens de voz vão como áudio até você escolher abaixo o que transforma a voz em texto.",
-    );
+    expect(card().textContent).toContain("Nada transforma a voz em texto neste servidor ainda. Escolha abaixo.");
     expect(card().textContent).not.toContain("Quem cuida deste servidor");
   });
 
@@ -54,9 +52,66 @@ describe("voice messages in Configurações (ADR 0100)", () => {
     await act(async () => fireEvent.click(test_()));
     await settle(6);
     expect(state.calls.some((c) => c.method === "system.saveSpeechKey")).toBe(true);
-    expect(card().textContent).toContain("Termina em 7a1e");
+    expect(card().textContent).toContain("Funcionou. Agora as mensagens de voz chegam aos agentes como texto.");
     expect(document.body.innerHTML).not.toContain("aai_key_7a1e");
     expect(screen().getByRole("switch", { name: "Mensagens de voz" }).hasAttribute("disabled")).toBe(false);
+  });
+
+  test("the line under the switch follows it", async () => {
+    await go({ media: { voiceAvailable: true } });
+    expect(card().textContent).toContain("Quem está aqui pode mandar áudio, e os agentes leem como texto.");
+    cleanup();
+    await go({ media: { voiceAvailable: true, voiceMessages: false } });
+    expect(screen().getByRole("switch", { name: "Mensagens de voz" }).getAttribute("aria-checked")).toBe("false");
+    expect(card().textContent).toContain("Ninguém aqui pode mandar áudio.");
+    expect(card().textContent).not.toContain("leem como texto");
+  });
+
+  test("a saved key opens its provider, chosen, with the key's end and a way to remove it", async () => {
+    await go({
+      speechKey: { provider: "openai", hint: "9z9z", state: "ok", envProviders: [] },
+      media: { voiceAvailable: true },
+    });
+    expect(
+      within(card())
+        .getByRole("radio", { name: /^Um provedor/ })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
+    expect(within(card()).getByRole("combobox", { name: "Provedor" }).textContent).toBe("OpenAI");
+    const note = within(card()).getByText("Em uso. A chave termina em 9z9z.");
+    expect(note.closest("[inert]")).toBeNull();
+    expect(within(card()).getByLabelText("Chave da OpenAI")).toBeTruthy();
+  });
+
+  test("worst case: a long address, a long failure, both kept within the page", async () => {
+    const address = "http://speech-to-text-on-the-machine-under-the-desk.internal.example.com:8000/v1/audio";
+    await go({
+      speechKey: { provider: "local", hint: address, state: "ok", envProviders: [] },
+      speechLocal: {
+        fit: "fits",
+        memoryBytes: 16 * 2 ** 30,
+        freeDiskBytes: 100 * 2 ** 30,
+        needDiskBytes: 2 * 2 ** 30,
+        sizeBytes: 773369957,
+        status: {
+          state: "failed",
+          reason: "start",
+          detail:
+            "speech-helper exited with code 134: Illegal instruction (core dumped) while loading /var/lib/agentes/speech/parakeet-tdt-0.6b-v3-int8/encoder.onnx",
+        },
+      },
+      media: { voiceAvailable: true },
+    });
+    // What runs first in the server's chain is the one shown: the model on this computer, with what stopped it.
+    expect(
+      within(card())
+        .getByRole("radio", { name: /^Seu próprio servidor/ })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
+    expect(card().textContent).toContain("O modelo de voz não ligou: speech-helper exited with code 134");
+    expect(within(card()).getByRole("button", { name: "Copiar detalhes" })).toBeTruthy();
+    await act(async () => fireEvent.click(within(card()).getByRole("radio", { name: /^Outro servidor seu/ })));
+    expect(within(card()).getByText(`Em uso: ${address}`).closest("[inert]")).toBeNull();
   });
 
   test("a tab of Workspace only on a self-hosted server: agentes.chat Cloud has no Voz, and its link opens Sua conta", async () => {

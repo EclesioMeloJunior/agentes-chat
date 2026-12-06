@@ -272,11 +272,11 @@ test("the panel closed while a run works: reopened, its message once, whole", as
   await event(socket, { type: "agent.thinking", ...run });
   await event(socket, { type: "agent.typing", ...run });
   await settle(2);
-  await act(async () => fireEvent.click(within(side).getByRole("button", { name: "Fechar a thread" })));
+  await act(async () => fireEvent.click(within(side).getByRole("button", { name: "Fechar painel" })));
   await settle(3);
   const open1 = await openPanel();
   expect(open1.querySelector('.ac-typing[data-active="true"]')?.textContent).toContain("Ada");
-  await act(async () => fireEvent.click(within(open1).getByRole("button", { name: "Fechar a thread" })));
+  await act(async () => fireEvent.click(within(open1).getByRole("button", { name: "Fechar painel" })));
   await settle(3);
   const m = reply("r-1", "antes de fechar depois de fechar, salvo", {
     author: { type: "agent", id: ADA_ID },
@@ -402,7 +402,7 @@ describe("a thread opened after the live events began its list", () => {
       act(() => router.navigate({ to: "/org/$orgId/c/$channelId", params: { orgId: ORG_ID, channelId } }));
     const side = await openPanel();
     expect(side).toBeTruthy();
-    await act(async () => fireEvent.click(within(side).getByRole("button", { name: "Fechar a thread" })));
+    await act(async () => fireEvent.click(within(side).getByRole("button", { name: "Fechar painel" })));
     await settle(3);
     await go(GENERAL_ID);
     await settle(4);

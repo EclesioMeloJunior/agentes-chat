@@ -55,7 +55,7 @@ export function DeleteAgentDialog({
       onOpenChange={(open) => !open && close()}
       title={t("agentPage.delete.title", g)}
       closeLabel={t("common.close")}
-      width={460}
+      size="sm"
     >
       <form
         onSubmit={(e) => {

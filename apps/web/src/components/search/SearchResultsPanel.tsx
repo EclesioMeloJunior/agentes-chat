@@ -11,6 +11,7 @@ import {
 } from "@agenteschat/client/lib/search-filters";
 import {
   Button,
+  CloseButton,
   CountChip,
   EmptyState,
   Icon,
@@ -209,15 +210,7 @@ export function SearchResultsPanel({
             options={sorts}
           />
         )}
-        <Button
-          size="sm"
-          variant="ghost"
-          iconOnly
-          icon="close"
-          aria-label={t("common.close")}
-          title={t("common.close")}
-          onClick={onClose}
-        />
+        <CloseButton onClick={onClose} />
       </header>
       <div className="search-panel__list">
         <Refreshing busy={ws.active && search.isPlaceholderData} label={t("common.loading")}>

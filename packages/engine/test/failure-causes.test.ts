@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { providerAppealUrl } from "@agenteschat/adapters/machine-protocol";
 import {
   CHATGPT_REFUSED_MODEL_MS,
   emptyAnswer,
@@ -41,6 +42,21 @@ test("a model the sign-in or its endpoint doesn't serve, in any CLI's words", ()
   });
   const done: BrainEvent = { type: "done", text: "" };
   expect(withFailureCause(done)).toBe(done);
+});
+
+test("an account its provider holds or shut off, in an older runner's words, with its appeal link", () => {
+  const held =
+    "Your account is on hold and can't use Claude Code. View details or appeal: https://claude.ai/restricted?ref=TS-TEST.";
+  for (const said of [held, "Your account has been restricted.", "This organization has been disabled."])
+    expect(withFailureCause(error(said, "unknown"))).toMatchObject({ cause: "account_disabled" });
+  // The model's prose about some other account is no hold.
+  expect(withFailureCause(error("I couldn't find an account holding that file"))).not.toMatchObject({
+    cause: "account_disabled",
+  });
+  expect(providerAppealUrl(held)).toBe("https://claude.ai/restricted?ref=TS-TEST");
+  // Only the provider's own sites are an appeal link.
+  expect(providerAppealUrl("appeal: https://claude.ai.example.com/x")).toBeUndefined();
+  expect(providerAppealUrl("appeal: https://example.com/claude.ai")).toBeUndefined();
 });
 
 test("a CLI that ended its turn with nothing in it", () => {

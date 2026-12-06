@@ -37,11 +37,39 @@ export function RoleMark({
   const style = { width: size, height: size, backgroundImage: `url("${ditherUrl(color as AgentColor, cells)}")` };
   return (
     <span className={cx("ac-rolemark", className)} style={style as CSSProperties} aria-hidden="true">
-      {px <= 20 ? (
-        <Icon name={name} size={px as 14 | 16 | 18 | 20} />
-      ) : (
-        <Icon name={name} size={20} style={{ width: px, height: px }} />
-      )}
+      <MarkIcon name={name} px={px} />
     </span>
+  );
+}
+
+/**
+ * What a thing is, as a mark (a file's kind in the viewer's head): the kind's color in the agents' dither on the
+ * square tile the head had, its icon in white on top, as a role's mark is. Decorative: the name is always beside it.
+ */
+export function KindMark({
+  color,
+  icon,
+  size = 32,
+  className,
+}: {
+  color: AgentColor;
+  icon: IconName;
+  size?: number;
+  className?: string;
+}) {
+  const { cells, icon: px } = fit(size);
+  const style = { width: size, height: size, backgroundImage: `url("${ditherUrl(color, cells)}")` };
+  return (
+    <span className={cx("ac-rolemark", "ac-kindmark", className)} style={style as CSSProperties} aria-hidden="true">
+      <MarkIcon name={icon} px={px} />
+    </span>
+  );
+}
+
+function MarkIcon({ name, px }: { name: IconName; px: number }) {
+  return px <= 20 ? (
+    <Icon name={name} size={px as 14 | 16 | 18 | 20} />
+  ) : (
+    <Icon name={name} size={20} style={{ width: px, height: px }} />
   );
 }

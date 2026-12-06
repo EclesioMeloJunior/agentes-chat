@@ -96,12 +96,13 @@ function Invites() {
     void links.refetch();
     void invitations.refetch();
   };
+  // The copy's word is copyText's to say (Android 13 and later say it themselves); a refusal is said everywhere.
   const copyWorkspaceLink = async () => {
     try {
       const link = await make.mutateAsync();
-      if (!(await copyText(link.url))) return toast({ title: t("mobile.app.failed"), icon: "x" });
+      const ok = await copyText(link.url, { confirm: () => toast({ title: t("common.copied") }) });
+      if (!ok) return toast({ title: t("mobile.app.failed"), icon: "x" });
       successHaptic();
-      toast({ title: t("common.copied") });
     } catch (e) {
       toast({ title: errorText(t, e, i18n.language), icon: "x" });
     }
@@ -281,14 +282,21 @@ function LinkSheet({ link }: { link: InviteLink }) {
           key: "copy",
           icon: "copy",
           label: t("members.copyLink"),
-          // A copy the system refused says so, as any button that did nothing would leave the person guessing.
-          onPress: () =>
-            void copyText(url).then((ok) => {
+          // A copy the system refused says so, as any button that did nothing would leave the person guessing. The
+          // app's word that it copied waits for the sheet to go, and only where the system says nothing (`copyText`).
+          onPress: () => {
+            let said = false;
+            void copyText(url, {
+              confirm: () => {
+                said = true;
+              },
+            }).then((ok) => {
               sheet.close();
               if (!ok) return toast({ title: t("mobile.app.failed"), icon: "x" });
               successHaptic();
-              toast({ title: t("common.copied") });
-            }),
+              if (said) toast({ title: t("common.copied") });
+            });
+          },
         },
         {
           key: "share",

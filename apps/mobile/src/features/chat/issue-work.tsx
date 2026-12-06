@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import { Disclosure, EventPill, Icon, MESSAGE_CARD_X, PressScale, Text, TOUCH } from "@/ui";
 import { router } from "@/ui/navigation";
+import { issueState } from "../issues/logic";
 import { StateChip } from "../issues/parts";
 import { chatHref } from "../links/logic";
 import { AgentFace } from "../shared/Face";
@@ -117,6 +118,7 @@ function HandedTaskChip({ task }: { task: HandedTask }) {
   const agent = dir.agentById.get(task.agentId);
   // A chip's face lives only while its agent works: still, it costs nothing as the conversation scrolls.
   const working = usePresenceOf().agent(task.agentId)?.presence === "working";
+  const running = current ? issueState(current) === "running" : false;
   const title = current?.title ?? task.title;
   return (
     <PressScale
@@ -133,8 +135,9 @@ function HandedTaskChip({ task }: { task: HandedTask }) {
       <Text variant="small" tone="ink" style={[styles.fit, styles.bold]} numberOfLines={1}>
         #{task.number} {title}
       </Text>
-      {agent ? <AgentFace agentId={agent.id} size={18} live={working} /> : null}
-      {current ? <StateChip issue={current} /> : null}
+      {/* Its agent's face, in its aura while the task works: the chip beside it says it in words (ADR 0084 §26). */}
+      {agent ? <AgentFace agentId={agent.id} size={18} live={working} mode={running ? "run" : "idle"} /> : null}
+      {current ? <StateChip issue={current} face={!agent} /> : null}
     </PressScale>
   );
 }

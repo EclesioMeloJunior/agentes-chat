@@ -15,11 +15,20 @@ import {
 } from "@agenteschat/client";
 import { type FoundKey, looksLikeApiKey, withoutApiKeys } from "@agenteschat/client/lib/api-key-text";
 import { canTalk } from "@agenteschat/client/lib/audience";
-import { errorText, sendFailureOf, sendNeedsEdit } from "@agenteschat/client/lib/errors";
+import { draftKeyOf } from "@agenteschat/client/lib/composer-drafts";
+import { deviceFailure, errorText, sendFailureOf, sendNeedsEdit } from "@agenteschat/client/lib/errors";
 import { offersEveryone } from "@agenteschat/client/lib/everyone";
 import { MAX_UPLOAD_BYTES, MAX_UPLOAD_MB } from "@agenteschat/client/lib/files";
 import { isMediaAlone, mediaTabsOf } from "@agenteschat/client/lib/media";
 import { can } from "@agenteschat/client/lib/permissions";
+import {
+  type DraftQuote,
+  draftQuotes,
+  forgetQuotes,
+  insertQuote,
+  MAX_QUOTES,
+  rememberQuote,
+} from "@agenteschat/client/lib/quotes";
 import { localMeta } from "@agenteschat/client/lib/reply";
 import { retryAnswer } from "@agenteschat/client/lib/retry-answer";
 import { upsertMessage } from "@agenteschat/client/lib/timeline";
@@ -33,6 +42,7 @@ import * as ImagePicker from "expo-image-picker";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { useTranslation } from "react-i18next";
 import { Linking } from "react-native";
+import { reportError } from "@/lib/error-reports";
 import { voiceSetupSeen } from "@/lib/storage";
 import type { ComposerProps, SendHow, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
@@ -207,6 +217,35 @@ export function useChatSend({
     setQuote(m);
     setReplyAt(Date.now());
   }, []);
+  // "Citar" on a passage of a message (its "Selecionar texto"): a quote at the field's caret, its source kept beside the
+  // draft (`rememberQuote`) and sent with the words that still hold it (`takeQuotes`). The field's draft key.
+  const quoteKey = draftKeyOf(channelId, threadId);
+  const [quoteInsert, setQuoteInsert] = useState<ComposerProps["insert"]>(null);
+  const quoteText = useCallback(
+    (passage: string, messageId: string) => {
+      // Once: a field mounted again (its conversation's rights changed) gets the same request and must not quote twice.
+      let done = false;
+      setQuoteInsert({
+        at: Date.now(),
+        apply: (draft: string, caret: number) => {
+          if (done) return null;
+          done = true;
+          if (draftQuotes(quoteKey, draft).length >= MAX_QUOTES) {
+            toast({ title: t("channel.quoteFull", { max: MAX_QUOTES }), icon: "x" });
+            return null;
+          }
+          rememberQuote(quoteKey, passage, { kind: "message", messageId });
+          return insertQuote(draft, caret, passage);
+        },
+      });
+    },
+    [quoteKey, toast, t],
+  );
+  const takeQuotes = (text: string): { quotes?: DraftQuote[] } => {
+    const quotes = draftQuotes(quoteKey, text);
+    forgetQuotes(quoteKey);
+    return quotes.length > 0 ? { quotes } : {};
+  };
   // In a live file's conversation (ADR 0199), what the person had selected in the file (the quote over the field)
   // rides on the next message as `meta.liveRef`, once.
   const about = useTalkAbout(isThread ? channelId : "");
@@ -382,7 +421,8 @@ export function useChatSend({
     if (!text) return;
     const cmd = parseSlash(text);
     if (!cmd) {
-      const meta = takeQuote();
+      const quoted = takeQuotes(text);
+      const meta = quoted.quotes ? { ...takeQuote(), ...quoted } : takeQuote();
       sendText(text, how === "now" ? { ...meta, steer: "now" } : meta);
       toEnd();
       return;
@@ -580,11 +620,17 @@ export function useChatSend({
     addPending([{ uri: file.uri, name: file.name, type: "text/plain" }]);
   };
   const uploadOne = async (file: LocalFile): Promise<ArtifactRef> => {
-    const saved: ArtifactDetail = await api.artifacts.upload(orgId, uploadPart(file), {
-      channelId,
-      ...(threadId ? { threadId } : {}),
-    });
-    return { id: saved.id, version: saved.version, title: saved.title };
+    try {
+      const saved: ArtifactDetail = await api.artifacts.upload(orgId, uploadPart(file), {
+        channelId,
+        ...(threadId ? { threadId } : {}),
+      });
+      return { id: saved.id, version: saved.version, title: saved.title };
+    } catch (error) {
+      // A file this phone couldn't read or hand over; the server's refusals and the network's are no bug here.
+      if (deviceFailure(error)) reportError(error, { where: "attachment.upload", file_type: file.type });
+      throw error;
+    }
   };
   /** Uploads what waits above the field; null when one failed (they stay, the failed ones marked). */
   const uploadPending = async (files: PendingFile[]): Promise<ArtifactRef[] | null> => {
@@ -623,6 +669,7 @@ export function useChatSend({
       meta: {
         ...localMeta(replyTo, replyTo ? dir.nameOf(replyTo.author) : "", []),
         ...liveRef,
+        ...takeQuotes(text),
         [LOCAL_FILES]: files.map(
           (f): LocalFile => ({
             uri: f.uri,
@@ -913,6 +960,8 @@ export function useChatSend({
     pending,
     plusFromField,
     quote,
+    quoteInsert,
+    quoteText,
     replyAt,
     sendFromField,
     talkable,

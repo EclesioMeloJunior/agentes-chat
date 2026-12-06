@@ -10,12 +10,13 @@ import {
   useSyncExternalStore,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 import { KeyboardGestureArea } from "react-native-keyboard-controller";
 import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 import { markChatOpening, PERF_BENCH } from "@/lib/perf-bench";
 import { useAppActive } from "@/lib/useAppActive";
-import { Composer, type ComposerProps, Count, Icon, PressScale, useTheme } from "@/ui";
+import { Composer, type ComposerProps, Count, Glass, Icon, PressScale, useTheme } from "@/ui";
+import { useFieldGlass } from "@/ui/Composer";
 import { usePane } from "@/ui/pane";
 import { useDirectory } from "../../shared/hooks";
 import { useVoiceComposer } from "../../voice/useVoiceComposer";
@@ -145,9 +146,17 @@ export const ChatComposer = memo(function ChatComposer({
   return <Composer {...composer} voice={voice} />;
 });
 
+const ANDROID = Platform.OS === "android";
+/** The way back's circle, and the slop around it that makes the 48 a thumb needs. */
+const JUMP = 40;
+const JUMP_SLOP = 4;
+
 /**
  * Back to the latest messages: a round button at the bottom right, right above the composer, as on the web.
  * It counts what arrived below, in red when one mentions me; its label says who spoke and who is writing.
+ * On Android its box is that 48 (the circle in its middle, the layout's 40 kept by the margin): a touch outside a
+ * view's box never reaches what is inside it there, so slop past the box alone was lost. Its glyph there is Material's
+ * 24dp icon.
  */
 export function ToLatest({ unseen, onPress }: { unseen: Unseen; onPress: () => void }) {
   const { t } = useTranslation();
@@ -165,29 +174,43 @@ export function ToLatest({ unseen, onPress }: { unseen: Unseen; onPress: () => v
       : "",
     unseen.mentionsMe ? t("mobile.chat.unseen.mentionsYou") : "",
   ].filter(Boolean);
+  const glass = useFieldGlass();
+  const glyph = <Icon name="down" size={ANDROID ? 24 : 20} color={colors.ink2} />;
   return (
     <Animated.View
       entering={reducedMotion ? undefined : FadeIn.duration(160)}
       exiting={reducedMotion ? undefined : FadeOut.duration(120)}
       pointerEvents="box-none"
+      style={ANDROID ? styles.jumpBox : undefined}
     >
       <PressScale
         to={0.92}
         onPress={onPress}
         accessibilityRole="button"
         // A 40-point circle: 4 around it gives the 48 a thumb needs.
-        hitSlop={4}
+        hitSlop={JUMP_SLOP}
         accessibilityLabel={
           said.length > 0 ? t("mobile.chat.toLatestNew", { text: said.join(" · ") }) : t("mobile.chat.toLatest")
         }
-        style={[styles.jump, { backgroundColor: colors.raised, boxShadow: `${shadows.e2}, ${shadows.top}` }]}
+        // A glass circle where the composer under it is glass (`useFieldGlass`); raised elsewhere.
+        style={[
+          styles.jump,
+          glass ? null : { backgroundColor: colors.raised, boxShadow: `${shadows.e2}, ${shadows.top}` },
+        ]}
       >
-        <View style={styles.jumpIcon}>
-          <Icon name="down" size={20} color={colors.ink2} />
-        </View>
+        {glass ? (
+          <Glass liquid interactive={false} style={styles.jumpGlass}>
+            {glyph}
+          </Glass>
+        ) : (
+          <View style={styles.jumpIcon}>{glyph}</View>
+        )}
       </PressScale>
       {unseen.messages > 0 ? (
-        <View style={[styles.jumpCount, { borderColor: colors.bg }]} pointerEvents="none">
+        <View
+          style={[styles.jumpCount, ANDROID && styles.jumpCountInBox, { borderColor: colors.bg }]}
+          pointerEvents="none"
+        >
           <Count
             value={unseen.messages}
             size={11}
@@ -245,7 +268,25 @@ export function ChannelGreeting({
 
 const styles = StyleSheet.create({
   grow: { flex: 1 },
-  jump: { width: 40, height: 40, borderRadius: 20 },
+  jump: { width: JUMP, height: JUMP, borderRadius: JUMP / 2 },
+  // Android: the circle and its slop as the box, which takes the circle's 40 in the layout.
+  jumpBox: {
+    width: JUMP + 2 * JUMP_SLOP,
+    height: JUMP + 2 * JUMP_SLOP,
+    margin: -JUMP_SLOP,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   jumpIcon: { flex: 1, alignItems: "center", justifyContent: "center" },
+  // Not clipped to its box, as the field's glass (`Composer`'s `FieldGlass`): its shadow sets it off a plain page.
+  jumpGlass: {
+    flexGrow: 1,
+    borderRadius: JUMP / 2,
+    overflow: "visible",
+    alignItems: "center",
+    justifyContent: "center",
+  },
   jumpCount: { position: "absolute", top: -6, right: -6, borderWidth: 2, borderRadius: 999 },
+  // The count where it sits on the circle, from the larger box.
+  jumpCountInBox: { top: -6 + JUMP_SLOP, right: -6 + JUMP_SLOP },
 });

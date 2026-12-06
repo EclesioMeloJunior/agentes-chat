@@ -125,7 +125,7 @@ export function ComputerSection({ device: d, name }: { device: ComputerDevice; n
               <GroupedRow
                 label={t("devices.maxTasks")}
                 hint={{ name: t("common.about", { label: t("devices.maxTasks") }), text: t("devices.tasksAutoHint") }}
-                sub={tasksAutoText(t, d) ?? undefined}
+                status={tasksAutoText(t, d) ?? undefined}
                 subLines={2}
               />
             ) : null}
@@ -170,7 +170,7 @@ export function ComputerSection({ device: d, name }: { device: ComputerDevice; n
                   name: t("common.about", { label: t("devices.helpUse") }),
                   text: t(d.belongsToWorkspace ? "devices.helpUseTeamHint" : "devices.helpUseHint"),
                 }}
-                {...(helpOff ? { sub: t("devices.spillWorkspaceOff"), subLines: 0 } : {})}
+                {...(helpOff ? { status: t("devices.spillWorkspaceOff"), subLines: 0 } : {})}
                 value={t(`devices.helpUses.${helpOff ? "off" : helpUse}`)}
                 menu
                 disabled={helpOff}
@@ -186,7 +186,7 @@ export function ComputerSection({ device: d, name }: { device: ComputerDevice; n
                   name: t("common.about", { label: t("devices.spillOwn") }),
                   text: t(d.belongsToWorkspace ? "devices.spillTeamHint" : "devices.spillOwnHint"),
                 }}
-                {...(helpOff ? { sub: t("devices.spillWorkspaceOff"), subLines: 0 } : {})}
+                {...(helpOff ? { status: t("devices.spillWorkspaceOff"), subLines: 0 } : {})}
                 toggle={spillOn && !helpOff}
                 disabled={helpOff || !spillOn}
                 onPress={() =>
@@ -203,7 +203,7 @@ export function ComputerSection({ device: d, name }: { device: ComputerDevice; n
                   name: t("common.about", { label: t("devices.shareInternet") }),
                   text: shareInternetHint(t, auth.data),
                 }}
-                sub={shareInternetText(t, d, lending) ?? undefined}
+                status={shareInternetText(t, d, lending) ?? undefined}
                 toggle={sharing}
                 disabled={!d.mayManage || (!mine && !sharing)}
                 onPress={() => share.mutate(!sharing, { onError: shareFailed })}

@@ -1,13 +1,13 @@
 import type { Dashboard, HomeTile } from "@agenteschat/client";
 import { frozenBoard, useHomeBoard } from "@agenteschat/client";
-import { GroupHeading } from "@agenteschat/ui";
+import { Button } from "@agenteschat/ui";
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { NewWidgetDialog } from "@/components/dashboards/NewWidgetDialog";
 import { useOrg } from "@/components/org-context";
 import { useOpenParam } from "@/lib/open-param";
-import { BoardActionsPill } from "./parts";
+import { BoardActions } from "./parts";
 import { BoardTile, type TileOrganize, WidgetBoard } from "./WidgetBoard";
 import { WidgetPanel } from "./WidgetPanel";
 import "./widgets.css";
@@ -29,27 +29,79 @@ const DEFAULT_TILES: HomeTile[] = [
 ];
 
 /**
- * Home as a mural (ADR 0135, on ADR 0108): "Waiting on you" and "Working now" are fixed tiles of the person's home
- * board, among their widgets, in its 4 columns. "Organize" drags and resizes; the header's "+" asks an agent for a
- * widget or pins a chart from the chat; a widget opens in its side panel (`?widget=<id>`). "See all" opens Dashboards.
- * With a board chosen for Início ("Use on Home", ADR 0135 §18) the head takes its title and its widgets follow the
- * fixed tiles; "+" and Organize change that board, when the person edits it.
+ * What Início's mural shows and who may change it (ADR 0135 §9, §18): the person's home board, or the board chosen for
+ * Início with the home's fixed tiles among its widgets; Organize, and the new widget's dialog. Início's page header
+ * holds its actions (`HomeMuralActions`), the mural its grid (`HomeMural`): one title on the page, the greeting.
  */
-export function HomeMural({ orgId, waiting, working }: { orgId: string; waiting: MuralTile; working: MuralTile }) {
+export function useHomeMural(orgId: string) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const home = useHomeBoard(orgId);
   const [arranging, setArranging] = useState(false);
   const [adding, setAdding] = useState(false);
-  const [widgetId, setWidgetId] = useOpenParam("widget");
   const own = withTiles(frozenBoard(home.own ?? placeholder(orgId), org));
   const chosen = home.chosen && frozenBoard(home.chosen, org);
+  const ownEditable = own.canEdit;
+  return {
+    home,
+    own,
+    chosen,
+    ownEditable,
+    editable: chosen ? chosen.canEdit || ownEditable : ownEditable,
+    /** The region's name, for whoever reads it aloud: "My Home", or the chosen board's title. */
+    title: home.chosenId ? (chosen?.title ?? home.chosenTitle ?? "") : t("widgets.home"),
+    arranging,
+    setArranging,
+    adding,
+    setAdding,
+  };
+}
+
+export type HomeMuralState = ReturnType<typeof useHomeMural>;
+
+/** The mural's actions in Início's page header: Organize and "+ Widget" for whoever may change it, then Dashboards. */
+export function HomeMuralActions({ orgId, mural }: { orgId: string; mural: HomeMuralState }) {
+  const { t } = useTranslation();
+  return (
+    <>
+      {mural.editable && (
+        <BoardActions
+          arranging={mural.arranging}
+          onArrange={() => mural.setArranging((v) => !v)}
+          onAdd={!mural.chosen || mural.chosen.canEdit ? () => mural.setAdding(true) : undefined}
+        />
+      )}
+      <Button asChild size="sm" variant="ghost">
+        <Link to="/org/$orgId/dashboards" params={{ orgId }}>
+          {t("dashboards.title")}
+        </Link>
+      </Button>
+    </>
+  );
+}
+
+/**
+ * Home as a mural (ADR 0135, on ADR 0108): "Waiting on you" and "Working now" are fixed tiles of the person's home
+ * board, among their widgets, in its 4 columns, under no title of its own (the page's greeting is Início's one).
+ * "Organize" (in the page header) drags and resizes; "+ Widget" asks an agent for a widget or pins a chart from the
+ * chat; a widget opens in its side panel (`?widget=<id>`). With a board chosen for Início ("Use on Home", ADR 0135
+ * §18) its widgets follow the fixed tiles; "+" and Organize change that board, when the person edits it.
+ */
+export function HomeMural({
+  orgId,
+  mural,
+  waiting,
+  working,
+}: {
+  orgId: string;
+  mural: HomeMuralState;
+  waiting: MuralTile;
+  working: MuralTile;
+}) {
+  const { home, own, chosen, ownEditable, title, arranging, adding, setAdding } = mural;
+  const [widgetId, setWidgetId] = useOpenParam("widget");
   // While a chosen board loads, only the own home's fixed tiles; its widgets stay in "My Home".
   const tilesBoard = home.chosenId ? { ...own, widgets: [] } : own;
-  const ownEditable = own.canEdit;
-  const editable = chosen ? chosen.canEdit || ownEditable : ownEditable;
-  const title = home.chosenId ? (chosen?.title ?? home.chosenTitle ?? "") : t("widgets.home");
-  const count = home.chosenId ? (chosen?.widgets.length ?? 0) : own.widgets.length;
   const tile = (it: MuralTile) => (organize: TileOrganize | null) => (
     <BoardTile title={it.title} count={it.count} action={it.action} horizon={it.horizon} organize={organize}>
       {it.body}
@@ -61,25 +113,6 @@ export function HomeMural({ orgId, waiting, working }: { orgId: string; waiting:
   };
   return (
     <section className="home-sec home-mural" aria-label={title}>
-      <GroupHeading
-        title={title}
-        count={count > 0 ? count : undefined}
-        aside={
-          <span className="home-sec__acts">
-            <Link className="home-sec__more" to="/org/$orgId/dashboards" params={{ orgId }}>
-              {t("dashboards.seeAll")}
-            </Link>
-            {editable && (
-              <BoardActionsPill
-                label={title}
-                arranging={arranging}
-                onArrange={() => setArranging((v) => !v)}
-                onAdd={!chosen || chosen.canEdit ? () => setAdding(true) : undefined}
-              />
-            )}
-          </span>
-        }
-      />
       {/* One grid: the fixed tiles among the widgets of what Início shows, so either moves anywhere in it. */}
       {chosen ? (
         <WidgetBoard

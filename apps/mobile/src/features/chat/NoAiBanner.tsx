@@ -7,19 +7,22 @@ import Animated, { FadeInDown, FadeOut } from "react-native-reanimated";
 import { useOrg } from "@/providers/org";
 import { Button, Icon, InfoHint, LineIcon, Text, useReducedMotion } from "@/ui";
 import { BUTTON_SIZES } from "@/ui/Button";
+import { linePlate, useFieldGlass } from "@/ui/Composer";
 import { openConnectAi } from "../ai/NoAiCard";
 import { useColors, useDirectory, useMeId } from "../shared/hooks";
 import type { NoAiBannerView } from "./no-ai-banner";
 
 /**
  * Above the box, as on the web (ADR 0061): an agent's DM whose agent has no AI says so, and a conversation
- * with agents in a workspace with no AI at all says the agents don't have one yet, each with Conectar
- * (./no-ai-banner.ts decides which, and when the agent's no-AI card right above says it already).
+ * with agents in a workspace with no AI at all says the agents don't have one yet, each with "Connect"
+ * (./no-ai-banner.ts decides which, and when the agent's no-AI card right above says it already). On iOS 26's glass
+ * it stands on the box's ground with no plate of its own (`linePlate`).
  */
 export function NoAiBanner({ banner }: { banner: NoAiBannerView }) {
   const { t } = useTranslation();
   const dir = useDirectory();
   const c = useColors();
+  const glass = useFieldGlass();
   const reduced = useReducedMotion();
   const { orgId, org } = useOrg();
   const status = useAiStatus(orgId);
@@ -34,7 +37,7 @@ export function NoAiBanner({ banner }: { banner: NoAiBannerView }) {
       entering={reduced ? undefined : FadeInDown.duration(220)}
       exiting={reduced ? undefined : FadeOut.duration(160)}
       accessibilityLiveRegion="polite"
-      style={[styles.banner, { backgroundColor: c.sunken }]}
+      style={[styles.banner, linePlate(c, glass)]}
     >
       {/* The sentence wraps: the icon stays on its first line, which shares the button's middle (centred on the
           whole banner they floated between lines). */}
@@ -68,7 +71,7 @@ export function NoAiBanner({ banner }: { banner: NoAiBannerView }) {
 }
 
 const styles = StyleSheet.create({
-  // The connection line's shape ("tato com canto"), in the quiet fill.
+  // The connection line's shape ("tato com canto"), in the quiet fill (none on iOS 26's glass: `linePlate`).
   banner: {
     flexDirection: "row",
     alignItems: "flex-start",

@@ -337,6 +337,14 @@ describe("the form", () => {
     expect(draftChanges(r, { ...d, kind: "event" }, saved)).toEqual({
       trigger: { type: "event", event: "sentry.issue_created" },
     });
+    // A GitHub pull request routine sends its filters, and its filters alone count as a change of its trigger.
+    const pr = routine({ id: "pr", trigger: { type: "event", event: "github.pr_comment", github: d.github } });
+    const prDraft = draftOf(pr, SP, today);
+    expect(draftChanges(pr, prDraft, saved)).toEqual({});
+    const narrowed = { ...prDraft.github, repos: ["octo-org/app"], maxRunsPerPr: 2 };
+    expect(draftChanges(pr, { ...prDraft, github: narrowed }, saved)).toEqual({
+      trigger: { type: "event", event: "github.pr_comment", github: narrowed },
+    });
     // A prompt the viewer can't see is never sent.
     const hidden = routine({ id: "h", prompt: null });
     expect(draftChanges(hidden, draftOf(hidden, SP, today), saved)).toEqual({});

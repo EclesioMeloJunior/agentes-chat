@@ -4,13 +4,16 @@ import { Platform } from "react-native";
 type AndroidHaptic = `${Haptics.AndroidHaptics}`;
 
 /**
- * Android constants newer than some phones we run on: the API level each came in, and the older one that plays the
- * same effect on stock Android (expo-haptics rejects a constant the phone doesn't have). The rest exist on every level.
+ * Android constants newer than some phones we run on, by the API level each came in; the rest exist on every level.
+ * An older phone feels nothing for them: Android's haptics guide asks for nothing rather than a discordant stand-in
+ * (and expo-haptics rejects a constant the phone doesn't have).
  */
-const ANDROID_SINCE: Partial<Record<AndroidHaptic, { api: number; older: AndroidHaptic }>> = {
-  "segment-tick": { api: 34, older: "context-click" },
-  confirm: { api: 30, older: "virtual-key" },
-  reject: { api: 30, older: "long-press" },
+const ANDROID_SINCE: Partial<Record<AndroidHaptic, number>> = {
+  "segment-tick": 34,
+  "toggle-on": 34,
+  "toggle-off": 34,
+  confirm: 30,
+  reject: 30,
 };
 
 const ANDROID = Platform.OS === "android";
@@ -23,11 +26,11 @@ const ANDROID_API = ANDROID && typeof Platform.Version === "number" ? Platform.V
  */
 function android(haptic: AndroidHaptic) {
   const since = ANDROID_SINCE[haptic];
-  const played = since && ANDROID_API < since.api ? since.older : haptic;
-  Haptics.performAndroidHapticsAsync(played as Haptics.AndroidHaptics).catch(() => {});
+  if (since !== undefined && ANDROID_API < since) return;
+  Haptics.performAndroidHapticsAsync(haptic as Haptics.AndroidHaptics).catch(() => {});
 }
 
-type Kind = "light" | "firm" | "medium" | "selection" | "success" | "warning" | "error";
+type Kind = "light" | "firm" | "medium" | "selection" | "toggle" | "success" | "warning" | "error";
 
 /**
  * Two touches this close are one touch told twice (a press's tap and its handler's own, a hold's and its menu's): the
@@ -35,7 +38,7 @@ type Kind = "light" | "firm" | "medium" | "selection" | "success" | "warning" | 
  * tap of the stop it does) still plays.
  */
 const SAME_MS = 50;
-const STRENGTH: Partial<Record<Kind, number>> = { selection: 0, light: 1, medium: 2, firm: 3 };
+const STRENGTH: Partial<Record<Kind, number>> = { selection: 0, toggle: 0, light: 1, medium: 2, firm: 3 };
 /**
  * An outcome (done, a warning, a failure) is felt once: a screen that buzzes as a save ends and the toast saying so,
  * which buzzes as it comes in a frame later, are one outcome, as is the tap a toast brings right after a failure. A tap
@@ -67,9 +70,14 @@ function repeats(kind: Kind): boolean {
  * native side its pattern and returns.
  */
 export const haptics = {
+  /**
+   * A plain tap (a press, a send). iOS only: Material's buttons, sends and picks play nothing on Android, whose
+   * haptics guide asks for less (a long press, a switch and an outcome still play there). Nothing there, it holds back
+   * no touch that follows it (`repeats`).
+   */
   light: () => {
+    if (ANDROID) return;
     if (repeats("light")) return;
-    if (ANDROID) return android("context-click");
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
   },
   /** A firm tap: stopping an agent. */
@@ -87,6 +95,15 @@ export const haptics = {
   selection: () => {
     if (repeats("selection")) return;
     if (ANDROID) return android("segment-tick");
+    Haptics.selectionAsync().catch(() => {});
+  },
+  /**
+   * A switch flipped (`on`: where it landed). Android's own switch feedback, which tells on from off; on iOS the
+   * selection tick its switches give.
+   */
+  toggle: (on: boolean) => {
+    if (repeats("toggle")) return;
+    if (ANDROID) return android(on ? "toggle-on" : "toggle-off");
     Haptics.selectionAsync().catch(() => {});
   },
   success: () => {

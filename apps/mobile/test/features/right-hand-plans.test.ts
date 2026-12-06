@@ -34,7 +34,7 @@ test("Sua IA is the one choice, or the call to connect a plan; Lodi's settings o
   expect(screen).toContain('label: t("agentPage.work.brain.connectPlan"),');
   expect(screen).toContain("onPick: connect,");
   // Nobody answers me: the call to connect my plan, and why it is mine alone behind the ⓘ, not a paragraph under it.
-  expect(screen).toContain('sub={t("rightHand.settings.mineNobody")}');
+  expect(screen).toContain('status={t("rightHand.settings.mineNobody")}');
   expect(screen).toContain('text: t("rightHand.settings.mineHelp", agentGrammar(agent.name)),');
   expect(screen).not.toContain("rightHandFallback");
   expect(screen).toContain("openConnectAi({ agentId: agent.id })");
@@ -54,9 +54,10 @@ test("Sua IA is the one choice, or the call to connect a plan; Lodi's settings o
   // The workspace's group is only for who manages it (the server's `canManage`), and the settings open for everyone
   // from the profile.
   expect(screen.slice(mine, workspace)).toContain("{managesAgent(agent) ? (");
-  expect(profile).toContain(
-    '? { action: { label: t("rightHand.profile.configure"), onPress: openRightHandSettings, opens: true } }',
-  );
+  // The bar's word on iOS ("Configurar", a word that opens), its edit icon button on Android.
+  expect(profile).toContain('? { label: t("rightHand.profile.configure"), onPress: openRightHandSettings }');
+  expect(profile).toContain('? { actions: [{ icon: "pen" as const, sf: "pencil" as const, ...edit }] }');
+  expect(profile).toContain(": { action: { ...edit, opens: true } }");
   expect(profile).not.toContain(
     '? can(org, "manage_agents")\n              ? { action: { label: t("rightHand.profile.configure")',
   );

@@ -5,14 +5,15 @@ import { audienceError, canTalkTo, managesAgent, speakerOf } from "./audience";
 import { caches } from "./cache";
 import { wordsOf } from "./confidential";
 import { sha256 } from "./crypto";
-import { NotFoundError, ValidationError } from "./errors";
+import { ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { publishChannelEvent, publishPlaceVisited, publishUserEvent } from "./events";
 import { followsThreadSql, threadReadAtSql } from "./follows";
 import { landedAfterSql } from "./message-place";
 import { type PreviewMeta, previewMediaKind, previewMeta, readableBody } from "./message-preview";
 import { quietNoticeSql } from "./notices";
 import { readConversationNotifications, resolveNotifications, unaskedGroup } from "./notifications";
-import { getMembership, requirePermission } from "./organizations";
+import { can, getMembership, type Membership, requirePermission } from "./organizations";
+import { isRightHand } from "./right-hand";
 import { accountInUse, closedRefusal } from "./standing";
 
 const { channels, channelMembers, channelReads, messages, agents, users, organizationMembers } = schema;
@@ -24,6 +25,43 @@ const keyOf = (participants: string[]) => [...new Set(participants)].sort().join
 /** The people a DM's key names (`u:` participants), none in a DM between agents. */
 export const dmPeople = (dmKey: string | null) =>
   (dmKey ?? "").split("|").flatMap((p) => (p.startsWith("u:") ? [p.slice(2)] : []));
+
+/**
+ * The refusal for a person whose roles lack `dm_agents` writing to an agent in a DM (ADR 0085 addendum of 2026-12-02),
+ * null when they may. Their right hand is never kept out, and agents still write to them (`openPersonAgentDm`).
+ */
+export function noDmRefusal(
+  membership: Pick<Membership, "permissions">,
+  agent: Pick<Agent, "id" | "name" | "builtin">,
+): ForbiddenError | null {
+  if (isRightHand(agent) || can(membership, "dm_agents")) return null;
+  return new ForbiddenError(
+    `Your roles don't include direct conversations with agents. Call ${agent.name} in a channel, where the team follows along.`,
+    "audience.no_dm",
+    { agentId: agent.id, agentName: agent.name },
+  );
+}
+
+/** `noDmRefusal` for a message a person writes in a channel: thrown in their DM with an agent, nothing elsewhere. */
+export async function requireDmWriter(
+  db: Executor,
+  orgId: string,
+  membership: Pick<Membership, "permissions">,
+  channel: { kind: string; dmKey: string | null },
+) {
+  if (channel.kind !== "dm" || can(membership, "dm_agents")) return;
+  const agentId = (channel.dmKey ?? "")
+    .split("|")
+    .find((p) => p.startsWith("a:"))
+    ?.slice(2);
+  if (!agentId) return;
+  const [agent] = await db
+    .select({ id: agents.id, name: agents.name, builtin: agents.builtin })
+    .from(agents)
+    .where(and(eq(agents.orgId, orgId), eq(agents.id, agentId)));
+  const refusal = agent && noDmRefusal(membership, agent);
+  if (refusal) throw refusal;
+}
 
 /** Of these people, the ones who are members of the workspace and not blocked. */
 async function presentPeople(db: Executor, orgId: string, userIds: string[]) {
@@ -112,6 +150,7 @@ export async function openDm(
   const membership = await requirePermission(db, actorId, orgId, "post");
   let other: string;
   let blockedAgent: Agent | null = null;
+  let noDm: ForbiddenError | null = null;
   if ("userId" in target) {
     if (target.userId === actorId) throw new ValidationError("Pick someone else");
     if (!(await getMembership(db, target.userId, orgId)))
@@ -127,6 +166,7 @@ export async function openDm(
     // private agent stays closed to who merely holds "Editar qualquer agente" (ADR 0085 addendum of 2026-11-17).
     if (!canTalkTo(agent, actorId, speakerOf(membership)) && !managesAgent(agent, actorId, membership))
       blockedAgent = agent;
+    noDm = noDmRefusal(membership, agent);
     other = `a:${target.agentId}`;
   }
   const dmKey = keyOf([`u:${actorId}`, other]);
@@ -146,6 +186,7 @@ export async function openDm(
   }
   // A new DM with an agent this person can't talk to isn't started (unless they manage agents); an old one stays readable.
   if (!found && blockedAgent) throw await audienceError(db, blockedAgent, actorId);
+  if (!found && noDm) throw noDm;
   if (found) await reopenDm(db, orgId, found);
   const created = found
     ? null

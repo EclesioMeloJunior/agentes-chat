@@ -694,6 +694,21 @@ export const en = {
     },
   },
   /** An outside chat surface linked to the account (ADR 0187), or unlinked by it. */
+  githubLinked: {
+    subject: "A GitHub account was linked to your agentes.chat account",
+    preheader: "If it wasn't you, you can unlink it for 7 days.",
+    headline: "A GitHub account was linked",
+    body: (login: string, day: string, time: string): Text => [
+      "The GitHub account ",
+      { b: login },
+      ` was linked to your account on ${day} at ${time}. Its comments on GitHub now wake agents as you.`,
+    ],
+    notYou:
+      "Wasn't you? Press the button within 7 days. The GitHub account is unlinked and every session of your account is signed out." as Text,
+    button: "This wasn't me",
+    small: "If it was you, there's nothing to do.",
+    why: "You got this email because a GitHub account was linked to your agentes.chat account.",
+  },
   surface: {
     linked: {
       subject: (surface: string) => `${surface} was linked to your agentes.chat account`,

@@ -1303,6 +1303,7 @@ test("the account launcher: the agent's cli slice, the view, its network hook, t
     CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
     CLAUDE_CODE_DISABLE_FILE_MENTIONS: "1",
     DISABLE_AUTOUPDATER: "1",
+    ENABLE_MCP_LARGE_OUTPUT_FILES: "false",
   });
 });
 

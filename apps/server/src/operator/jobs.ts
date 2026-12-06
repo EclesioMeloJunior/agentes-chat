@@ -102,7 +102,8 @@ const UsageQuery = z.object({
     description: `Recorded before. Default: now. At most ${OPERATOR_USAGE_MAX_DAYS} days after \`from\`, except for one run.`,
   }),
   groupBy: z.enum(OPERATOR_USAGE_GROUPS).optional().openapi({
-    description: "`payer`: who it is billed to. Absent: the total alone.",
+    description:
+      "`payer`: who it is billed to. `purpose`: what a call was for: a platform judgment's kind (`follow_through`, `router`; judgments asked together are joined with `+`), else the model asked for. Absent: the total alone.",
   }),
   limit: paging.limit.openapi({ description: "How many groups." }),
 });
@@ -117,7 +118,7 @@ const Usage = z
         z.object({
           group: z.string().nullable().openapi({
             description:
-              "What `groupBy` names: an agent's id (null: calls made for the workspace, like routing), a UTC day (`2026-01-31`), the start of a UTC hour, a model, a provider, or who it is billed to.",
+              "What `groupBy` names: an agent's id (null: calls made for the workspace, like routing), a UTC day (`2026-01-31`), the start of a UTC hour, a model, a provider, who it is billed to, or what it was for.",
           }),
           billedTo: z.string().openapi({
             description:

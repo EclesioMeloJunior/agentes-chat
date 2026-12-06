@@ -51,7 +51,7 @@ const OVERLAY: bool = cfg!(target_os = "macos");
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum FirstRunMode {
-    /// "Add a workspace" (the site, the menu bar's Add a server…, settings).
+    /// "Add a workspace" (the site, the menu bar's Add a server, settings).
     Add,
     /// The server here has no account left (or was just erased): its setup makes the new owner.
     Owner,

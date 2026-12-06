@@ -751,10 +751,11 @@ export function createOpenRouterProvider(
 const IMAGE_REFUSED = /moderation|flagged|content policy|safety|prohibited|blocked/i;
 
 /**
- * Pictures over OpenRouter's Images API (ADR 0197): `POST /api/v1/images` with the aspect, 1K, `n` pictures and the
- * references as data URLs, answered in base64 with what it charged (`usage.cost`, its upstream's too on the person's
- * own provider key). Called again for the rest when a model makes fewer than `n`. A refused prompt is
- * `imageBlockedError`; a failure after some pictures came returns those, with the failure in `error`.
+ * Pictures over OpenRouter's Images API (ADR 0197): `POST /api/v1/images` with the aspect, 1K, `n` pictures (at most
+ * the model's `perCall` a call) and the references as data URLs, answered in base64 with what it charged (`usage.cost`,
+ * its upstream's too on the person's own provider key). Called again for the rest when a model makes fewer than `n`. A
+ * refused prompt is `imageBlockedError`; any other failure keeps OpenRouter's words (`said`); a failure after some
+ * pictures came returns those, with the failure in `error`.
  */
 async function openRouterImages(http: typeof fetch, request: ImageRequest, apiKey: string): Promise<ImageResult> {
   const count = Math.max(1, Math.min(MAX_IMAGES_PER_REQUEST, Math.floor(request.count)));
@@ -771,7 +772,7 @@ async function openRouterImages(http: typeof fetch, request: ImageRequest, apiKe
           body: JSON.stringify({
             model: request.model,
             prompt: request.prompt,
-            n: count - made.length,
+            n: Math.min(count - made.length, Math.max(1, request.perCall ?? count)),
             aspect_ratio: request.aspect,
             resolution: request.size ?? "1K",
             ...(request.references?.length
@@ -796,7 +797,12 @@ async function openRouterImages(http: typeof fetch, request: ImageRequest, apiKe
         const said = typeof error?.message === "string" ? shortSaid(error.message) : "";
         const status = res.ok ? Number(error?.code) || undefined : res.status;
         if ((status === 400 || status === 403) && IMAGE_REFUSED.test(said)) throw imageBlockedError(said);
-        throw statusError(status, said);
+        // Its words go along whatever the status: they say what to fix ("Insufficient credits", a key's limit, a
+        // model the account's settings rule out), and the agent tells people.
+        const failure = statusError(status, said);
+        throw said && !failure.said
+          ? new ProviderError(failure.message, failure.retryable, failure.status, undefined, said)
+          : failure;
       }
       if (typeof body.model === "string") model = body.model;
       const spent = obj(body.usage) ? costOf(body.usage as Usage) : undefined;

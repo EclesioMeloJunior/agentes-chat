@@ -95,17 +95,10 @@ export function ProposalRowsCard({ id, rows }: { id: string; rows: Proposal[] })
               <Text variant="footnote" tone="muted">
                 {outcome.words}
               </Text>
-              {outcome.why ? (
-                <Text variant="footnote" tone="faint">
-                  {outcome.why}
-                </Text>
-              ) : null}
+              <ReviewWhy why={outcome.why} />
+              {/* Under the words, at their start: never beside them (`row`). */}
+              {p.undoable ? <UndoProposal id={p.id} row /> : p.applicable ? <ApplyProposal id={p.id} row /> : null}
             </View>
-            {p.undoable || p.applicable ? (
-              <View style={styles.line}>
-                {p.undoable ? <UndoProposal id={p.id} row /> : <ApplyProposal id={p.id} row />}
-              </View>
-            ) : null}
           </View>
         );
       })}
@@ -173,8 +166,23 @@ export function ProposalRowsCard({ id, rows }: { id: string; rows: Proposal[] })
 }
 
 /**
+ * A row's review line under how it ended, at most `WHY_LINES` lines: the whole of it shows with the change alone (its
+ * card in Agent improvements, where the line is the card's note).
+ */
+export const WHY_LINES = 3;
+
+export function ReviewWhy({ why }: { why: string | null }) {
+  return why ? (
+    <Text variant="footnote" tone="faint" numberOfLines={WHY_LINES}>
+      {why}
+    </Text>
+  ) : null;
+}
+
+/**
  * Undo on a change that was applied (ADR 0219), by whoever may make it: the row comes back undone, and the agents are
- * read again (what it put back). `row`: the word at a row's side, as a list's; else the card's ghost button.
+ * read again (what it put back). `row`: the word under a row's words, at their start (`styles.under`); else the card's
+ * ghost button.
  */
 export function UndoProposal({ id, row = false }: { id: string; row?: boolean }) {
   const { t } = useTranslation();
@@ -188,7 +196,9 @@ export function UndoProposal({ id, row = false }: { id: string; row?: boolean })
       onError: failed,
     });
   return row ? (
-    <RowAction strong label={t("teamWeek.undo")} disabled={undo.isPending} onPress={onPress} />
+    <View style={styles.under}>
+      <RowAction strong label={t("teamWeek.undo")} disabled={undo.isPending} onPress={onPress} />
+    </View>
   ) : (
     <Button variant="ghost" size="card" label={t("rightHand.card.undo")} loading={undo.isPending} onPress={onPress} />
   );
@@ -196,7 +206,7 @@ export function UndoProposal({ id, row = false }: { id: string; row?: boolean })
 
 /**
  * "Apply anyway" on a change the agent's review left out, by whoever may make it: applied as them, the row then reads
- * applied by them. `row`: the word at a row's side; else the card's ghost button.
+ * applied by them. `row`: the word under a row's words, at their start (`styles.under`); else the card's ghost button.
  */
 export function ApplyProposal({ id, row = false }: { id: string; row?: boolean }) {
   const { t } = useTranslation();
@@ -205,7 +215,9 @@ export function ApplyProposal({ id, row = false }: { id: string; row?: boolean }
   const apply = useApplyProposal(orgId);
   const onPress = () => apply.mutate(id, { onError: failed });
   return row ? (
-    <RowAction strong label={t("proposals.applyAnyway")} disabled={apply.isPending} onPress={onPress} />
+    <View style={styles.under}>
+      <RowAction strong label={t("proposals.applyAnyway")} disabled={apply.isPending} onPress={onPress} />
+    </View>
   ) : (
     <Button
       variant="ghost"
@@ -266,9 +278,14 @@ function SettingChange({ p }: { p: Proposal }) {
 
 const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "flex-start", gap: 10 },
-  /** A row's first line, as tall as its Undo: the face, the name and Undo sit centered on it. */
+  /** A row's first line: the face and the name sit centered on it. */
   line: { minHeight: 28, justifyContent: "center" },
   fill: { flex: 1, minWidth: 0, gap: 4 },
   bold: { fontWeight: "600" },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  /**
+   * A row's action under its words, at their start: its word's ink on their edge (RowAction pads the word 4 each side).
+   * Beside them it took half the row, and a long why wrapped every two or three words.
+   */
+  under: { alignSelf: "flex-start", marginLeft: -4 },
 });

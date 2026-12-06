@@ -41,6 +41,7 @@ const APPS: Record<string, string> = {
   microsoftteams: "Microsoft Teams",
   supabase: "Supabase",
   neon: "Neon",
+  planetscale: "PlanetScale",
   composio: "Composio",
   instagram: "Instagram",
   facebook: "Facebook",

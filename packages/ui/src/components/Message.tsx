@@ -95,6 +95,11 @@ export interface MessageProps extends Omit<HTMLAttributes<HTMLElement>, "childre
   quote?: ReactNode;
   /** Nothing in a `MessageText` (a card, a picture): in `bubbles` its name and time stay above it, with no bubble. */
   bare?: boolean;
+  /**
+   * In `bubbles`, its one card (a request) is its bubble and carries its name and time: the row draws no line over it
+   * (both stay for screen readers). A grouped row and my own keep theirs.
+   */
+  cardHead?: boolean;
   /** The name's color in `bubbles`, on a light and on a dark surface. */
   nameColor?: readonly [string, string];
   /** Lays the body out as a column (approval cards). */
@@ -164,6 +169,7 @@ export function Message({
   children,
   quote,
   bare,
+  cardHead: headOnCard = false,
   nameColor,
   stacked,
   aside,
@@ -186,6 +192,7 @@ export function Message({
   // In `left` and `compact` a row of mine is a row like anyone's.
   const mine = own && (drawn === "comfortable" || drawn === "bubbles");
   const inBubble = drawn === "bubbles" && !bare;
+  const cardHead = headOnCard && !grouped && !mine && drawn === "bubbles";
   const quoteInBubble = (inBubble || mine) && !bare;
   const tipId = useId();
   const noteId = useId();
@@ -267,7 +274,13 @@ export function Message({
   );
   const head = (
     <div
-      className={grouped || waiting || mine ? "ac-visually-hidden" : inBubble ? "ac-msg__bubble-head" : "ac-msg__head"}
+      className={
+        grouped || waiting || mine || cardHead
+          ? "ac-visually-hidden"
+          : inBubble
+            ? "ac-msg__bubble-head"
+            : "ac-msg__head"
+      }
     >
       <span className="ac-msg__author">{author}</span>
       {!inBubble && !grouped && !waiting && !mine && markNode}

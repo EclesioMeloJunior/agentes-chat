@@ -7,6 +7,7 @@ import type { BillingHold } from "@agenteschat/client/lib/billing";
 import { FIX_BRAIN_SCREEN, failedRunFix } from "@agenteschat/client/lib/errors";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import {
+  agentPlan,
   aiStateOf,
   keptCardState,
   mayConnectAi,
@@ -515,6 +516,76 @@ export function NoAiChip({ agentId }: { agentId: string }) {
 }
 
 /**
+ * The agents of `agentIds` whose own account is signed out or held by its provider (`signedOut` of their AI status), on
+ * an agent's page and on its computer's: it can't think, or another account thinks for it meanwhile. Whose account it
+ * is signs it in again from here, or appeals a hold; a held one's agent can be given another account.
+ */
+export function SignedOutLines({ agentIds }: { agentIds: readonly string[] }) {
+  const { t } = useTranslation();
+  const { org, me } = useOrg();
+  const dir = useDirectory(org.id);
+  const status = useAiStatus(org.id);
+  const connect = useConnectAi();
+  const rows = (status.data?.agents ?? []).filter((a) => a.signedOut && agentIds.includes(a.agentId));
+  if (rows.length === 0) return null;
+  return (
+    <>
+      {rows.map(({ agentId, signedOut }) => {
+        if (!signedOut) return null;
+        const agent = dir.agentById.get(agentId);
+        const words = { ...agentGrammar(agent?.name ?? t("channel.unknownAgent")), account: signedOut.label };
+        const plan = agentPlan(agent);
+        const mine = signedOut.ownerUserId === me.user.id;
+        const { hold } = signedOut;
+        if (hold)
+          return (
+            <div key={agentId} className="noai-banner ac-actline" role="status">
+              <span className="noai-banner__text ac-iconline">
+                <Icon name="alert" size={16} />
+                <b>
+                  {signedOut.via ? t("noAi.heldVia", { ...words, via: signedOut.via }) : t("noAi.heldAccount", words)}
+                </b>
+              </span>
+              <span className="ac-acts">
+                {mine && hold.appealUrl && (
+                  <Button asChild size="sm">
+                    <a href={hold.appealUrl} target="_blank" rel="noopener noreferrer">
+                      <Icon name="external" size={14} />
+                      {t("aiAccounts.held.appeal")}
+                    </a>
+                  </Button>
+                )}
+                {connect && mayConnectAi(agent, me.user.id, org) && (
+                  <Button size="sm" onClick={() => connect.open({ agentId, ...(plan ? { plan } : {}) })}>
+                    {t("noAi.heldSwitch")}
+                  </Button>
+                )}
+              </span>
+            </div>
+          );
+        return (
+          <div key={agentId} className="noai-banner ac-actline" role="status">
+            <span className="noai-banner__text ac-iconline">
+              <Icon name="plug" size={16} />
+              <b>
+                {signedOut.via
+                  ? t("noAi.signedOutVia", { ...words, via: signedOut.via })
+                  : t("noAi.signedOutAccount", words)}
+              </b>
+            </span>
+            {connect && mine && (
+              <Button size="sm" onClick={() => connect.open({ agentId, ...(plan ? { plan } : {}) })}>
+                {t("agentPage.work.brain.signInAgain")}
+              </Button>
+            )}
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
+/**
  * "Isso parece uma chave de API": before a message with a key goes out (everyone in the chat would read it). Nothing
  * is sent until the person picks. "Salvar no Cofre" (anyone) opens the Vault's new key on it, its name guessed from
  * its shape; an AI provider's key can instead become the workspace's AI key, for who manages those.
@@ -550,7 +621,7 @@ export function KeyGuardDialog({
         title={t(found?.ai ? "keyGuard.title" : "keyGuard.titleSecret")}
         description={t("keyGuard.vaultText")}
         closeLabel={t("common.close")}
-        width={ai ? 600 : 480}
+        size={ai ? "md" : "sm"}
       >
         <DialogFooter>
           <Button onClick={onSend}>{t("keyGuard.send")}</Button>

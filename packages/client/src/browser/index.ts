@@ -153,6 +153,31 @@ export function browserSteps(work: LiveWork[] | undefined): BrowserStep[] {
   );
 }
 
+/** When a run's browser card showed: its first browser step, by this device's clock. */
+export const browserShownAt = (work: LiveWork[] | undefined) =>
+  browserSteps(work).find((s) => s.since !== undefined)?.since;
+
+/**
+ * Where a run's browser card goes among a conversation's rows (oldest first): before the first message posted after
+ * the card showed (`browserShownAt`), so what people send while the agent browses reads under it. Never above the
+ * message that started the run: that time is the server's clock. The end (`rows.length`) when no step says when it
+ * showed, or nothing came after.
+ */
+export function browserCardAt<T>(
+  rows: readonly T[],
+  run: { shownAt: number | undefined; triggerMessageId?: string | null },
+  messageOf: (row: T) => { id: string; createdAt: string } | null | undefined,
+): number {
+  if (run.shownAt === undefined) return rows.length;
+  const trigger = run.triggerMessageId ? rows.findIndex((r) => messageOf(r)?.id === run.triggerMessageId) : -1;
+  for (let i = trigger + 1; i < rows.length; i++) {
+    const row = rows[i];
+    const m = row === undefined ? null : messageOf(row);
+    if (m && Date.parse(m.createdAt) > run.shownAt) return i;
+  }
+  return rows.length;
+}
+
 /** A step on either screen, with the screen it was on (the computer's step strip). */
 export interface ScreenStep extends BrowserStep {
   screen: ScreenKind;

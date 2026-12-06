@@ -41,6 +41,8 @@ export const STORED = {
   homeView: "home-view",
   /** Conversas' sector sections the person collapsed, in Setores (JSON list of section keys). */
   homeSectorsCollapsed: "home-sectors-collapsed",
+  /** Which of Conversas' parts show and in what order (JSON `HomeLayout`, Você › Personalizar Conversas); none: all. */
+  homeLayout: "home-layout",
   /** The Threads list's sections the person collapsed (JSON list). */
   threadsCollapsed: "threads-collapsed",
   /** Agentes' groups the person collapsed, in every workspace (JSON list of group ids). */
@@ -75,6 +77,12 @@ export const STORED = {
   stopSendTaught: "stop-send-taught",
   /** The workspaces last seen on a billing hold (JSON list of ids): one opened once its plan is on shows the moment. */
   planHeld: "plan-held",
+  /** Product analytics' tracker (`lib/analytics.ts`): this phone's visitor, its session and when it last did anything. */
+  analyticsVisitor: "analytics-visitor",
+  analyticsSession: "analytics-session",
+  analyticsSessionAt: "analytics-session-at",
+  /** The tracker's calls that didn't get through yet (JSON list). */
+  analyticsQueue: "analytics-queue",
 } as const;
 
 /**

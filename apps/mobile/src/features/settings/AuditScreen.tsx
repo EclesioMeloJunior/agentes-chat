@@ -304,9 +304,8 @@ export function AuditRowScreen({ id }: { id: string }) {
   const input = isCall ? (row.details.input as Record<string, unknown> | undefined) : undefined;
   const sent = input ? Object.entries(input) : [];
   const changeDetails = isCall ? [] : auditDetailEntries(row.details, row.action);
-  const copy = async () => {
-    if (await copyText(row.id)) toast({ title: t("audit.panel.copied"), icon: "check" });
-  };
+  // The app says it was copied only where the system doesn't say it itself (`copyText`).
+  const copy = () => copyText(row.id, { confirm: () => toast({ title: t("audit.panel.copied"), icon: "check" }) });
 
   return (
     <SettingsPage

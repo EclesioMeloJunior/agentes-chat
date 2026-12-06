@@ -4,6 +4,11 @@
  * came in AppCompat's teal, a color the app has nowhere else. The system's translucent strip over the bottom of the
  * screen on phones with three-button navigation is off too: the app draws edge to edge and its tab bar paints its own
  * surface there (Android 10+, `enforceNavigationBarContrast`).
+ *
+ * The native top bar (react-native-screens' AppCompat toolbar, styled by the theme's `toolbarStyle`) is Material 3's
+ * small app bar: 64dp tall where AppCompat's is 56, its back arrow in the middle of it, and the title 56dp from the
+ * edge after the arrow (AppCompat's 72) or 16dp without one. The theme keeps its AppCompat parent, so dialogs and the
+ * colors set here don't change.
  */
 const { AndroidConfig, withAndroidColors, withAndroidColorsNight, withAndroidStyles } = require("expo/config-plugins");
 
@@ -11,20 +16,40 @@ const { AndroidConfig, withAndroidColors, withAndroidColorsNight, withAndroidSty
 const INK = { light: "#000000", dark: "#efefec" };
 const COLOR = "appInk";
 
-/** The theme's items: the accent and the controls' active color, and the bar's contrast strip off. */
+/** The top bar's style, a resource of the app's own over AppCompat's toolbar. */
+const TOOLBAR_STYLE = { name: "AppToolbar", parent: "Widget.AppCompat.Toolbar" };
+
+/**
+ * Material 3's small app bar, 64dp tall. The toolbar sizes its content by its buttons, which it measures at
+ * `maxButtonHeight` (AppCompat's 56dp): the system's top inset is padding inside the bar, so its minimum height alone
+ * would leave that content 56 tall under the clock. The back arrow sits in the middle of the bar, and the title starts
+ * right after it (`contentInsetStartWithNavigation` 0, as Material's own toolbar style; no title margin), at 56dp,
+ * where Material 3 puts it.
+ */
+const TOOLBAR_ITEMS = [
+  { name: "android:minHeight", value: "64dp" },
+  { name: "maxButtonHeight", value: "64dp" },
+  { name: "buttonGravity", value: "center_vertical" },
+  { name: "contentInsetStartWithNavigation", value: "0dp" },
+  { name: "titleMarginStart", value: "0dp" },
+];
+
+/** The theme's items: the accent and the controls' active color, the bar's contrast strip off, and the top bar. */
 const THEME_ITEMS = [
   { name: "colorAccent", value: `@color/${COLOR}` },
   { name: "colorControlActivated", value: `@color/${COLOR}` },
   { name: "android:enforceNavigationBarContrast", value: "false", targetApi: "29" },
+  { name: "toolbarStyle", value: `@style/${TOOLBAR_STYLE.name}` },
 ];
 
-/** The app theme's styles with these items set (any earlier value of theirs replaced). */
+/** `items` set on the style `parent` (created when missing), any earlier value of theirs replaced. */
+const withItems = (styles, parent, items) =>
+  items.reduce((xml, item) => AndroidConfig.Styles.assignStylesValue(xml, { add: true, parent, ...item }), styles);
+
+/** The app theme's styles with these items set, and the top bar's style they point to. */
 function withThemeItems(styles) {
-  const parent = AndroidConfig.Styles.getAppThemeGroup();
-  return THEME_ITEMS.reduce(
-    (xml, item) => AndroidConfig.Styles.assignStylesValue(xml, { add: true, parent, ...item }),
-    styles,
-  );
+  const themed = withItems(styles, AndroidConfig.Styles.getAppThemeGroup(), THEME_ITEMS);
+  return withItems(themed, TOOLBAR_STYLE, TOOLBAR_ITEMS);
 }
 
 const withInk = (value) => (cfg) => {
@@ -43,4 +68,6 @@ module.exports = (config) => {
 
 module.exports.INK = INK;
 module.exports.THEME_ITEMS = THEME_ITEMS;
+module.exports.TOOLBAR_STYLE = TOOLBAR_STYLE;
+module.exports.TOOLBAR_ITEMS = TOOLBAR_ITEMS;
 module.exports.withThemeItems = withThemeItems;

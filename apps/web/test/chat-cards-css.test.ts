@@ -4,6 +4,7 @@ import { builtCss, declarations } from "./built-css";
 const css = await builtCss(
   "src/styles.css",
   "src/components/agent-actions.css",
+  "src/chat/agent-talk.css",
   "src/components/issue-work.css",
   "src/components/missions/missions.css",
   "src/components/browser/browser.css",
@@ -30,10 +31,13 @@ test("a message's words use the whole column; a code block or a table scrolls in
   expect(value(".code-card__code", "overflow-x")).toBe("auto");
 });
 
-test("the cards in a message share one width: the tools, a lone call's line and the other cards (receipts hug their words)", () => {
+test("the cards in a message share one width: the tools, a lone call's line, the receipts and the other cards", () => {
   expect(value(":root", "--msg-card-w")).toBe("640px");
   for (const selector of [
     ".ac-tools",
+    // What it changed.
+    ".ag-rc",
+    ".ag-rcg",
     // A request, a memory change, a question to another agent, the older work line.
     ".ac-approval",
     ".consult-pair__detail",
@@ -91,7 +95,7 @@ test("nothing in a message wears the hover plate's own gray: cards a step up, we
     expect([selector, value(selector, "background")]).toEqual([selector, undefined]);
 });
 
-test("a row's sentence and a tool's line wrap, whole; what an agent changed too, on a card as wide as its words", () => {
+test("a row's sentence and a tool's line wrap, whole; what an agent changed too, on the cards' width", () => {
   for (const selector of [
     ".ag-rc__sentence",
     ".ag-rc__by",
@@ -106,11 +110,10 @@ test("a row's sentence and a tool's line wrap, whole; what an agent changed too,
   expect(value(".ac-tools__label", "flex-wrap")).toBe("wrap");
   // Nothing cuts a change's words with "…" any more.
   expect(css).not.toContain(".ag-rc__line");
-  // A receipt is as wide as its words, up to 480px (its padding inside) and never past the column: a long routine's
-  // receipt wraps short of the members column, a short one never spans the conversation.
+  // A receipt is the width of every other card in a message (its tools, a request), never past the column.
   for (const selector of [".ag-rc", ".ag-rcg"]) {
-    expect([selector, value(selector, "width")]).toEqual([selector, "fit-content"]);
-    expect([selector, value(selector, "max-width")]).toEqual([selector, "min(100%,480px)"]);
+    expect([selector, value(selector, "width")]).toEqual([selector, "100%"]);
+    expect([selector, value(selector, "max-width")]).toEqual([selector, "var(--msg-card-w)"]);
     expect([selector, value(selector, "box-sizing")]).toEqual([selector, "border-box"]);
   }
   // The report offer is the cards' width from the start, as a request is: its report opening inside never widens it,
@@ -120,34 +123,21 @@ test("a row's sentence and a tool's line wrap, whole; what an agent changed too,
 });
 
 test("a card's rows start under its title: a row's hover never covers it", () => {
-  expect(value(".settings-rows", "margin")).toBe("calc(-1 * var(--card-pad))");
-  expect(value(".ac-card__head+.settings-rows", "margin-top")).toBe("0");
-  expect(value(".ac-card__head+.settings-rows>.settings-row:first-child", "border-top")).toBe("1px solid var(--line)");
+  expect(value(".ac-setrows", "margin")).toBe("calc(-1 * var(--card-pad))");
+  expect(value(".ac-card__head+.ac-setrows", "margin-top")).toBe("0");
 });
 
-test("two agents talking is one pair row; on a reach line it ends where the list's own line ends", () => {
-  // One line, always: the subject gives way first, the names only once it has none left, the word and time never.
-  expect(value(".consult-pair__row", "white-space")).toBe("nowrap");
-  expect(value(".consult-pair__row", "display")).toBe("flex");
-  expect(value(".consult-pair__row", "line-height")).toBe("18px");
-  expect(value(".consult-pair__row>*", "flex")).toBe("none");
-  expect(value(".consult-pair__row>.consult-pair__subject", "flex")).toBe("0 100000 auto");
-  expect(value(".consult-pair__row>.consult-pair__subject", "text-overflow")).toBe("ellipsis");
-  expect(value(".consult-pair__lead", "flex")).toMatch(/^0 (1 )?auto$/);
-  expect(value(".consult-pair__lead", "text-overflow")).toBe("ellipsis");
-  // On a phone's line the subject leaves the names, the count and the time their room.
-  expect(value(".consult-pair", "container-type")).toBe("inline-size");
-  expect(value(".consult-pair__row:not(.consult-pair__row--handed) .consult-pair__subject", "display")).toBe("none");
-  // Another agent's request in this agent's DM keeps its subject and place there: "por você" and the time go instead.
-  for (const part of ["for", "time"])
-    expect(value(`.consult-pair__row--handed .consult-pair__${part}`, "display")).toBe("none");
-  expect(value(".consult-pair__row>.consult-pair__where", "text-overflow")).toBe("ellipsis");
-  expect(value(".consult-pair__word", "flex")).toBeUndefined();
-  expect(value(".consult-pair__time", "flex")).toBeUndefined();
-  expect(value(".consult-pair__faces", "vertical-align")).toContain("var(--cap-mid)");
-  expect(value(".consult-pair__faces", "display")).toBe("inline-flex");
-  expect(value(".consult-pair__swap", "vertical-align")).toContain("var(--cap-mid)");
-  expect(value(".ag-rcs .ag-rc--talk>.consult-pair", "padding-inline")).toBe("calc(16px - var(--msg-inline))");
+test("one agent asking another is one centred line: no hairlines, no cut words, its press area the whole line", () => {
+  // The kit's talk line (EventPill): centred, no frame, no rule on either side.
+  expect(value(".ac-eventpill", "align-items")).toBe("center");
+  expect(value(".ac-eventpill__frame", "border")).toBeUndefined();
+  expect(css).not.toContain(".consult-pair::before");
+  expect(css).not.toContain(".consult-pair__row");
+  expect(css).not.toContain(".handed-line");
+  // Its words wrap whole; the button's press area covers the faces and the state word too.
+  expect(value(".ac-eventpill__text", "text-overflow")).toBeUndefined();
+  expect(value(".talk-line__open::after", "inset")).toBe("0");
+  expect(value(".talk-line--opens .ac-eventpill__frame", "position")).toBe("relative");
 });
 
 test("a select's list keeps room under its last row once scrolled to the bottom", () => {

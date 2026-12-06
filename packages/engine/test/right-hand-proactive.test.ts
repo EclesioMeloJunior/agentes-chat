@@ -233,7 +233,8 @@ describe("a person's choice", () => {
             ${lodiPrefsSql.day} as "day", ${lodiPrefsSql.weekHour} as "weekHour", ${lodiPrefsSql.dayHour} as "dayHour"
           from organization_members m where m.org_id = ${f.org.id} and m.user_id = ${f.owner.id}`),
       );
-      const { muted: _, ...code } = lodiPrefsOf(shape);
+      // What only the posting job reads (what learns from the cards) has no SQL of its own.
+      const { muted: _, weights: _w, pace: _p, ignored: _i, keepDaily: _k, judged: _j, ...code } = lodiPrefsOf(shape);
       expect({
         shape,
         ...row,
@@ -584,10 +585,24 @@ describe("lanes", () => {
   test("every lane that ships is wired and does nothing until it is built", async () => {
     f = await setup({ rightHand: true });
     const lanes = lodiLanes();
-    expect(lanes.map((l) => l.switch).sort()).toEqual(["digest", "reminders", "teamWatch", "welcomePeople"]);
-    expect(liveLodiSwitches()).toEqual(lanes.filter((l) => l.live).map((l) => l.switch));
+    // The rules' cards share "Cuidar da equipe" with the team watch: one switch, listed once.
+    expect(lanes.map((l) => l.switch).sort()).toEqual([
+      "digest",
+      "reminders",
+      "teamWatch",
+      "teamWatch",
+      "welcomePeople",
+    ]);
+    expect(liveLodiSwitches()).toEqual([...new Set(lanes.filter((l) => l.live).map((l) => l.switch))]);
     const handlers = lodiLaneHandlers({ db: f.db } as JobDeps);
-    const kinds = ["approvals_digest.post", "right_hand.task_check", "right_hand.welcome", "team_watch.check"];
+    const kinds = [
+      "approvals_digest.post",
+      "right_hand.task_check",
+      "right_hand.welcome",
+      "team_watch.check",
+      "right_hand.rule_spread",
+      "right_hand.instruction_conflicts",
+    ];
     expect(Object.keys(handlers)).toEqual(expect.arrayContaining(kinds));
     // And the server's own handlers carry every lane's.
     expect(Object.keys(f.handlers)).toEqual(expect.arrayContaining(Object.keys(handlers)));
@@ -767,7 +782,7 @@ describe("asked of the right hand", () => {
     await call({ off: true });
     expect(await prefs(f, f.owner.id)).toMatchObject({ dayOff: true, weekOff: true });
     const back = await call({ card: "day", off: false, hour: 8 });
-    expect(back.content).toContain("Daily summary: every day at 8:00");
+    expect(back.content).toContain("Daily summary: at 8:00");
     expect(back.content).toContain("Weekly card: off.");
     expect(await prefs(f, f.owner.id)).toMatchObject({ dayOff: false, dayHour: 8, weekOff: true, weekHour: 9 });
     // An hour with no card named is not guessed for someone who gets both.
@@ -797,7 +812,7 @@ describe("asked of the right hand", () => {
     const bia = await addMember(f.db, f.org.id, "member", "bia");
     const call = await tool(f, bia.id);
     const moved = await call({ hour: 7 });
-    expect(moved.content).toContain("Daily summary: every day at 7:00");
+    expect(moved.content).toContain("Daily summary: at 7:00");
     expect(moved.content).not.toContain("Weekly card");
     expect(await prefs(f, bia.id)).toMatchObject({ dayOff: false, dayHour: 7, weekHour: 17 });
     expect((await call({ card: "week", off: true })).isError).toBe(true);

@@ -143,6 +143,8 @@ test("accounts on a computer: the runner's list, signing in with a sealed code, 
         plan: null,
         status: "signed_out",
         statusKnown: true,
+        signedOut: null,
+        hold: null,
         ownerId,
         ownerName: "owner",
         mine: true,
@@ -229,6 +231,17 @@ test("accounts on a computer: the runner's list, signing in with a sealed code, 
   expect(await moved.json()).toMatchObject({ account: null, canUsePlans: false, canManageAccounts: false });
   const back = await asAdmin(`/agents/${agentId}/brain`, { method: "PUT", json: { account: login.loginId } });
   expect(await back.json()).toMatchObject({ account: login.loginId });
+
+  // Held by Claude: whoever manages it tries it again; the list shows the hold until then.
+  const hold = { at: new Date().toISOString(), appealUrl: "https://claude.ai/restricted?ref=TS-TEST" };
+  await t.db
+    .update(schema.machineAccounts)
+    .set({ providerHold: hold })
+    .where(eq(schema.machineAccounts.id, login.loginId));
+  expect((await asAdmin(`${base}/accounts/${login.loginId}/retry`, { json: {} })).status).toBe(403);
+  const retried = await api(`${base}/accounts/${login.loginId}/retry`, { json: {} });
+  expect(retried.status).toBe(200);
+  expect(await retried.json()).toMatchObject({ id: login.loginId, hold: null });
 
   // Remove: signed out on the computer, the agent back on the computer's own sign-in.
   expect((await asAdmin(`${base}/accounts/${login.loginId}`, { method: "DELETE" })).status).toBe(403);

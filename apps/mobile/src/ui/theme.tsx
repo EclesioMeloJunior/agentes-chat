@@ -15,16 +15,21 @@ import { AccessibilityInfo, Appearance, Platform, useColorScheme } from "react-n
 import { Easing } from "react-native-reanimated";
 import { readValueSync, STORED, writeValue } from "@/lib/storage";
 import { type AppColors, appColors, appShadows, paintSky, type Scheme, skyAccent, withAccent } from "./palette";
+import type { OS } from "./type-scale";
 
 /**
  * The theme for React Native, from `@agenteschat/tokens` (tokens.css is the source of truth), with the light
- * theme made native like iOS (`palette.ts`). Rules (design system): neutral cards, chips with icons (never
- * colored dots), the brand blue only for agent identity, amber only for what waits on you, names in ink,
- * the mono font only for code; counts in the system font (Doto only for a rare hero number).
+ * theme made native like iOS, and Material 3's colors and elevations on Android (`palette.ts`). Rules (design system):
+ * neutral cards, chips with icons (never colored dots), the brand blue only for agent identity, amber only for what
+ * waits on you, names in ink, the mono font only for code; counts in the system font (Doto only for a rare hero
+ * number).
  */
 export type { AppColors, Scheme } from "./palette";
 export { weights } from "./type-scale";
 export type ThemePreference = "system" | Scheme;
+
+/** The system the app runs on: the palette and the elevations take Android's own there. */
+const os: OS = Platform.OS === "android" ? "android" : "ios";
 
 /** A token shadow as React Native's `boxShadow` string (New Architecture: layers, spread and inset). */
 export const boxShadow = (layers: readonly ShadowLayer[]) =>
@@ -85,6 +90,10 @@ export const motion = {
 export interface Theme {
   scheme: Scheme;
   colors: AppColors;
+  /**
+   * The elevations as `boxShadow`s. On Android they have no ring and `top` (iOS's inset highlight) is empty, which a
+   * `boxShadow` list after a comma skips.
+   */
   shadows: { e1: string; e2: string; e3: string; top: string };
   radius: typeof radii;
   fonts: typeof fonts;
@@ -96,10 +105,10 @@ export interface Theme {
 }
 
 export function makeTheme(scheme: Scheme, reducedMotion = false): Omit<Theme, "preference" | "setPreference"> {
-  const s = appShadows(scheme);
+  const s = appShadows(scheme, os);
   return {
     scheme,
-    colors: appColors(scheme),
+    colors: appColors(scheme, os),
     shadows: { e1: boxShadow(s.e1), e2: boxShadow(s.e2), e3: boxShadow(s.e3), top: boxShadow(s.top) },
     radius: radii,
     fonts,

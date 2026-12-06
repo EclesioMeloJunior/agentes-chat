@@ -20,6 +20,11 @@ export interface GitHubAppConfig {
   webhookSecret?: string;
   /** The app's page on GitHub, when GitHub said it. */
   htmlUrl?: string;
+  /**
+   * The callback URLs the app has on GitHub, as far as this server knows (no API reads or changes them): the
+   * manifest's, and those its owner said they added. Absent: unknown.
+   */
+  callbackUrls?: string[];
 }
 
 /** Where GitHub sends a person back after installing the app (registered as its callback URL). */
@@ -250,9 +255,11 @@ export async function appRegistration(app: GitHubAppConfig, http: GitHubHttp) {
     slug?: unknown;
     events?: unknown;
     owner?: { login?: unknown; type?: unknown } | null;
+    external_url?: unknown;
   } | null;
   if (!body || !Array.isArray(body.events)) return null;
   return {
+    externalUrl: typeof body.external_url === "string" ? body.external_url : null,
     slug: typeof body.slug === "string" ? body.slug : (app.slug ?? ""),
     events: body.events.filter((e): e is string => typeof e === "string"),
     owner: typeof body.owner?.login === "string" ? { login: body.owner.login, type: String(body.owner.type) } : null,

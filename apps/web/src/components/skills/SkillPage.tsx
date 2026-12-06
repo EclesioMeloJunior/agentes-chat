@@ -38,10 +38,10 @@ import {
   Icon,
   Input,
   Locked,
-  Menu,
   MenuCheckboxItem,
   MenuItem,
   MenuSeparator,
+  MoreMenu,
   Segmented,
 } from "@agenteschat/ui";
 import { Link, useBlocker, useNavigate } from "@tanstack/react-router";
@@ -96,7 +96,7 @@ function SkillAbout({ s, title }: { s: SkillDetail; title: string }) {
           </Button>
         )}
       </div>
-      <Dialog open={open} onOpenChange={setOpen} title={title} closeLabel={t("common.close")} width={560}>
+      <Dialog open={open} onOpenChange={setOpen} title={title} closeLabel={t("common.close")}>
         <DialogBody>
           <p className="sk-one__about">{s.description}</p>
         </DialogBody>
@@ -420,11 +420,7 @@ export function SkillPage({ id }: { id: string }) {
             {(manages || can(org, "manage_agents")) && (
               <Button onClick={() => setWho(agentIds)}>{t("skills.one.teachOther")}</Button>
             )}
-            <Menu
-              align="end"
-              label={t("agent.moreActions")}
-              trigger={<Button iconOnly icon="more" aria-label={t("agent.moreActions")} />}
-            >
+            <MoreMenu label={t("agent.moreActions")}>
               {manages && (
                 <>
                   <MenuItem icon="edit" onSelect={() => edit()}>
@@ -487,7 +483,7 @@ export function SkillPage({ id }: { id: string }) {
                   </MenuItem>
                 </>
               )}
-            </Menu>
+            </MoreMenu>
           </div>
         </div>
       </header>
@@ -750,7 +746,7 @@ export function SkillPage({ id }: { id: string }) {
         onOpenChange={(o) => !o && blocker.reset?.()}
         title={t("edit.unsaved")}
         closeLabel={t("common.close")}
-        width={440}
+        size="sm"
       >
         <DialogFooter>
           <Button onClick={() => blocker.reset?.()}>{t("edit.keepEditing")}</Button>
@@ -767,7 +763,7 @@ export function SkillPage({ id }: { id: string }) {
           title={t("skills.agents.dialogTitle", { name: title })}
           description={t("skills.agents.dialogText")}
           closeLabel={t("common.close")}
-          width={480}
+          size="sm"
         >
           <Locked when={savingWho}>
             <DialogBody>
@@ -790,7 +786,7 @@ export function SkillPage({ id }: { id: string }) {
           onOpenChange={(o) => !o && setNaming(null)}
           title={t("skills.one.rename")}
           closeLabel={t("common.close")}
-          width={440}
+          size="sm"
         >
           <form
             style={{ display: "contents" }}
@@ -832,7 +828,7 @@ export function SkillPage({ id }: { id: string }) {
           agentIds.map((a) => ({ name: nameOf(a) })),
         )}
         closeLabel={t("common.close")}
-        width={440}
+        size="sm"
       >
         <DialogFooter>
           <Button onClick={() => setRemoving(false)}>{t("common.cancel")}</Button>

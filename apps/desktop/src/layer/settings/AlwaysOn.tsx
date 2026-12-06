@@ -4,7 +4,7 @@
  * one row ("macOS permissions"): on when all are, else the ones still off and the fix for the first. Asking for Screen
  * Recording or Full Disk Access keeps Settings to open again when macOS reopens the app.
  */
-import { Icon, type IconName, PixelSpinner } from "@agenteschat/ui";
+import { Icon, type IconName, PixelSpinner, Section, SettingRow } from "@agenteschat/ui";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useHost } from "../../app";
@@ -16,22 +16,11 @@ import { useLocalServer } from "../../hooks";
 import type { Essentials } from "../../ui/essentials";
 import { ServerTile } from "../../ui/here";
 import { useMacGrants } from "../../ui/permissions";
-import { PrefCard, PrefRow } from "../../ui/settings";
 import { listNames } from "../../ui/time";
 import { essentialLine, FixButton, type FixContext, ReachRows, useReach } from "./fixes";
 
 /** The permissions' one row stands in for its three essentials. */
 type RowId = Exclude<EssentialId, "notifications" | "screen" | "disk"> | "permissions";
-
-const ICON: Record<Exclude<RowId, "reach">, IconName> = {
-  permissions: "eye",
-  launchAtLogin: "power",
-  backup: "archiveBox",
-  autoUpdate: "download",
-  awake: "bolt",
-  powerRestart: "refresh",
-  autoLogin: "key",
-};
 
 const TITLE: Record<RowId, string> = {
   permissions: "desktop.settings.essentials.permissions",
@@ -150,7 +139,7 @@ export function AlwaysOn({ essentials, chooseReach }: { essentials: Essentials; 
 
   return (
     <>
-      <PrefCard>
+      <Section>
         {rows.map(({ id, state, essential, optional }) => {
           const off = state === "off";
           const line =
@@ -160,24 +149,12 @@ export function AlwaysOn({ essentials, chooseReach }: { essentials: Essentials; 
                 ? t("desktop.settings.essentials.permissionsOff", { names: offNames })
                 : null;
           return (
-            <PrefRow
+            <SettingRow
               key={id}
-              lead={id === "reach" ? <ReachLead way={local.reach ? local.way : null} /> : <Lead icon={ICON[id]} />}
+              // Only Tailscale's mark: the other rows say what they are in words.
+              lead={id === "reach" ? <ReachLead way={local.reach ? local.way : null} /> : undefined}
               title={t(TITLE[id])}
-              desc={line && (off && !optional ? <span className="dk-sx__warn">{line}</span> : line)}
-              end={
-                state === "checking" ? (
-                  <PixelSpinner size={14} />
-                ) : off && essential.fix ? (
-                  <FixButton fix={essential.fix} ctx={ctx} primary={id === first} />
-                ) : state === "on" ? (
-                  <OnText>
-                    {id === "permissions"
-                      ? t("desktop.settings.essentials.allOn")
-                      : t("desktop.settings.essentials.on")}
-                  </OnText>
-                ) : undefined
-              }
+              status={line && (off && !optional ? <span className="dk-sx__warn">{line}</span> : line)}
               under={
                 id === "permissions" && (reopen || resumed) ? (
                   <span className="dk-help" aria-live="polite">
@@ -187,10 +164,20 @@ export function AlwaysOn({ essentials, chooseReach }: { essentials: Essentials; 
                   <ReachRows control={reach} port={local.port} />
                 ) : undefined
               }
-            />
+            >
+              {state === "checking" ? (
+                <PixelSpinner size={14} />
+              ) : off && essential.fix ? (
+                <FixButton fix={essential.fix} ctx={ctx} primary={id === first} />
+              ) : state === "on" ? (
+                <OnText>
+                  {id === "permissions" ? t("desktop.settings.essentials.allOn") : t("desktop.settings.essentials.on")}
+                </OnText>
+              ) : undefined}
+            </SettingRow>
           );
         })}
-      </PrefCard>
+      </Section>
       {reach.dialog}
     </>
   );

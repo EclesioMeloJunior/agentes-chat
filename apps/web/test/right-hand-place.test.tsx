@@ -27,7 +27,7 @@ const OFFICE = {
   audience: "everyone" as const,
 };
 
-const computerRow = () => document.getElementById("rh-computer-status")?.closest(".settings-row") as HTMLElement;
+const computerRow = () => document.getElementById("rh-computer-status")?.closest(".ac-setrow") as HTMLElement;
 
 async function open(place: Parameters<NonNullable<ReturnType<typeof fakeMachinesOf.get>>["setRightHandPlace"]>[0]) {
   const state = withRightHand(seedState());

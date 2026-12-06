@@ -6,16 +6,15 @@ import { initialsOf } from "../names";
 import { recipeOfUrl } from "../person/engine.js";
 import { canDrawPortraits, PersonPortrait } from "../person/PersonPortrait";
 import { type AgentAppearance, appearanceStyle } from "./AgentLook";
+import { AgentAura } from "./Aura";
 import { type BadgePresence, PresenceBadge } from "./PresenceBadge";
 
 export type AvatarKind = "person" | "agent";
 
 /**
- * The agent symbol's state: `idle` blinks now and then, `thinking` looks
- * around (with a halo), `writing` has dash eyes (with a halo), `waiting`
- * looks up at you (waiting on a person's decision, no halo). The halo shows
- * only without the tile (`xs`, `xl`): in a tile the moving face says it. `sleeping` has closed eyes and a pixel zz
- * (paused until its plan or budget is back, no halo).
+ * The agent symbol's state: `idle` blinks now and then, `thinking` looks around and `writing` has dash eyes, both at
+ * work in its aura (`AgentAura`); `waiting` looks up at you (waiting on a person's decision) and `sleeping` has closed
+ * eyes and a pixel zz (paused until its plan or budget is back), neither with an aura.
  */
 export type AgentState = "idle" | "thinking" | "writing" | "waiting" | "sleeping";
 
@@ -27,7 +26,7 @@ export interface AvatarProps extends HTMLAttributes<HTMLSpanElement> {
   /** 18 (receipts), 24, 36 (default), 56 or 112px (the customizer preview). */
   size?: "xs" | "sm" | "md" | "lg" | "xl";
   imageUrl?: string | null;
-  /** Agent is executing: the halo (same as `state="thinking"` unless `state` says otherwise). */
+  /** Agent is executing: its aura (same as `state="thinking"` unless `state` says otherwise). */
   running?: boolean;
   /** The living agent symbol's state (agents only). */
   state?: AgentState;
@@ -130,7 +129,8 @@ function AgentBody({
  * symbol from the agent engine standing in their own pixel sky: the dithered
  * body with the cut corner, white eyes and a pixel accessory, turning its
  * head, blinking and now and then making a face (see `state` and
- * `expression`). Unframed (`xs`, `xl`), the agent stands on its own.
+ * `expression`). Unframed (`xs`, `xl`), the agent stands on its own. At work (`thinking`, `writing`) it wears its aura
+ * behind it, the one sign of an agent at work everywhere.
  */
 export function Avatar({
   kind = "person",
@@ -156,6 +156,7 @@ export function Avatar({
   const a11y = labelled ? ({ role: "img", "aria-label": name } as const) : ({ "aria-hidden": true } as const);
   const agent = kind === "agent";
   const mood: AgentState = state ?? (running ? "thinking" : "idle");
+  const working = agent && (mood === "thinking" || mood === "writing");
   // A photo that is a drawn portrait (ADR 0166) is drawn here from its recipe, crisp at this size.
   const portrait = !agent && imageUrl && canDrawPortraits() ? recipeOfUrl(imageUrl) : null;
   return (
@@ -165,7 +166,7 @@ export function Avatar({
         kind === "agent" && "ac-avatar--agent",
         size !== "md" && `ac-avatar--${size}`,
         tile && "ac-avatar--framed",
-        agent && mood !== "idle" && mood !== "waiting" && mood !== "sleeping" && "ac-avatar--running",
+        working && "ac-avatar--running",
         agent && mood !== "idle" && `ac-avatar--${mood}`,
         className,
       )}
@@ -179,6 +180,7 @@ export function Avatar({
       style={agent ? { ...appearanceStyle(appearance), ...style } : style}
       {...rest}
     >
+      {working && <AgentAura color={appearance?.color} />}
       {agent ? (
         <AgentBody
           appearance={appearance}

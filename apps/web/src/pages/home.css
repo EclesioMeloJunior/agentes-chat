@@ -1,17 +1,14 @@
 /*
  * Home (ADR 0108): the greeting, the ask composer, then the mural (ADR 0135): a 4-column board where "Waiting on
  * you" and "Working now" are fixed tiles among the person's widgets; what got done and what comes next under it.
+ * Full width with the page's side room, as every list page (`.page--list`).
  */
-.page--list.home {
-  max-width: 1120px;
-}
 
-.home-start {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-  color: var(--muted);
+/* Início's ask box stands among cards: their shape, and its pills' line concentric with it (20 - 8). It always has its
+   two bands (the agent's picker over the text), so it is never the chat's one-line capsule. */
+.home-ask .ac-composer {
+  --composer-r: var(--radius-section);
+  border-bottom-left-radius: 4px;
 }
 
 .home-ask__agent {
@@ -24,6 +21,13 @@
 .home-sec {
   display: flex;
   flex-direction: column;
+}
+/* "Continuar de onde parou", the mural and the sections under it: one stack of cards under the greeting, the page's one
+   title, as far apart as the mural's (the board's 12px gap). */
+.home-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 /* "Ver tudo" and "Ocultar": quiet, at the head's end. */
 .home-sec__more {
@@ -122,20 +126,32 @@ html:not([data-pointer]) :is(a, button).home-row:focus-visible {
   color: var(--muted);
 }
 
-/* The mural's head: its title and count, Organize and + at its end. */
-.home-sec__acts {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin-left: auto;
-}
-.home-sec__acts .home-sec__more {
-  margin-left: 0;
-  margin-right: 8px;
-}
-.home-mural .wg--fixed .wg__head .home-sec__more {
-  margin-right: 6px;
+/* A tile's head link (the mural's and Home's sections') ends on the tile's edge inset and takes no height of its own:
+   titles side by side stay on one line. */
+.wg--fixed .wg__head .home-sec__more {
+  margin-right: 0;
   font-size: 13px;
+  line-height: 20px;
+}
+/* In a fixed tile the rows sit on its 20px inset, under its title. */
+.wg--fixed .home-row {
+  padding-right: var(--wg-inset);
+  padding-left: var(--wg-inset);
+}
+.wg--fixed .home-row__acts:not(.home-row__acts--side) {
+  padding-right: var(--wg-inset);
+  padding-left: var(--wg-inset);
+}
+.wg--fixed .home-row__acts--side {
+  right: var(--wg-inset);
+}
+@media (max-width: 640px) {
+  .wg--fixed .home-wrow--side:has(.home-row__acts--side) > .home-row {
+    padding-right: var(--wg-inset);
+  }
+  .wg--fixed .home-row__acts--side {
+    padding: 0 var(--wg-inset) 12px;
+  }
 }
 /* A board's notice: the row, then what can be done right here, under its text. */
 .home-wrow > .home-row {
@@ -171,34 +187,30 @@ html:not([data-pointer]) :is(a, button).home-row:focus-visible {
     position: static;
     padding: 0 16px 12px;
   }
-  .home-start {
-    width: 100%;
-    justify-content: space-between;
-  }
 }
 
-/* The right hand's first run while a row is left (ADR 0155 §6): one line back to its checklist. */
-/* A MediaRow (the kit's `.ac-mediarow`): Lodi's face on the first line of words that wrap on a phone, the chevron at
-   that line's end; one line sits in the middle of the row. */
-.home-continue {
-  align-content: center;
-  min-height: 48px;
-  padding: 8px 14px;
-  border-radius: var(--radius-md);
-  background: var(--surface-raised);
-  box-shadow: var(--card-shadow);
+/* The right hand's first run while a row is left (ADR 0155 §6): in the greeting's line, the way back to its checklist. */
+.home-steps {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 600;
   color: var(--ink);
-  font-weight: 600;
   text-decoration: none;
+  white-space: nowrap;
 }
-.home-continue > .ac-mediarow__head {
-  font-weight: 600;
+.home-steps > .ac-icon {
+  flex: none;
 }
-.home-continue > .ac-mediarow__end > .ac-icon {
-  color: var(--ink-muted);
+.home-steps:hover {
+  text-decoration: underline;
+  text-decoration-color: var(--line2);
+  text-underline-offset: 3px;
 }
-html:not([data-pointer]) .home-continue:focus-visible {
-  box-shadow: var(--field-ring);
+html:not([data-pointer]) .home-steps:focus-visible {
+  outline: none;
+  border-radius: 4px;
+  box-shadow: var(--focus-ring);
 }
 
 /* "Continuar de onde parou": a place where someone wrote after I left shows the sidebar's unread pill at its edge. */

@@ -162,7 +162,7 @@ export function WebhookCard({ routine: r, runs }: { routine: Routine; runs: Rout
       {secret && data.signed ? (
         <>
           <GroupedFooter>{t("routines.webhook.secretOnce")}</GroupedFooter>
-          <CommandBlock command={secret} copiedTitle={t("routines.webhook.secretCopied")} />
+          <CommandBlock command={secret} copiedTitle={t("routines.webhook.secretCopied")} sensitive />
         </>
       ) : null}
 
@@ -196,6 +196,8 @@ export function WebhookCard({ routine: r, runs }: { routine: Routine; runs: Rout
           data.methods,
         )}
         copiedTitle={t("routines.webhook.exampleCopied")}
+        // The example carries the secret itself while it is shown.
+        sensitive={Boolean(data.signed && secret)}
       />
       <View style={styles.gap} />
       <GroupedList>

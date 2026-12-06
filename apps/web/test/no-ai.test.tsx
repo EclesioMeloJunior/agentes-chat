@@ -562,6 +562,32 @@ describe("no AI connected: above the composer", () => {
     expect(screen().getByRole("region", { name: "Como trabalha" }).textContent).toContain("Pela API");
   });
 
+  test("the agent's page: its account signed out names it, with Sign in again for whose it is; another thinking says so", async () => {
+    const signedOut = { accountId: "acc-1", label: "Trabalho", machineId: "m-1", ownerUserId: "u-walter" };
+    const status = (via?: string): AiStatus => ({
+      any: true,
+      agents: [
+        via
+          ? { agentId: ADA_ID, state: "ready", signedOut: { ...signedOut, ownerUserId: "u-joao", via } }
+          : { agentId: ADA_ID, state: "no_ai", reason: "not_signed_in", signedOut },
+      ],
+    });
+    const lineOf = (text: string) =>
+      screen()
+        .getAllByRole("status")
+        .find((e) => e.textContent?.replace(/\s/g, " ").includes(text)) as HTMLElement;
+    await open(walters(seedState({ aiStatus: status() }), ADA_ID), `agents/${ADA_ID}`);
+    const line = lineOf("Ada não consegue pensar: o login de Trabalho acabou.");
+    await click(within(line).getByRole("button", { name: "Entrar de novo" }), 6);
+    expect(dialog("Conectar uma IA para a Ada")).not.toBeNull();
+    cleanup();
+
+    // João's account, another thinking for her meanwhile: the line alone.
+    await open(seedState({ aiStatus: status("Pessoal") }), `agents/${ADA_ID}`);
+    const via = lineOf("O login de Trabalho acabou: Ada pensa com Pessoal por enquanto.");
+    expect(within(via).queryByRole("button")).toBeNull();
+  });
+
   test("the agent's page, for an agent of the person's on Codex: 'Sem IA' and the cell open the narrow dialog for her", async () => {
     const state = walters(seedState({ aiStatus: aiStatus(true, ADA_ID) }), ADA_ID);
     const ada = state.agents.find((a) => a.id === ADA_ID);

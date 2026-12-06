@@ -19,8 +19,8 @@ import {
   Input,
   List,
   Locked,
-  Menu,
   MenuItem,
+  MoreMenu,
   OptionList,
   PixelSpinner,
   ProviderLogo,
@@ -297,15 +297,11 @@ function RowMenu({ name, label, onSelect }: { name: string; label: string; onSel
   // On the name's line, risen with it, never in the middle of the name and its facts.
   return (
     <span className="ac-captail ac-captop">
-      <Menu
-        align="end"
-        label={menu}
-        trigger={<Button size="sm" variant="ghost" iconOnly icon="more" aria-label={menu} />}
-      >
+      <MoreMenu label={menu}>
         <MenuItem icon="block" danger onSelect={onSelect}>
           {label}
         </MenuItem>
-      </Menu>
+      </MoreMenu>
     </span>
   );
 }
@@ -332,7 +328,7 @@ function ConfirmDialog({ confirm, whole, onClose }: { confirm: Confirm | null; w
         </>
       }
       closeLabel={t("common.close")}
-      width={460}
+      size="sm"
     >
       <DialogFooter>
         <Button onClick={onClose}>{t("common.cancel")}</Button>
@@ -403,7 +399,6 @@ export function ConnectAppDialog({
       description={picked ? undefined : t("apps.dialog.pick")}
       leading={picked ? <ClientMark mark={picked.mark} /> : undefined}
       closeLabel={t("common.close")}
-      width={560}
       className="apps-connect"
     >
       <DialogBody className="apps-connect__body">
@@ -667,7 +662,6 @@ export function TokenDialog({ onClose }: { onClose: () => void }) {
         }}
         title={t("apps.tokens.createdTitle")}
         closeLabel={t("common.close")}
-        width={520}
       >
         <DialogBody className="apps-token">
           <Alert tone="neutral">{t("apps.tokens.once")}</Alert>
@@ -701,7 +695,6 @@ export function TokenDialog({ onClose }: { onClose: () => void }) {
       title={t("apps.tokens.create")}
       description={t("apps.tokens.text")}
       closeLabel={t("common.close")}
-      width={520}
     >
       <form
         onSubmit={(e) => {

@@ -157,9 +157,9 @@ describe("route guards", () => {
     await settle();
     const nav = screen().getByRole("navigation", { name: "Navegação do workspace" });
     expect(nav.textContent).toContain("Acme");
-    expect(nav.textContent).toContain("2 membros · 2 agentes");
-    // Where the workspace lives, before its counts.
+    // Where the workspace lives is its one fact under its name: the counts are People's.
     expect(nav.querySelector(".sidebar__org-where")?.textContent).toBe("Cloud");
+    expect(nav.textContent).not.toContain("2 membros");
     // The inbox counts what waits on me (ADR 0218). Proposals wait on nobody (ADR 0219): the workspace's two open ones
     // are the review's, and nothing else waits here, so it shows no count.
     const inbox = nav.querySelector('a.sidebar__item[href$="/notifications"]') as HTMLElement;

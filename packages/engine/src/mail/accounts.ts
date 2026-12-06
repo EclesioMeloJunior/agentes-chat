@@ -31,6 +31,7 @@ import { openSecret, sealSecret, sha256 } from "../crypto";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { publicHostAddress, type ResolveHost, resolveHostDns } from "../net-guard";
 import { can, requirePermission } from "../organizations";
+import { firstIn, productEvent } from "../product-events";
 import { closedRefusal, orgStanding } from "../standing";
 import { isEmailAddress, normalizeAddress } from "./text";
 import { restartMailWatches } from "./watches";
@@ -465,6 +466,13 @@ export async function createImapAccount(
     target: { type: "mail_account", id },
     details: { via: "imap", preset: settings.preset, address },
   });
+  await productEvent(deps.db, {
+    orgId,
+    userId: actorId,
+    event: "connector_connected",
+    props: { app: "imap", auth: "imap", ...(settings.preset ? { preset: settings.preset } : {}), personal: true },
+    first: { event: "first_connector_connected", is: firstIn.connector(orgId) },
+  });
   return { ok: true, account: mailAccountView(row) };
 }
 
@@ -598,6 +606,16 @@ export async function applyComposioStateFor(
         target: { type: "mail_account", id: row.id },
         details: { via: "composio", provider: row.provider, address },
       });
+      // A new mailbox (not one signed in again): the callback and the reconcile may both get here, it goes once.
+      if (row.status === "pending")
+        await productEvent(deps.db, {
+          orgId: row.orgId,
+          userId: actorId ?? row.createdByUserId,
+          event: "connector_connected",
+          props: { app: row.provider, auth: "composio", personal: true },
+          once: `mail:${row.id}`,
+          first: { event: "first_connector_connected", is: firstIn.connector(row.orgId) },
+        });
     }
     if (row.status === "needs_reconnect") await restartMailWatches(deps, row.id);
     return "active";

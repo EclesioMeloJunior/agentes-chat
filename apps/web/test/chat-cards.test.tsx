@@ -485,7 +485,7 @@ describe("what a reply names opens over the conversation", () => {
     expect(screen().queryByRole("dialog")).toBeNull();
   });
 
-  test("the routine's tag on its message, a task and the memory in receipts open in place too", async () => {
+  test("the routine's head on its message and a task in receipts open in place too; a memory takes no receipt", async () => {
     let task = { number: 0, title: "" };
     const { router } = await openChannel((id, issue) => {
       task = issue;
@@ -510,20 +510,14 @@ describe("what a reply names opens over the conversation", () => {
     await settle(3);
     expect(screen().queryByRole("dialog")).toBeNull();
 
-    await click(screen().getByRole("link", { name: /^Rotina «Relatório de pagamentos»/ }));
+    await click(screen().getByRole("link", { name: "Relatório de pagamentos" }));
     expect(router.state.location.pathname).toBe(channel);
     expect(screen().getByRole("dialog", { name: "Relatório de pagamentos" })).toBeTruthy();
     await act(async () => fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" }));
     await settle(3);
 
-    await click(screen().getByRole("link", { name: "memória" }));
-    expect(router.state.location.pathname).toBe(channel);
-    const panel = screen().getByRole("complementary", { name: "Perfil da Ada" });
-    expect(
-      within(panel)
-        .getByRole("tab", { name: /^Memória/ })
-        .getAttribute("aria-selected"),
-    ).toBe("true");
+    // What it saved to its memory is said in its own words: no receipt links to it.
+    expect(screen().queryByRole("link", { name: "memória" })).toBeNull();
   });
 });
 

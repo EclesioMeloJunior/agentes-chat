@@ -10,9 +10,8 @@ import { detectedLocale } from "@/i18n";
 import { setNavigateAway } from "@/lib/navigate";
 import { connectedNames, connectionLine, openConnection, openStore, pick, searchStore } from "./catalog";
 import { createFakeApi, OPENROUTER_KEY, OPENROUTER_MODELS, ORG_ID, seedState } from "./fake-api";
-import { shownText } from "./hint";
 import { pick as pickOption } from "./new-agent-flow";
-import { openDetails, shareRow, usageTab } from "./plan-rows";
+import { shareRow, usageTab } from "./plan-rows";
 import { renderApp, screen, settle, showIn } from "./render";
 
 afterEach(() => cleanup());
@@ -52,7 +51,7 @@ const hintOf = (label: string, inside: HTMLElement = document.body) => {
 describe("Configurações do workspace", () => {
   test("organization context saves by itself with PATCH /settings (no save button)", async () => {
     const { state } = await go();
-    expect(screen().getByRole("heading", { level: 2, name: "Geral" })).toBeTruthy();
+    expect(screen().getByRole("heading", { level: 2, name: "Workspace" })).toBeTruthy();
     expect(screen().queryByRole("button", { name: "Salvar organização" })).toBeNull();
     const field = screen().getByLabelText("Contexto do workspace");
     // Nothing typed or pasted is cut: the limit shows near it, never a native cap.
@@ -68,7 +67,7 @@ describe("Configurações do workspace", () => {
   test("Geral: each row is its label and control; what a setting means is behind its ⓘ", async () => {
     await go();
     const org = screen().getByRole("region", { name: "Workspace" });
-    expect(org.querySelectorAll(".settings-row__status")).toHaveLength(0);
+    expect(org.querySelectorAll(".ac-setrow__status")).toHaveLength(0);
     expect(hintOf("Fuso horário", org)).toMatchObject({
       text: "As rotinas e os resumos usam este fuso.",
       hidden: true,
@@ -106,7 +105,7 @@ describe("Configurações do workspace", () => {
     expect(describedBy(toggle)).toEqual([
       "Contagens como pessoas, agentes, tamanho das máquinas, tokens de IA usados, o volume de dados que os navegadores dos agentes enviam e recebem e com que rapidez os apps abrem e respondem. Nunca mensagens, arquivos, nomes ou sites.",
     ]);
-    expect(card.querySelector(".settings-row__status")).toBeNull();
+    expect(card.querySelector(".ac-setrow__status")).toBeNull();
     await click(toggle);
     await settle(4);
     expect(state.calls.findLast((c) => c.method === "system.setTelemetry")?.args).toEqual([false]);
@@ -123,7 +122,7 @@ describe("Configurações do workspace", () => {
     expect(toggle.getAttribute("aria-checked")).toBe("false");
     expect(toggle.hasAttribute("disabled")).toBe(true);
     // Locked: one line says where it was turned off.
-    expect(card.querySelector(".settings-row__status")?.textContent).toBe(
+    expect(card.querySelector(".ac-setrow__status")?.textContent).toBe(
       "Desligado nas configurações deste servidor (TELEMETRY=off).",
     );
     expect(describedBy(toggle)).toEqual([
@@ -134,7 +133,7 @@ describe("Configurações do workspace", () => {
     // Run by the desktop app on its own computer: the switch that turned it off is in the app.
     await go(seedState({ telemetry: { enabled: true, envOff: true, report: { report: 1, install: "desktop" } } }));
     const desktop = screen().getByRole("region", { name: "Estatísticas de uso" });
-    expect(desktop.querySelector(".settings-row__status")?.textContent).toBe(
+    expect(desktop.querySelector(".ac-setrow__status")?.textContent).toBe(
       "Desligado no app do agentes.chat no computador deste servidor (Configurações\u00a0›\u00a0Servidor neste Mac).",
     );
     expect(desktop.textContent).not.toContain("TELEMETRY=off");
@@ -153,7 +152,7 @@ describe("Configurações do workspace", () => {
     try {
       await go(seedState({ telemetry: { enabled: true, envOff: true, report: { report: 1, install: "desktop" } } }));
       const here = screen().getByRole("region", { name: "Estatísticas de uso" });
-      expect(here.querySelector(".settings-row__status")?.textContent).toBe(
+      expect(here.querySelector(".ac-setrow__status")?.textContent).toBe(
         "Desligado no app do agentes.chat deste computador.Abrir Servidor neste Mac",
       );
       await click(within(here).getByRole("button", { name: "Abrir Servidor neste Mac" }));
@@ -177,10 +176,9 @@ describe("Configurações do workspace", () => {
   test("Notificações: no phone gets them yet, so the row opens the phone app with a code", async () => {
     await go(seedState(), "settings/notifications");
     // How to turn them on is the ⓘ's, as on the rows beside it; the button keeps the name's line.
-    const row = document.getElementById("notice-phone-help")?.closest(".settings-row") as HTMLElement;
+    const row = document.getElementById("notice-phone-help")?.closest(".ac-setrow") as HTMLElement;
     expect(document.getElementById("notice-phone-help")?.textContent).toBe("Ative no app do celular");
     expect(document.getElementById("notice-phone-status")).toBeNull();
-    expect(row.classList.contains("settings-row--button")).toBe(true);
     expect(row.textContent).not.toContain("›");
     // The button's word is short enough for the name's line; a screen reader hears what it opens.
     const open = within(row).getByRole("button", { name: "Abrir no celular" });
@@ -555,24 +553,19 @@ describe("Configurações do workspace", () => {
       router.navigate({ to: "/org/$orgId/settings/$section", params: { orgId: ORG_ID, section: "usage" } }),
     );
     await settle(4);
-    // On Uso, the plan accounts, each a row that opens to its windows with every agent's part, then the API per agent
-    // (ADR 0063).
-    await usageTab();
-    const plans = screen().getByRole("region", { name: "Contas" });
-    const head = within(plans).getByRole("button", { name: /^A conta que os seus agentes dividem/ });
-    // Closed: its name, plan and owner, and one meter, the fullest window. One computer: it isn't named.
-    expect(head.textContent).toBe("A conta que os seus agentes dividem\u2002Max\u2002de Walter5h 62%");
-    expect(head.getAttribute("aria-expanded")).toBe("false");
-    expect(within(plans).getAllByRole("meter")).toHaveLength(1);
-    expect(plans.textContent).not.toContain("MacBook");
+    // On Contas de IA, the computer's own sign-in is a line of its own that opens to its windows with every agent's
+    // part (ADR 0063); Uso holds the API per agent.
+    const head = screen().getByRole("button", { name: /^A conta que os seus agentes dividem/ });
+    // Its name, plan and one meter, the fullest window. One computer: it isn't named.
+    expect(head.textContent).toBe("A conta que os seus agentes dividemMax5h 62%");
+    expect(within(head).getAllByRole("meter")).toHaveLength(1);
     await click(head);
-    expect(head.getAttribute("aria-expanded")).toBe("true");
+    const plans = screen().getAllByRole("dialog").at(-1) as HTMLElement;
+    expect(plans.textContent).not.toContain("MacBook");
     // The logo names the maker: no line saying it again.
-    expect(plans.querySelector(".plan-row__body")?.textContent).not.toContain("Claude Code");
+    expect(plans.textContent).not.toContain("Claude Code");
+    // The week's bar splits by agent, over one list that says whose each colour is.
     expect(within(plans).getByRole("meter", { name: "Semana" }).getAttribute("aria-valuenow")).toBe("41");
-    // The bars stay plain until Detalhes opens; then the week's bar splits by agent, over one list.
-    expect(within(plans).getByRole("meter", { name: "Semana" }).querySelectorAll(".ac-meter__seg").length).toBe(0);
-    await act(async () => openDetails(plans));
     expect(within(plans).getByRole("meter", { name: "Semana" }).querySelectorAll(".ac-meter__seg").length).toBe(2);
     expect(plans.textContent).not.toContain("Ada ≈ 30%");
     expect([...plans.querySelectorAll(".plan-shares__row")].map(shareRow)).toEqual([
@@ -580,6 +573,9 @@ describe("Configurações do workspace", () => {
       "Atlas · 11% · 600 mil tokens",
     ]);
     expect(plans.textContent).toContain("5,1 mi tokens este mês · ≈ US$\u00a092,00 pelo preço da API");
+    await act(async () => fireEvent.keyDown(plans, { key: "Escape" }));
+    await settle(2);
+    await usageTab();
     const api = screen().getByRole("region", { name: "API do workspace" });
     expect(api.textContent).toContain("23% do orçamento");
     expect(api.textContent).toContain("US$\u00a011,50 de US$\u00a050,00 (padrão do workspace)");
@@ -652,7 +648,7 @@ describe("Configurações do workspace", () => {
     cleanup();
     await go(routing({ noSmallModel: "moonshot" }), "settings/keys");
     expect(line()?.textContent).toBe(
-      "Kimi não tem um modelo pequeno para isso. Os agentes respondem a menções, respostas e continuações.",
+      "Kimi não tem um modelo pequeno para isso. Os agentes respondem a menções, respostas e continuações. O responsável de um canal também responde ao que é dito para todos.",
     );
     cleanup();
     await go(routing({ by: "off", mine: "off" }), "settings/keys");
@@ -700,7 +696,6 @@ describe("Configurações do workspace", () => {
     // IA e uso: the plans in percentages, never the workspace's keys, money or report.
     await go(state, "settings/usage");
     expect(screen().queryByRole("region", { name: "Chaves de API" })).toBeNull();
-    await usageTab();
     const plans = screen().getByRole("region", { name: "Contas" });
     expect(within(plans).getByRole("meter", { name: "5 horas" }).getAttribute("aria-valuenow")).toBe("62");
     expect(screen().queryByRole("region", { name: "Chaves de API" })).toBeNull();
@@ -747,29 +742,17 @@ describe("Configurações do workspace", () => {
     expect(screen().getByRole("heading", { level: 2, name: "Sua conta" })).toBeTruthy();
   });
 
-  test("AI and usage: the plans' estimate is their title's ⓘ, no card has a subtitle or footer; no plans, one line", async () => {
+  test("AI and usage: the accounts' card says what it lists behind its title's ⓘ; no card has a subtitle or footer", async () => {
     await go(seedState(), "settings/usage");
-    await usageTab();
     const plans = screen().getByRole("region", { name: "Contas" });
-    expect(hintOf("Contas", plans)).toMatchObject({
-      text: "Os planos só dizem quanto a conta inteira usou. A parte de cada agente é uma estimativa, pelo que cada um gastou nela.",
-      hidden: true,
-    });
-    expect(shownText(plans)).not.toContain("estimativa");
-    for (const card of [plans, screen().getByRole("region", { name: "API do workspace" })])
-      expect(card.querySelector(".ac-card__sub, .ac-card__foot")).toBeNull();
-    cleanup();
-    const api = createFakeApi(seedState());
-    api.orgs.planUsage = async () => ({ month: "2026-10", money: true, accounts: [], api: [] });
-    await renderApp(`/org/${ORG_ID}/settings/usage`, { api });
-    await settle(5);
+    expect(hintOf("Contas", plans)).toMatchObject({ hidden: true });
+    expect(plans.querySelector(".ac-card__sub, .ac-card__foot")).toBeNull();
     await usageTab();
-    const empty = screen().getByRole("region", { name: "Contas" });
-    expect(shownText(empty)).toBe(
-      "ContasUse o plano de IA que você já pagaConecte um plano e acompanhe aqui o quanto cada agente usa dele.Conectar uma IA",
-    );
-    // One way to connect one, in the empty state: the head's button is for a list that has accounts.
-    expect(within(empty).getAllByRole("button", { name: "Conectar uma IA" })).toHaveLength(1);
+    expect(
+      screen().getByRole("region", { name: "API do workspace" }).querySelector(".ac-card__sub, .ac-card__foot"),
+    ).toBeNull();
+    // Uso lists no plan accounts: they are Contas de IA's.
+    expect(document.querySelector(".plan-rows:not(.aa-list)")).toBeNull();
   });
 });
 
@@ -800,10 +783,8 @@ describe("a plan account's agents (IA e uso › Contas)", () => {
   test("the bar split in each agent's color, then one list biggest share first, then when it renews and the month", async () => {
     await renderApp(`/org/${ORG_ID}/settings/usage`, { api: crowded() });
     await settle(5);
-    await usageTab();
-    const plans = screen().getByRole("region", { name: "Contas" });
-    await click(within(plans).getByRole("button", { name: /^A conta que os seus agentes dividem/ }));
-    await act(async () => openDetails(plans));
+    await click(screen().getByRole("button", { name: /^A conta que os seus agentes dividem/ }));
+    const plans = screen().getAllByRole("dialog").at(-1) as HTMLElement;
     const week = within(plans).getByRole("meter", { name: "Semana" });
     const segs = [...week.querySelectorAll<HTMLElement>(".ac-meter__seg")];
     // Colours only for the agents the list shows: the folded ones stay the plain use under them.
@@ -823,14 +804,12 @@ describe("a plan account's agents (IA e uso › Contas)", () => {
     ]);
     expect(plans.querySelector(".plan-group__label .plan-shares__share")?.textContent).toBe("semana");
     expect(plans.textContent).not.toContain("Este mês");
-    // Each window says when it renews under its own bar; fresh numbers say nothing of their age; Detalhes ends on the
-    // month.
+    // Each window says when it renews under its own bar; fresh numbers say nothing of their age; the month ends it.
     const text = plans.textContent ?? "";
     expect(plans.querySelectorAll(".ac-planmeter__window .ac-planmeter__reset").length).toBeGreaterThan(0);
     expect(text).not.toContain("Atualizado");
     const at = (piece: string) => text.indexOf(piece);
-    expect(at("renova")).toBeLessThan(at("Detalhes"));
-    expect(at("Detalhes")).toBeLessThan(at("+2 agentes"));
+    expect(at("renova")).toBeLessThan(at("+2 agentes"));
     expect(at("+2 agentes")).toBeLessThan(at("5,1 mi tokens este mês"));
     expect(text.split("tokens este mês").length).toBe(2);
     // The folded row opens the rest in place.
@@ -952,10 +931,10 @@ test("Sua conta and Notificações in German and Japanese: every row keeps its �
     ] as const) {
       await showIn(services, lang);
       expect(document.body.textContent).toContain(title);
-      const rows = [...document.querySelectorAll(".settings-row")];
+      const rows = [...document.querySelectorAll(".ac-setrow")];
       expect(rows.length).toBeGreaterThan(2);
       // An ⓘ lives in its label's line, never in a paragraph under it.
-      for (const hint of document.querySelectorAll(".settings-row .ac-hint"))
+      for (const hint of document.querySelectorAll(".ac-setrow .ac-hint"))
         expect(hint.closest(".ac-hintline")).not.toBeNull();
     }
     cleanup();

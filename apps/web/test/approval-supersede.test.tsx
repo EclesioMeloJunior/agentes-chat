@@ -58,7 +58,11 @@ describe("an approval the agent asked for again", () => {
     const card = screen().getByRole("group", { name: "Pedido de aprovação" });
     const old = card.querySelector('.rq__item[data-status="canceled"]') as HTMLElement;
     expect(old.classList.contains("rq__item--replaced")).toBe(true);
-    expect(old.querySelector(".rq__wt small")?.textContent).toMatch(/^Substituída pela versão abaixo · \d{2}:\d{2}$/);
+    // Its title and one quiet line; no time while the newer one waits, the card's one time being when it was asked
+    // (ADR 0273, addendum of 2026-12-03).
+    expect(old.querySelector(".rq__result:not([data-tone]) .rq__result-line")?.textContent).toBe(
+      "Substituída pela versão abaixo",
+    );
     // One line: no values, no message, no buttons.
     expect(old.querySelector(".rq-letter")).toBeNull();
     expect(old.querySelector("button")).toBeNull();

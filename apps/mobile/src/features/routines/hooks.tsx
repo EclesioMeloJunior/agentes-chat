@@ -333,9 +333,10 @@ export function useRoutineMenu(r: Routine, onDeleted?: () => void): HeaderAction
       },
     );
   const hookUrl = routineHookUrl(r);
+  // The copy's word is copyText's to say (Android 13 and later say it themselves); a refusal is said everywhere.
   const copyWebhook = async () => {
-    const ok = await copyText(hookUrl ?? "");
-    toast(ok ? { title: t("routines.webhookCopied") } : { title: t("mobile.app.failed"), icon: "x" });
+    const ok = await copyText(hookUrl ?? "", { confirm: () => toast({ title: t("routines.webhookCopied") }) });
+    if (!ok) toast({ title: t("mobile.app.failed"), icon: "x" });
   };
   const items: HeaderMenuItem[] = [];
   // A widget's routine is changed from its widget (ADR 0135): "Open widget" stands for Edit, and it isn't duplicated.

@@ -9,6 +9,12 @@ import { radius } from "@agenteschat/tokens";
 export const RADIUS = radius;
 
 /**
+ * A pressable control's corner: 30% of its height, the house rule on every platform (the web's `--control-r-*`: 32 →
+ * 10, 40 → 12, 48 → 14). A capsule is only for a label nobody presses.
+ */
+export const controlRadius = (height: number) => Math.round(height * 0.3);
+
+/**
  * A shape with its four corners named (top left, top right, bottom right, bottom left). React Native draws a corner's
  * own radius over `borderRadius` whatever comes later in the style, so a shape that leaves one corner to
  * `borderRadius` keeps whatever corner an earlier style named: every shape names all four.

@@ -11,20 +11,28 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { type LayoutChangeEvent, Platform, StyleSheet, useWindowDimensions, View } from "react-native";
+import { type LayoutChangeEvent, StyleSheet, useWindowDimensions, View } from "react-native";
 import Animated, { type SharedValue } from "react-native-reanimated";
 import { SafeAreaProvider, useSafeAreaFrame, useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button } from "./Button";
-import { useScrollFade } from "./cover";
+import { BAR_SUBTITLE, BAR_TITLE, useScrollFade } from "./cover";
 import { Glass } from "./Glass";
-import type { HeaderAction } from "./headerActions";
-import { IconButton, usePlateEdge } from "./IconButton";
+import { BarMenu, type HeaderAction, type HeaderMenuItem, type SFSymbolName } from "./headerActions";
+import { IconButton } from "./IconButton";
 import type { IconName } from "./icons.data";
 import { HeaderSlot, type HeaderSlotStore, useHeaderSlot } from "./navigation";
 import { withAlpha } from "./palette";
-import { PANE_BAR_HEIGHT, PANE_BAR_SIDE, PANE_BUTTON, PANE_CAPSULE_PAD, paneTitleRoom } from "./pane-bar";
+import {
+  MATERIAL_PANE_BAR,
+  PANE_BAR_HEIGHT,
+  PANE_BAR_SIDE,
+  PANE_BUTTON,
+  PANE_CAPSULE_PAD,
+  paneBarHeight,
+  paneTitleRoom,
+} from "./pane-bar";
 import { readableSide } from "./readable";
-import { Text } from "./Text";
+import { os, Text } from "./Text";
 import { useTheme } from "./theme";
 
 /**
@@ -40,6 +48,8 @@ interface PaneWord {
   label: string;
   onPress: () => void;
   disabled?: boolean;
+  /** Android: what it does is under way (a save): its button keeps its place with its own spinner and takes no press. */
+  busy?: boolean;
 }
 
 /** What a screen in a pane asks its bar to show, as it would set a navigation bar's options. */
@@ -55,11 +65,12 @@ export interface PaneHeaderSpec {
   leftActions?: HeaderAction[] | undefined;
   /** A view at the bar's end, in place of `actions`. */
   right?: ReactNode;
-  /** The screen's own view first among `actions`, in their capsule (a count beside a mark). */
+  /** The screen's own view first among `actions`, in their group (a count beside a mark). */
   lead?: ReactNode;
   /**
-   * Buttons at the bar's end, our icon buttons in one capsule on every platform (as Android's bar draws them): a
-   * `menu` calls `onPress`, which lists the same choices in the app's sheet.
+   * Buttons at the bar's end, our icon buttons on every platform (in one glass capsule on iOS, side by side on
+   * Android's app bar). A `menu` on Android is Material 3's menu from the button itself (`BarMenu`), as the native bar's
+   * is; on iOS it calls `onPress`, which lists the same choices in the app's sheet.
    */
   actions?: HeaderAction[] | undefined;
   /** A word at the bar's end that saves, our small primary button. */
@@ -85,13 +96,19 @@ export interface PaneScroll {
   to: number;
 }
 
-/** A button of the bar, as the pane draws it: its press always reaches the screen's latest handler. */
+/** A button of the bar, as the pane draws it: its press and its menu's picks always reach the screen's latest handlers. */
 export interface BarButton {
   key: string;
   icon: IconName;
+  /** The matching SF Symbol, which the menu's description carries (`BarMenu`). */
+  sf: SFSymbolName;
   label: string;
   disabled: boolean;
+  /** The choices of a button with a menu, as the bar shows them (Android opens them from the button). */
+  menu?: Omit<HeaderMenuItem, "onPress">[] | undefined;
   onPress: () => void;
+  /** A choice of its menu picked, by its place in the menu. */
+  pick: (index: number) => void;
 }
 
 /** The bar as the pane draws it: plain values, the screen's own views in slots (redrawn alone as they change). */
@@ -107,7 +124,7 @@ export interface PaneBarState {
   lead: HeaderSlotStore | null;
   actions: BarButton[];
   leftActions: BarButton[];
-  word: { label: string; disabled: boolean; onPress: () => void } | null;
+  word: { label: string; disabled: boolean; busy: boolean; onPress: () => void } | null;
   scroll: PaneScroll | null;
 }
 
@@ -220,7 +237,7 @@ export function Pane({
     [windowHeight],
   );
   const value = useMemo<PaneValue | null>(() => (width > 0 ? { width, below, bar } : null), [width, below, bar]);
-  const barHeight = top + PANE_BAR_HEIGHT;
+  const barHeight = top + BAR_HEIGHT;
   return (
     <View ref={ref} style={styles.fill} onLayout={onLayout} testID={testID}>
       {value ? (
@@ -242,18 +259,26 @@ export function Pane({
 function PaneBarHost({ bar, top, width, over }: { bar: PaneBarStore; top: number; width: number; over: boolean }) {
   const state = useSyncExternalStore(bar.subscribe, bar.get, bar.get);
   if (!state || state.over !== over) return null;
-  return <PaneBar state={state} top={top} width={width} />;
+  return ANDROID ? <MaterialPaneBar state={state} top={top} /> : <PaneBar state={state} top={top} width={width} />;
 }
 
-type Described = Pick<BarButton, "key" | "icon" | "label" | "disabled">;
+type Described = Pick<BarButton, "key" | "icon" | "sf" | "label" | "disabled" | "menu">;
 
-/** Only what the bar shows of a button: its press goes through the latest handlers. */
+/** Only what the bar shows of a button and its menu: its press and its picks go through the latest handlers. */
 const describe = (list: HeaderAction[] | undefined): Described[] =>
-  (list ?? []).map(({ icon, label, disabled }) => ({
+  (list ?? []).map(({ icon, sf, label, disabled, menu }) => ({
     key: `${icon}:${label}`,
     icon,
+    sf,
     label,
     disabled: disabled ?? false,
+    menu: menu?.map(({ label: l, icon: i, sf: s, destructive, checked }) => ({
+      label: l,
+      icon: i,
+      sf: s,
+      destructive,
+      checked,
+    })),
   }));
 
 /**
@@ -286,7 +311,9 @@ export function usePaneHeader(spec: PaneHeaderSpec) {
     views: [titleView !== null, left != null, right != null, lead != null],
     actions: describe(spec.actions),
     leftActions: describe(spec.leftActions),
-    word: spec.word ? { label: spec.word.label, disabled: spec.word.disabled ?? false } : null,
+    word: spec.word
+      ? { label: spec.word.label, disabled: spec.word.disabled ?? false, busy: spec.word.busy ?? false }
+      : null,
   });
   const state = useMemo<PaneBarState>(() => {
     const p = JSON.parse(plain) as {
@@ -298,7 +325,7 @@ export function usePaneHeader(spec: PaneHeaderSpec) {
       views: [boolean, boolean, boolean, boolean];
       actions: Described[];
       leftActions: Described[];
-      word: { label: string; disabled: boolean } | null;
+      word: { label: string; disabled: boolean; busy: boolean } | null;
     };
     const [hasTitle, hasLeft, hasRight, hasLead] = p.views;
     return {
@@ -311,8 +338,16 @@ export function usePaneHeader(spec: PaneHeaderSpec) {
       left: hasLeft ? leftSlot : null,
       right: hasRight ? rightSlot : null,
       lead: hasLead ? leadSlot : null,
-      actions: p.actions.map((a, i) => ({ ...a, onPress: () => latest.current.actions?.[i]?.onPress() })),
-      leftActions: p.leftActions.map((a, i) => ({ ...a, onPress: () => latest.current.leftActions?.[i]?.onPress() })),
+      actions: p.actions.map((a, i) => ({
+        ...a,
+        onPress: () => latest.current.actions?.[i]?.onPress(),
+        pick: (j: number) => latest.current.actions?.[i]?.menu?.[j]?.onPress(),
+      })),
+      leftActions: p.leftActions.map((a, i) => ({
+        ...a,
+        onPress: () => latest.current.leftActions?.[i]?.onPress(),
+        pick: (j: number) => latest.current.leftActions?.[i]?.menu?.[j]?.onPress(),
+      })),
       word: p.word ? { ...p.word, onPress: () => latest.current.word?.onPress() } : null,
       scroll: scrollY ? { y: scrollY, from: scrollFrom, to: scrollTo } : null,
     };
@@ -327,11 +362,16 @@ export function usePaneHeader(spec: PaneHeaderSpec) {
 /**
  * A clear pane bar's material, coming in with its list's scroll: a blur, the page's tone over it and a hairline at its
  * foot, so the list passing under the title and the buttons never reads through them (the system's bar does this by
- * itself outside a pane).
+ * itself outside a pane). On Android Material 3's scrolled app bar instead: the bars' solid tone (`colors.chrome`), no
+ * divider.
  */
 function PaneBackdrop({ scroll, tone }: { scroll: PaneScroll; tone: string }) {
   const { colors } = useTheme();
   const fade = useScrollFade(scroll.y, scroll.from, scroll.to, true);
+  if (ANDROID)
+    return (
+      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: colors.chrome }, fade]} />
+    );
   return (
     <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, fade]}>
       <Glass intensity={80} style={StyleSheet.absoluteFill} />
@@ -345,9 +385,9 @@ function PaneBackdrop({ scroll, tone }: { scroll: PaneScroll; tone: string }) {
 const BACKDROP_TONE = 0.6;
 
 /**
- * The pane's bar: its title (words, or the screen's view) and line centred on the pane, our icon buttons in a capsule
- * at its end (glass on iOS, Android's opaque plate) and whatever the screen puts at its start; no back button. Its
- * empty parts let touches through to the screen under a clear bar.
+ * The pane's bar on iOS: its title (words, or the screen's view) and line centred on the pane, our icon buttons in a
+ * glass capsule at its end and whatever the screen puts at its start; no back button. Its empty parts let touches
+ * through to the screen under a clear bar.
  */
 function PaneBar({ state, top, width }: { state: PaneBarState; top: number; width: number }) {
   const { colors } = useTheme();
@@ -404,7 +444,7 @@ function PaneBar({ state, top, width }: { state: PaneBarState; top: number; widt
             ) : null}
             {state.word ? (
               <Button
-                size="sm"
+                size="bar"
                 variant="primary"
                 label={state.word.label}
                 disabled={state.word.disabled}
@@ -418,34 +458,152 @@ function PaneBar({ state, top, width }: { state: PaneBarState; top: number; widt
   );
 }
 
-/** The bar's buttons in one capsule, the screen's own view first (`lead`). */
+/**
+ * The pane's bar on Android: Material 3's small app bar (`MATERIAL_PANE_BAR`), 64 tall. Whatever the screen puts at
+ * its start (a back button 4 from the edge, a view of its own at the 16-point keyline), then its title at the start,
+ * in Title Large over its line in Label Medium (16 from the edge, 56 after a back button), then its icon buttons side
+ * by side with no container (a menu opening from its button), the last 4 from the edge, or the screen's own view in
+ * their place, and the word that saves after them (while it saves, the same button with its own spinner). A word or a
+ * view of the screen's own that ends the bar ends where the glyphs' do, 16 from the edge. Clear over the screen it
+ * takes the bars' tone as the list scrolls under it (`PaneBackdrop`); above the screen it is the screen's tone. Its
+ * empty parts let touches through to the screen under a clear bar.
+ */
+function MaterialPaneBar({ state, top }: { state: PaneBarState; top: number }) {
+  const { colors } = useTheme();
+  const hasStart = state.left !== null || state.leftActions.length > 0;
+  const hasEnd = state.right !== null || state.lead !== null || state.actions.length > 0 || state.word !== null;
+  return (
+    <View
+      pointerEvents="box-none"
+      style={[
+        styles.materialBar,
+        { height: top + MATERIAL_PANE_BAR.height, paddingTop: top },
+        state.over ? styles.over : { backgroundColor: state.tone ?? colors.bg },
+      ]}
+    >
+      {state.over && state.scroll ? <PaneBackdrop scroll={state.scroll} tone={state.tone ?? colors.bg} /> : null}
+      <View pointerEvents="box-none" style={styles.row}>
+        {hasStart ? (
+          <View style={styles.end}>
+            {state.left ? (
+              <View style={styles.materialLead}>
+                <HeaderSlot slot={state.left} />
+              </View>
+            ) : null}
+            {state.leftActions.length > 0 ? <PaneButtons buttons={state.leftActions} /> : null}
+          </View>
+        ) : null}
+        <View pointerEvents="box-none" style={[styles.materialTitle, hasStart ? styles.afterStart : null]}>
+          {state.title ? (
+            <HeaderSlot slot={state.title} />
+          ) : state.text ? (
+            <Text variant={BAR_TITLE.variant} numberOfLines={1} accessibilityRole="header" style={BAR_TITLE.style}>
+              {state.text}
+            </Text>
+          ) : null}
+          {state.subtitle ? (
+            <Text
+              variant={BAR_SUBTITLE.variant}
+              numberOfLines={1}
+              style={[BAR_SUBTITLE.style, { color: state.subtitleColor ?? colors.muted }]}
+            >
+              {state.subtitle}
+            </Text>
+          ) : null}
+        </View>
+        {hasEnd ? (
+          // What ends the bar, the word or else the screen's own view, keeps 12 more past its 4 (`materialEnd`); a last
+          // icon button needs none.
+          <View style={[styles.end, state.word || state.right ? styles.materialEnd : null]}>
+            {state.right ? (
+              <PaneCapsule>
+                <HeaderSlot slot={state.right} />
+              </PaneCapsule>
+            ) : state.lead || state.actions.length > 0 ? (
+              <PaneButtons buttons={state.actions} lead={state.lead} />
+            ) : null}
+            {state.word ? (
+              // Its own box, as the native bar's word: the button sits centred on the row, not at its top.
+              <View>
+                <Button
+                  size="bar"
+                  variant="primary"
+                  label={state.word.label}
+                  disabled={state.word.disabled}
+                  loading={state.word.busy}
+                  onPress={state.word.onPress}
+                />
+              </View>
+            ) : null}
+          </View>
+        ) : null}
+      </View>
+    </View>
+  );
+}
+
+/**
+ * The bar's buttons in one capsule, the screen's own view first (`lead`). On Android a button with a menu opens
+ * Material 3's menu from itself (`BarMenu`), as the native bar's does; every other button, and every button on iOS,
+ * calls its `onPress` (a menu's there lists the same choices in the app's sheet).
+ */
 function PaneButtons({ buttons, lead = null }: { buttons: BarButton[]; lead?: HeaderSlotStore | null }) {
   return (
     <PaneCapsule>
       {lead ? <HeaderSlot slot={lead} /> : null}
-      {buttons.map((b) => (
-        <IconButton key={b.key} icon={b.icon} label={b.label} disabled={b.disabled} onPress={b.onPress} />
-      ))}
+      {buttons.map((b) =>
+        ANDROID && b.menu ? (
+          <BarMenu
+            key={b.key}
+            action={{ icon: b.icon, sf: b.sf, label: b.label, disabled: b.disabled, menu: b.menu }}
+            onPick={b.pick}
+          />
+        ) : (
+          <IconButton key={b.key} icon={b.icon} label={b.label} disabled={b.disabled} onPress={b.onPress} />
+        ),
+      )}
     </PaneCapsule>
   );
 }
 
-/** One capsule around a bar's buttons, as the system groups them: glass on iOS, the opaque plate on Android. */
+/**
+ * One capsule around a bar's buttons, as the system groups them, on iOS: glass. Android's app bar has no container
+ * around its icon buttons: they stand side by side on the bar.
+ */
 function PaneCapsule({ children }: { children: ReactNode }) {
-  const { colors } = useTheme();
-  const edge = usePlateEdge();
-  if (Platform.OS === "ios")
-    return (
-      <Glass liquid interactive={false} intensity={40} style={styles.capsule}>
-        {children}
-      </Glass>
-    );
-  return <View style={[styles.capsule, { backgroundColor: colors.glassSolid }, edge]}>{children}</View>;
+  if (ANDROID) return <View style={styles.buttons}>{children}</View>;
+  return (
+    <Glass liquid interactive={false} intensity={40} style={styles.capsule}>
+      {children}
+    </Glass>
+  );
 }
+
+const ANDROID = os === "android";
+/** The pane bar's height under the pane's top inset on this system. */
+const BAR_HEIGHT = paneBarHeight(os);
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   bar: { paddingHorizontal: PANE_BAR_SIDE },
+  materialBar: { paddingHorizontal: MATERIAL_PANE_BAR.edge },
+  // The title takes the room between the two ends, at the start (Material 3's small app bar), Material's room around it.
+  materialTitle: {
+    flex: 1,
+    minWidth: 0,
+    alignItems: "flex-start",
+    marginLeft: MATERIAL_PANE_BAR.titleInset,
+    marginRight: MATERIAL_PANE_BAR.titleGap,
+  },
+  afterStart: { marginLeft: MATERIAL_PANE_BAR.titleGap },
+  // A view of the screen's own at the start (the workspace's mark) at the 16-point keyline, as the native bar's start
+  // views stand; a button's 48 points already hold its glyph there.
+  materialLead: { marginLeft: MATERIAL_PANE_BAR.titleInset },
+  // A word, or a view of the screen's own (an agent's face, a busy page's spinner), that ends the bar ends where a last
+  // icon's glyph would: 12 past the bar's 4, 16 from the pane's edge, as on a pushed screen's bar (`barEnd`). A last
+  // icon button's 48 already holds its glyph there.
+  materialEnd: { marginRight: 12 },
+  buttons: { flexDirection: "row", alignItems: "center" },
   over: { position: "absolute", top: 0, left: 0, right: 0 },
   hairline: { position: "absolute", left: 0, right: 0, bottom: 0, height: StyleSheet.hairlineWidth },
   row: { flex: 1, flexDirection: "row", alignItems: "center" },

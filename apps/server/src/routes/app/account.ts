@@ -1,6 +1,7 @@
 import { retryInSeconds } from "@agenteschat/adapters";
 import { isLoopback } from "@agenteschat/client/lib/server";
 import { isWorkAreaAnswer, WORK_AREA_ANSWERS } from "@agenteschat/client/lib/work-area";
+import { productAnalyticsOf } from "@agenteschat/config";
 import {
   acceptInvitation,
   accountDeletionPlan,
@@ -23,6 +24,7 @@ import {
   deriveSecret,
   emailConfirmation,
   getOrganization,
+  githubAppInstallable,
   HOST_LOGO_PATH,
   hasPassword,
   hostLook,
@@ -34,6 +36,8 @@ import {
   isEmailVerified,
   isValidTimeZone,
   joinStatus,
+  linkedGitHub,
+  linkedSignIns,
   listInvitations,
   listMembers,
   listMemberships,
@@ -66,6 +70,7 @@ import {
   sendDeletionCode,
   setAvatar,
   setMyLocale,
+  setMyProductAnalytics,
   setMyWorkArea,
   setOrgAccent,
   setOrgLogo,
@@ -79,6 +84,7 @@ import {
   undoEmailChange,
   undoneSince,
   unfinishedWorkspaces,
+  unlinkSignIn,
   updateMyProfile,
   updateOrganization,
   updateOrgSettings,
@@ -114,6 +120,7 @@ import { humanPassesFor } from "../../http/human-pass";
 import { imageFile } from "../../http/image-file";
 import { atLoopbackBesidePublic } from "../../http/native-hosts";
 import { releaseOf } from "../../version";
+import { githubAccess, githubAppOf } from "../github-app";
 import {
   type AppDeps,
   body,
@@ -207,6 +214,10 @@ const Me = z
         description:
           "The person's own area (`PUT /me/work-area`), asked once during the onboarding, or `skipped`; null until asked.",
       }),
+      productAnalytics: z.boolean().openapi({
+        description:
+          "Their apps track product analytics where the server collects it (`auth-config`'s `productAnalytics`): on until they turn it off (`PUT /me/product-analytics`).",
+      }),
       canCreateWorkspace: z.boolean().openapi({
         description:
           "`POST /organizations` would make a workspace for them. False on agentes.chat Cloud while sign-up is by invitation, unless early access allowed their account and its address is confirmed (ADR 0078). `org.create_refused` and `org.create_unpaid` (ADR 0079) can still refuse it.",
@@ -290,6 +301,7 @@ export function accountRoutes(deps: AppDeps) {
         locale: account.locale,
         localeAuto: account.localeAuto,
         workArea: isWorkAreaAnswer(account.workArea) ? account.workArea : null,
+        productAnalytics: account.productAnalytics,
         canCreateWorkspace: creates && !account.deletionDueAt,
         ...(account.deletionDueAt
           ? {
@@ -369,6 +381,9 @@ export function accountRoutes(deps: AppDeps) {
     "/me/unread",
     "/me/password",
     "/me/work-area",
+    "/me/product-analytics",
+    "/me/sign-ins",
+    "/me/sign-ins/*",
     "/phone-sign-in",
     "/account",
     "/account/*",
@@ -450,12 +465,29 @@ export function accountRoutes(deps: AppDeps) {
                 description:
                   "Where the app reports its own errors (`SENTRY_WEB_DSN`, a Sentry-compatible server, ADR 0104), and under which environment and release. Null: it reports nothing and loads no reporting code.",
               }),
+            desktopErrorReports: z
+              .object({ dsn: z.string(), environment: z.string(), release: z.string() })
+              .nullable()
+              .openapi({
+                description:
+                  "The same for the site inside the desktop app (`SENTRY_DESKTOP_DSN`, else `SENTRY_WEB_DSN`).",
+              }),
             mobileErrorReports: z
               .object({ dsn: z.string(), environment: z.string(), release: z.string() })
               .nullable()
               .openapi({
                 description:
                   "The same for the phone app (`SENTRY_MOBILE_DSN`, else `SENTRY_WEB_DSN`); `release` is the server's, the app files its reports under its own.",
+              }),
+            productAnalytics: z
+              .object({
+                cookiePrefix: z.string(),
+                cookieDomain: z.string().nullable(),
+              })
+              .nullable()
+              .openapi({
+                description:
+                  "This server collects product analytics (`ANALYTICS_API_URL`, ADR 0274): the apps run their tracker (`@agenteschat/analytics`, posting to `/t/{call}`) with these cookie names and domain (`ANALYTICS_COOKIE_PREFIX`, `ANALYTICS_COOKIE_DOMAIN`), and show the person's switch (`me`'s `productAnalytics`). Null: nothing is collected, and the apps neither track nor show the switch.",
               }),
             localOnly: z.boolean().openapi({
               description:
@@ -492,6 +524,7 @@ export function accountRoutes(deps: AppDeps) {
         dsn ? { dsn, environment: config.SENTRY_ENVIRONMENT, release: releaseOf(config) } : null;
       const host = c.req.header("host");
       const look = await hostLook(db, host);
+      const analytics = productAnalyticsOf(config);
       return c.json(
         {
           // Sign-in by email alone where a provider's return can't land: a registered host, or a native server's
@@ -508,7 +541,10 @@ export function accountRoutes(deps: AppDeps) {
           cloud: isAgentesCloud(config.PUBLIC_URL),
           turnstileSiteKey: look ? null : (deps.adapters.humanCheck?.siteKey ?? null),
           errorReports: reportsTo(config.SENTRY_WEB_DSN),
+          desktopErrorReports: reportsTo(config.SENTRY_DESKTOP_DSN ?? config.SENTRY_WEB_DSN),
           mobileErrorReports: reportsTo(config.SENTRY_MOBILE_DSN ?? config.SENTRY_WEB_DSN),
+          // Whether it is on and the cookies' names, never where it goes nor its key: the apps send to this server alone.
+          productAnalytics: analytics && { cookiePrefix: analytics.cookiePrefix, cookieDomain: analytics.cookieDomain },
           surface: surfaceOn() !== null,
           localOnly: localOnly(config),
           host: look && {
@@ -959,6 +995,24 @@ export function accountRoutes(deps: AppDeps) {
 
   app.openapi(
     createRoute({
+      method: "put",
+      path: "/me/product-analytics",
+      tags,
+      security,
+      summary: "Turn product analytics off or on",
+      description:
+        "Whether this server collects product analytics about you where it has it (`auth-config`'s `productAnalytics`): the screens you open and a few things you do in the apps and the workspaces, under your account's id, with its e-mail and language. On until you turn it off; it follows the account on every device.",
+      request: { body: body(z.object({ on: z.boolean() })) },
+      responses: { 204: noContent[204], ...errors },
+    }),
+    async (c) => {
+      await setMyProductAnalytics(db, c.get("user").id, c.req.valid("json").on);
+      return c.body(null, 204);
+    },
+  );
+
+  app.openapi(
+    createRoute({
       method: "post",
       path: "/me/password",
       tags,
@@ -988,6 +1042,69 @@ export function accountRoutes(deps: AppDeps) {
         await clearPassword(db, userId);
         return apiError(c, 401, "unauthorized", "Sign in to continue");
       }
+      return c.body(null, 204);
+    },
+  );
+
+  const SignInId = z.enum(["google", "github", "apple"]);
+  app.openapi(
+    createRoute({
+      method: "get",
+      path: "/me/sign-ins",
+      tags,
+      security,
+      summary: "The ways you sign in besides a password, and the ones you can link",
+      description:
+        "Each provider the account is linked to, or that this server lets it link. `link`: how to link it, `social` (Better Auth's `/api/auth/link-social`, the same email only) or `app` (GitHub through this server's GitHub App, `POST /github-app/link`, any GitHub account); null: it can't be linked here. `login`: the linked GitHub account's, null when GitHub didn't say. A linked GitHub account is what lets your comments on GitHub wake agents.",
+      responses: {
+        200: json(
+          z.object({
+            providers: z.array(
+              z.object({
+                id: SignInId,
+                linked: z.boolean(),
+                login: z.string().nullable(),
+                link: z.enum(["social", "app"]).nullable(),
+              }),
+            ),
+          }),
+        ),
+        401: errors[401],
+      },
+    }),
+    async (c) => {
+      const userId = c.get("user").id;
+      const linked = new Set(await linkedSignIns(db, userId));
+      const social = authUiConfig(config).socialProviders;
+      const viaApp = githubAppInstallable(githubAppOf(deps));
+      const github = linked.has("github") ? await linkedGitHub(db, githubAccess(deps).http, userId) : null;
+      const providers = SignInId.options
+        .map((id) => ({
+          id,
+          linked: linked.has(id),
+          login: id === "github" ? (github?.login ?? null) : null,
+          link: id === "github" && viaApp ? ("app" as const) : social[id] ? ("social" as const) : null,
+        }))
+        .filter((p) => p.linked || p.link);
+      return c.json({ providers }, 200);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "delete",
+      path: "/me/sign-ins/{provider}",
+      tags,
+      security,
+      summary: "Unlink a way you sign in",
+      description:
+        "409 `sign_in.last` when nothing else would sign you in: a password, or another provider this server signs in with. 404 `sign_in.not_linked`.",
+      request: { params: z.object({ provider: SignInId }) },
+      responses: { 204: noContent[204], ...errors },
+    }),
+    async (c) => {
+      const social = authUiConfig(config).socialProviders;
+      await unlinkSignIn(db, c.get("user").id, c.req.valid("param").provider, (p) => social[p]);
       return c.body(null, 204);
     },
   );

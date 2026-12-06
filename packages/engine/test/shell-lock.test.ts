@@ -2,8 +2,8 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { and, eq, schema, sql } from "@agenteschat/db";
-import { locksTurn, RIGHT_HAND } from "../src";
-import { SANDBOX_SCOPE } from "../src/sandbox-scope";
+import { locksTurn, RIGHT_HAND, turnLock } from "../src";
+import { SANDBOX_FILES_SCOPE, SANDBOX_SCOPE } from "../src/sandbox-scope";
 import { type Fixture, setup } from "./fixtures";
 
 let f: Fixture;
@@ -107,6 +107,35 @@ describe("a computer turn's shell lock (ADR 0252 addendum)", () => {
     // No Run code grant: that half stays a computer-brain agent's, so nothing it had before is taken away.
     expect(await locksTurn(f.db, f.agent, { ...turn, machineId: on.id })).toBe(false);
     expect(await locksTurn(f.db, f.agent, { ...turn, machineId: off.id })).toBe(true);
+  });
+});
+
+describe("Files only (ADR 0252 addendum 2026-12-03)", () => {
+  const grantFiles = () =>
+    f.db.insert(schema.agentScopes).values({ orgId: f.org.id, agentId: f.agent.id, scope: SANDBOX_FILES_SCOPE });
+
+  test("files without Run code locks to its files; Run code over it keeps the shell; neither locks to our tools", async () => {
+    f = await setup();
+    const machine = await computer(true);
+    const agent = await thinksOn(machine.id);
+    expect(await turnLock(f.db, agent, { orgId: f.org.id, runId })).toBe("chat");
+    await grantFiles();
+    expect(await turnLock(f.db, agent, { orgId: f.org.id, runId })).toBe("files");
+    // No shell either way: the turn-end judge never nudges it toward one.
+    expect(await locksTurn(f.db, agent, { orgId: f.org.id, runId })).toBe(true);
+    await grantRunCode();
+    expect(await turnLock(f.db, agent, { orgId: f.org.id, runId })).toBeNull();
+  });
+
+  test("the computer's Commands switch, the right hand and an app's run stay locked to our tools", async () => {
+    f = await setup();
+    await grantFiles();
+    const off = await computer(false);
+    const agent = await thinksOn(off.id);
+    expect(await turnLock(f.db, agent, { orgId: f.org.id, runId })).toBe("chat");
+    expect(await turnLock(f.db, { ...agent, builtin: RIGHT_HAND }, { orgId: f.org.id, runId })).toBe("chat");
+    // A model agent's grants decide nothing about a CLI.
+    expect(await turnLock(f.db, f.agent, { orgId: f.org.id, runId })).toBeNull();
   });
 });
 

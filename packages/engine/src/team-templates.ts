@@ -245,8 +245,6 @@ function templateInput(id: TeamTemplateId, locale: AppLocale, org: string, taken
       agents: members.filter((m) => MEMBERS[m].skill === k).map((m) => handles.get(m)),
     })),
     approvals: t(personal ? "teamTemplates.approvalsPersonal" : "teamTemplates.approvals"),
-    // The right hand's weekly check reports on a team's work: one person's agents don't need it (ADR 0159).
-    weekly_check: !personal,
     template: id,
   };
 }
@@ -285,7 +283,7 @@ export async function listTeamTemplates(
       name: serverText(locale, `teamTemplates.${id}.name`),
       sub: serverText(locale, `teamTemplates.${id}.sub`),
       description: serverText(locale, `teamTemplates.${id}.desc`),
-      team: await checkTeam(deps, place, templateInput(id, locale, org, taken, blocked), locale),
+      team: await checkTeam(deps, place, templateInput(id, locale, org, taken, blocked)),
     })),
   );
 }
@@ -315,7 +313,6 @@ export async function useTeamTemplate(
     deps,
     { orgId, channelId: dm.id, personId: userId },
     templateInput(id, locale, org, taken, blocked),
-    locale,
   );
   const made = await createTeamNow(deps, userId, orgId, { lodi, dm }, params);
   return { channelId: dm.id, messageId: made.messageId, state: made.card.state, error: made.card.error ?? null };

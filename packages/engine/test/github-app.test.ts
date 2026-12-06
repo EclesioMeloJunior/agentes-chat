@@ -325,7 +325,8 @@ describe("GitHub App installations are bound to one organization", () => {
       return row?.returnTo;
     };
     expect(await landing("app:connectors")).toBe("app:connectors");
-    expect(await landing("desktop:/org/x/settings/connectors")).toBe("/org/x/settings/connectors");
+    expect(await landing("desktop:/org/x/settings/connectors")).toBe("desktop:/org/x/settings/connectors");
+    expect(await landing("desktop://evil.example")).toBe("desktop:/");
     expect(await landing("https://evil.example")).toBe("/");
     expect(await landing("//evil.example")).toBe("/");
   });

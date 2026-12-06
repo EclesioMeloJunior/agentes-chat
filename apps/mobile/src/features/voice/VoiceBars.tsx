@@ -1,4 +1,15 @@
-import { Canvas, Group, LinearGradient, Path, Rect, rect, Skia, type SkPath, vec } from "@shopify/react-native-skia";
+import {
+  Canvas,
+  Group,
+  LinearGradient,
+  Mask,
+  Path,
+  Rect,
+  rect,
+  Skia,
+  type SkPath,
+  vec,
+} from "@shopify/react-native-skia";
 import { useMemo, useState } from "react";
 import { type LayoutChangeEvent, StyleSheet, type ViewStyle } from "react-native";
 import { type SharedValue, useDerivedValue } from "react-native-reanimated";
@@ -14,6 +25,8 @@ import {
 
 /** How much of the left end fades into the field while a recording grows from the right. */
 const FADE = 0.35;
+/** The wave's own alpha along that end, for a field of glass: clear at the edge, whole past it. */
+const CLEAR_TO_WHOLE = ["rgba(0,0,0,0)", "rgba(0,0,0,1)"];
 
 /** A column's cells, split so each can take its own tone: the first and last cell (`edge`) and the rest (`inner`). */
 export interface WavePaths {
@@ -95,8 +108,11 @@ export function PixelWave({
   handle?: boolean;
   /** With `handle`: the whole columns within this much of it are left out, so it never sits on the wave. */
   room?: number;
-  /** The field's color: the left end of a growing recording fades into it. */
-  fade?: string;
+  /**
+   * The field's color: the left end of a growing recording fades into it. `null`: a field with no color of its own (the
+   * glass on iOS 26 and later), where the wave itself fades out toward that end.
+   */
+  fade?: string | null;
   style?: ViewStyle;
 }) {
   const [width, setWidth] = useState(0);
@@ -116,16 +132,32 @@ export function PixelWave({
     const r = handleRoom(handleAt(progress.value, width), start, room);
     return rect(r.left, 0, r.width, height);
   });
+  const columns = (
+    <Group clip={clear} invertClip>
+      <Path path={inner} color={off} />
+      <Path path={edge} color={offEdge ?? off} />
+      <Group clip={clip}>
+        <Path path={inner} color={tones[0]} />
+        <Path path={edge} color={tones[1]} />
+      </Group>
+    </Group>
+  );
   return (
     <Canvas onLayout={layout} style={[styles.canvas, { height }, style]}>
-      <Group clip={clear} invertClip>
-        <Path path={inner} color={off} />
-        <Path path={edge} color={offEdge ?? off} />
-        <Group clip={clip}>
-          <Path path={inner} color={tones[0]} />
-          <Path path={edge} color={tones[1]} />
-        </Group>
-      </Group>
+      {fade === null ? (
+        <Mask
+          mode="alpha"
+          mask={
+            <Rect x={0} y={0} width={width} height={height}>
+              <LinearGradient start={vec(0, 0)} end={vec(width * FADE, 0)} colors={CLEAR_TO_WHOLE} />
+            </Rect>
+          }
+        >
+          {columns}
+        </Mask>
+      ) : (
+        columns
+      )}
       {fade ? (
         <Rect x={0} y={0} width={width * FADE} height={height}>
           <LinearGradient start={vec(0, 0)} end={vec(width * FADE, 0)} colors={[fade, transparent(fade)]} />

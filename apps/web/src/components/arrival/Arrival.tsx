@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import { useConnectAi, useMayConnectAi } from "@/components/connect-ai-context";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
+import { analytics } from "@/lib/analytics";
 import { ARRIVAL_BETA_ONLY, ARRIVAL_PARAM, welcomeSeen } from "@/lib/arrival";
 import { lazyDialog } from "@/lib/lazy-dialog";
 import { useOpenParam } from "@/lib/open-param";
@@ -75,6 +76,7 @@ export function Arrival() {
       <Suspense fallback={null}>
         <WelcomeWizard
           onDone={(handOff) => {
+            analytics.track("welcome_tour_done", { to: handOff ? "workspace" : "row" });
             const was = arrival;
             setArrival(null);
             // A paid moment waiting after the wizard leads to Connect itself, as its one way on.

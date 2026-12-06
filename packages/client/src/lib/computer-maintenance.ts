@@ -8,7 +8,7 @@ import { clockAt, durationText } from "./format";
  * when, expected back, what still works). Never sleep: a computer in standby has no maintenance (ADR 0161).
  */
 
-const KINDS = ["moving", "restarting", "updating", "converting", "host_maintenance"] as const;
+const KINDS = ["moving", "restarting", "updating", "converting", "host_maintenance", "reconnecting"] as const;
 type Kind = (typeof KINDS)[number] | "other";
 const kindOf = (m: ComputerMaintenance): Kind =>
   (KINDS as readonly string[]).includes(m.kind) ? (m.kind as Kind) : "other";

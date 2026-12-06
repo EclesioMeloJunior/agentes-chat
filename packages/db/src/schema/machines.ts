@@ -42,6 +42,26 @@ export interface MachinePlanUsage {
   checkedAt?: string;
 }
 
+/** `AccountSignOut` in the machine protocol, as `machine_accounts.signed_out` keeps it. */
+export interface MachineAccountSignOut {
+  at: string;
+  by?: "turn" | "task";
+  httpStatus?: number;
+  cause?: string;
+  said?: string;
+  retried: boolean;
+}
+
+/**
+ * The provider put the account on hold or restricted it (Claude Code: "Your account is on hold and can't use Claude
+ * Code… appeal"), as `machine_accounts.provider_hold` keeps it: since when, and the provider's appeal link when its
+ * CLI printed one.
+ */
+export interface MachineAccountHold {
+  at: string;
+  appealUrl?: string;
+}
+
 /**
  * What `hello` says about the coding CLIs on the machine (ADR 0025, protocol 7), its browser (protocol 12),
  * its desktops and its terminal (protocol 18), and the agents' use of their desktops (protocol 21).
@@ -110,6 +130,7 @@ export interface MachineExecutors {
     /** `reason` as a code the apps word (protocol frames from older runners have none). */
     code?: string;
     chromeMissing?: true;
+    chromeForTesting?: true;
   };
   /** `hello.desktop` (ADR 0058): whether the agents' desktops can run there; absent = not reported. */
   desktop?: { available: boolean; reason?: string; code?: string; width?: number; height?: number };
@@ -590,12 +611,21 @@ export const machineAccounts = pgTable(
     authMethod: text(),
     /** The runner's last look at its status was inconclusive: `status` is the last conclusive one. */
     statusUnknown: boolean().notNull().default(false),
+    /** Why and when the computer marked it signed out (`AccountSignOut`); null while signed in or not said. */
+    signedOut: jsonb().$type<MachineAccountSignOut>(),
+    /**
+     * On hold by its provider since a turn was refused so (`MachineAccountHold`): no turn goes to it until a turn on
+     * it answers again or someone tries it again. Null: not held.
+     */
+    providerHold: jsonb().$type<MachineAccountHold>(),
     /** The Claude organization it signed in to, as the CLI reports it (no secret). */
     providerOrgId: text(),
     /** Why its last turn failed (a `ProviderFailureCause`), and when; and when a turn last succeeded. */
     lastFailureCause: text(),
     lastFailureAt: timestamp({ withTimezone: true }),
     lastSuccessAt: timestamp({ withTimezone: true }),
+    /** When it last became signed in (a sign-in finished, or a signed-out one came back); null: since `createdAt`. */
+    signedInAt: timestamp({ withTimezone: true }),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     lastUsedAt: timestamp({ withTimezone: true }),

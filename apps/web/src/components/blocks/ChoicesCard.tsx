@@ -11,7 +11,7 @@ import {
   pickChoice,
 } from "@agenteschat/client/lib/choices";
 import { MAX_MESSAGE_LENGTH, tooLongRefusal } from "@agenteschat/client/lib/message-length";
-import { Button, codeAndBold, overLimit, Spinner, Textarea } from "@agenteschat/ui";
+import { Button, CloseButton, codeAndBold, overLimit, Spinner, Textarea } from "@agenteschat/ui";
 import { type KeyboardEvent, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useOrg } from "@/components/org-context";
@@ -168,15 +168,7 @@ export function ChoicesCard({ id, version }: { id: string; version?: number }) {
           {questions.length > 1 && <small>{t("choices.step", { step: d.step + 1, total: questions.length })}</small>}
         </span>
         <span className="ac-acts">
-          <Button
-            variant="ghost"
-            size="sm"
-            iconOnly
-            icon="close"
-            aria-label={t("choices.close")}
-            title={t("choices.close")}
-            onClick={() => setClosed(true)}
-          />
+          <CloseButton label={t("choices.close")} onClick={() => setClosed(true)} />
         </span>
       </header>
       <p className="choices__question" id={`choices-${id}-q`}>

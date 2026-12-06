@@ -173,7 +173,7 @@ export function ChannelDialog({
         agentName ? t("newAgentCard.proposal.channel.lead", g) : t("newAgentCard.proposal.channel.leadBlank")
       }
       closeLabel={t("common.close")}
-      width={460}
+      size="sm"
       className="nac-app"
     >
       <DialogBody>
@@ -238,7 +238,7 @@ export function RoutineDialog({
           : t("newAgentCard.proposal.routine.leadDm", { when })
       }
       closeLabel={t("common.close")}
-      width={460}
+      size="sm"
       className="nac-app"
     >
       <DialogBody>

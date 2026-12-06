@@ -47,7 +47,7 @@ describe("a company's server: its found servers", () => {
   test("its marks and Use buttons sit in the column's edges, a hairline over and under each", async () => {
     const rule = ruleWith(await firstRunCss());
     expect(rule(".dk-first__rows")).toContain("border-top: 1px solid var(--line);");
-    expect(rule(".dk-first__row")).toContain("padding: 12px 0;");
+    expect(rule(".dk-first__row")).toContain("padding: var(--space-3) 0;");
     expect(rule(".dk-first__row")).toContain("border-bottom: 1px solid var(--line);");
     expect(rule(".dk-first__row")).not.toContain("background");
   });
@@ -110,4 +110,48 @@ test("an organization's logo shows whole, on the web's plate: only where the sur
   expect(rule('.dk-org--logo[data-ink="light"]')).toContain(`background: ${LOGO_PLATES.lightInk};`);
   expect(rule('[data-theme="dark"] .dk-org--logo')).toContain(`background: ${LOGO_PLATES.darkInk};`);
   expect(rule('[data-theme="dark"] .dk-org--logo[data-ink="light"]')).toContain("background: none;");
+});
+
+describe("This Mac is the kit's dialog (DK-02, DK-09)", () => {
+  const src = (path: string) => Bun.file(new URL(`../src/${path}`, import.meta.url).pathname).text();
+  const thisMac = [
+    "Access",
+    "Accounts",
+    "Activity",
+    "Advanced",
+    "AlwaysOn",
+    "AppSettings",
+    "fixes",
+    "Folders",
+    "Overview",
+    "Server",
+    "Servers",
+    "Settings",
+    "ThisMac",
+    "Tools",
+    "Updates",
+  ];
+
+  test("its sections use the kit's Section and SettingRow, never the desktop's own rows, cards or captions", async () => {
+    for (const name of thisMac) {
+      const tsx = await src(`layer/settings/${name}.tsx`);
+      expect({ name, own: tsx.match(/\b(PrefRow|PrefCard|CardTitle|PrefHead)\b|dk-crow|dk-card\b/g) ?? [] }).toEqual({
+        name,
+        own: [],
+      });
+    }
+  });
+
+  test("its sheet sets no spacing in raw px: every gap, padding and margin is a token", async () => {
+    const css = (await src("layer/settings/settings.css")).replace(/\/\*[\s\S]*?\*\//g, "");
+    const raw = [...css.matchAll(/(?:padding|margin|gap)[a-z-]*\s*:\s*[^;]*\d+px/g)].map((m) => m[0]);
+    expect(raw).toEqual([]);
+  });
+
+  test("the Activity's times share one column as wide as the widest, never wrapping", async () => {
+    const rule = ruleWith(await src("styles.css"));
+    expect(rule(".dk-act")).toContain("grid-template-columns: max-content");
+    expect(rule(".dk-ev__tm")).toContain("white-space: nowrap;");
+    expect(rule(".dk-ev__tm")).not.toContain("width:");
+  });
 });

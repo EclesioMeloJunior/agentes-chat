@@ -135,6 +135,7 @@ export const RESET_ERASES = [
   "agent_groups",
   "agent_learning_days",
   "agent_notebook_versions",
+  "agent_quality_weeks",
   "agent_questions",
   "agent_repositories",
   "agent_run_steps",
@@ -180,9 +181,6 @@ export const RESET_ERASES = [
   "drive_folders",
   "first_agent_proposals",
   "first_deliveries",
-  "forum_participants",
-  "forum_topics",
-  "forum_turns",
   "github_items",
   "github_poll_cursors",
   "import_items",
@@ -248,6 +246,7 @@ export const RESET_ERASES = [
   "wiki_page_reads",
   "wiki_page_versions",
   "wiki_pages",
+  "workspace_kpis",
 ] as const;
 
 /**

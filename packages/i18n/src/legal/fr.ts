@@ -176,7 +176,7 @@ export const legalFr: Partial<Record<LegalKind, LegalDocument>> = {
       "Ce que nous collectons, ce que les agents envoient et à qui, qui peut voir votre espace de travail, et les droits dont vous disposez.",
     courtesy:
       "Ceci est une traduction de courtoisie. En cas de divergence avec la version anglaise, la version anglaise prévaut.",
-    updated: "2026-11-20",
+    updated: "2026-12-04",
     sections: [
       {
         id: "overview",
@@ -217,6 +217,7 @@ export const legalFr: Partial<Record<LegalKind, LegalDocument>> = {
           "Pour fournir et sécuriser le Service (y compris détecter et faire cesser les abus), facturer les abonnements, appliquer les budgets et les limites, répondre aux demandes d'assistance, respecter nos obligations légales et envoyer des messages de service tels que les confirmations d'adresse e-mail, les invitations, les réinitialisations de mot de passe, les demandes d'approbation et les notifications que vous avez activées. Nous n'écrivons aux personnes inscrites sur la liste d'attente que pour confirmer leur adresse et pour les inviter.",
           "Pour répondre aux demandes d'assistance et pour examiner les pannes et les soupçons d'abus, nous utilisons des assistants d'IA qui travaillent pour notre équipe. Ils réfléchissent avec des modèles Claude. Le fournisseur de ces modèles est Anthropic, qui développe Claude : les assistants y accèdent par l'intermédiaire de son API, selon ses conditions commerciales, qui ne l'autorisent pas à entraîner ses modèles sur ce qu'elle reçoit. Ils lisent des enregistrements de compte et d'utilisation : des identifiants, des états et des heures, le texte des erreurs que nos systèmes ont enregistrées (les identifiants de connexion et les adresses étant masqués), et un nom lorsqu'un cas en nécessite un. Ils peuvent rechercher une telle erreur sur le web. Une personne de notre équipe peut aussi examiner un cas avec un outil d'IA qu'elle utilise elle-même, qui réfléchit lui aussi avec des modèles Claude : cet outil reçoit ce que la personne lit, et cela peut inclure l'adresse e-mail d'une personne.",
           "Lorsqu'un espace de travail est créé, nous vérifions son inscription à la recherche d'abus : le domaine de l'e-mail va au registre du domaine, le réseau de la première connexion (jamais l'adresse) à Team Cymru, et le nom de l'espace de travail à TypeSafe. Sur les pages d'inscription et de connexion, un contrôle anti-robots exécuté par notre fournisseur de réseau lit des signaux de votre navigateur.",
+          "**Parrainage :** si vous créez un espace de travail avec le lien ou le code d'affilié d'une autre personne, cette personne ne le voit que sous la forme d'un code et d'une date. Si l'espace de travail souscrit un abonnement, elle voit aussi l'abonnement, son statut, ce que lui rapporte chacun de ses paiements et, pendant les 12 mois où elle touche une commission sur ses paiements, l'adresse e-mail de la personne qui paie, en partie masquée (par exemple r•••••@g•••.com). Elle ne voit jamais un nom, le nom de l'espace de travail ni une adresse e-mail complète. Les affiliés voient aussi les totaux des visites passées par leur lien : combien, et depuis quels sites et pays. Pour afficher l'icône de chaque site, nous envoyons au service de favicons de Google le nom du site, jamais qui l'a visité.",
           "Nous ne vendons pas de données à caractère personnel, n'utilisons pas le Contenu de l'Espace de travail pour entraîner des modèles d'apprentissage automatique et n'autorisons pas nos sous-traitants ultérieurs à le faire.",
         ],
       },
@@ -354,7 +355,7 @@ export const legalFr: Partial<Record<LegalKind, LegalDocument>> = {
         heading: "14. Cookies et stockage local",
         blocks: [
           "L'espace de travail utilise uniquement les cookies et le stockage local nécessaires pour maintenir votre connexion, protéger les formulaires et mémoriser des préférences telles que le thème et la langue. Le site public agentes.chat mémorise la langue que vous avez choisie et utilise les statistiques Himetrica (section 2). Nous n'utilisons pas de cookies publicitaires ni de cookies de suivi intersites.",
-          "**Cookie de parrainage :** lorsque vous ouvrez un lien de parrainage vers agentes.chat, notre service de facturation conserve le parrainage dans un cookie de votre navigateur pendant 60 jours, afin que la personne qui a envoyé le lien soit créditée si vous vous abonnez. Dans l'Espace économique européen, au Royaume-Uni et en Suisse, nous ne le déposons qu'après votre accord sur agentes.chat. Pour oublier le parrainage sur cet appareil, ouvrez https://agentes.chat/fr/privacy?forget-referral#cookies.",
+          "**Cookie de parrainage :** lorsque vous ouvrez un lien de parrainage vers agentes.chat, notre service de facturation conserve le parrainage dans un cookie de votre navigateur pendant 60 jours, afin que la personne à qui appartient le lien soit créditée si vous vous abonnez. Dans l'Espace économique européen, au Royaume-Uni et en Suisse, nous ne le déposons qu'après votre accord sur agentes.chat. Tant que ce cookie est actif, le site conserve aussi sur votre appareil la remise du lien, pour vous afficher les prix après remise. Oublier le parrainage supprime les deux. Pour oublier le parrainage sur cet appareil, ouvrez https://agentes.chat/fr/privacy?forget-referral#cookies.",
         ],
       },
       {
@@ -368,7 +369,7 @@ export const legalFr: Partial<Record<LegalKind, LegalDocument>> = {
         id: "changes",
         heading: "16. Modifications de la présente politique",
         blocks: [
-          "Nous pouvons mettre à jour la présente politique. Les modifications substantielles seront annoncées par e-mail ou dans l'application avant leur entrée en vigueur. La version en vigueur figure toujours sur cette page. En cas de divergence entre une traduction et la version anglaise, la version anglaise prévaut, sauf disposition légale contraire.",
+          "Nous pouvons mettre à jour la présente politique. La version en vigueur figure toujours sur cette page. En cas de divergence entre une traduction et la version anglaise, la version anglaise prévaut, sauf disposition légale contraire.",
         ],
       },
       {

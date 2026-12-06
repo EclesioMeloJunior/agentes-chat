@@ -83,7 +83,6 @@ export function EditLinkDialog({
       title={t("members.link.title")}
       closeLabel={t("common.close")}
       unsaved={save.isPending}
-      width={600}
     >
       <Locked when={save.isPending}>
         <DialogBody className="invite-dialog">
@@ -182,7 +181,6 @@ export function EditInvitationDialog({
       description={off ? undefined : t("members.invitations.roleText")}
       closeLabel={t("common.close")}
       unsaved={save.isPending}
-      width={600}
       className="invite-edit"
     >
       <Locked when={save.isPending}>

@@ -1,4 +1,5 @@
 import { keys, useApi } from "@agenteschat/client";
+import { writesDm } from "@agenteschat/client/lib/audience";
 import { makesAgents } from "@agenteschat/client/lib/permissions";
 import { useTrueSheetNavigation } from "@lodev09/react-native-true-sheet/navigation/expo-router";
 import { useQueryClient } from "@tanstack/react-query";
@@ -33,6 +34,7 @@ import {
   useRouteSheetScrollable,
   useTheme,
 } from "@/ui";
+import { SheetLists } from "@/ui/Grouped";
 import { router } from "@/ui/navigation";
 import { chatHref } from "../links/logic";
 import { askTargets } from "../new/logic";
@@ -64,7 +66,8 @@ const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
  * Sending, the agent's face catches it (a short pop, its "thinking" look, one light tap) and its conversation opens,
  * where the photos and the words go out through the conversation's own sending, so the agent starts reading at once.
  * The send button is the sheet's own footer: pinned to its bottom edge, it rises over the keyboard while the line is
- * typed, so sending never waits for the keyboard to go.
+ * typed, so sending never waits for the keyboard to go. On Android the agents lie flat on the sheet from edge to edge,
+ * as every sheet's lists (`SheetLists`).
  */
 export function ShareScreen() {
   const { t } = useTranslation();
@@ -73,13 +76,22 @@ export function ShareScreen() {
   const { colors } = useTheme();
   const api = useApi();
   const orgId = useOrgId();
-  const creates = makesAgents(useOrg().org);
+  const { org } = useOrg();
+  const creates = makesAgents(org);
   const qc = useQueryClient();
   const failed = useErrorToast();
   const dir = useDirectory();
   const list = useConversations();
   const shared = useShared();
-  const agents = useMemo(() => askTargets(dir.agents, list.rows), [dir.agents, list.rows]);
+  // Only the agents my roles write to in DMs (ADR 0085 addendum of 2026-12-02).
+  const agents = useMemo(
+    () =>
+      askTargets(
+        dir.agents.filter((a) => writesDm(org, a)),
+        list.rows,
+      ),
+    [dir.agents, list.rows, org],
+  );
   const [to, setTo] = useState<string | null>(null);
   const [line, setLine] = useState("");
   const [typing, setTyping] = useState(false);
@@ -196,81 +208,83 @@ export function ShareScreen() {
         >
           <SheetBar title={t("mobile.share.title")} onClose={cancel} />
           <View style={styles.content}>
-            {!shared ? (
-              gaveUp ? (
-                // The sheet's whole content, not a line of a list: its mark over the words, with room around them.
-                <EmptyState
-                  size="panel"
-                  icon="share"
-                  title={t("mobile.share.nothing")}
-                  subtitle={t("mobile.share.nothingHint")}
-                />
-              ) : (
-                <View style={styles.waiting}>
-                  <PixelOrbit color="sky" size={16} />
-                  <Text variant="subhead" tone="muted">
-                    {t("mobile.share.waiting")}
-                  </Text>
-                </View>
-              )
-            ) : (
-              <>
-                <Animated.View style={previewStyle}>
-                  <Preview shared={shared} />
-                </Animated.View>
-                {/* The app's text field, one line here: a word to go with what came. */}
-                <TextArea
-                  value={line}
-                  onChangeText={setLine}
-                  placeholder={t("mobile.share.line")}
-                  accessibilityLabel={t("mobile.share.line")}
-                  onFocus={() => setTyping(true)}
-                  onBlur={() => setTyping(false)}
-                  returnKeyType="done"
-                  submitBehavior="blurAndSubmit"
-                  multiline={false}
-                  minHeight={44}
-                  editable={!sending}
-                />
-                {agents.length > 0 ? (
-                  <>
-                    <GroupedHeader>{t("mobile.share.to")}</GroupedHeader>
-                    <GroupedList>
-                      {agents.map((a) => (
-                        <GroupedRow
-                          key={a.id}
-                          leading={<CatchingFace agentId={a.id} catching={sending && a.id === to} />}
-                          label={a.name}
-                          {...(a.role?.trim() ? { sub: a.role.trim() } : {})}
-                          checked={a.id === to}
-                          disabled={sending}
-                          onPress={() => {
-                            haptics.selection();
-                            setTo(a.id);
-                          }}
-                        />
-                      ))}
-                    </GroupedList>
-                  </>
-                ) : !dir.loading ? (
+            <SheetLists inset={SHEET_X}>
+              {!shared ? (
+                gaveUp ? (
+                  // The sheet's whole content, not a line of a list: its mark over the words, with room around them.
                   <EmptyState
-                    size="inline"
-                    title={t("mobile.share.noAgents")}
-                    subtitle={t("mobile.share.noAgentsHint")}
-                    action={
-                      creates ? (
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          label={t("mobile.share.createAgent")}
-                          onPress={() => router.replace("/new-agent")}
-                        />
-                      ) : undefined
-                    }
+                    size="panel"
+                    icon="share"
+                    title={t("mobile.share.nothing")}
+                    subtitle={t("mobile.share.nothingHint")}
                   />
-                ) : null}
-              </>
-            )}
+                ) : (
+                  <View style={styles.waiting}>
+                    <PixelOrbit color="sky" size={16} />
+                    <Text variant="subhead" tone="muted">
+                      {t("mobile.share.waiting")}
+                    </Text>
+                  </View>
+                )
+              ) : (
+                <>
+                  <Animated.View style={previewStyle}>
+                    <Preview shared={shared} />
+                  </Animated.View>
+                  {/* The app's text field, one line here: a word to go with what came. */}
+                  <TextArea
+                    value={line}
+                    onChangeText={setLine}
+                    placeholder={t("mobile.share.line")}
+                    accessibilityLabel={t("mobile.share.line")}
+                    onFocus={() => setTyping(true)}
+                    onBlur={() => setTyping(false)}
+                    returnKeyType="done"
+                    submitBehavior="blurAndSubmit"
+                    multiline={false}
+                    minHeight={44}
+                    editable={!sending}
+                  />
+                  {agents.length > 0 ? (
+                    <>
+                      <GroupedHeader>{t("mobile.share.to")}</GroupedHeader>
+                      <GroupedList>
+                        {agents.map((a) => (
+                          <GroupedRow
+                            key={a.id}
+                            leading={<CatchingFace agentId={a.id} catching={sending && a.id === to} />}
+                            label={a.name}
+                            {...(a.role?.trim() ? { sub: a.role.trim() } : {})}
+                            checked={a.id === to}
+                            disabled={sending}
+                            onPress={() => {
+                              haptics.selection();
+                              setTo(a.id);
+                            }}
+                          />
+                        ))}
+                      </GroupedList>
+                    </>
+                  ) : !dir.loading ? (
+                    <EmptyState
+                      size="inline"
+                      title={t("mobile.share.noAgents")}
+                      subtitle={t("mobile.share.noAgentsHint")}
+                      action={
+                        creates ? (
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            label={t("mobile.share.createAgent")}
+                            onPress={() => router.replace("/new-agent")}
+                          />
+                        ) : undefined
+                      }
+                    />
+                  ) : null}
+                </>
+              )}
+            </SheetLists>
           </View>
         </ScrollView>
       </View>

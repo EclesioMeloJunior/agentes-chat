@@ -37,8 +37,9 @@ export function ErrorBoundary(props: ErrorBoundaryProps) {
 /**
  * The signed-in app: its screens (`(main)`: the native tabs and the screens pushed over them), and the sheets that
  * present over whatever is on screen: requests, "New" (the "+" of the tabs) and the forms it opens, a message's code
- * or chart opened whole. Every sheet is the system's own through TrueSheet, as the sheets the screens open themselves
- * (`Sheet`): routes here, so a link or a notification opens one.
+ * or chart opened whole, and on the iPhone a section from its toolbar (`(sheet)`: the same screens, in a sheet). Every
+ * sheet is the system's own through TrueSheet, as the sheets the screens open themselves (`Sheet`): routes here, so a
+ * link or a notification opens one.
  */
 export default function AppLayout() {
   const { colors } = useTheme();
@@ -172,6 +173,9 @@ function AppSheets() {
       <Sheet.Screen name="file-share" options={o.fileShare} />
       <Sheet.Screen name="code" options={full} />
       <Sheet.Screen name="chart" options={full} />
+      {/* A section from the iPhone's toolbar (Drive, Agents, Inbox, Connectors): the app's screens again, inside a
+          sheet with a stack of its own, the section's first (`(main,sheet)/_layout`: the `(sheet)` copy). */}
+      <Sheet.Screen name="(sheet)" options={full} />
     </Sheet>
   );
 }

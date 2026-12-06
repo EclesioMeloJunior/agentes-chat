@@ -25,7 +25,7 @@ import {
   readPushData,
   systemToken,
 } from "../src/lib/push-payload";
-import { connectPlan, currentServer, savedServer } from "../src/lib/server-choice";
+import { connectPlan, currentServer, movedSaved, savedServer } from "../src/lib/server-choice";
 import { createSocketFactory } from "../src/lib/socket";
 import { ICON_NAMES } from "../src/ui/icons.data";
 
@@ -325,6 +325,30 @@ describe("person photo", () => {
 });
 
 describe("choosing a server", () => {
+  test("a server that moved to another port of its name keeps every place, session and account on it", () => {
+    const old = "https://box.tail1234.ts.net:8443";
+    const now = "https://box.tail1234.ts.net";
+    const other = "https://chat.example.com";
+    const moved = movedSaved(
+      {
+        place: `${old}#a1`,
+        signedIn: [old, `${old}#a1`, other],
+        prefixes: { [old]: "p0", [`${old}#a1`]: "p1", [other]: "p2" },
+        accounts: { [`${old}#a1`]: { id: "u1" }, [other]: { id: "u2" } },
+      },
+      old,
+      now,
+    );
+    expect(moved).toEqual({
+      place: `${now}#a1`,
+      signedIn: [now, `${now}#a1`, other],
+      prefixes: { [now]: "p0", [`${now}#a1`]: "p1", [other]: "p2" },
+      accounts: { [`${now}#a1`]: { id: "u1" }, [other]: { id: "u2" } },
+    });
+    // A server whose address only starts like the old one stays where it is.
+    expect(movedSaved({ place: `${old}0`, signedIn: [], prefixes: {}, accounts: {} }, old, now).place).toBe(`${old}0`);
+  });
+
   const cloud = "https://app.agentes.chat";
   const box = "https://box.tail1234.ts.net";
 

@@ -69,7 +69,7 @@ export function OpenOnPhoneDialog({
       onOpenChange={(o) => !o && onClose()}
       title={t("openOnPhone.title")}
       closeLabel={t("common.close")}
-      width={440}
+      size="sm"
     >
       <DialogBody>
         {open && (

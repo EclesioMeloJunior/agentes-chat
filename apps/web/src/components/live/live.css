@@ -213,10 +213,8 @@
   --lf-talk-w: clamp(360px, 32vw, 460px);
 }
 /* The task's panel, as a card of its own on the sidebar's paper beside the page's (the work area's 8 around it):
-   hung from the work area, so it holds still while the page runs its entrance, and nothing dims behind it. A file
-   beside a conversation (`.lf-side`) is the same card. */
-.thread-panel.lf-talk,
-.thread-panel.lf-side {
+   hung from the work area, so it holds still while the page runs its entrance, and nothing dims behind it. */
+.thread-panel.lf-talk {
   position: absolute;
   z-index: var(--z-raised);
   top: var(--sheet-top);
@@ -226,8 +224,7 @@
   border-radius: var(--radius-section) var(--radius-section) var(--radius-section) 4px;
   box-shadow: 0 0 0 1px var(--line);
 }
-[data-theme="light"] .thread-panel.lf-talk,
-[data-theme="light"] .thread-panel.lf-side {
+[data-theme="light"] .thread-panel.lf-talk {
   box-shadow:
     0 0 0 1px var(--line),
     0 1px 3px rgba(9, 20, 34, 0.05);
@@ -240,40 +237,124 @@
 }
 /* The handle that sizes it: talk-grip.css (`TalkGrip`, shared with the viewer's comments). */
 
-/* ── A file beside a conversation (`FilePanel`): opened from a preview there, the conversation still in use ──────── */
+/* ── A file opened from a conversation (`FilePanel`): centered over it in the viewer's frame ───────────────────────── */
 
-/* As wide as `TalkGrip` sets it (60% of the work area until dragged); the work area keeps that width on its right. */
-@media (min-width: 1100px) {
-  .shell__work:has(> .lf-side) {
-    padding-right: calc(var(--lf-side-w) + var(--space-4));
+/*
+ * The frame a picture or a PDF opens in (layout.css `.ac-details.artifact-sheet--image`, the kit's `.ac-details`): 16
+ * from the window's edges under its bar, the dialog's corners and shadow, the dialog's scrim under it and its entrance.
+ * It is a SidePanel underneath (useModalSheet, not a Radix dialog), so what the editor hangs from the page stays in
+ * reach. A phone gets the whole screen, as the viewer does.
+ */
+.thread-panel.lf-sheet {
+  top: calc(var(--window-top) + var(--space-4));
+  right: var(--space-4);
+  bottom: var(--space-4);
+  left: var(--space-4);
+  width: auto;
+  border-radius: var(--radius-section);
+  box-shadow: var(--e3), var(--top);
+}
+@media (max-width: 860px) {
+  .thread-panel__scrim:has(+ .lf-sheet) {
+    display: block;
   }
 }
-.thread-panel.lf-side {
-  width: var(--lf-side-w);
+@media (max-width: 640px) {
+  .thread-panel.lf-sheet {
+    inset: var(--window-top) 0 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
 }
+@media (prefers-reduced-motion: no-preference) {
+  .thread-panel.lf-sheet {
+    animation: lf-sheet-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .thread-panel.lf-sheet[data-leaving] {
+    animation: lf-sheet-out var(--dur-fast) var(--out) forwards;
+  }
+}
+@keyframes lf-sheet-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+@keyframes lf-sheet-out {
+  to {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+
 .lf-side__in {
   flex: 1 1 auto;
   min-height: 0;
   display: flex;
   flex-direction: column;
 }
-/* The file's own conversation, opened inside that panel: a column beside the file, under the file's header. */
+/*
+ * The file's own conversation, opened inside it: the viewer's column beside a picture (media.css `.viewer-talk`), under
+ * the file's header. The same card, the same width the person left a file's conversation at (`--lf-talk-w`, set by its
+ * handle in the 12 between), 16 from the frame's right and bottom. Narrow, it takes the file's room, as the viewer's
+ * comments do.
+ */
+.lf-body:has(> .lf-talk-inline) {
+  --lf-inline-w: var(--lf-talk-w, clamp(340px, 30vw, 440px));
+  position: relative;
+  gap: var(--space-3);
+  padding: 0 var(--space-4) var(--space-4) 0;
+}
 .lf-talk-inline {
   container: thread-dock / inline-size;
   flex: none;
-  width: min(380px, 50%);
+  width: var(--lf-inline-w);
   display: flex;
   flex-direction: column;
+  min-width: 0;
   min-height: 0;
-  border-left: 1px solid var(--line);
+  overflow: hidden;
+  border-radius: var(--radius-section) var(--radius-section) var(--radius-section) var(--radius-xs);
+  box-shadow: 0 0 0 1px var(--line);
   --bg: var(--pane);
   --surface: var(--pane);
   background: var(--pane);
+}
+[data-theme="light"] .lf-talk-inline {
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 1px 3px rgba(9, 20, 34, 0.05);
 }
 .lf-talk-inline > .thread-panel__chat {
   flex: 1 1 auto;
   height: 100%;
   min-height: 0;
+}
+.lf-talk-grip.lf-talk-grip--inline {
+  top: 0;
+  bottom: var(--space-4);
+  right: calc(var(--lf-inline-w) + var(--space-4));
+}
+@media (hover: none) {
+  .lf-talk-grip.lf-talk-grip--inline {
+    right: calc(var(--lf-inline-w) + var(--space-4) - 6px);
+  }
+}
+@media (max-width: 760px) {
+  .lf-body:has(> .lf-talk-inline) {
+    gap: 0;
+    padding: 0;
+  }
+  .lf-body:has(> .lf-talk-inline) > .lf-stage,
+  .lf-talk-grip.lf-talk-grip--inline {
+    display: none;
+  }
+  .lf-talk-inline {
+    flex: 1 1 auto;
+    width: auto;
+    border-radius: 0;
+    box-shadow: none;
+  }
 }
 /* The conversation's toggle on a narrow header: its glyph and count, closer. */
 .ac-btn.lf-talk-toggle--glyph:not(.ac-btn--icon) {

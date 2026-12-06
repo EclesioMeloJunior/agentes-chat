@@ -98,7 +98,6 @@ const TEAM = {
   skills: [{ title: "Tom de voz da Acme", line: "como a Acme fala", agents: ["iara", "caio"] }],
   approvals: "As cobranças do Caio esperam a sua aprovação.",
   invite: ["Bruno"],
-  weekly_check: true,
 };
 
 const activeAgents = async (fx: Fixture) =>
@@ -211,7 +210,7 @@ describe("the right hand's team setup tools", () => {
 });
 
 describe("the team card", () => {
-  test("propose_team posts one card: new channels marked, routines read, the weekly check; a newer one replaces it", async () => {
+  test("propose_team posts one card: new channels marked, routines read, no weekly check; a newer one replaces it", async () => {
     f = await setup({ rightHand: true });
     const ctx = await lodiRun(f, f.owner.id, "Só o Bruno");
     const out = await call(f, ctx, PROPOSE_TEAM_TOOL, {
@@ -225,7 +224,8 @@ describe("the team card", () => {
     expect(card.state).toBe("pending");
     expect(card.params.newChannels.sort()).toEqual(["atendimento", "financeiro"]);
     expect(card.params.agents[0]?.routines[0]?.rule).not.toBeNull();
-    expect(card.params.weekly?.cron).toBe("0 17 * * 5");
+    // The weekly card is Lodi's one weekly message: no routine of its own beside it.
+    expect(card.params.weekly).toBeNull();
     expect(card.params.skills[0]?.name).toBe("tom-de-voz-da-acme");
     expect(card.params.invite).toEqual(["Bruno"]);
     await f.db.update(schema.agentRuns).set({ status: "done" }).where(eq(schema.agentRuns.id, ctx.runId));
@@ -316,7 +316,7 @@ describe("the team card", () => {
     expect(made.card.created?.agentIds).toHaveLength(3);
     // #general existed: only the two new channels are the team's own.
     expect(made.card.created?.channelIds).toHaveLength(2);
-    expect(made.card.created?.routineIds).toHaveLength(3);
+    expect(made.card.created?.routineIds).toHaveLength(2);
     expect(made.card.created?.skillIds).toHaveLength(1);
     expect(made.card.created?.skipped).toEqual([]);
     expect(await activeAgents(f)).toEqual(expect.arrayContaining(["iara", "caio", "ada"]));
@@ -335,7 +335,7 @@ describe("the team card", () => {
     expect(seat).toHaveLength(1);
     const lodi = await lodiOf(f);
     const weekly = await f.db.select().from(schema.routines).where(eq(schema.routines.agentId, lodi.id));
-    expect(weekly).toHaveLength(1);
+    expect(weekly).toHaveLength(0);
     const skill = await f.db
       .select()
       .from(schema.agentSkills)
@@ -397,10 +397,7 @@ describe("the team card", () => {
     const member = await addMember(f.db, f.org.id, "member");
     const makers = await createRole(f.db, f.owner.id, f.org.id, { name: "Makers", permissions: ["create_agents"] });
     await setMemberRoles(f.db, f.owner.id, f.org.id, member.id, [makers.id]);
-    const out = await call(f, await lodiRun(f, member.id, "monta o time"), PROPOSE_TEAM_TOOL, {
-      ...TEAM,
-      weekly_check: false,
-    });
+    const out = await call(f, await lodiRun(f, member.id, "monta o time"), PROPOSE_TEAM_TOOL, TEAM);
     const id = (out.data as { actionCard: { messageId: string } }).actionCard.messageId;
     expect((await createTeam({ db: f.db, pubsub: f.pubsub }, member.id, f.org.id, id)).card.state).toBe("created");
     expect(await grantsOn(f, "iara", github)).toEqual([]);
@@ -437,7 +434,7 @@ describe("the team card", () => {
     const makers = await createRole(f.db, f.owner.id, f.org.id, { name: "Makers", permissions: ["create_agents"] });
     await setMemberRoles(f.db, f.owner.id, f.org.id, member.id, [makers.id]);
     const ctx = await lodiRun(f, member.id, "monta o time");
-    const out = await call(f, ctx, PROPOSE_TEAM_TOOL, { ...TEAM, weekly_check: false });
+    const out = await call(f, ctx, PROPOSE_TEAM_TOOL, TEAM);
     const id = (out.data as { actionCard: { messageId: string } }).actionCard.messageId;
     const made = await createTeam({ db: f.db, pubsub: f.pubsub }, member.id, f.org.id, id);
     expect(made.card.state).toBe("created");
@@ -462,7 +459,7 @@ describe("the team card", () => {
       createdByUserId: f.owner.id,
     });
     const ctx = await lodiRun(f, member.id, "monta o time");
-    const out = await call(f, ctx, PROPOSE_TEAM_TOOL, { ...TEAM, weekly_check: false });
+    const out = await call(f, ctx, PROPOSE_TEAM_TOOL, TEAM);
     expect(out.isError).toBe(true);
     expect(out.content).toContain("#financeiro");
     const templates = await listTeamTemplates({ db: f.db }, member.id, f.org.id, "pt-BR");
@@ -498,7 +495,7 @@ describe("team templates", () => {
       ["Caio", "financeiro"],
       ["Ada", "eng"],
     ]);
-    expect(software?.team.weekly).not.toBeNull();
+    expect(software?.team.weekly).toBeNull();
     expect(software?.team.skills.map((s) => s.title)).toEqual(["Tom de voz", "Régua de cobrança"]);
     const en = await listTeamTemplates({ db: f.db }, f.owner.id, f.org.id, "en");
     expect(en.find((t) => t.id === "software")?.team.agents[0]?.channel).toBe("support");
@@ -538,7 +535,6 @@ describe("team templates", () => {
     for (const t of list) {
       expect(t.team.newChannels).toEqual([]);
       expect(t.team.agents.every((a) => a.channel === "" && a.routines.length === 1)).toBe(true);
-      // The weekly check reports on a team's work: not one person's agents.
       expect(t.team.weekly).toBeNull();
     }
   });

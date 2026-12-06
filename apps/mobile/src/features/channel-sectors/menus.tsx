@@ -1,9 +1,10 @@
-import { useChannels, useDuplicateChannel } from "@agenteschat/client";
+import { useChannels, useDuplicateChannel, useMuteChannel } from "@agenteschat/client";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { managesChannel } from "@agenteschat/client/lib/permissions";
 import { modeKey } from "@agenteschat/client/lib/workspace-mode";
 import { useCallback, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
+import { Platform } from "react-native";
 import { useOrg } from "@/providers/org";
 import { useToast } from "@/ui";
 import { router } from "@/ui/navigation";
@@ -18,20 +19,26 @@ import { sectorHref } from "./logic";
 
 const NO_CHANNELS: never[] = [];
 
+/**
+ * Android's swipe on a row does only its side's first action (the pin), so a channel's "Mute" or "Unmute" is in its long
+ * press there, right after the pin. iOS's swipe still has it beside the pin, and its menu stays as it was.
+ */
+const MUTE_IN_MENU = Platform.OS === "android";
+
 /** One of a row's long press actions: the app's sheet shows `icon`, iOS's own menu the SF Symbol `symbol`. */
 export interface RowAction {
-  key: "pin" | "move" | "duplicate";
-  icon: "star" | "list" | "copy";
-  symbol: "star" | "star.slash" | "folder" | "plus.square.on.square";
+  key: "pin" | "mute" | "move" | "duplicate";
+  icon: "star" | "mute" | "list" | "copy";
+  symbol: "star" | "star.slash" | "speaker.slash" | "folder" | "plus.square.on.square";
   label: string;
   run: () => void;
 }
 
 /**
  * The long press of a conversation on the home (its row, or its face on the strip of Favoritos), as a short sheet:
- * "Adicionar aos favoritos" or "Tirar dos favoritos" (a channel, an agent's or a person's DM) and a channel's "Mover
- * para a seção", the person's own sections (ADR 0260), and "Duplicar canal" for who manages it. The same actions fill
- * iOS's own menu under the conversation's preview.
+ * "Adicionar aos favoritos" or "Tirar dos favoritos" (a channel, an agent's or a person's DM), on Android a channel's
+ * "Mute" or "Unmute" (`MUTE_IN_MENU`), a channel's "Mover para a seção", the person's own sections (ADR 0260), and
+ * "Duplicar canal" for who manages it. The same actions fill iOS's own menu under the conversation's preview.
  */
 export function useRowMenus() {
   const { t } = useTranslation();
@@ -46,6 +53,7 @@ export function useRowMenus() {
   const meId = useMeId();
   const toast = useToast();
   const duplicate = useDuplicateChannel(orgId);
+  const { mutate: muteChannel } = useMuteChannel(orgId);
   // What a row pins or takes off (a channel, an agent's or a person's DM); null for one that has no pin, or a channel
   // not in the list.
   const pinOf = (r: ConversationRow) => {
@@ -55,13 +63,14 @@ export function useRowMenus() {
       return { kind: r.with.type === "agent" ? ("agents" as const) : ("people" as const), id: r.with.id };
     return null;
   };
-  // What a row's long press offers: add it to Favoritos or take it off, and move a channel to one of my sections. The
-  // same list fills the app's sheet and iOS's own menu.
+  // What a row's long press offers: add it to Favoritos or take it off, silence a channel or bring its sound back (on
+  // Android), and move a channel to one of my sections. The same list fills the app's sheet and iOS's own menu.
   const rowActions = (r: ConversationRow): RowAction[] => {
     const channel = r.kind === "channel" ? channelsById.get(r.channelId) : undefined;
     const pin = pinOf(r);
     if (!pin) return [];
     const pinned = pins.isPinned(pin.kind, pin.id);
+    const muted = r.kind === "channel" && r.muted === true;
     return [
       {
         key: "pin",
@@ -70,6 +79,17 @@ export function useRowMenus() {
         label: pinned ? t("sidebarFavorites.remove") : t("sidebarFavorites.add"),
         run: () => pins.toggle(pin.kind, pin.id),
       },
+      ...(MUTE_IN_MENU && channel
+        ? [
+            {
+              key: "mute" as const,
+              icon: "mute" as const,
+              symbol: "speaker.slash" as const,
+              label: t(muted ? "mobile.chats.swipe.unmute" : "mobile.chats.swipe.mute"),
+              run: () => muteChannel({ channelId: channel.id, muted: !muted }),
+            },
+          ]
+        : []),
       ...(channel
         ? [
             {

@@ -10,7 +10,9 @@ import Animated, {
   useSharedValue,
 } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
+import { PERF_BENCH } from "@/lib/perf-bench";
 import { haptics, useReducedMotion } from "@/ui";
+import { stage } from "../preview/stage";
 import { AgentFace } from "../shared/Face";
 import { MSG_AVATAR, MSG_INSET } from "./logic";
 import { armedAfter, keyboardAtRest, nextPull, PEEK_SIZE, pastEnd, peekPose } from "./peek";
@@ -70,6 +72,16 @@ export function usePullPastEnd(scroll: AnimatedRef<Animated.ScrollView>, enabled
       return () => events.unregisterFromEvents(tag);
     });
   }, [scroll, handler, enabled]);
+  // A measuring build's preview holds the list as a finger would (`stage.hold`), so an offset it sets past the end reads
+  // as a pull in its pictures. Nothing in any other build.
+  useEffect(() => {
+    if (!PERF_BENCH || !enabled) return;
+    const hold = (on: boolean) => dragging.set(on);
+    stage.hold = hold;
+    return () => {
+      if (stage.hold === hold) stage.hold = null;
+    };
+  }, [dragging, enabled]);
   return pull;
 }
 

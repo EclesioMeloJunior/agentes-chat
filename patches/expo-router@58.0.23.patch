@@ -1,3 +1,37 @@
+diff --git a/build/react-navigation/native-stack/views/NativeStackView.native.js b/build/react-navigation/native-stack/views/NativeStackView.native.js
+index 8de3043..11d6e5a 100644
+--- a/build/react-navigation/native-stack/views/NativeStackView.native.js
++++ b/build/react-navigation/native-stack/views/NativeStackView.native.js
+@@ -95,7 +95,9 @@ function _interop_require_wildcard(obj, nodeInterop) {
+     }
+     return newObj;
+ }
+-const ANDROID_DEFAULT_HEADER_HEIGHT = 56;
++// agentes: the app's Android toolbar is Material 3's 64dp small app bar, so the first frame's header height and the
++// out-of-order fix below (a height without the status bar gets it added) both start from 64.
++const ANDROID_DEFAULT_HEADER_HEIGHT = 64;
+ const useNativeDriver = _reactnative().Platform.OS !== 'web';
+ const SceneView = ({ index, focused, route, descriptor, previousDescriptor, nextDescriptor, isPresentationModal, isPreloaded, isRemovalPrevented, onWillDisappear, onWillAppear, onAppear, onDisappear, onDismissed, onHeaderBackButtonClicked, onNativeDismissCancelled, onGestureCancel, onSheetDetentChanged })=>{
+     const { navigation, options, render } = descriptor;
+diff --git a/ios/LinkPreview/LinkPreviewNativeActionView.swift b/ios/LinkPreview/LinkPreviewNativeActionView.swift
+index 28b0c28..7ba8dc4 100644
+--- a/ios/LinkPreview/LinkPreviewNativeActionView.swift
++++ b/ios/LinkPreview/LinkPreviewNativeActionView.swift
+@@ -77,7 +77,13 @@ class LinkPreviewNativeActionView: RouterViewWithLogger, LinkPreviewMenuUpdatabl
+     menuAction = UIMenu(title: "", image: nil, options: [], children: [])
+     super.init(appContext: appContext)
+     clipsToBounds = true
+-    baseUiAction = UIAction(title: "", handler: { [weak self] _ in self?.onSelected() })
++    baseUiAction = UIAction(title: "", handler: { [weak self] _ in
++      // agentes: the toolbar menu closes with the choice, and its shield with it (`RouterMenuTouchShield`).
++      if self?.keepPresented != true {
++        RouterMenuTouchShield.lower()
++      }
++      self?.onSelected()
++    })
+   }
+ 
+   func updateMenu() {
 diff --git a/ios/LinkPreview/LinkPreviewNativeView.swift b/ios/LinkPreview/LinkPreviewNativeView.swift
 index 1b7d9be..447efe9 100644
 --- a/ios/LinkPreview/LinkPreviewNativeView.swift
@@ -37,3 +71,127 @@ index 1b7d9be..447efe9 100644
    // A press released before the menu fully presents is still recognized as a tap by
    // react-native, so cancel in-flight touches on the nearest surface when the interaction
    // starts. Unlike rnscreens_cancelTouches, `reset` is omitted deliberately: the press is
+diff --git a/ios/Toolbar/RouterToolbarHostView.swift b/ios/Toolbar/RouterToolbarHostView.swift
+index b10810d..da0f6b9 100644
+--- a/ios/Toolbar/RouterToolbarHostView.swift
++++ b/ios/Toolbar/RouterToolbarHostView.swift
+@@ -76,7 +76,8 @@ class RouterToolbarHostView: RouterViewWithLogger, LinkPreviewMenuUpdatable {
+               title: menu.label,
+               image: menu.image,
+               primaryAction: nil,
+-              menu: menu.uiAction as? UIMenu
++              // agentes: a touch outside the open menu only closes it (`RouterMenuTouchShield`).
++              menu: RouterMenuTouchShield.watching(menu.uiAction as? UIMenu, from: self)
+             )
+             // Otherwise, the menu items will be reversed in the toolbar
+             item.preferredMenuElementOrder = .fixed
+@@ -201,3 +202,109 @@ class RouterToolbarHostView: RouterViewWithLogger, LinkPreviewMenuUpdatable {
+     return nil
+   }
+ }
++
++// agentes: while a toolbar menu is open, a touch outside it only closes it. React Native's touch handler sends a touch
++// to the screen's views as it begins and as it ends whatever other recognizer takes it (RCTSurfaceTouchHandler's
++// touchesBegan/touchesEnded), so the tap the system closes the menu with also pressed the row under it. When the menu
++// shows (a deferred element, which the system resolves each time it shows the menu), a clear view goes right over the
++// window's screens, under what the system presents over them; it takes the first touch that would reach a screen and
++// goes. A touch on the menu, on the toolbar or on a bar passes through it, wherever the system draws the menu.
++final class RouterMenuTouchShield: UIView {
++  private static weak var current: RouterMenuTouchShield?
++
++  /// `menu` with a part that shows nothing and raises the shield over `host`'s screens each time the menu shows.
++  static func watching(_ menu: UIMenu?, from host: UIView) -> UIMenu? {
++    guard let menu else { return nil }
++    let shown = UIDeferredMenuElement.uncached { [weak host] completion in
++      completion([])
++      if let host {
++        RouterMenuTouchShield.raise(over: host)
++      }
++    }
++    return menu.replacingChildren([shown] + menu.children)
++  }
++
++  static func raise(over host: UIView) {
++    guard current?.window == nil, let window = host.window else { return }
++    // The window's subview that holds the screens (and `host`): the shield stands right over it.
++    var screens: UIView = host
++    while let parent = screens.superview, parent !== window {
++      screens = parent
++    }
++    guard screens.superview === window else { return }
++    let shield = RouterMenuTouchShield(frame: window.bounds)
++    shield.autoresizingMask = [.flexibleWidth, .flexibleHeight]
++    shield.backgroundColor = .clear
++    shield.isAccessibilityElement = false
++    window.insertSubview(shield, aboveSubview: screens)
++    current = shield
++  }
++
++  /// The menu closed: an item was chosen, the app left, or the touch that closed it was taken.
++  static func lower() {
++    current?.removeFromSuperview()
++    current = nil
++  }
++
++  override init(frame: CGRect) {
++    super.init(frame: frame)
++    NotificationCenter.default.addObserver(
++      self,
++      selector: #selector(appLeft),
++      name: UIApplication.willResignActiveNotification,
++      object: nil
++    )
++  }
++
++  required init?(coder: NSCoder) {
++    fatalError("init(coder:) has not been implemented")
++  }
++
++  @objc private func appLeft() {
++    RouterMenuTouchShield.lower()
++  }
++
++  override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
++    guard let window, let index = window.subviews.firstIndex(of: self) else { return nil }
++    // What the touch would reach without the shield: taken only when that is a screen's own view.
++    for below in window.subviews[..<index].reversed() {
++      if let hit = below.hitTest(convert(point, to: below), with: event) {
++        switch Self.place(of: hit) {
++        case .screen:
++          return self
++        case .bar:
++          // A touch on the toolbar or a bar closes the menu as well, and goes on to what it touched: the shield goes
++          // with the menu, or the next touch on the screen would be taken for nothing.
++          if event?.type == .touches {
++            DispatchQueue.main.async { RouterMenuTouchShield.lower() }
++          }
++          return nil
++        case .menu:
++          return nil
++        }
++      }
++    }
++    return nil
++  }
++
++  override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
++    RouterMenuTouchShield.lower()
++  }
++
++  private enum Place { case screen, bar, menu }
++
++  /// The menu (its views' classes are the system's own, all named for it), the toolbar or a bar, or a screen's own view.
++  private static func place(of view: UIView) -> Place {
++    var at: UIView? = view
++    while let node = at {
++      if node is UIToolbar || node is UINavigationBar {
++        return .bar
++      }
++      if NSStringFromClass(type(of: node)).contains("Menu") {
++        return .menu
++      }
++      at = node.superview
++    }
++    return .screen
++  }
++}

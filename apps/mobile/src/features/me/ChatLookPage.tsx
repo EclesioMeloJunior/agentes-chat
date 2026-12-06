@@ -26,7 +26,7 @@ import type { AgentColorName } from "@agenteschat/ui/agent/engine";
 import { WALLPAPER_LIFT, wallpaperStrength } from "@agenteschat/ui/sky/wallpaper";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { StyleSheet, View } from "react-native";
+import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { GestureDetector, useExclusiveGestures, usePanGesture, useTapGesture } from "react-native-gesture-handler";
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
@@ -325,7 +325,13 @@ function StyleGlyph({ style }: { style: ChatStyle }) {
   );
 }
 
-/** The four styles side by side, each a schematic, its name and a check on the chosen one. */
+/** Under this width four tiles leave a long name a few letters a line: two rows of two. */
+const STYLES_TWO_ROWS_BELOW = 360;
+
+/**
+ * The four styles side by side (two rows of two on a narrow phone), each a schematic, its whole name and a check on the
+ * chosen one.
+ */
 function StylePicker({
   value,
   names,
@@ -337,6 +343,7 @@ function StylePicker({
 }) {
   const c = useColors();
   const card = useCard();
+  const twoRows = useWindowDimensions().width < STYLES_TWO_ROWS_BELOW;
   return (
     <View style={[styles.card, styles.choices, card]} accessibilityRole="radiogroup">
       {CHAT_STYLES.map((s) => {
@@ -354,18 +361,13 @@ function StylePicker({
             accessibilityRole="radio"
             accessibilityState={{ checked: on }}
             accessibilityLabel={names[s]}
-            style={styles.choiceBox}
+            style={twoRows ? styles.choiceHalf : styles.choiceBox}
             contentStyle={styles.choice}
           >
             <View style={[styles.glyphFrame, { backgroundColor: c.bg, borderColor: c.line2 }]}>
               <StyleGlyph style={s} />
             </View>
-            <Text
-              variant="footnote"
-              tone={on ? "ink" : "muted"}
-              style={[styles.choiceName, on && styles.semibold]}
-              numberOfLines={2}
-            >
+            <Text variant="footnote" tone={on ? "ink" : "muted"} style={[styles.choiceName, on && styles.semibold]}>
               {names[s]}
             </Text>
             <View
@@ -729,8 +731,9 @@ const styles = StyleSheet.create({
   meTime: { flexDirection: "row", justifyContent: "flex-end", height: 16 },
   // A grouped card, as `GroupedList`'s.
   card: { borderRadius: 14, overflow: "hidden" },
-  choices: { flexDirection: "row", paddingHorizontal: 4 },
+  choices: { flexDirection: "row", flexWrap: "wrap", paddingHorizontal: 4 },
   choiceBox: { flex: 1 },
+  choiceHalf: { width: "50%" },
   choice: { alignItems: "center", gap: 8, paddingVertical: 12, paddingHorizontal: 4 },
   glyphFrame: {
     width: "100%",

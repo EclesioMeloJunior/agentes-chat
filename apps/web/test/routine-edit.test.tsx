@@ -227,8 +227,21 @@ describe("Rotinas: the routine's page, edited where it is", () => {
     const strip = aside(dialog);
     expect(strip.classList.contains("ac-props")).toBe(true);
     expect(strip.parentElement?.previousElementSibling?.classList.contains("issue-details__head")).toBe(true);
-    // Its next run and this week's use on a quiet line under it.
-    expect(strip.nextElementSibling?.classList.contains("routine-props__line")).toBe(true);
+    // The head says when it runs next, once, on its state's line: no kind word over its name, and the schedule only as
+    // the Quando field's own words.
+    const head = dialog.querySelector(".issue-details__head") as HTMLElement;
+    const line = head.querySelector(".routine-page__line")?.textContent ?? "";
+    expect(line).toMatch(/Próxima/);
+    const when =
+      within(strip)
+        .getByRole("button", { name: /^Quando: / })
+        .getAttribute("aria-label")
+        ?.slice(8) ?? "";
+    expect(when).not.toBe("");
+    expect(line).not.toContain(when);
+    expect(dialog.querySelector(".ac-details__eyebrow")?.textContent).not.toContain("Rotina");
+    // Nothing used yet: no quiet line under the strip.
+    expect(strip.nextElementSibling?.classList.contains("routine-props__line") ?? false).toBe(false);
     expect(
       [...strip.querySelectorAll('[role="switch"], [role="combobox"], button[aria-haspopup="dialog"]')].map((c) =>
         c.getAttribute("aria-label")?.replace(/:.*$/, ""),
@@ -236,7 +249,7 @@ describe("Rotinas: the routine's page, edited where it is", () => {
     ).toEqual(["No ar", "Quem faz", "Quando", "Onde entrega", "Quando posta"]);
   });
 
-  test("renaming in place: Enter saves it and Salvo shows by Rotina", async () => {
+  test("renaming in place: Enter saves it and Salvo shows in the bar", async () => {
     const { state } = await open();
     const dialog = await page();
     await click(within(dialog).getByRole("heading", { level: 1, name: "Resumo da semana" }));

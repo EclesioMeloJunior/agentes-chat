@@ -163,11 +163,22 @@ pub fn tailnet() -> Tailnet {
     }
 }
 
-/// The HTTPS port to share on: 443, unless this device already shares something else there.
-fn https_port(serve: Option<&Value>, device: &str, target: &str) -> u16 {
-    let taken =
-        serve.and_then(|s| web_handlers(s, device, 443)).is_some_and(|handlers| !handlers.to_string().contains(target));
-    if taken {
+/// The HTTPS port to share on: `prefer` (the port of the address people saved, kept across restarts) while nothing
+/// else is shared there, else 443 unless this device already shares something else there, else 8443.
+fn https_port(serve: Option<&Value>, device: &str, target: &str, prefer: Option<u16>) -> u16 {
+    let free = |port: u16| {
+        !serve.and_then(|s| web_handlers(s, device, port)).is_some_and(|handlers| !handlers.to_string().contains(target))
+    };
+    match prefer {
+        Some(port) if free(port) => port,
+        _ if free(443) => 443,
+        _ => 8443,
+    }
+}
+
+/// The HTTPS port of an address `serve` gave (`https://<device>` or `https://<device>:8443`).
+pub fn port_of(public_url: &str) -> u16 {
+    if public_url.rsplit_once(':').is_some_and(|(_, p)| p == "8443") {
         8443
     } else {
         443
@@ -229,12 +240,18 @@ pub fn device() -> Result<String, ServeError> {
 /// Shares `http://127.0.0.1:<port>` on the tailnet over HTTPS; the address it answers at. When HTTPS isn't allowed in
 /// the tailnet yet, Tailscale names its admin page and waits there until it is: `asks` gets that page at once, and
 /// `serve` goes on by itself once the person allowed it, with no time limit of its own (ADR 0265 §3), until `stopped`
-/// says so. Its share is then read back (`served_at`) before it counts.
-pub fn serve(port: u16, asks: &mut dyn FnMut(&str), stopped: &dyn Fn() -> bool) -> Result<String, ServeError> {
+/// says so. Its share is then read back (`served_at`) before it counts. `prefer`: the HTTPS port it was shared on
+/// before (`https_port`), so the address people saved stays theirs after a restart.
+pub fn serve(
+    port: u16,
+    prefer: Option<u16>,
+    asks: &mut dyn FnMut(&str),
+    stopped: &dyn Fn() -> bool,
+) -> Result<String, ServeError> {
     let device = device()?;
     let cli = cli().ok_or(ServeError::Serve)?;
     let target = format!("http://127.0.0.1:{port}");
-    let https = https_port(serve_status().as_ref(), &device, &target);
+    let https = https_port(serve_status().as_ref(), &device, &target, prefer);
     let flag = format!("--https={https}");
     let mut asked: Option<String> = None;
     let mut watch = |so_far: &str| {
@@ -271,8 +288,7 @@ pub fn serve(port: u16, asks: &mut dyn FnMut(&str), stopped: &dyn Fn() -> bool) 
 
 /// Stops sharing the address `public_url` (either HTTPS port the app may have used).
 pub fn unserve(public_url: &str) {
-    let https = if public_url.rsplit_once(':').is_some_and(|(_, p)| p == "8443") { 8443 } else { 443 };
-    let _ = run(&["serve", &format!("--https={https}"), "off"], SERVE_WAIT);
+    let _ = run(&["serve", &format!("--https={}", port_of(public_url)), "off"], SERVE_WAIT);
 }
 
 #[tauri::command]
@@ -384,12 +400,28 @@ mod tests {
     fn https_on_443_unless_something_else_is_there() {
         let target = "http://127.0.0.1:4310";
         let device = "ana-mac.tail1234.ts.net";
-        assert_eq!(https_port(None, device, target), 443);
+        assert_eq!(https_port(None, device, target, None), 443);
         let ours = json!({ "Web": { "ana-mac.tail1234.ts.net:443": { "Handlers": { "/": { "Proxy": target } } } } });
-        assert_eq!(https_port(Some(&ours), device, target), 443);
+        assert_eq!(https_port(Some(&ours), device, target, None), 443);
         let other =
             json!({ "Web": { "ana-mac.tail1234.ts.net:443": { "Handlers": { "/": { "Proxy": "http://127.0.0.1:8080" } } } } });
-        assert_eq!(https_port(Some(&other), device, target), 8443);
+        assert_eq!(https_port(Some(&other), device, target, None), 8443);
+    }
+
+    #[test]
+    fn the_port_people_saved_is_kept_across_restarts() {
+        let target = "http://127.0.0.1:4310";
+        let device = "ana-mac.tail1234.ts.net";
+        // Shared on 8443 before (443 was taken then): 443 free now doesn't move the address.
+        assert_eq!(https_port(None, device, target, Some(8443)), 8443);
+        let ours = json!({ "Web": { "ana-mac.tail1234.ts.net:8443": { "Handlers": { "/": { "Proxy": target } } } } });
+        assert_eq!(https_port(Some(&ours), device, target, Some(8443)), 8443);
+        // Something else took that port meanwhile: the usual choice.
+        let taken =
+            json!({ "Web": { "ana-mac.tail1234.ts.net:8443": { "Handlers": { "/": { "Proxy": "http://127.0.0.1:8080" } } } } });
+        assert_eq!(https_port(Some(&taken), device, target, Some(8443)), 443);
+        assert_eq!(port_of("https://ana-mac.tail1234.ts.net:8443"), 8443);
+        assert_eq!(port_of("https://ana-mac.tail1234.ts.net"), 443);
     }
 
     #[test]

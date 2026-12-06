@@ -5,13 +5,14 @@ setupDom();
 
 import type { OrgPlanUsage, PlanAccountUsage } from "@agenteschat/client";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
-import { ADA_ID, ATLAS_ID, createFakeApi, LODI_ID, ORG_ID, seedState, withRightHand } from "./fake-api";
+import { ADA_ID, ATLAS_ID, createFakeApi, fakeMachinesOf, LODI_ID, ORG_ID, seedState, withRightHand } from "./fake-api";
 import { shareLabel, shareRow } from "./plan-rows";
 import { renderApp, screen, settle, showIn } from "./render";
 
 /**
- * Settings › AI and usage: under an open account's agents, its use by kind, both behind "Detalhes", and near the limit,
- * when handoffs between agents led the week, a hint to message the agent that took most of that work.
+ * Settings › AI and usage › an account's detail: its limits, then its agents and its use by kind, and near the limit,
+ * when handoffs between agents led the week, a hint to message the agent that took most of that work. The Usage tab
+ * lists no accounts: one list of them, AI accounts.
  */
 
 const soon = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString();
@@ -80,35 +81,46 @@ async function openUsage(account: PlanAccountUsage, lang?: "en") {
     api: [],
     accounts: [account],
   });
+  fakeMachinesOf.get(api)?.setAiAccounts({
+    accounts: [
+      {
+        id: account.accountId ?? "",
+        kind: account.kind,
+        label: account.label ?? "",
+        email: account.email,
+        plan: account.plan,
+        status: "active",
+        ownerId: "u-walter",
+        ownerName: account.ownerName,
+        mine: true,
+        usedBy: account.agents.map((a) => a.name),
+        usage: account.usage && {
+          windows: account.usage.windows.map(({ agents: _agents, ...w }) => w),
+          source: account.usage.source,
+          at: account.usage.at,
+        },
+        provider: account.provider,
+        keyHint: null,
+        machineId: account.machineId,
+        computer: account.machineName,
+      },
+    ],
+    computers: [],
+  });
   const { services } = await renderApp(`/org/${ORG_ID}/settings/usage`, { api });
   await settle(6);
   if (lang) await showIn(services, lang);
-  await act(async () =>
-    fireEvent.mouseDown(screen().getByRole("tab", { name: lang === "en" ? "Usage" : "Uso" }), { button: 0 }),
-  );
-  await settle(4);
-  const head = document.querySelector(".plan-row__head");
-  // Every row starts closed, near its limit too.
-  expect(head?.getAttribute("aria-expanded")).toBe("false");
-  await act(async () => fireEvent.click(head as Element));
+  await act(async () => fireEvent.click(document.querySelector(".aa-list .plan-row__head") as Element));
   await settle(4);
   (globalThis as { geometrySnapshot?: () => void }).geometrySnapshot?.();
-  return document.querySelector(".plan-row__body") as HTMLElement;
+  return screen().getAllByRole("dialog").at(-1) as HTMLElement;
 }
 
-test("an open account keeps its agents and kinds behind Detalhes, closed, and the bars plain until it opens", async () => {
+test("an account's detail shows its agents and kinds under its bars, split in the colours the list explains", async () => {
   const body = await openUsage(claudeMax());
-  const details = body.querySelector("details.plan-details") as HTMLDetailsElement;
-  expect(details.open).toBe(false);
-  expect(details.querySelector("summary")?.textContent).toBe("Detalhes");
-  // Everything past the bars waits inside it: the agents, the kinds, the month's tokens.
-  expect(details.querySelector(".plan-kinds")).not.toBeNull();
-  expect(details.textContent).toContain("13,3 mi tokens este mês");
-  expect(body.querySelectorAll(".ac-meter__seg")).toHaveLength(0);
-  await act(async () => {
-    details.open = true;
-    details.dispatchEvent(new Event("toggle"));
-  });
+  expect(body.querySelector("details.plan-details")).toBeNull();
+  expect(body.querySelector(".plan-kinds")).not.toBeNull();
+  expect([...body.querySelectorAll(".plan-group__label")].map(shareLabel)).toEqual(["Agentes", "Por tipo"]);
   expect(body.querySelectorAll(".ac-meter__seg").length).toBeGreaterThan(0);
   cleanup();
 });

@@ -576,7 +576,11 @@ export function skillRoutes(deps: AppDeps) {
   });
 
   const unavailable = () =>
-    new ValidationError("No AI model can write skills on this server.", "skill.draft_unavailable");
+    new ValidationError(
+      "This server has no AI set up to write skills: connect a plan or an API key.",
+      "skill.draft_no_ai",
+    );
+  const plans = () => deps.extras?.sandbox?.machines?.hub;
   app.openapi(
     createRoute({
       method: "post",
@@ -585,7 +589,7 @@ export function skillRoutes(deps: AppDeps) {
       security,
       summary: "Write a skill from a person's words (nothing saved)",
       description:
-        "The workspace's summary model writes a skill (name, title, line, when to use, steps, icon) from how the person says the task is done, or makes `change` to `draft`. With no key for it, a plan writes it: the person's own, else one the chosen agents think with. It says which apps it uses that the chosen agents don't have yet. 400 `skill.draft_no_ai`: no key and no plan online to write it; `skill.draft_unavailable`: each plan was busy.",
+        "A model writes a skill (name, title, line, when to use, steps, icon) from how the person says the task is done, or makes `change` to `draft`: the workspace's summary model, else any model a workspace key reaches (the chosen agents' own included), else a plan: the person's own, else one the chosen agents think with. It says which apps it uses that the chosen agents don't have yet. 400 `skill.draft_no_ai`: no key and no plan online to write it; `skill.draft_unavailable`: each plan was busy with a turn; `skill.draft_plan_failed`: each plan failed to answer.",
       request: {
         params: OrgParams,
         body: body(
@@ -606,8 +610,7 @@ export function skillRoutes(deps: AppDeps) {
       const context = deps.extras?.context;
       if (!context) throw unavailable();
       const { orgId } = c.req.valid("param");
-      const plans = deps.extras?.sandbox?.machines?.hub;
-      return c.json(await draftSkill(context, c.get("user").id, orgId, c.req.valid("json"), plans), 200);
+      return c.json(await draftSkill(context, c.get("user").id, orgId, c.req.valid("json"), plans()), 200);
     },
   );
   app.openapi(
@@ -665,7 +668,7 @@ export function skillRoutes(deps: AppDeps) {
       if (!context) throw unavailable();
       const { orgId, skillId } = c.req.valid("param");
       return c.json(
-        await rewriteSkill(context, skills(), c.get("user").id, orgId, skillId, c.req.valid("json").words),
+        await rewriteSkill(context, skills(), c.get("user").id, orgId, skillId, c.req.valid("json").words, plans()),
         200,
       );
     },
@@ -695,7 +698,15 @@ export function skillRoutes(deps: AppDeps) {
       if (!context) throw unavailable();
       const { orgId, skillId } = c.req.valid("param");
       return c.json(
-        await proposeSkillRewrite(context, skills(), c.get("user").id, orgId, skillId, c.req.valid("json").words),
+        await proposeSkillRewrite(
+          context,
+          skills(),
+          c.get("user").id,
+          orgId,
+          skillId,
+          c.req.valid("json").words,
+          plans(),
+        ),
         200,
       );
     },

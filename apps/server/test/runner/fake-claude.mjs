@@ -66,6 +66,7 @@ if (log) {
   const tz = process.env.TZ ?? null;
   const tmpdir = process.env.TMPDIR ?? null;
   const autoMemoryOff = process.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY ?? null;
+  const mcpResultFiles = process.env.ENABLE_MCP_LARGE_OUTPUT_FILES ?? null;
   const at = args.indexOf("--settings");
   let settingsEnv = null;
   let cleanupDays = null;
@@ -81,7 +82,7 @@ if (log) {
   } catch {}
   appendFileSync(
     log,
-    `${JSON.stringify({ pid: process.pid, args, configDir, cwd: process.cwd(), apiKey, authToken, oauthToken, oauthEnv, oauthFd, baseUrl, settingsEnv, cleanupDays, compactWindow, tz, tmpdir, autoMemoryOff, system })}\n`,
+    `${JSON.stringify({ pid: process.pid, args, configDir, cwd: process.cwd(), apiKey, authToken, oauthToken, oauthEnv, oauthFd, baseUrl, settingsEnv, cleanupDays, compactWindow, tz, tmpdir, autoMemoryOff, mcpResultFiles, system })}\n`,
   );
 }
 const flag = (name) => {
@@ -177,9 +178,23 @@ const mcpServers = (() => {
   }
 })();
 const toolsFlag = flag("--tools");
+// $FAKE_CLAUDE_LOCAL_TOOLS: the tools of the owner's servers it loads, as JSON by server name. As Claude Code does, a
+// tool its `--settings` deny takes is left off the list, unless $FAKE_CLAUDE_KEEPS_DENIED (a version that wouldn't).
+const denied = (() => {
+  try {
+    return JSON.parse(readFileSync(flag("--settings") ?? "", "utf8")).permissions?.deny ?? [];
+  } catch {
+    return [];
+  }
+})();
+const localTools = Object.entries(JSON.parse(process.env.FAKE_CLAUDE_LOCAL_TOOLS || "{}"))
+  .filter(([server]) => mcpServers.includes(server))
+  .flatMap(([server, tools]) => tools.map((tool) => `mcp__${server.replace(/[^A-Za-z0-9_-]/g, "_")}__${tool}`))
+  .filter((name) => process.env.FAKE_CLAUDE_KEEPS_DENIED || !denied.includes(name));
 const initTools = [
   ...(toolsFlag === undefined ? ["Bash", "Read", "Edit"] : toolsFlag.split(",").filter(Boolean)),
   ...(mcpServers.includes("agentes") ? ["mcp__agentes__post_message"] : []),
+  ...localTools,
   ...(process.env.FAKE_CLAUDE_EXTRA_TOOL ? [process.env.FAKE_CLAUDE_EXTRA_TOOL] : []),
 ];
 // Claude Code says `init` as each turn starts.

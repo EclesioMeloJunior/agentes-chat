@@ -5,7 +5,7 @@ import { modeKey } from "@agenteschat/client/lib/workspace-mode";
 import { Chip, Icon } from "@agenteschat/ui";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
-import { AgentSpinner } from "@/components/AgentAvatar";
+import { WorkingFace } from "@/components/AgentAvatar";
 import { useOrg } from "@/components/org-context";
 import { useKeeperName } from "@/hooks/usePersonalView";
 import type { Field } from "@/lib/agent-edit";
@@ -75,7 +75,7 @@ export function RunIcon({ run }: { run: Pick<Run, "status"> }) {
   );
 }
 
-/** The run's state as a chip (icon and word). */
+/** The run's state as a chip (icon and word): running, its agent's small face at work leads it (ADR 0084 §26). */
 export function RunChip({ run }: { run: Pick<Run, "status"> & { agentId?: Run["agentId"] } }) {
   const { t } = useTranslation();
   if (run.status === "failed") return <Chip icon="alert">{t("agentPage.activity.failed")}</Chip>;
@@ -87,7 +87,7 @@ export function RunChip({ run }: { run: Pick<Run, "status"> & { agentId?: Run["a
     );
   if (run.status === "running" || run.status === "queued")
     return (
-      <Chip icon="spinner" lead={run.agentId ? <AgentSpinner agentId={run.agentId} /> : undefined}>
+      <Chip icon="spinner" lead={run.agentId ? <WorkingFace agentId={run.agentId} /> : undefined}>
         {t("agentPage.activity.running")}
       </Chip>
     );

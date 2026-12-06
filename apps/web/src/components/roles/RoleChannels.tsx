@@ -270,7 +270,7 @@ export function RoleChannels({ role, data, people }: { role: OrgRole; data: OrgR
             : undefined
         }
         closeLabel={t("common.close")}
-        width={440}
+        size="sm"
       >
         {ask?.kind === "remove" && (
           <DialogBody>

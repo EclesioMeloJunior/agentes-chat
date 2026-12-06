@@ -172,13 +172,6 @@
   justify-content: flex-end;
   gap: 8px;
 }
-.wd__to {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  color: var(--muted);
-}
 .wd__ask .ac-composer textarea {
   min-height: 44px;
 }

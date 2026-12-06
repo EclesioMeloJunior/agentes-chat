@@ -29,6 +29,7 @@ import {
   thinkingAgent,
   usageQueue,
 } from "../src";
+import { agentAiState } from "../src/ai-status";
 import { type AccountSwitch, movedAccountPlan, nextAccountPlan } from "../src/spill";
 import { addMember, type Fixture, setup } from "./fixtures";
 import { pairMachine } from "./machine-fixtures";
@@ -519,23 +520,55 @@ test("an agent pinned to its account waits for it, as before", async () => {
   expect(await movedLines(fx)).toHaveLength(0);
 });
 
-test("signed out or its computer away: never a reason to move", async () => {
+test("signed out: the next account answers and the agent's state says with which; pinned, it fails with its card", async () => {
   const { fx, account } = await world();
   await account(OWN2, fx.owner.id);
   await fx.db.update(schema.machineAccounts).set({ status: "signed_out" }).where(eq(schema.machineAccounts.id, OWN1));
+  const aiDeps = { db: fx.db, gateway: fx.gateway, machines: { status: async (id: string) => statusOf(id) } };
+  const agent = await agentRow(fx);
+  if (!agent) throw new Error("no agent");
+  expect(await agentAiState(aiDeps, agent)).toEqual({
+    state: "ready",
+    signedOut: {
+      accountId: OWN1,
+      label: "Conta a001",
+      machineId: agent.machineId ?? "",
+      ownerUserId: fx.owner.id,
+      via: "Conta a002",
+    },
+  });
   const { brain, seen } = scripted(() => answers);
   await ask(fx);
   await drainOutbox(fx.db, handlersWith(fx, brain));
-  expect(seen).toHaveLength(0);
-  const [signedOut] = await runs(fx);
-  expect(moveOf(signedOut)).toBeUndefined();
-  expect(signedOut?.status).toBe("failed");
+  expect(seen.map((t) => t.account?.id)).toEqual([OWN2]);
+  const [moved] = await runs(fx);
+  expect(moved?.status).toBe("done");
+  expect(switchOf(moved)?.cause).toBe("signed_out");
+  expect(await movedLines(fx)).toHaveLength(0);
 
-  await fx.db.update(schema.machineAccounts).set({ status: "active" }).where(eq(schema.machineAccounts.id, OWN1));
+  // Pinned to its account: it can't think, and says so where it was asked.
+  await fx.db.update(schema.agents).set({ brainAccountPinned: true }).where(eq(schema.agents.id, fx.agent.id));
+  expect(await agentAiState(aiDeps, { ...agent, brainAccountPinned: true })).toMatchObject({
+    state: "no_ai",
+    reason: "not_signed_in",
+    signedOut: { accountId: OWN1, label: "Conta a001" },
+  });
+  await ask(fx, "@dev de novo");
+  await drainOutbox(fx.db, handlersWith(fx, brain));
+  expect(seen).toHaveLength(1);
+  const [, pinned] = await runs(fx);
+  expect(pinned?.status).toBe("failed");
+  expect(moveOf(pinned)).toBeUndefined();
+});
+
+test("its computer away: never a reason to move", async () => {
+  const { fx, account } = await world();
+  await account(OWN2, fx.owner.id);
+  const { brain, seen } = scripted(() => answers);
   await ask(fx, "@dev de novo");
   await drainOutbox(fx.db, handlersWith(fx, brain, false));
   expect(seen).toHaveLength(0);
-  const [, offline] = await runs(fx);
+  const [offline] = await runs(fx);
   expect(offline?.status).toBe("waiting_input");
   expect(moveOf(offline)).toBeUndefined();
 });

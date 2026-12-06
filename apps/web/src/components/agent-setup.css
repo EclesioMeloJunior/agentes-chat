@@ -311,25 +311,6 @@ html:not([data-pointer]) .setup-task:focus-visible {
   border-top: 1px solid var(--line);
   padding-top: 14px;
 }
-.setup-dlg__more > summary {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  cursor: pointer;
-  font-weight: 600;
-  font-size: 14px;
-  color: var(--ink2);
-  list-style: none;
-}
-.setup-dlg__more > summary::-webkit-details-marker {
-  display: none;
-}
-.setup-dlg__more[open] > summary .ac-icon {
-  transform: rotate(180deg);
-}
-.setup-dlg__more > .ac-field {
-  margin-top: 16px;
-}
 
 /* The right hand's first run (ADR 0155 §6): a row that waits for the plan, or for the team card in the chat. */
 .setup-row[data-dim] .setup-row__title,

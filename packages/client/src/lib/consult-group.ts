@@ -1,4 +1,6 @@
-import type { MessageConsultation, RunConsultation } from "../api/types";
+import type { TFunction } from "i18next";
+import type { ConsultationCloseReason, MessageConsultation, RunConsultation } from "../api/types";
+import { runErrorText } from "./errors";
 import { noticeOf } from "./notices";
 
 /**
@@ -12,7 +14,9 @@ import { noticeOf } from "./notices";
 /**
  * Where one question is. `waiting`: the consulted agent waits on a person; `offline`: for its computer or its AI
  * provider to come back (still out, paused, on no one); `handedOn`: its part done, it waits on agents it handed
- * some to; `queued`: its run waits for a worker.
+ * some to; `queued`: its run waits for a worker. Closed: `answered`; `delivered`, a heads-up that needed no answer;
+ * `noReply`, its run ended without replying; `stopped`, by a person; `neverStarted`, no run of it got going; `failed`
+ * or `expired` otherwise.
  */
 export type ConsultLineState =
   | "working"
@@ -21,8 +25,34 @@ export type ConsultLineState =
   | "handedOn"
   | "queued"
   | "answered"
+  | "delivered"
+  | "noReply"
   | "failed"
+  | "stopped"
+  | "neverStarted"
   | "expired";
+
+const CLOSED_STATES: ReadonlySet<ConsultLineState> = new Set([
+  "answered",
+  "delivered",
+  "noReply",
+  "failed",
+  "stopped",
+  "neverStarted",
+  "expired",
+]);
+/** It came back: closed, and not with what was asked for. */
+export const closedState = (s: ConsultLineState) => CLOSED_STATES.has(s);
+const cameBack = (s: ConsultLineState) => s === "answered" || s === "delivered";
+const unfinished = (s: ConsultLineState) => closedState(s) && !cameBack(s);
+
+/** How a failed or expired one ended, by its close reason: none says more than `failed` or `expired`. */
+function endedState(reason: ConsultationCloseReason | null | undefined): ConsultLineState | null {
+  if (reason === "no_reply") return "noReply";
+  if (reason === "stopped" || reason === "chain_stopped") return "stopped";
+  if (reason === "never_started" || reason?.startsWith("waited_")) return "neverStarted";
+  return null;
+}
 
 /** Reloads the list this often while a question is out (a consulted agent that stops waiting sends no event). */
 export const CONSULT_GROUP_POLL_MS = 10_000;
@@ -31,12 +61,12 @@ export const CONSULT_GROUP_POLL_MS = 10_000;
 export const CONSULT_CONVERSATION_POLL_MS = 4_000;
 
 export function consultLineState(
-  c: Pick<RunConsultation, "status" | "answer" | "expiresAt" | "waiting">,
+  c: Pick<RunConsultation, "status" | "answer" | "expiresAt" | "waiting" | "closeReason">,
   now: number,
 ): ConsultLineState {
-  if (c.status === "answered") return c.answer?.trim() ? "answered" : "failed";
-  if (c.status === "failed") return "failed";
-  if (c.status === "expired") return "expired";
+  // An answer kept from people (its run answers agents only) is still an answer.
+  if (c.status === "answered") return c.closeReason === "delivered" ? "delivered" : "answered";
+  if (c.status === "failed" || c.status === "expired") return endedState(c.closeReason) ?? c.status;
   // Past its deadline the worker closes it within a minute: show it as it will be.
   if (Date.parse(c.expiresAt) < now) return "expired";
   if (c.waiting === "computer" || c.waiting === "outage") return "offline";
@@ -66,6 +96,14 @@ export function consultLineKey(state: ConsultLineState, c: Pick<RunConsultation,
       return "chat.consultGroup.queued" as const;
     case "answered":
       return "chat.consultation.answered" as const;
+    case "delivered":
+      return "chat.consultation.delivered" as const;
+    case "noReply":
+      return "chat.consultation.noReply" as const;
+    case "stopped":
+      return "chat.consultation.stopped" as const;
+    case "neverStarted":
+      return "chat.consultation.neverStarted" as const;
     case "expired":
       return "chat.consultation.expired" as const;
     default:
@@ -156,7 +194,7 @@ export interface ConsultGroupSummary {
 }
 
 export function consultGroupSummary(
-  group: readonly Pick<RunConsultation, "status" | "answer" | "expiresAt" | "waiting">[],
+  group: readonly Pick<RunConsultation, "status" | "answer" | "expiresAt" | "waiting" | "closeReason">[],
   now: number,
 ): ConsultGroupSummary {
   let closed = 0;
@@ -164,8 +202,8 @@ export function consultGroupSummary(
   let waiting = false;
   for (const c of group) {
     const s = consultLineState(c, now);
-    if (s === "answered") answered++;
-    if (s === "answered" || s === "failed" || s === "expired") closed++;
+    if (cameBack(s)) answered++;
+    if (closedState(s)) closed++;
     if (s === "waiting") waiting = true;
   }
   return { total: group.length, closed, answered, open: closed < group.length, waiting };
@@ -177,7 +215,17 @@ export function consultGroupSummary(
  */
 export type ConsultPairItem = Pick<
   RunConsultation,
-  "id" | "kind" | "consultedAgentId" | "status" | "waiting" | "question" | "answer" | "expiresAt" | "waitingSince"
+  | "id"
+  | "kind"
+  | "consultedAgentId"
+  | "status"
+  | "waiting"
+  | "question"
+  | "answer"
+  | "expiresAt"
+  | "waitingSince"
+  | "closeReason"
+  | "failure"
 > & {
   agentId?: string;
   /** The consulted agent's run, from the list: whose card here waits on the reader. */
@@ -268,8 +316,7 @@ export interface ConsultPair {
       | "chat.consultPair.waitingYourApproval"
       | "chat.consultPair.waitingYourAnswer"
       | "chat.consultGroup.progress"
-      | "chat.consultPair.noAnswer"
-      | "chat.consultPair.notFinished"
+      | ReturnType<typeof endedPairKey>
       | "chat.consultPair.someAnswered";
     values?: { done: number; total: number };
   } | null;
@@ -300,18 +347,17 @@ export function consultPair(
   const first = group[0];
   if (!first) return null;
   const states = group.map((c) => consultLineState(c, now));
-  const closed = (s: ConsultLineState) => s === "answered" || s === "failed" || s === "expired";
   const other = (c: ConsultPairItem) =>
     askerId && c.agentId && c.consultedAgentId === askerId ? c.agentId : c.consultedAgentId;
   const off = new Map<string, boolean>();
   group.forEach((c, i) => {
-    off.set(other(c), states[i] === "failed" || states[i] === "expired");
+    off.set(other(c), unfinished(states[i] ?? "working"));
   });
   const faces = [...off].map(([agentId, o]) => ({ agentId, off: o }));
   const summary = consultGroupSummary(group, now);
   const starts = group.map((c) => (c.createdAt ? Date.parse(c.createdAt) : Number.NaN));
   const start = Math.min(...starts);
-  const out = group.findIndex((_, i) => !closed(states[i] ?? "answered"));
+  const out = group.findIndex((_, i) => !closedState(states[i] ?? "answered"));
   const opens = group[out]?.id ?? first.id;
   if (summary.open) {
     const state = states[0] ?? "working";
@@ -336,14 +382,18 @@ export function consultPair(
   const ends = group.map((c) => (c.answeredAt ? Date.parse(c.answeredAt) : Number.NaN));
   const end = Math.max(...ends);
   const seconds = Number.isNaN(start) || Number.isNaN(end) ? null : Math.max(1, Math.round((end - start) / 1000));
-  if (summary.answered === summary.total) return { faces, opens, word: null, tone: null, seconds };
+  const only = group.length === 1 ? (states[0] ?? null) : null;
+  if (summary.answered === summary.total) {
+    // A note that needed no answer says so: no answer is behind it.
+    const word = only === "delivered" ? { key: "chat.consultPair.delivered" as const } : null;
+    return { faces, opens, word, tone: null, seconds };
+  }
   return {
     faces,
     opens,
-    word:
-      group.length === 1
-        ? { key: isNote(first) ? "chat.consultPair.notFinished" : "chat.consultPair.noAnswer" }
-        : { key: "chat.consultPair.someAnswered", values: { done: summary.answered, total: summary.total } },
+    word: only
+      ? { key: endedPairKey(only, first) }
+      : { key: "chat.consultPair.someAnswered", values: { done: summary.answered, total: summary.total } },
     tone: "bad",
     seconds: null,
   };
@@ -384,10 +434,9 @@ export interface ConsultChoice {
  */
 export function consultChoices(group: readonly ConsultPairItem[], now: number, askerId?: string): ConsultChoice[] {
   const out = new Map<string, ConsultChoice>();
-  const closed = (s: ConsultLineState) => s === "answered" || s === "failed" || s === "expired";
   // The asker's own questions come first, so the exchange opens on one it asked and its dialog keeps naming it.
   const rank = (c: ConsultPairItem, s: ConsultLineState) =>
-    (askerId && c.agentId && c.agentId !== askerId ? 2 : 0) + (closed(s) ? 1 : 0);
+    (askerId && c.agentId && c.agentId !== askerId ? 2 : 0) + (closedState(s) ? 1 : 0);
   for (const c of group) {
     const agentId = askerId && c.agentId && c.consultedAgentId === askerId ? c.agentId : c.consultedAgentId;
     const state = consultLineState(c, now);
@@ -395,6 +444,19 @@ export function consultChoices(group: readonly ConsultPairItem[], now: number, a
     if (!had || rank(c, state) < rank(had.item, had.state)) out.set(agentId, { agentId, opens: c.id, state, item: c });
   }
   return [...out.values()];
+}
+
+/**
+ * The agent every question of a row shares: their asker, or, for a line of several agents asking one ("Theo and Iris
+ * ⇄ Atlas"), the one they asked, so its dialog offers one choice per asker (`consultChoices`).
+ */
+export function consultPivot(
+  items: readonly Pick<ConsultPairItem, "agentId" | "consultedAgentId">[],
+): string | undefined {
+  const first = items[0];
+  if (!first) return undefined;
+  if (items.every((i) => i.agentId === first.agentId)) return first.agentId;
+  return items.every((i) => i.consultedAgentId === first.consultedAgentId) ? first.consultedAgentId : first.agentId;
 }
 
 /** The choice a question of the group belongs to: the agent it was asked of, or that asked it back. */
@@ -411,10 +473,50 @@ export function consultChoiceOf(choices: readonly ConsultChoice[], group: readon
  */
 export function consultChoiceKey(state: ConsultLineState, c: ConsultPairItem) {
   if (state === "answered") return "chat.consultPair.answered" as const;
-  if (state === "failed" || state === "expired")
-    return isNote(c) ? ("chat.consultPair.notFinished" as const) : ("chat.consultPair.noAnswer" as const);
+  if (closedState(state)) return endedPairKey(state, c);
   const key = pairOpenKey(state, c);
   return key === "chat.consultPair.asking" ? ("chat.consultPair.working" as const) : key;
+}
+
+/** The short word of one that closed with no answer: "entregue", "terminou sem responder", "parou", "não começou", "não terminou". */
+function endedPairKey(state: ConsultLineState, c: Pick<ConsultPairItem, "kind">) {
+  if (state === "delivered") return "chat.consultPair.delivered" as const;
+  if (state === "noReply") return "chat.consultPair.noReply" as const;
+  if (state === "stopped") return "chat.consultPair.stopped" as const;
+  if (state === "neverStarted") return "chat.consultPair.neverStarted" as const;
+  return isNote(c) ? ("chat.consultPair.notFinished" as const) : ("chat.consultPair.noAnswer" as const);
+}
+
+const WAITED_KEYS = {
+  waited_computer: "chat.consultReason.waitedComputer",
+  waited_plan: "chat.consultReason.waitedPlan",
+  waited_ai: "chat.consultReason.waitedAi",
+  waited_work: "chat.consultReason.waitedWork",
+} as const;
+
+/**
+ * Why one closed without what was asked for, in the reader's words, and the way out: talk to the agent that asked
+ * (`asker`, its name), unless a person stopped it on purpose. Null when it came back, or the server said nothing.
+ */
+export function consultReasonText(
+  t: TFunction,
+  c: Pick<ConsultPairItem, "closeReason" | "failure">,
+  asker: string,
+): string | null {
+  const say = t as unknown as (key: string, options?: Record<string, unknown>) => string;
+  const reason = c.closeReason;
+  if (!reason || reason === "delivered") return null;
+  if (reason === "stopped") return say("chat.consultReason.stopped");
+  if (reason === "chain_stopped") return say("chat.consultReason.chainStopped");
+  const why =
+    reason === "run_failed"
+      ? (runErrorText(t, c.failure?.errorCode, c.failure?.errorParams) ?? say("agentPage.activity.errors.unknown"))
+      : reason === "no_reply"
+        ? say("chat.consultReason.noReply")
+        : reason in WAITED_KEYS
+          ? say(WAITED_KEYS[reason as keyof typeof WAITED_KEYS])
+          : say("chat.consultReason.neverStarted");
+  return say("chat.consultReason.again", { why, name: asker });
 }
 
 /**
@@ -626,32 +728,40 @@ const relayable = (row: RelayRow) =>
 
 /**
  * A consulted agent's words posted here (its run answers a question another agent asked from here,
- * `consultedRunId`) that the agent that asked passes on in its next message close below (`CONSULT_NEAR_ROWS`):
- * that message opens with them as a quote, which opens the two agents' conversation (where the words stay whole),
- * and they take no row of their own. Until the asker's message comes they keep their row, so nothing goes away
- * before it has a place. Requests, files and cards the consulted run posts are for the person and always stay.
- * `rows`: the conversation's messages in order. `relays`: by the asker's message id; `relayed`: the folded ids.
+ * `consultedRunId`): agents' talk never takes a row of its own in a person's conversation. The agent that asked
+ * passes them on in its next message close below (`CONSULT_NEAR_ROWS`): that message opens with them as a quote,
+ * which opens the two agents' conversation (where the words stay whole). With no such message (not yet, or farther
+ * away) the first of that question's words is its slim pair row (`standIns`), opening the same conversation, and the
+ * rest draw nothing. Requests, files and cards the consulted run posts are for the person and always stay.
+ * `rows`: the conversation's messages in order. `relays`: by the asker's message id; `relayed`: every folded id;
+ * `standIns`: by message id, the question whose pair row takes that message's place.
  */
 export function relayedAnswers<T extends RelayRow>(
   rows: readonly T[],
   list: readonly RunConsultation[],
-): { relays: Map<string, RelayedAnswer<T>>; relayed: Set<string> } {
+): { relays: Map<string, RelayedAnswer<T>>; relayed: Set<string>; standIns: Map<string, RunConsultation> } {
   const relays = new Map<string, RelayedAnswer<T>>();
   const relayed = new Set<string>();
-  if (list.length === 0) return { relays, relayed };
+  const standIns = new Map<string, RunConsultation>();
+  if (list.length === 0) return { relays, relayed, standIns };
   // Latest first, as the server lists them: a run answering two questions answers the latest.
   const byRun = new Map<string, RunConsultation>();
   for (const c of list) if (c.consultedRunId && !byRun.has(c.consultedRunId)) byRun.set(c.consultedRunId, c);
+  const stood = new Set<string>();
   for (const [at, row] of rows.entries()) {
     const c = row.agentRunId ? byRun.get(row.agentRunId) : undefined;
     if (!c || !relayable(row)) continue;
+    relayed.add(row.id);
     const asker = rows
       .slice(at + 1, at + 1 + CONSULT_NEAR_ROWS)
       .find((r) => r.author.type === "agent" && r.author.id === c.agentId && r.body.trim() !== "");
-    if (!asker) continue;
-    relayed.add(row.id);
-    // Two in a row before the same message: it quotes the later one, and the conversation holds both.
-    relays.set(asker.id, { message: row, consultation: c });
+    if (asker) {
+      // Two in a row before the same message: it quotes the later one, and the conversation holds both.
+      relays.set(asker.id, { message: row, consultation: c });
+    } else if (!stood.has(c.id)) {
+      stood.add(c.id);
+      standIns.set(row.id, c);
+    }
   }
-  return { relays, relayed };
+  return { relays, relayed, standIns };
 }

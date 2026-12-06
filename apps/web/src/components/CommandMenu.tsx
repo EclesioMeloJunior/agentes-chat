@@ -1,7 +1,7 @@
 import { useAuthConfig, useChannels, useOverview, useRecents, useSidebarItems, useWikiTree } from "@agenteschat/client";
 import { AGENT_SECTIONS, AGENT_TABS, PERSONAL_AGENT_TABS } from "@agenteschat/client/lib/agent-edit";
 import { ownsAgentAs } from "@agenteschat/client/lib/agent-owner";
-import { canTalk, listsAgent, managesAgent, opensDm } from "@agenteschat/client/lib/audience";
+import { canTalk, listsAgent, managesAgent, startsDm, writesDm } from "@agenteschat/client/lib/audience";
 import { joinable } from "@agenteschat/client/lib/channel-access";
 import { setDraftFor } from "@agenteschat/client/lib/drafts";
 import { listTime } from "@agenteschat/client/lib/format";
@@ -102,10 +102,10 @@ export function CommandMenu() {
         onSelect: () => void navigate({ to: "/org/$orgId/c/$channelId", params: { orgId, channelId: c.id } }),
       });
     }
-    // An agent goes to its DM: only one whose DM opens for me (`opensDm`, ADR 0085 addendum of 2026-11-17). One I only
-    // edit is among its own options below, on its page.
+    // An agent goes to its DM: only one whose DM opens for me to write (`startsDm`, ADR 0085 addendum of 2026-11-17).
+    // One I only edit is among its own options below, on its page.
     for (const a of dir.agents) {
-      if (!opensDm(a)) continue;
+      if (!startsDm(org, a)) continue;
       list.push({
         key: `a:${a.id}`,
         group: goTo,
@@ -351,7 +351,7 @@ export function CommandMenu() {
   ]);
 
   // "Pedir a um agente": the agents I can talk to, with what was typed.
-  const askable = useMemo(() => dir.agents.filter((a) => canTalk(a)), [dir.agents]);
+  const askable = useMemo(() => dir.agents.filter((a) => canTalk(a) && writesDm(org, a)), [dir.agents, org]);
   const extra = useCallback(
     (q: string): PaletteItem[] => {
       const text = q.trim();

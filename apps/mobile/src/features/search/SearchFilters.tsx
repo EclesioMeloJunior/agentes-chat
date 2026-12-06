@@ -43,7 +43,10 @@ import { previewOf } from "../shared/logic";
 import { ActionList, Tile } from "../shared/parts";
 import { hitHref } from "./logic";
 
-/** One size for every result's face or tile, in the search tab and in a conversation's search. */
+/**
+ * One size for every result's face or tile, in the search tab and in a conversation's search: as large as an avatar,
+ * so on Android its row keeps Material's avatar column for it (`ActionItem.avatar`).
+ */
 export const RESULT_LEAD = 32;
 
 const CHIP_OUT = FadeOut.duration(120);
@@ -192,6 +195,7 @@ export function OperatorPicker({
       ? suggestActors(typing.value, directory.actors).map((a) => ({
           key: `${a.type}:${a.id}`,
           leading: <Face who={a} size={30} live={false} />,
+          avatar: true,
           label: a.name,
           ...(a.handle ? { hint: `@${a.handle}` } : {}),
           oneLine: true,
@@ -201,6 +205,7 @@ export function OperatorPicker({
         ? suggestPlaces(typing.value, directory.places).map((p) => ({
             key: p.id,
             leading: <Tile icon={p.dm ? "chat" : "hash"} size={30} />,
+            avatar: true,
             label: p.dm ? t("searchPage.dm", { name: p.name }) : p.name,
             oneLine: true,
             onPress: () => onPick({ op, place: p }, rest),
@@ -331,6 +336,7 @@ export function FilteredResults({
                     ) : (
                       <Tile icon="chat" size={RESULT_LEAD} />
                     ),
+                    avatar: true,
                     label: previewOf(hitText(t, h)),
                     marks: terms,
                     hint: [h.author?.name, when.short(h.createdAt)].filter(Boolean).join(" · "),

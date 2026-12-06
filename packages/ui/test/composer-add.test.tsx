@@ -1,0 +1,210 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { setupDom } from "../testing/dom";
+
+setupDom();
+
+import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
+import { useState } from "react";
+import { Composer, type ComposerProps } from "../src";
+
+afterEach(cleanup);
+
+const body = () => within(document.body);
+const tick = () => act(() => new Promise((r) => setTimeout(r, 0)));
+
+const EMOJI = {
+  button: "Emoji",
+  dialog: "Emojis",
+  search: "Buscar emoji",
+  noResults: "Nenhum emoji encontrado.",
+  recent: "Usados recentemente",
+  results: "Resultados",
+  categories: {
+    smileys: "Carinhas",
+    people: "Pessoas e gestos",
+    nature: "Natureza",
+    food: "Comida e bebida",
+    activities: "Atividades",
+    travel: "Viagens e lugares",
+    objects: "Objetos",
+    symbols: "Símbolos",
+  },
+};
+const ADD = {
+  button: "Adicionar",
+  tip: "Anexar, emoji, agente ou comando",
+  attachText: "Do computador, ou arraste para cá",
+  emojiText: "Ou digite : e o nome",
+  mention: "Chamar um agente",
+  mentionText: "Ou digite @ e o nome",
+  commandsText: "Ou digite / no começo",
+};
+
+function Box({ start = "", ...rest }: { start?: string } & Partial<ComposerProps>) {
+  const [v, setV] = useState(start);
+  return (
+    <Composer
+      value={v}
+      onChange={setV}
+      onSend={() => {}}
+      label="Mensagem para #eng"
+      sendLabel="Enviar"
+      attachLabel="Anexar arquivo"
+      onFiles={() => {}}
+      emoji={EMOJI}
+      mentions={{
+        listLabel: "Pessoas e agentes",
+        search: (q) =>
+          [
+            { key: "agent:a1", insert: "ada", label: "Ada" },
+            { key: "agent:a2", insert: "atlas", label: "Atlas" },
+          ].filter((s) => s.insert.startsWith(q)),
+      }}
+      commands={{ listLabel: "Comandos", list: [{ key: "report", label: "/relatório", insert: "/relatório " }] }}
+      add={ADD}
+      {...rest}
+    />
+  );
+}
+const field = () => body().getByRole("combobox", { name: "Mensagem para #eng" }) as HTMLTextAreaElement;
+const plus = () => body().getByRole("button", { name: "Adicionar" });
+const openAdd = async () => {
+  plus().focus();
+  await act(async () => {
+    fireEvent.keyDown(plus(), { key: "Enter" });
+    fireEvent.keyUp(plus(), { key: "Enter" });
+  });
+  await tick();
+  return body().getByRole("menu", { name: "Adicionar" });
+};
+const items = (menu: HTMLElement) =>
+  within(menu)
+    .getAllByRole("menuitem")
+    .map((i) => i.textContent);
+const pick = async (menu: HTMLElement, name: RegExp) => {
+  await act(async () => fireEvent.click(within(menu).getByRole("menuitem", { name })));
+  await tick();
+};
+
+describe("the composer's +", () => {
+  test("a round button first in the row, its tip naming what it holds", () => {
+    render(<Box />);
+    const row = document.querySelector(".ac-composer__row") as HTMLElement;
+    const names = Array.from(row.querySelectorAll("button, textarea")).map((el) => el.getAttribute("aria-label"));
+    expect(names).toEqual(["Adicionar", "Mensagem para #eng", "Enviar"]);
+    expect(plus().getAttribute("title")).toBe("Anexar, emoji, agente ou comando");
+    // No attach or emoji buttons of their own any more: both live in the menu.
+    expect(body().queryByRole("button", { name: "Anexar arquivo" })).toBeNull();
+    expect(body().queryByRole("button", { name: "Emoji" })).toBeNull();
+  });
+
+  test("each item named and told in a line; commands only while the box is empty", async () => {
+    render(<Box />);
+    const menu = await openAdd();
+    expect(items(menu)).toEqual([
+      "Anexar arquivoDo computador, ou arraste para cá",
+      "EmojiOu digite : e o nome",
+      "Chamar um agenteOu digite @ e o nome",
+      "ComandosOu digite / no começo",
+    ]);
+    cleanup();
+    render(<Box start="oi" />);
+    expect(items(await openAdd())).toEqual([
+      "Anexar arquivoDo computador, ou arraste para cá",
+      "EmojiOu digite : e o nome",
+      "Chamar um agenteOu digite @ e o nome",
+    ]);
+  });
+
+  test("an item shows only where the box does it; with none, no +", async () => {
+    render(<Box onFiles={undefined} mentions={undefined} commands={undefined} />);
+    expect(items(await openAdd())).toEqual(["EmojiOu digite : e o nome"]);
+    cleanup();
+    render(<Box onFiles={undefined} mentions={undefined} commands={undefined} emoji={undefined} />);
+    expect(body().queryByRole("button", { name: "Adicionar" })).toBeNull();
+    cleanup();
+    render(<Box add={undefined} />);
+    expect(body().queryByRole("button", { name: "Adicionar" })).toBeNull();
+  });
+
+  test("Anexar arquivo opens the file picker", async () => {
+    render(<Box />);
+    const input = document.querySelector(".ac-composer input[type=file]") as HTMLInputElement;
+    let opened = 0;
+    input.click = () => {
+      opened++;
+    };
+    await pick(await openAdd(), /Anexar arquivo/);
+    expect(opened).toBe(1);
+  });
+
+  test("the emoji picker opens on the +, puts the emoji at the caret and gives the focus back to the box", async () => {
+    render(<Box start="deploy" />);
+    field().focus();
+    field().setSelectionRange(6, 6);
+    await pick(await openAdd(), /^Emoji/);
+    expect(body().queryByRole("menu")).toBeNull();
+    const picker = body().getByRole("dialog", { name: "Emojis" });
+    // Placed on the "+": its place is inside the "+"'s own wrapper.
+    expect(document.querySelector(".ac-composer__add .ac-composer__anchor")).not.toBeNull();
+    await act(async () => fireEvent.click(within(picker).getByRole("button", { name: "rocket" })));
+    await tick();
+    expect(field().value).toBe("deploy🚀");
+    expect(body().queryByRole("dialog", { name: "Emojis" })).toBeNull();
+    expect(document.activeElement === field()).toBe(true);
+  });
+
+  test("Chamar um agente puts an @ at the caret, after a space, and opens the list", async () => {
+    render(<Box start="olha isso" />);
+    field().focus();
+    field().setSelectionRange(9, 9);
+    await pick(await openAdd(), /Chamar um agente/);
+    expect(field().value).toBe("olha isso @");
+    const list = body().getByRole("listbox", { name: "Pessoas e agentes" });
+    expect(
+      within(list)
+        .getAllByRole("option")
+        .map((o) => o.textContent),
+    ).toEqual(["Ada", "Atlas"]);
+    expect(document.activeElement === field()).toBe(true);
+  });
+
+  test("Comandos puts the / and opens the commands' list", async () => {
+    render(<Box />);
+    await pick(await openAdd(), /Comandos/);
+    expect(field().value).toBe("/");
+    expect(within(body().getByRole("listbox", { name: "Comandos" })).getAllByRole("option")).toHaveLength(1);
+  });
+
+  test("off, the + stays in place, disabled", () => {
+    render(<Box disabled />);
+    expect(plus().hasAttribute("disabled")).toBe(true);
+  });
+});
+
+describe("the composer's shape", () => {
+  const css = () => Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text();
+  /** The body of the last rule whose selector is exactly `selector` (the kit's own, after the bundle's base). */
+  const rule = (sheet: string, selector: string) => {
+    const at = sheet.lastIndexOf(`\n${selector} {`);
+    return at < 0 ? "" : sheet.slice(at, sheet.indexOf("}", at));
+  };
+
+  test("round buttons of 36, a capsule whose corner is a button's half plus the room around it", async () => {
+    const sheet = await css();
+    const card = rule(sheet, ".ac-composer");
+    expect(card).toContain("--composer-btn: 36px");
+    expect(card).toContain("--composer-icon: 18px");
+    expect(card).toContain("--composer-r: calc(var(--composer-btn) / 2 + var(--space-2))");
+    expect(card).toContain("border-radius: var(--composer-r)");
+    expect(rule(sheet, ".ac-composer__tools .ac-btn--icon:not(.ac-composer__send)")).toContain("border-radius: 50%");
+    expect(rule(sheet, ".ac-composer__send")).toContain("border-radius: 50%");
+    // Nothing to send: the quiet circle, never the old see-through square.
+    expect(rule(sheet, ".ac-composer__send")).not.toContain("opacity");
+    expect(rule(sheet, ".ac-composer__send.ac-btn:disabled")).toContain("background: var(--composer-rest)");
+    // Two bands: the text's edge on the "+"'s glyph.
+    expect(rule(sheet, ".ac-composer[data-wide] textarea")).toContain(
+      "padding-inline: calc((var(--composer-btn) - var(--composer-icon)) / 2)",
+    );
+  });
+});

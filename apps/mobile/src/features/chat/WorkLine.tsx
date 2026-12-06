@@ -7,20 +7,20 @@ import {
   blockedText,
   handedLine,
   handedRows,
-  workIsOver,
+  nextUpdateLine,
   workLine,
   workPlanProgress,
   workWaitsOnPerson,
 } from "@agenteschat/client/lib/long-work";
 import { can } from "@agenteschat/client/lib/permissions";
+import { talkStateOfWork } from "@agenteschat/client/lib/talk-line";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocalSearchParams } from "expo-router";
-import type { TFunction } from "i18next";
 import { createContext, type ReactNode, useCallback, useContext, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Alert, Pressable, type StyleProp, StyleSheet, View, type ViewStyle } from "react-native";
 import { useOrg } from "@/providers/org";
-import { Button, haptics, Icon, IconButton, LineIcon, MESSAGE_CARD_X, PixelOrbit, Text, useToast } from "@/ui";
+import { Button, haptics, Icon, IconButton, LineIcon, MESSAGE_CARD_X, Text, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
 import { chatHref, consultationHref } from "../links/logic";
 import { AgentFace } from "../shared/Face";
@@ -29,6 +29,7 @@ import { agentLook } from "../shared/logic";
 import { ownsIn } from "../shared/owner";
 import { tapHaptic, useSurface } from "../shared/parts";
 import { StatusBadge } from "../shared/StatusBadge";
+import { AgentTalkLine } from "./AgentTalkLine";
 import { RowPartContext, useCardTop, useMessageCardFrame } from "./look";
 import { useRowDirectory, useRowMeId } from "./row-data";
 
@@ -76,14 +77,6 @@ function useLine(work: WorkView, inUpdatesThread = false) {
 /** The work's thread, where its updates are, on the question it waits on. */
 const threadHref = (work: WorkView) =>
   chatHref(work.channelId, work.threadId ?? work.anchorMessageId, work.question?.messageId);
-
-/** When the agent's own work says more ("Próximo update em ~5 min"), from its promised time; null when none. */
-function nextUpdate(t: TFunction, work: WorkView): string | null {
-  if (!work.nextUpdateAt) return null;
-  const left = Date.parse(work.nextUpdateAt) - Date.now();
-  const words = left > 60_000 ? t("work.line.next", { minutes: Math.round(left / 60_000) }) : t("work.line.nextSoon");
-  return words.charAt(0).toLocaleUpperCase() + words.slice(1);
-}
 
 /** At most this many actions under the line: one row at the default text size, never a ragged second one. */
 const MAX_ACTIONS = 3;
@@ -203,10 +196,11 @@ function Line({
     ) : (
       view.text
     );
+  // At work, the agent's face in its aura is the line's mark (ADR 0084 §26); otherwise the state's own.
   const markOf = (variant: "small" | "footnote" | "caption", size: number) =>
     view.tone === "working" ? (
       <LineIcon variant={variant} size={size} mark>
-        <PixelOrbit color="sky" size={size - 2} />
+        <AgentFace agentId={work.agentId} size={size} live={false} mode="run" />
       </LineIcon>
     ) : (
       <LineIcon variant={variant} name={mark.icon} size={size} color={mark.color} />
@@ -231,7 +225,7 @@ function Line({
     const title = h ? t("mobile.chat.handedTo", { name: g.name, context: g.context }) : t("mobile.chat.inBackground");
     // The agent's own work: what it last said (or asks), and when it says more.
     const detail = h ? null : (view.question?.text ?? view.update);
-    const next = h || !working ? null : nextUpdate(t, work);
+    const next = h || !working ? null : nextUpdateLine(t, work);
     const frame = [styles.handed, card.style];
     return (
       <View style={cardTop}>
@@ -243,13 +237,7 @@ function Line({
           style={({ pressed }) => [frame, pressed && go && styles.pressed]}
         >
           <View style={styles.handedRow}>
-            <AgentFace
-              agentId={work.agentId}
-              size={HANDED_FACE}
-              live={false}
-              mode={working ? "run" : "idle"}
-              orbit={working}
-            />
+            <AgentFace agentId={work.agentId} size={HANDED_FACE} live={false} mode={working ? "run" : "idle"} />
             <View style={styles.handedWords}>
               <Text variant="cardTitle" numberOfLines={1}>
                 {title}
@@ -374,74 +362,48 @@ export function MessageWorkLine({ message, threaded }: { message: Message; threa
 }
 
 /**
- * Under the reply of the agent that handed work over: one card per handed work, and two or more that failed for one
- * reason as one card ("5 agentes não terminaram: sem IA disponível") whose tap lists them. Their end is said here
- * alone: the helper's report and the answer's notice give way to it (`handedReportsShown`, `consultNoticeFolds`).
+ * Under the reply of the agent that handed work over: one talk line per hand-off, as the web's ("Ada ⇄ Atlas", a
+ * state word only until it is done), and two or more that failed for one reason as one line ("Ada ⇄ Atlas and
+ * Rio", red, why read to a screen reader) whose tap lists each one's line. A tap on a line opens the two agents'
+ * conversation. Their end is said here alone: the helper's report and the answer's notice give way to it
+ * (`handedReportsShown`, `consultNoticeFolds`).
  */
 export function HandedWorkLines({ message }: { message: Message }) {
   const { t } = useTranslation();
+  const meId = useRowMeId();
+  const [open, setOpen] = useState<string | null>(null);
   const works = message.handedWorks ?? [];
   if (works.length === 0) return null;
+  const askerId = message.author.id ?? "";
   const one = (w: WorkView) => {
     const talk = w.handedBy?.consultationId;
-    const out = !workIsOver(w) || w.status === "failed";
-    const onSee = talk && out ? () => router.push(consultationHref(talk, message.channelId)) : undefined;
-    return <Line key={w.id} work={w} handed onSee={onSee} />;
+    return (
+      <AgentTalkLine
+        key={w.id}
+        askers={[w.handedBy?.agentId ?? askerId]}
+        asked={[w.agentId]}
+        state={talkStateOfWork(w, meId)}
+        onOpen={talk ? () => router.push(consultationHref(talk, message.channelId)) : undefined}
+      />
+    );
   };
   return (
     <>
-      {handedRows(t, works).map((row) =>
-        row.kind === "one" ? (
-          one(row.work)
-        ) : (
-          <HandedFailedGroup key={row.works[0]?.id} works={row.works} text={row.text}>
-            {row.works.map(one)}
-          </HandedFailedGroup>
-        ),
-      )}
-    </>
-  );
-}
-
-/** Hand-offs that failed for one reason, as one card: the count and why on one line, a tap lists each one's card. */
-function HandedFailedGroup({ works, text, children }: { works: WorkView[]; text: string; children: ReactNode }) {
-  const { t } = useTranslation();
-  const c = useColors();
-  const cardTop = useCardTop();
-  const card = useMessageCardFrame();
-  const dir = useRowDirectory();
-  const [open, setOpen] = useState(false);
-  const names = works.map((w) => dir.anyAgent(w.agentId)?.name ?? "").filter(Boolean);
-  return (
-    <>
-      <View style={cardTop}>
-        <Pressable
-          onPress={() => setOpen((o) => !o)}
-          accessibilityRole="button"
-          accessibilityState={{ expanded: open }}
-          accessibilityLabel={text}
-          style={({ pressed }) => [styles.handed, card.style, pressed && styles.pressed]}
-        >
-          <View style={styles.handedRow}>
-            <AgentFace agentId={works[0]?.agentId ?? ""} size={HANDED_FACE} live={false} mode="idle" />
-            <View style={styles.handedWords}>
-              <Text variant="cardTitle" numberOfLines={1}>
-                {text}
-              </Text>
-              <View style={styles.handedState}>
-                <StatusBadge text={t("work.handed.failed")} tone="neutral" />
-                <Text variant="footnote" numberOfLines={1} style={[styles.shrink, { color: c.muted }]}>
-                  {names.join(", ")}
-                </Text>
-              </View>
-            </View>
-            <View style={open ? styles.flipped : undefined}>
-              <Icon name="chev" size={16} color={c.faint} />
-            </View>
-          </View>
-        </Pressable>
-      </View>
-      {open ? children : null}
+      {handedRows(t, works).map((row) => {
+        if (row.kind === "one") return one(row.work);
+        const id = row.works[0]?.id ?? "";
+        return (
+          <AgentTalkLine
+            key={id}
+            askers={[askerId]}
+            asked={row.works.map((w) => w.agentId)}
+            state={{ key: "chat.consultPair.notFinished", tone: "failed" }}
+            hint={row.text}
+            onOpen={() => setOpen((o) => (o === id ? null : id))}
+            below={open === id ? row.works.map(one) : undefined}
+          />
+        );
+      })}
     </>
   );
 }

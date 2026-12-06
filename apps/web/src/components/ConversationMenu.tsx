@@ -1,5 +1,5 @@
 import type { Agent, Member } from "@agenteschat/client";
-import { Button, Menu } from "@agenteschat/ui";
+import { MoreMenu } from "@agenteschat/ui";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { MenuEntries } from "@/components/DesktopMenus";
@@ -12,7 +12,7 @@ import type { MenuEntry } from "@/lib/context-menu";
 const SELF_IN_DM = new Set(["dm", "mention"]);
 
 /**
- * "Conversation background…" for a conversation's menus (its header's ⋯ and right click), and the background
+ * "Conversation background" for a conversation's menus (its header's ⋯ and right click), and the background
  * dialog it opens, for this conversation alone. Render `dialog` once beside the menus.
  */
 export function useConversationWallpaperMenu(conversation: WallpaperConversation): {
@@ -46,27 +46,13 @@ export function ConversationMoreMenu({ build }: { build: () => MenuEntry[] }) {
   const { t } = useTranslation();
   const label = t("channel.header.more");
   return (
-    <Menu
-      align="end"
-      label={label}
-      trigger={
-        <Button
-          size="sm"
-          variant="ghost"
-          iconOnly
-          icon="more"
-          className="channel__icon"
-          aria-label={label}
-          title={label}
-        />
-      }
-    >
+    <MoreMenu label={label} className="channel__icon">
       <Entries build={build} />
-    </Menu>
+    </MoreMenu>
   );
 }
 
-/** A DM header's ⋯: the agent's or the person's own list, with "Conversation background…" in it. */
+/** A DM header's ⋯: the agent's or the person's own list, with "Conversation background" in it. */
 export function DmMoreMenu({
   channelId,
   name,

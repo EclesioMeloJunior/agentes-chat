@@ -52,7 +52,9 @@ export function PresenceBadge({ presence, cell = 1.1, ring }: PresenceBadgeProps
 
 /**
  * An avatar of `size` points with its presence on the bottom right corner, hanging a little past it (the ring
- * cuts into the avatar's edge). No presence: the avatar alone.
+ * cuts into the avatar's edge). No presence: the avatar alone. `keep`: in its frame even with no presence, for a face
+ * whose badge comes and goes in place (the conversation's pill, whose agent's "working" badge gives way to its ring),
+ * so the avatar keeps its parent and is never made anew.
  */
 export function WithPresence({
   size,
@@ -60,6 +62,8 @@ export function WithPresence({
   ring,
   cell,
   inset = 0,
+  keep = false,
+  round = false,
   children,
 }: {
   size: number;
@@ -69,17 +73,26 @@ export function WithPresence({
   cell?: number;
   /** Points between the box's right edge and the avatar's (an agent standing on its own, narrower than its box). */
   inset?: number;
+  keep?: boolean;
+  /**
+   * The avatar is a circle (a pill's end): the badge moves in along the diagonal by as much as the circle's edge stands
+   * in from a 30% corner's there, so it sits on the curve as it sits on a tile's corner.
+   */
+  round?: boolean;
   children: ReactNode;
 }) {
-  if (!presence) return <>{children}</>;
+  if (!presence && !keep) return <>{children}</>;
   const c = cell ?? badgeCell(size);
-  const off = -badgeOverhang(c);
+  const curve = round ? size * (0.5 - 0.3) * (1 - Math.SQRT1_2) : 0;
+  const off = curve - badgeOverhang(c);
   return (
     <View style={{ width: size, height: size }}>
       {children}
-      <View style={[styles.corner, { right: off + inset, bottom: off }]} pointerEvents="none">
-        <PresenceBadge presence={presence} cell={c} {...(ring !== undefined ? { ring } : {})} />
-      </View>
+      {presence ? (
+        <View style={[styles.corner, { right: off + inset, bottom: off }]} pointerEvents="none">
+          <PresenceBadge presence={presence} cell={c} {...(ring !== undefined ? { ring } : {})} />
+        </View>
+      ) : null}
     </View>
   );
 }

@@ -233,6 +233,11 @@ export interface WidgetView {
   draft: boolean;
   /** What its latest update cost ("This test cost $0.01"); null on a plan, or before it is known. */
   lastCostUsd: number | null;
+  /**
+   * While it is `building` or `updating`: the call its run is in (the card's foot says it, "Atlas reading GitHub");
+   * null between calls and otherwise.
+   */
+  step: WidgetStepView | null;
   createdAt: string;
   updatedAt: string;
 }

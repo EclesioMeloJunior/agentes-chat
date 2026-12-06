@@ -87,6 +87,11 @@ export function MembersPage() {
     !frozen && can(org, "manage_members") && isBelow(viewer, m, roles) && roles.some((r) => r.givable);
   // Sorted once per list: the page draws again on every change of anyone's presence.
   const sorted = useMemo(() => (list ? membersByName(list, i18n.language) : []), [list, i18n.language]);
+  // While any row opens a menu, a row without one keeps its three dots' room, so the message buttons stand in one
+  // column (`moreRoom`).
+  const anyMenu = sorted.some(
+    (m) => memberActions(m.userId === meId, Boolean(removable(m)), givesCargos(m)).length > 0,
+  );
   // A screenful of people while the page slides in, everyone once it is in (each row has a face to draw).
   const reveal = useRevealCount();
   // A row's menu, the same function for every row and render (the rows are memoized).
@@ -147,6 +152,7 @@ export function MembersPage() {
                 removable={Boolean(removable(m))}
                 cargos={givesCargos(m)}
                 ring={c.raised}
+                moreRoom={anyMenu}
                 onMenu={openMenu}
                 onMessage={message}
                 leading
@@ -183,6 +189,7 @@ const MemberRow = memo(function MemberRow({
   removable,
   cargos,
   ring,
+  moreRoom,
   onMenu,
   onMessage,
 }: {
@@ -193,6 +200,8 @@ const MemberRow = memo(function MemberRow({
   cargos: boolean;
   /** The surface the face's presence badge is ringed in. */
   ring: string;
+  /** Some row of the list opens a menu: with none of its own, this one keeps the three dots' room. */
+  moreRoom: boolean;
   onMenu: (m: Person, acts: MemberAct[]) => void;
   onMessage: (m: Person) => void;
   /** Always with a face: GroupedList reads it to start the hairline after the face's column, as a GroupedRow's. */
@@ -212,7 +221,7 @@ const MemberRow = memo(function MemberRow({
         : {
             buttons: [{ icon: "chat", label: t("profile.messageTo", { name: m.name }), onPress: () => onMessage(m) }],
           })}
-      {...(acts.length > 0 ? { more: true, onPress: () => onMenu(m, acts) } : {})}
+      {...(acts.length > 0 ? { more: true, onPress: () => onMenu(m, acts) } : moreRoom ? { moreRoom: true } : {})}
     />
   );
 });

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { ptBR } from "@agenteschat/i18n";
 import i18next from "i18next";
 import { applyChannelEvent, emptyStreams } from "../src/index";
-import { barStep, STEP_WORDS_AFTER_MS } from "../src/lib/work";
+import { BAR_APP_HOLD_MS, barApp, barStep, STEP_WORDS_AFTER_MS } from "../src/lib/work";
 
 const i18n = i18next.createInstance();
 await i18n.init({ lng: "pt-BR", resources: { "pt-BR": { translation: ptBR } }, interpolation: { escapeValue: false } });
@@ -96,4 +96,34 @@ test("the agent waiting inside its turn for its checkouts' update reads as the s
   // The bridge names our tool with its server's prefix; the line is the same either way.
   expect(stepAfter([call("w1", "wait_for_code")], 1000)).toBe("atualizando o código…");
   expect(stepAfter([call("w1", "mcp__agentes__wait_for_code")], 1000)).toBe("atualizando o código…");
+});
+
+/** Run r1 after these events. */
+function runAfter(events: Record<string, unknown>[]) {
+  let s = applyChannelEvent(emptyStreams, { type: "agent.thinking", ...base } as Ev, at);
+  for (const e of events) s = applyChannelEvent(s, e as Ev, at);
+  const run = s.runs.r1;
+  if (!run) throw new Error("no run");
+  return run;
+}
+
+test("the app it is in now, the mark on its face: the latest call to an app, held a moment past its end", () => {
+  const github = { ...call("g1", "github_list_issues"), connector: "GitHub", service: "github" };
+  const now = Date.now();
+  // While the call runs: the app by name and the service for its logo.
+  const running = barApp(runAfter([github]), now);
+  expect(running?.app).toBe("GitHub");
+  expect(running?.service).toBe("github");
+  // Ended, it stays through a burst of calls, then goes.
+  const ended = runAfter([github, { ...call("g1", "github_list_issues"), tool: null }]);
+  const last = ended.work?.at(-1);
+  const end = last?.kind === "call" ? (last.since ?? 0) + (last.ms ?? 0) : 0;
+  expect(barApp(ended, end + 1000)?.app).toBe("GitHub");
+  expect(barApp(ended, end + BAR_APP_HOLD_MS + 1)).toBeNull();
+  // A call that failed shows no app.
+  expect(barApp(runAfter([github, { ...call("g1", "github_list_issues"), tool: null, failed: true }]), now)).toBeNull();
+  // Writing (running, no call at work): none, the words are its own.
+  expect(barApp({ ...ended, status: "running" }, end + 1000)).toBeNull();
+  // Thinking about what it found, before its first call: none.
+  expect(barApp(runAfter([]), now)).toBeNull();
 });

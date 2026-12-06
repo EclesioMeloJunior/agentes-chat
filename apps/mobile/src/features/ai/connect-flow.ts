@@ -31,9 +31,22 @@ export interface ConnectAiAsk {
   forNew?: string;
   /** With `plan`: one of the person's logins signed in again on that plan's page. */
   again?: string;
+  /** "1": one more account of `plan` ("Add another"): a new sign-in for nobody in particular. */
+  more?: string;
 }
 
-const ASK_KEYS = ["from", "provider", "agentId", "intent", "plan", "email", "ready", "forNew", "again"] as const;
+const ASK_KEYS = [
+  "from",
+  "provider",
+  "agentId",
+  "intent",
+  "plan",
+  "email",
+  "ready",
+  "forNew",
+  "again",
+  "more",
+] as const;
 
 /** The ask in a page's address, its empty and repeated values left out. */
 export function askOf(params: Partial<Record<string, string | string[]>>): ConnectAiAsk {

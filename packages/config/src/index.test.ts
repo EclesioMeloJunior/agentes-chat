@@ -5,6 +5,7 @@ import {
   envVars,
   loadConfig,
   mcpCallerIdentity,
+  productAnalyticsOf,
   redactConfig,
   referralsLinkSecret,
   testConfig,
@@ -349,6 +350,39 @@ describe("loadConfig", () => {
     expect(() => loadConfig({ ...valid, TELEMETRY: "sometimes" })).toThrow(/TELEMETRY/);
     expect(loadConfig(valid).INSTALL_MODE).toBeUndefined();
     expect(() => loadConfig({ ...valid, INSTALL_MODE: "kubernetes" })).toThrow(/INSTALL_MODE/);
+  });
+
+  test("product analytics: off unless a collector is named, its key redacted, and a key alone refused", () => {
+    expect(loadConfig(valid).ANALYTICS_API_URL).toBeUndefined();
+    expect(productAnalyticsOf(loadConfig(valid))).toBeNull();
+    const on = loadConfig({
+      ...valid,
+      ANALYTICS_API_URL: "https://collector.example/v1/analytics",
+      ANALYTICS_API_KEY: "collector-key",
+      ANALYTICS_COOKIE_PREFIX: "site_",
+      ANALYTICS_COOKIE_DOMAIN: ".example.com",
+    });
+    expect(productAnalyticsOf(on)).toEqual({
+      url: "https://collector.example/v1/analytics",
+      key: "collector-key",
+      cookiePrefix: "site_",
+      cookieDomain: ".example.com",
+    });
+    expect(redactConfig(on).ANALYTICS_API_KEY).toBe("********");
+    expect(productAnalyticsOf(loadConfig({ ...valid, ANALYTICS_API_URL: "https://collector.example" }))).toEqual({
+      url: "https://collector.example",
+      key: null,
+      cookiePrefix: "pa_",
+      cookieDomain: null,
+    });
+    expect(() => loadConfig({ ...valid, ANALYTICS_API_KEY: "collector-key" })).toThrow(/need ANALYTICS_API_URL/);
+    expect(() => loadConfig({ ...valid, ANALYTICS_COOKIE_DOMAIN: ".example.com" })).toThrow(/need ANALYTICS_API_URL/);
+    expect(() => loadConfig({ ...valid, ANALYTICS_API_URL: "not an address" })).toThrow(/ANALYTICS_API_URL/);
+    const collector = { ...valid, ANALYTICS_API_URL: "https://collector.example" };
+    expect(() => loadConfig({ ...collector, ANALYTICS_COOKIE_PREFIX: "a b" })).toThrow(/ANALYTICS_COOKIE_PREFIX/);
+    expect(() => loadConfig({ ...collector, ANALYTICS_COOKIE_DOMAIN: "example.com; path=/" })).toThrow(
+      /ANALYTICS_COOKIE_DOMAIN/,
+    );
   });
 
   test("the bot check's two keys go together, and unset there is none", () => {

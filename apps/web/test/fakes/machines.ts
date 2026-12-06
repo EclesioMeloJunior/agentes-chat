@@ -473,6 +473,13 @@ export function createFakeMachines(ctx: MockContext, log: (method: string, ...ar
         log("machines.removeAccount", orgId, machineId, accountId);
         ai = { ...ai, accounts: ai.accounts.filter((x) => x.id !== accountId) };
       },
+      retryAccount: async (orgId, machineId, accountId) => {
+        log("machines.retryAccount", orgId, machineId, accountId);
+        const a = ai.accounts.find((x) => x.id === accountId);
+        if (!a) throw new MockNotFoundError("Conta não encontrada.");
+        a.hold = null;
+        return clone(a);
+      },
       keepSignedInAccount: async (orgId, machineId, accountId, email) => {
         log("machines.keepSignedInAccount", orgId, machineId, accountId, email);
         const a = ai.accounts.find((x) => x.id === accountId);

@@ -17,7 +17,11 @@ export interface WaitingCardProps {
   leading?: ReactNode;
   /** Who asks ("Ada", "TikTok"); the kind goes under it. */
   name?: string;
-  kind: { icon: IconName; label: string };
+  /**
+   * What it is, with its icon, under the name. None on an approval, whose title says what it asks (as the
+   * conversation's card, which has no kind line).
+   */
+  kind?: { icon: IconName; label: string };
   title?: string;
   /** Under the title: why it was asked in muted, then what it goes through (`WaitingSource`), what it costs. */
   children?: ReactNode;
@@ -42,7 +46,9 @@ export interface WaitingCardProps {
  * the top (gray when no agent asks), its face with the name (15, regular: the request is the card's one bold) and
  * the kind under it (its icon quiet: no "waiting for you" mark, the card itself is the ask) and, at the right, where
  * and when; then the request in words (17 semibold), why in muted, what it goes through on one quiet line, the
- * decision (or its one action) wide under it. No deadline: nothing counts down on a request (ADR 0273).
+ * decision (or its one action) wide under it. No deadline: nothing counts down on a request (ADR 0273). With no words
+ * beside the face (no name, no kind, no where: an approval on its agent's profile, under its name), there is no top
+ * line and the title leads, as on the conversation's card with nothing on its top line.
  */
 export function WaitingCard({
   agentId,
@@ -95,27 +101,31 @@ export function WaitingCard({
           accessibilityLabel={accessibilityLabel}
           style={({ pressed }) => [styles.body, pressed && styles.pressed]}
         >
-          <View style={styles.hd}>
-            {agentId ? <AgentFace agentId={agentId} size={FACE} live={false} /> : leading}
-            <View style={styles.grow}>
-              {name ? (
-                <Text variant="small" tone="ink2" numberOfLines={1}>
-                  {name}
+          {name || kind || where ? (
+            <View style={styles.hd}>
+              {agentId ? <AgentFace agentId={agentId} size={FACE} live={false} /> : leading}
+              <View style={styles.grow}>
+                {name ? (
+                  <Text variant="small" tone="ink2" numberOfLines={1}>
+                    {name}
+                  </Text>
+                ) : null}
+                {kind ? (
+                  <View style={styles.kind}>
+                    <Icon name={kind.icon} size={13} color={c.muted} />
+                    <Text variant="cardKind" numberOfLines={1} style={styles.shrink}>
+                      {kind.label}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
+              {where ? (
+                <Text variant="footnote" tone="faint" numberOfLines={1} style={[styles.when, styles.where]}>
+                  {where}
                 </Text>
               ) : null}
-              <View style={styles.kind}>
-                <Icon name={kind.icon} size={13} color={c.muted} />
-                <Text variant="cardKind" numberOfLines={1} style={styles.shrink}>
-                  {kind.label}
-                </Text>
-              </View>
             </View>
-            {where ? (
-              <Text variant="footnote" tone="faint" numberOfLines={1} style={[styles.when, styles.where]}>
-                {where}
-              </Text>
-            ) : null}
-          </View>
+          ) : null}
           {title ? (
             <Text variant="cardTitle" numberOfLines={3}>
               {title}

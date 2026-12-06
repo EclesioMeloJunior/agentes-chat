@@ -13,7 +13,7 @@ import {
 } from "@agenteschat/client";
 import { seesFactsOnly } from "@agenteschat/client/lib/agent-facts";
 import { type WorkLine, workLine, workLineText } from "@agenteschat/client/lib/agent-work";
-import { listsAgent, opensDm } from "@agenteschat/client/lib/audience";
+import { listsAgent, startsDm } from "@agenteschat/client/lib/audience";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { waitingComputerByAgent } from "@agenteschat/client/lib/machine-outages";
@@ -23,9 +23,9 @@ import { can } from "@agenteschat/client/lib/permissions";
 import { isOutOfOffice } from "@agenteschat/client/lib/presence";
 import { isPersonal, modeKey } from "@agenteschat/client/lib/workspace-mode";
 import { Stack, useIsFocused } from "expo-router";
-import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { StyleSheet, View } from "react-native";
+import { BackHandler, Platform, StyleSheet, View } from "react-native";
 import Animated, {
   Easing,
   FadeIn,
@@ -40,7 +40,10 @@ import type { Gaze } from "@/agent/AgentAvatar";
 import { STORED } from "@/lib/storage";
 import { useOrg } from "@/providers/org";
 import {
+  FAB_ROOM,
+  Fab,
   type HeaderAction,
+  IconButton,
   LargeTitleScreen,
   LIST_AVATAR,
   LIST_PREVIEW,
@@ -70,15 +73,22 @@ import { chooseAction } from "../settings/parts";
 import { AgentFace } from "../shared/Face";
 import { FirstUse, LoadFailed } from "../shared/FirstUse";
 import { useColors, useDirectory, useNow, useOrgId, usePullRefresh } from "../shared/hooks";
-import { successHaptic, Tile } from "../shared/parts";
+import { PickMark, successHaptic, Tile } from "../shared/parts";
 import { useWaitingApprovals, useWorkingNow } from "../shared/queries";
 import { StatusWord } from "../shared/StatusBadge";
-import { useTabHeader } from "../shared/tabHeader";
+import { FAB_HERE, openNew, useTabHeader } from "../shared/tabHeader";
 import { channelNameIn, useChannelNames, usePresenceOf } from "../status/hooks";
 import { useTasksToday } from "../task-manager/hooks";
 import { useSectorMenu } from "../team/SectorScreen";
 import { TeamEntry } from "../team/TeamEntry";
-import { AgentsBulkStrip, PickingContext, PickMark, usePickable, usePicking } from "./AgentsBulk";
+import {
+  AgentMenuContext,
+  AgentsBulkStrip,
+  PickingContext,
+  useAgentsChange,
+  usePickable,
+  usePicking,
+} from "./AgentsBulk";
 import { AgentsHandoff, AgentsSplit } from "./AgentsSplit";
 import { ARRIVAL_LOOK_MS, clearArrived, useArrived } from "./arrival";
 import { openAgentDelete } from "./DeleteAgentScreen";
@@ -104,6 +114,13 @@ const STATE_IN = FadeIn.duration(140);
 const LEAD_ROWS = 2;
 /** Back from a routine: the body comes back into its sky's frame. */
 const FACE_IN = FadeIn.duration(280).easing(Easing.bezier(0.23, 1, 0.32, 1));
+/**
+ * Choosing agents on Android is Material 3's contextual bar: a close button at the bar's start, the count as the title,
+ * nothing at its end (the strip under it has the actions), and the system's back ends the choice first. The workspace's
+ * mark gives way meanwhile: on a phone, where it ends the bar, it is dropped; in a pane, where it starts the bar, the
+ * close button takes its place.
+ */
+const CONTEXTUAL = Platform.OS === "android";
 
 /**
  * Agentes: the team in Conversas' rows, who needs you first. The task manager (ADR 0128) is a fixed row under the
@@ -112,9 +129,9 @@ const FACE_IN = FadeIn.duration(280).easing(Easing.bezier(0.23, 1, 0.32, 1));
  * in plain words), split by the workspace's departments when it has some. Each row says its state as text in the
  * state's color (amber only for what waits on you; no badges, no dots), one fact per line, and the face is the state
  * too: running at work, asleep without an AI or while its computer is away. Tapping an agent opens its profile; the
- * bar's "+" creates one; an archived agent restores with a swipe. On a large screen (ADR 0212: the iPhone Duo's inner
- * display) the profile opens beside the list instead (`AgentsSplit`), each pane with its own bar: the tab's bar would
- * stand over both. A compact window shows the list alone, as before.
+ * bar's "+" creates one (on Android the FAB over the list); an archived agent restores with a swipe. On a large screen
+ * (ADR 0212: the iPhone Duo's inner display) the profile opens beside the list instead (`AgentsSplit`), each pane with
+ * its own bar: the tab's bar would stand over both. A compact window shows the list alone, as before.
  */
 export function AgentsScreen() {
   const wide = useWide();
@@ -304,10 +321,18 @@ function AgentsList() {
         : null,
     [picked, canPick],
   );
+  // A long press on a row: Mudar IA, Setor and Responsável for that one agent, as the web's row ⋯.
+  const change = useAgentsChange(groups.data ?? []);
+  const changeNow = useRef(change);
+  changeNow.current = change;
+  const menu = useMemo(() => ({ can: canPick, open: (a: Agent) => changeNow.current([a], a.name) }), [canPick]);
   const actions: HeaderAction[] = picked
-    ? [{ icon: "check", sf: "checkmark", label: t("mobile.common.done"), onPress: () => setPicked(null) }]
+    ? CONTEXTUAL
+      ? []
+      : [{ icon: "check", sf: "checkmark", label: t("mobile.common.done"), onPress: () => setPicked(null) }]
     : [
-        ...(creates
+        // On Android the FAB creates instead (`FAB_HERE`): the bar keeps no "+".
+        ...(creates && !FAB_HERE
           ? [
               {
                 icon: "plus",
@@ -328,8 +353,48 @@ function AgentsList() {
             ]
           : []),
       ];
+  const contextual = CONTEXTUAL && picked !== null;
+  // The contextual bar's title: how many are chosen, the choice's own word before the first.
+  const chosenTitle = picked?.size ? t("newChannel.selected", { count: picked.size }) : t("team.list.bulk.select");
+  // Android's back ends a choice before it leaves the tab, while the tab is the one in sight.
+  const focused = useIsFocused();
+  useEffect(() => {
+    if (!contextual || !focused) return;
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      setPicked(null);
+      return true;
+    });
+    return () => sub.remove();
+  }, [contextual, focused]);
   return (
-    <LargeTitleScreen title={t("mobile.agents.title")} left={header.left} actions={actions} pull={pull}>
+    <LargeTitleScreen
+      title={contextual ? chosenTitle : t("mobile.agents.title")}
+      left={
+        contextual ? (
+          <IconButton icon="x" label={t("mobile.common.close")} onPress={() => setPicked(null)} />
+        ) : (
+          header.left
+        )
+      }
+      // Android: the workspace's mark ends the bar (`useTabHeader`), and gives way to the choice's bar while agents are
+      // being chosen.
+      trail={contextual ? undefined : header.trail}
+      actions={actions}
+      pull={pull}
+      // Android: the FAB over the list's foot creates (a new agent, else the tabs' "Novo"), in the screen's fixed layer
+      // over its foot, and stands aside while agents are being chosen; the list keeps its room at its end.
+      {...(FAB_HERE && !picked
+        ? {
+            bottomInset: FAB_ROOM,
+            pastEnd: () =>
+              creates ? (
+                <Fab icon="plus" label={t("mobile.agents.create")} onPress={() => router.push("/new-agent")} />
+              ) : (
+                <Fab icon="plus" label={t("mobile.new.title")} onPress={openNew} />
+              ),
+          }
+        : {})}
+    >
       {/* The rows' shape while the team loads, fading away over the rows as they come in one after the other; a team
           that didn't load is not an empty one. */}
       {load.skeleton ? (
@@ -362,85 +427,87 @@ function AgentsList() {
           <TeamEntry divider={showsManager} />
         </LandRow>
       ) : null}
-      <PickingContext.Provider value={picking}>
-        <LayoutAnimationConfig skipEntering>
-          {waiting.length > 0 ? (
-            <>
-              <SectionHeader title={t("mobile.intentAgents.waitingSection")} count={waiting.length} />
-              {waiting.map((l, i) => (
-                <LandRow key={l.agent.id} land={load.landing} index={LEAD_ROWS + i}>
-                  <AgentRow {...rowOf(l)} divider={i > 0} live={i < LIVE_ROWS} gaze={gazeOf(l.agent.id)} />
-                </LandRow>
-              ))}
-            </>
-          ) : null}
-          {working.length > 0 ? (
-            <>
-              <SectionHeader title={t("mobile.agents.workingSection")} count={working.length} />
-              {working.map((l, i) => (
-                <LandRow key={l.agent.id} land={load.landing} index={LEAD_ROWS + waiting.length + i}>
-                  <AgentRow
-                    {...rowOf(l)}
-                    divider={i > 0}
-                    live={waiting.length + i < LIVE_ROWS}
-                    gaze={gazeOf(l.agent.id)}
-                  />
-                </LandRow>
-              ))}
-            </>
-          ) : null}
-          {free.length > 0 && !groups.isPending ? (
-            <FreeSections
-              free={free}
-              groups={groups.data ?? []}
-              pinned={pins.pins.agents}
-              before={busy}
-              greeting={greeting}
-              gazeOf={gazeOf}
-              rowOf={rowOf}
-              land={load.landing}
-              landFrom={LEAD_ROWS}
-            />
-          ) : null}
-          {archived.length > 0 ? (
-            // Under the departments: it travels with them when one closes or opens.
-            <LandRow moves>
-              <SectionHeader title={t("team.archived")} count={archived.length} />
-              {archived.map((a, i) => (
-                <SwipeRow
-                  key={a.id}
-                  left={{
-                    label: t("team.restore"),
-                    icon: "undo",
-                    color: c.agent,
-                    ink: c.onAgent,
-                    onAction: () => restoreOne(a),
-                  }}
-                >
-                  {/* The swipe's pane shows under the row, so the row is opaque. */}
-                  <View style={{ backgroundColor: c.bg }}>
-                    <ListRow
-                      onPress={() => archivedActions(a)}
-                      accessibilityRole="button"
-                      accessibilityLabel={[a.name, t("mobile.agents.state.archived")].join(", ")}
-                      accessibilityActions={[{ name: "restore", label: t("team.restore") }]}
-                      onAccessibilityAction={() => restoreOne(a)}
+      <AgentMenuContext.Provider value={menu}>
+        <PickingContext.Provider value={picking}>
+          <LayoutAnimationConfig skipEntering>
+            {waiting.length > 0 ? (
+              <>
+                <SectionHeader title={t("mobile.intentAgents.waitingSection")} count={waiting.length} />
+                {waiting.map((l, i) => (
+                  <LandRow key={l.agent.id} land={load.landing} index={LEAD_ROWS + i}>
+                    <AgentRow {...rowOf(l)} divider={i > 0} live={i < LIVE_ROWS} gaze={gazeOf(l.agent.id)} />
+                  </LandRow>
+                ))}
+              </>
+            ) : null}
+            {working.length > 0 ? (
+              <>
+                <SectionHeader title={t("mobile.agents.workingSection")} count={working.length} />
+                {working.map((l, i) => (
+                  <LandRow key={l.agent.id} land={load.landing} index={LEAD_ROWS + waiting.length + i}>
+                    <AgentRow
+                      {...rowOf(l)}
                       divider={i > 0}
-                      leading={<AgentFace agentId={a.id} size={LIST_AVATAR} mode="rest" live={false} />}
-                      title={a.name}
-                      sub={
-                        <Text variant="small" tone="faint" numberOfLines={1} style={LIST_PREVIEW}>
-                          {t("mobile.agents.state.archived")}
-                        </Text>
-                      }
+                      live={waiting.length + i < LIVE_ROWS}
+                      gaze={gazeOf(l.agent.id)}
                     />
-                  </View>
-                </SwipeRow>
-              ))}
-            </LandRow>
-          ) : null}
-        </LayoutAnimationConfig>
-      </PickingContext.Provider>
+                  </LandRow>
+                ))}
+              </>
+            ) : null}
+            {free.length > 0 && !groups.isPending ? (
+              <FreeSections
+                free={free}
+                groups={groups.data ?? []}
+                pinned={pins.pins.agents}
+                before={busy}
+                greeting={greeting}
+                gazeOf={gazeOf}
+                rowOf={rowOf}
+                land={load.landing}
+                landFrom={LEAD_ROWS}
+              />
+            ) : null}
+            {archived.length > 0 ? (
+              // Under the departments: it travels with them when one closes or opens.
+              <LandRow moves>
+                <SectionHeader title={t("team.archived")} count={archived.length} />
+                {archived.map((a, i) => (
+                  <SwipeRow
+                    key={a.id}
+                    left={{
+                      label: t("team.restore"),
+                      icon: "undo",
+                      color: c.agent,
+                      ink: c.onAgent,
+                      onAction: () => restoreOne(a),
+                    }}
+                  >
+                    {/* The swipe's pane shows under the row, so the row is opaque. */}
+                    <View style={{ backgroundColor: c.bg }}>
+                      <ListRow
+                        onPress={() => archivedActions(a)}
+                        accessibilityRole="button"
+                        accessibilityLabel={[a.name, t("mobile.agents.state.archived")].join(", ")}
+                        accessibilityActions={[{ name: "restore", label: t("team.restore") }]}
+                        onAccessibilityAction={() => restoreOne(a)}
+                        divider={i > 0}
+                        leading={<AgentFace agentId={a.id} size={LIST_AVATAR} mode="rest" live={false} />}
+                        title={a.name}
+                        sub={
+                          <Text variant="small" tone="faint" numberOfLines={1} style={LIST_PREVIEW}>
+                            {t("mobile.agents.state.archived")}
+                          </Text>
+                        }
+                      />
+                    </View>
+                  </SwipeRow>
+                ))}
+              </LandRow>
+            ) : null}
+          </LayoutAnimationConfig>
+        </PickingContext.Provider>
+      </AgentMenuContext.Provider>
     </LargeTitleScreen>
   );
 }
@@ -618,7 +685,7 @@ const sameWorkLine = (a: WorkLine, b: WorkLine) =>
   a.text === b.text && a.short === b.short && a.time === b.time && a.tone === b.tone;
 
 /**
- * One agent: its living body at 52 (running at work and wearing the orbit, asleep when it can't work), its name, the
+ * One agent: its living body at 40 (running at work and wearing its aura, asleep when it can't work), its name, the
  * time at the right (how long since it asked or started; when you last talked, free), then its state as text: what
  * waits on you in amber, working in the ink, its computer away or no AI in the quiet color, what its work waits on with
  * how long, else its role in plain words. Pinned ones come first, with no mark.
@@ -656,6 +723,7 @@ const AgentRow = memo(function AgentRow({
   gaze?: Gaze | undefined;
 }) {
   const { t } = useTranslation();
+  const { org } = useOrg();
   const c = useColors();
   const reduced = useReducedMotion();
   // Beside the list (ADR 0212) a press opens its page there, and the row stays lit while that page shows.
@@ -665,6 +733,8 @@ const AgentRow = memo(function AgentRow({
   // "Selecionar": a press picks it (one I may change) and its end says so.
   const picking = usePicking();
   const pickable = picking?.can.has(a.id) ?? false;
+  const menu = useContext(AgentMenuContext);
+  const opensMenu = !picking && menu?.can.has(a.id) === true;
   const isPicked = picking?.picked.has(a.id) ?? false;
   // Its page's first reads start as the finger lands, so they are in by the time the page slides in.
   const warm = useWarm();
@@ -767,17 +837,24 @@ const AgentRow = memo(function AgentRow({
     // Only the newcomer's row carries a style; the rest stay plain views.
     <Animated.View style={arriving ? entrance : undefined}>
       <ListRow
-        // One tap to talk: its DM where it opens for me (`opensDm`), else its page; beside the list, its page there.
+        // One tap to talk: its DM where it opens for me to write (`startsDm`), else its page; beside the list, its page there.
         onPress={() =>
           opener
             ? opener.open(a.id)
-            : opensDm(a)
+            : startsDm(org, a)
               ? void openDm({ agentId: a.id }, { push: true })
               : router.push(`/agent/${a.id}`)
         }
         // Its page's reads start on the touch when the tap opens its page (its DM warms as it opens).
-        onTouchStart={opener || !opensDm(a) ? () => warm(`/agent/${a.id}`) : undefined}
+        onTouchStart={opener || !startsDm(org, a) ? () => warm(`/agent/${a.id}`) : undefined}
         opens={!opener}
+        {...(opensMenu && menu
+          ? {
+              onLongPress: () => menu.open(a),
+              accessibilityActions: [{ name: "longpress", label: t("agentsBulk.change") }],
+              onAccessibilityAction: () => menu.open(a),
+            }
+          : {})}
         {...(chosen ? { background: withAlpha(c.ink, CHOSEN_TINT), accessibilityState: { selected: true } } : {})}
         accessibilityRole="button"
         // "Selecionar": a tap picks it instead, one I may change; its end says whether it is picked.
@@ -816,7 +893,6 @@ const AgentRow = memo(function AgentRow({
                 }
                 live={live}
                 gaze={gaze}
-                orbit={state === "works"}
                 {...(arriving ? { expression: "happy" as const } : {})}
               />
             </Animated.View>

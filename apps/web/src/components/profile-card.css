@@ -102,8 +102,12 @@
   align-items: baseline;
   justify-content: space-between;
 }
-.mcard__label {
+/* One label look for every part of the card: a section's name, a fact's name and the "Detalhes" fold alike. */
+.mcard__label,
+.mcard .profile-card__facts dt,
+.mcard .profile-card__more > .ac-disclosure__summary {
   font-size: 12px;
+  line-height: 16px;
   font-weight: 600;
   color: var(--faint);
 }

@@ -1,0 +1,12 @@
+/* "Citar" by words selected in a message (`QuoteSelection`): centred over them, 8 above (under them on touch). */
+.quote-pick {
+  position: fixed;
+  z-index: var(--z-floating);
+  display: flex;
+  padding: 2px;
+  border-radius: var(--radius-md);
+  transform: translate(-50%, calc(-100% - var(--space-2)));
+}
+.quote-pick[data-below] {
+  transform: translate(-50%, var(--space-2));
+}

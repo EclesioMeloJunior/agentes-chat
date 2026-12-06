@@ -33,6 +33,10 @@ export interface FileTalk {
   prefill: { text: string; key: number } | null;
   /** The composer took `prefill`. */
   tookPrefill(): void;
+  /** "Citar" in the file (a document's words): to quote in the composer (`insertQuote`), a new `key` for each. */
+  quoted?: { text: string; key: number } | null;
+  /** The composer took `quoted`. */
+  tookQuote?(): void;
   /** A message's line about this file was clicked: the editor selects that part. */
   reveal(selection: LiveSelection): void;
 }

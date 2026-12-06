@@ -34,6 +34,9 @@ const BRAND: Record<SignInProvider, ReactNode> = {
 
 const ORDER: SignInProvider[] = ["google", "github", "apple"];
 
+/** A provider's own mark, as its sign-in button shows it. */
+export const SocialMark = ({ provider }: { provider: SignInProvider }) => BRAND[provider];
+
 /** How this browser signed in last (marked "Último usado"). */
 export const lastSignIn = () => storage.get(STORAGE_KEYS.lastSignIn);
 export const rememberSignIn = (method: SignInProvider | "email") => {

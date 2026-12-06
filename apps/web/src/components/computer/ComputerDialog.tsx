@@ -253,7 +253,7 @@ export function ComputerDialog({ agent, open, onClose }: { agent: Agent; open: b
         </>
       }
       closeLabel={t("common.close")}
-      width={1280}
+      size="full"
       className={cx(
         "cmp-dialog",
         full && "is-full",
@@ -355,9 +355,10 @@ export function ComputerStage({
   const openTools = () => goTo({ tab: "access" });
   const choose = () => goTo({ tab: "settings", sec: "computer" });
 
-  // Under a cover the screen opens from by itself, the screen's line: the screen opens where its cover was. The covers
-  // that stay until someone acts take its room.
-  const notice = <ScreenNotice name={agent.name} />;
+  // Under a cover the screen opens from by itself, the screen's line, its words already there (where its internet goes
+  // out): the screen opens where its cover was, and the row under it is never an empty band. The covers that stay
+  // until someone acts take its room.
+  const notice = <ScreenNotice name={agent.name} machine={machine} />;
   let body: ReactNode;
   let steps: ReactNode = null;
   if (!f || !view.ready) {

@@ -1,6 +1,7 @@
 import { and, type Database, eq, inArray, isNull, schema, sql } from "@agenteschat/db";
 import {
   isWidgetSchedule,
+  noteLimitFor,
   validateWidgetSpec,
   WIDGET_SCHEDULE_CRON,
   type WidgetSchedule,
@@ -612,7 +613,8 @@ export async function applyWidgetUpdate(
     return widgetView(db, await widgetRow(db, widget.id));
   }
 
-  const check = validateWidgetSpec(update.spec);
+  // A note is one line of the card's foot: shorter on a 1-column card (`noteLimitFor`).
+  const check = validateWidgetSpec(update.spec, { noteMax: noteLimitFor(widget.w) });
   if (!check.ok) return refuseData(db, rr.id, check.error);
   const spec = check.spec;
   const firstBuild = widget.spec === null || widget.kind === null;

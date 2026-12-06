@@ -5,7 +5,7 @@
  * drops for a few seconds with one line; a click opens the list. Nothing going on: hidden.
  * This window has its own store, as every window; Rust only finds the notch and places the window.
  */
-import { Button, Icon, normalizeAppearance, PixelSpinner } from "@agenteschat/ui";
+import { Button, Icon } from "@agenteschat/ui";
 import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useHost, useSnapshot, useStore } from "../app";
@@ -235,7 +235,10 @@ export function Notch() {
 const same = (a: NotchInfo | null, b: NotchInfo | null) =>
   a === b || (!!a && !!b && a.width === b.width && a.height === b.height);
 
-/** Up to two agents on the left wing; on the right, what matters now. */
+/**
+ * Up to two agents on the left wing, each at work in its own aura (ADR 0084 §25–26); on the right, what matters now
+ * (while they work, how long: their faces say they do).
+ */
 function Wings({
   homes,
   state,
@@ -257,7 +260,6 @@ function Wings({
   for (const w of state.work) add(w.homeId, w.agent);
   if (done) add(done.work.homeId, done.work.agent);
   const faces = [...seen.values()].slice(0, 2);
-  const first = faces[0] ? agentOf(faces[0].home, faces[0].agent) : null;
   const started = oldestStart(state.work);
   const face = state.kind === "working" ? "writing" : "waiting";
   return (
@@ -282,12 +284,9 @@ function Wings({
           <Icon name="pause" size={14} className="dk-notch__muted" />
         ) : done ? (
           <Icon name="check" size={14} className="dk-notch__ok" />
-        ) : (
-          <>
-            <PixelSpinner size={14} color={normalizeAppearance(first?.look).color} />
-            {started !== null && <span className="dk-notch__clock">{elapsedClock(now - started)}</span>}
-          </>
-        )}
+        ) : started !== null ? (
+          <span className="dk-notch__clock">{elapsedClock(now - started)}</span>
+        ) : null}
       </span>
     </>
   );
@@ -339,7 +338,6 @@ function WorkRow({ home, work, now }: { home: Home | undefined; work: NotchWork;
   const { t, i18n } = useTranslation();
   const agent = work.agent ? agentOf(home, work.agent) : null;
   const what = saidText(t, work, (iso) => clock(iso, i18n.language, new Date()));
-  const color = normalizeAppearance(agent?.look).color;
   const started = work.startedAt ? Date.parse(work.startedAt) : Number.NaN;
   const title = work.browser
     ? t("desktop.notch.inBrowser", { agent: agent?.name || t("desktop.notch.someAgent") })
@@ -348,11 +346,11 @@ function WorkRow({ home, work, now }: { home: Home | undefined; work: NotchWork;
       : what;
   return (
     <div className="dk-notch__row">
-      {agent ? <AgentFace agent={agent} size="sm" state="writing" /> : <BrandFace size="sm" />}
+      {/* The face at work in its aura says it works (ADR 0084 §26): no spinner beside it. */}
+      {agent ? <AgentFace agent={agent} size="sm" state="writing" /> : <BrandFace size="sm" state="writing" />}
       <span className="dk-notch__text">
         <b>{title}</b>
         <small>
-          <PixelSpinner size={14} color={color} />
           {work.where && <span>{work.where}</span>}
           {work.command && <code className="dk-code-inline">{work.command}</code>}
         </small>

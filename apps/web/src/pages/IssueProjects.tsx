@@ -71,7 +71,7 @@ export function ProjectDialog({
       onOpenChange={(open) => !open && onClose()}
       title={t(project ? "issues.projects.edit" : "issues.projects.new")}
       closeLabel={t("common.close")}
-      width={440}
+      size="sm"
     >
       <form
         style={{ display: "contents" }}
@@ -146,7 +146,7 @@ export function DeleteProjectDialog({
       title={t("issues.projects.deleteTitle", { name: project.name })}
       description={t("issues.projects.deleteBody")}
       closeLabel={t("common.close")}
-      width={440}
+      size="sm"
     >
       <DialogFooter>
         <Button type="button" onClick={onClose} disabled={action.isPending}>

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { bodyPath } from "@agenteschat/ui/agent/engine";
 import { ICONS } from "../src/ui/icons.data";
 import { MATERIAL_VIEWBOX, materialPathOf, materialTabPathOf } from "../src/ui/icons.material";
 import { MATERIAL_PATHS } from "../src/ui/icons.material.data";
@@ -55,13 +56,25 @@ describe("Google's symbols on Android", () => {
     expect(MATERIAL_VIEWBOX).toBe("0 -960 960 960");
   });
 
-  test("the tabs: Google's on Android, filled when selected; Agentes keeps our agent", () => {
+  test("the tabs: Google's on Android, filled when selected; Agentes keeps our agent at the symbols' weight", () => {
     const outline = tabGlyphSvg("chats", false, "#000", true);
     const filled = tabGlyphSvg("chats", true, "#000", true);
     expect(outline).toContain(`viewBox="${MATERIAL_VIEWBOX}"`);
     expect(outline).toContain(materialTabPathOf("chats", false) ?? "missing");
     expect(filled).toContain(materialTabPathOf("chats", true) ?? "missing");
-    expect(tabGlyphSvg("agents", true, "#000", true)).toBe(tabGlyphSvg("agents", true, "#000"));
+    // Caixa is the inbox: Google's inbox tray, as iOS shows Apple's tray (no bell).
+    expect(TAB_MATERIAL.activity).toBe("inbox");
+    expect(tabGlyphSvg("activity", false, "#000", true)).toContain(MATERIAL_PATHS.inbox?.line ?? "missing");
+    expect(tabGlyphSvg("activity", true, "#000", true)).toContain(MATERIAL_PATHS.inbox?.fill ?? "missing");
+    // Agentes keeps our agent, at the weight of the symbols beside it on Android: a 2dp stroke and an 18dp body (16 at
+    // the stroke's middle, centred in the 24 grid). iOS keeps its 1.7 stroke and its body.
+    const agent = tabGlyphSvg("agents", false, "#000", true);
+    expect(agent).toContain(bodyPath(4, 4, 16));
+    expect(agent).toContain('stroke-width="2"');
+    expect(tabGlyphSvg("agents", true, "#000", true)).toContain(bodyPath(3, 3, 18));
+    expect(tabGlyphSvg("agents", false, "#000")).toContain('stroke-width="1.7"');
+    expect(tabGlyphSvg("agents", false, "#000")).not.toContain(bodyPath(4, 4, 16));
+    expect(tabGlyphSvg("agents", true, "#000", true)).not.toBe(tabGlyphSvg("agents", true, "#000"));
     // The Drive is Google's folder, the symbol the Drive's own icon takes elsewhere on Android.
     expect(TAB_MATERIAL.drive).toBe("folder");
     expect(TAB_MATERIAL.drive).toBe(MATERIAL_NAMES.drive);

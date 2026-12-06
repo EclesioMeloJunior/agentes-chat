@@ -52,7 +52,7 @@ import {
 import { pushedByDefault } from "../main-stack";
 import { translator } from "./fixtures";
 
-const APP = join(import.meta.dir, "..", "..", "app", "(app)", "(main)");
+const APP = join(import.meta.dir, "..", "..", "app", "(app)", "(main,sheet)");
 const NOW = new Date(2026, 9, 28, 15, 0);
 
 const machine = (over: Partial<Machine> & { id: string }): Machine => ({

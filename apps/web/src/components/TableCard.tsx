@@ -107,7 +107,7 @@ export function TableCard({
         title={t("common.table")}
         subtitle={t("common.tableRowCount", { count: rows.length })}
         closeLabel={t("common.close")}
-        width={1100}
+        size="full"
         className="table-viewer"
         actions={<CopyCode text={tsv} />}
       >

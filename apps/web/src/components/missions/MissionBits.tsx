@@ -8,11 +8,11 @@ import type {
 import { engineOfExecutor } from "@agenteschat/client/lib/brain";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { executorOnText, type PlanCell, tickFor } from "@agenteschat/client/lib/missions";
-import { Chip, type IconName, PlanStrip, ProviderLogo, Select, useNow as useClock } from "@agenteschat/ui";
+import { Chip, Icon, type IconName, PlanStrip, ProviderLogo, Select, useNow as useClock } from "@agenteschat/ui";
 import type { TFunction } from "i18next";
 import { createContext, type ReactNode, useContext, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AgentAvatar, AgentSpinner } from "@/components/AgentAvatar";
+import { AgentAvatar } from "@/components/AgentAvatar";
 import { MachineIcon } from "@/components/machine-bits";
 import { useOrg } from "@/components/org-context";
 import { colorOf } from "@/components/Sky";
@@ -152,6 +152,23 @@ export function MissionStrip({
   return <PlanStrip cells={cells} color={colorOf(dir.agentById.get(agentId))} label={label} titles={hints} />;
 }
 
+/** A plan's items as boxes, a done one ticked: the mission's plan card and a code session's pinned plan. */
+export function PlanBoxes({ items }: { items: { title: string; status: string }[] }) {
+  return (
+    <ul className="mi-plan__list">
+      {items.map((i, n) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: a plan's items in its order; titles may repeat
+        <li key={n}>
+          <span className={i.status === "done" ? "mi-box mi-box--on" : "mi-box"} aria-hidden="true">
+            {i.status === "done" && <Icon name="check" size={14} />}
+          </span>
+          {i.title}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export type MissionStatusKey =
   | "needsYou"
   | "proposed"
@@ -184,10 +201,10 @@ export function missionSummaryStatusKey(m: Pick<ThreadMissionSummary, "status" |
   return working ? "working" : "active";
 }
 
-const STATUS_ICON: Record<MissionStatusKey, IconName> = {
+/** At work, no icon: the face of the mission's agent beside the chip wears its aura (ADR 0084 §26). */
+const STATUS_ICON: Record<Exclude<MissionStatusKey, "working">, IconName> = {
   needsYou: "waiting",
   proposed: "document",
-  working: "spinner",
   active: "play",
   paused: "pause",
   awaitingClose: "flag",
@@ -199,21 +216,16 @@ const STATUS_ICON: Record<MissionStatusKey, IconName> = {
 export function MissionStatusChip({
   mission,
   status,
-  agentId,
 }: {
-  mission?: Pick<Mission, "status" | "runningTasks" | "pending" | "canAct" | "agentId">;
+  mission?: Pick<Mission, "status" | "runningTasks" | "pending" | "canAct">;
   /** A state already known (a thread row's summary). */
   status?: MissionStatusKey;
-  /** Whose work it is ("Trabalhando" in that agent's tones); the mission's agent by default. */
-  agentId?: string;
 }) {
   const { t } = useTranslation();
   const key = status ?? (mission ? missionStatusKey(mission) : "active");
-  const who = agentId ?? mission?.agentId;
   return (
     <Chip
-      icon={STATUS_ICON[key]}
-      lead={key === "working" && who ? <AgentSpinner agentId={who} /> : undefined}
+      icon={key === "working" ? undefined : STATUS_ICON[key]}
       tone={key === "needsYou" || key === "awaitingClose" ? "waiting" : "neutral"}
     >
       {t(`missions.status.${key}`)}

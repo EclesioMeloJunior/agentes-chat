@@ -65,7 +65,6 @@ export function SaveToWikiDialog({
       title={t("wiki.saveTitle")}
       description={t("wiki.saveText")}
       closeLabel={t("common.close")}
-      width={520}
     >
       <Locked when={action.isPending || busy}>
         <DialogBody>

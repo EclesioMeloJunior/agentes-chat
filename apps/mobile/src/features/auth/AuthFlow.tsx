@@ -1,4 +1,5 @@
 import { invitationQuery, type SignInOptions, type SignInProvider, useApi, useAuthConfig } from "@agenteschat/client";
+import { deviceFailure, networkThrow } from "@agenteschat/client/lib/errors";
 import { withHumanCheck } from "@agenteschat/client/lib/human-check";
 import { emailTypoFix, isEmail, looksLikePassword } from "@agenteschat/client/lib/text";
 import { useQuery } from "@tanstack/react-query";
@@ -9,6 +10,7 @@ import { useTranslation } from "react-i18next";
 import { Linking, Platform, Pressable, type TextInput, View } from "react-native";
 import { PixelOrbit } from "@/agent/PixelOrbit";
 import { useLaunched } from "@/features/launch/launched";
+import { reportError } from "@/lib/error-reports";
 import { readValueSync } from "@/lib/storage";
 import { signUpHere } from "@/lib/store";
 import { AuthField } from "@/ui/auth/AuthField";
@@ -110,8 +112,11 @@ export function AuthFlow({
       open(lookUpStep(found, usable, signUpHere(config.data?.cloud)), value.trim(), found);
     } catch (e) {
       // No connection: the e-mail stays, a quiet line says so, and the lookup tries again by itself (below).
-      if (e instanceof TypeError && /network|fetch/i.test(e.message)) setOffline(true);
-      else if (!(e instanceof CheckCancelled)) setError(lookUpFailureText(t, e));
+      if (networkThrow(e)) setOffline(true);
+      else if (!(e instanceof CheckCancelled)) {
+        if (deviceFailure(e)) reportError(e, { where: "signIn.lookUp" });
+        setError(lookUpFailureText(t, e));
+      }
     } finally {
       looking.current = false;
       setPending(false);

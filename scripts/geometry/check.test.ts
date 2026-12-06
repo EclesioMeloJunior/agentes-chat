@@ -123,9 +123,6 @@ describe("geometry check", () => {
       "countfill",
     ])
       expect(SELF_TESTED).toContain(rule);
-    // A button row's state line starts at its name's words, wherever a rule moves it from.
-    for (const twin of ["bad-endline--status", "good-endline"]) expect(fixture).toContain(twin);
-    expect(rules).toContain('side: "status"');
     // A calendar item never covers another: what meets sits beside it.
     expect(SELF_TESTED).toContain("calstack");
     // The working line's stop is at its end before its time comes, not beside its words.
@@ -283,5 +280,18 @@ describe("geometry check", () => {
     expect(layerOf(/\n\s*\.ac-card\s*\{/)).toBe("base");
     expect(layerOf(/\n\s*\.page-title\s*\{/)).toBe("base");
     expect(layerOf(/\n\s*\.roles-list\s*\{/)).toBeUndefined();
+  });
+});
+
+describe("the baseline only shrinks", () => {
+  test("an entry added under an old rule fails; a new rule's starting debt and an accepted entry pass", async () => {
+    const { acceptedIn, rulesIn, unexplained } = await import("./baseline-shrinks");
+    const rules = rulesIn("  const rules = {\n    edge(out) {\n    },\n    pad(out) {\n");
+    expect([...rules]).toEqual(["edge", "pad"]);
+    const accepted = acceptedIn("fix(web): a thing\n\ngeometry-accept: pad@320 span.x in div.y\n");
+    const base = ["edge@1280 a.b in c.d"];
+    const now = [...base, "edge@320 a.b in c.d", "pad@320 span.x in div.y", "formfill@1280 div.x in div.y"];
+    expect(unexplained(base, now, rules, accepted)).toEqual(["edge@320 a.b in c.d"]);
+    expect(unexplained(now, base, rules, new Set())).toEqual([]);
   });
 });

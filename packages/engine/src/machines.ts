@@ -209,6 +209,13 @@ export const shownOnline = (
   now = new Date(),
 ) => machineOnline(row, now) || shownStandby(row, now);
 
+/**
+ * Online as the AI choices see it: a computer reconnecting (`shownReconnecting`) counts, since its runs wait for it,
+ * so neither it nor its accounts read offline meanwhile.
+ */
+export const shownReachable = (row: Parameters<typeof shownOnline>[0] & ReconnectRow, now = new Date()) =>
+  shownOnline(row, now) || shownReconnecting(row, now) !== null;
+
 /** The longest the apps say what we do to a computer with no time it should end: past it, its real state shows. */
 export const MOVING_SHOWN_MS = 2 * 60 * 60_000;
 /** How long past its expected end what we do is still said ("taking longer than expected"), then its real state. */
@@ -216,9 +223,24 @@ export const MAINTENANCE_OVERRUN_MS = 30 * 60_000;
 /** The longest what we do is said after the operator's latest word, whatever its `eta`: a far one can't stick. */
 export const MAINTENANCE_LONGEST_MS = 24 * 60 * 60_000;
 
+/** How a computer's socket closes when our own server stops (a deploy, a restart): never the computer's doing. */
+export const SERVER_STOP_CLOSE = { code: 1001, reason: "server stopping" } as const;
+
+let serverStartedAt: number | null = null;
+/** The longest our own stop (a deploy) keeps a computer cut off by it reconnecting: one gone longer is just offline. */
+export const SERVER_DOWN_LONGEST_MS = 30 * 60_000;
+
+/** This server's start (`startServer`): computers cut off by our own stop count as reconnecting from it on. */
+export const setServerStartedAt = (at: number | null = Date.now()) => {
+  serverStartedAt = at;
+};
+
+/** What the apps say of a computer: what we do to it (`MAINTENANCE_KINDS`), or `reconnecting` (`shownReconnecting`). */
+export const SHOWN_MAINTENANCE_KINDS = [...schema.MAINTENANCE_KINDS, "reconnecting"] as const;
+
 /** What we do to the workspace's own computer as people see it (`shownMaintenance`). */
 export interface ShownMaintenance {
-  kind: schema.MaintenanceKind;
+  kind: (typeof SHOWN_MAINTENANCE_KINDS)[number];
   since: string;
   eta: string | null;
   detail: schema.MaintenanceDetail | null;
@@ -234,9 +256,71 @@ export interface ShownMaintenance {
  * say. Standby is never one: it shows as online (ADR 0161).
  */
 export function shownMaintenance(
-  row: Pick<MachineRow, "online" | "lastSeenAt" | "deletedAt" | "kind" | "movingAt" | "maintenance">,
+  row: ReconnectRow & Pick<MachineRow, "movingAt" | "maintenance">,
   now = new Date(),
 ): ShownMaintenance | null {
+  const said = maintenanceSaid(row, now);
+  if (!said) return shownReconnecting(row, now);
+  const away = !machineOnline(row, now);
+  if (!away && !besideItsWork(said)) return null;
+  return { ...said, away };
+}
+
+type ReconnectRow = Pick<MachineRow, "online" | "lastSeenAt" | "deletedAt" | "kind"> &
+  Partial<Pick<MachineRow, "disconnects" | "movedToMachineId" | "standbyAt" | "wakeWantedAt">>;
+
+/**
+ * A computer just gone that comes back by itself (a network blip, its runner dialing again, our own restart): the
+ * apps say it is reconnecting, never offline, for the outage grace (`TASK_OFFLINE_GRACE_MS`, when an outage starts
+ * and its runs stop waiting quietly). One cut off by our own stop counts it from this server's start: no runner could
+ * dial back while it was down. Not one that quit (`stopped`), went to another workspace, or sleeps in standby.
+ */
+export function shownReconnecting(row: ReconnectRow, now = new Date()): ShownMaintenance | null {
+  if (row.deletedAt || row.movedToMachineId || !row.lastSeenAt || machineOnline(row, now)) return null;
+  if (shownStandby({ ...row, standbyAt: row.standbyAt ?? null, wakeWantedAt: row.wakeWantedAt ?? null }, now))
+    return null;
+  const seen = row.lastSeenAt.getTime();
+  const last = row.disconnects?.[0];
+  const closed = last && Date.parse(last.at) >= seen ? last : undefined;
+  if (closed?.code === RUNNER_STOPPED_CLOSE) return null;
+  const ourStop =
+    closed?.code === SERVER_STOP_CLOSE.code &&
+    serverStartedAt !== null &&
+    serverStartedAt > seen &&
+    serverStartedAt - Date.parse(closed.at) < SERVER_DOWN_LONGEST_MS;
+  const until = (ourStop ? (serverStartedAt as number) : seen) + TASK_OFFLINE_GRACE_MS;
+  if (now.getTime() >= until) return null;
+  return {
+    kind: "reconnecting",
+    since: (closed ? new Date(closed.at) : row.lastSeenAt).toISOString(),
+    eta: new Date(until).toISOString(),
+    detail: null,
+    away: true,
+  };
+}
+
+/**
+ * Until when a computer away counts as just gone (`shownReconnecting`), from what its status says: runs wait for it
+ * quietly until then. Past it, or never seen: an outage.
+ */
+export function reconnectEnds(status: {
+  lastSeenAt?: string | null;
+  maintenance?: { kind: string; eta: string | null } | null;
+}) {
+  const m = status.maintenance;
+  if (m?.kind === "reconnecting" && m.eta) return Date.parse(m.eta);
+  return status.lastSeenAt ? Date.parse(status.lastSeenAt) + TASK_OFFLINE_GRACE_MS : Number.NEGATIVE_INFINITY;
+}
+
+/** Work we do beside the computer's own (a move's copy, a disk conversion): it keeps working meanwhile. */
+const besideItsWork = (m: Pick<ShownMaintenance, "kind" | "detail">) =>
+  m.kind === "converting" || m.detail === "copying";
+
+/** The operator's latest word on what it does to the computer, while it still counts (`shownMaintenance`), online or not. */
+function maintenanceSaid(
+  row: Pick<MachineRow, "deletedAt" | "kind" | "movingAt" | "maintenance">,
+  now: Date,
+): Omit<ShownMaintenance, "away"> | null {
   if (row.kind !== "managed" || row.deletedAt || !row.movingAt) return null;
   const m = row.maintenance;
   const said = row.movingAt.getTime();
@@ -244,25 +328,51 @@ export function shownMaintenance(
     ? Math.min(Date.parse(m.eta) + MAINTENANCE_OVERRUN_MS, said + MAINTENANCE_LONGEST_MS)
     : said + MOVING_SHOWN_MS;
   if (!(now.getTime() < until)) return null;
-  const kind = m?.kind ?? "moving";
-  const detail = m?.detail ?? null;
-  const away = !machineOnline(row, now);
-  if (!away && kind !== "converting" && detail !== "copying") return null;
-  return { kind, since: m?.since ?? row.movingAt.toISOString(), eta: m?.eta ?? null, detail, away };
+  return {
+    kind: m?.kind ?? "moving",
+    since: m?.since ?? row.movingAt.toISOString(),
+    eta: m?.eta ?? null,
+    detail: m?.detail ?? null,
+  };
 }
 
-/** Away for what we do to it (`shownMaintenance`): the apps say that, never offline or not answering. */
+/**
+ * The platform is restarting or recovering the computer (a restart, an update, its server's maintenance, a move's
+ * handover), online or not: a turn it fails meanwhile is the recovery's doing, so its run waits for it instead of failing.
+ */
+export function platformRecovering(
+  row: Pick<MachineRow, "deletedAt" | "kind" | "movingAt" | "maintenance">,
+  now = new Date(),
+) {
+  const said = maintenanceSaid(row, now);
+  return said !== null && !besideItsWork(said);
+}
+
+/** Online, its runner connected again within `ms` of its last drop (an update's restart, a crash). */
+export function reconnectedWithin(row: Pick<MachineRow, "online" | "disconnects">, ms: number, now = new Date()) {
+  const last = row.disconnects[0]?.at;
+  return row.online && last !== undefined && now.getTime() - Date.parse(last) < ms;
+}
+
+/**
+ * Away for what we do to it (`shownMaintenance`): the apps say that, never offline or not answering. Reconnecting is
+ * not: apps from before `maintenance` read this alone, as a move.
+ */
 export const shownMoving = (
   row: Pick<MachineRow, "online" | "lastSeenAt" | "deletedAt" | "kind" | "movingAt" | "maintenance">,
   now = new Date(),
-) => shownMaintenance(row, now)?.away === true;
+) => {
+  const m = shownMaintenance(row, now);
+  return m?.away === true && m.kind !== "reconnecting";
+};
 
-const KIND_WORDS: Record<schema.MaintenanceKind, string> = {
+const KIND_WORDS: Record<ShownMaintenance["kind"], string> = {
   moving: "moving to a new server",
   restarting: "restarting",
   updating: "updating its software",
   converting: "upgrading its disk",
   host_maintenance: "on a server under maintenance",
+  reconnecting: "reconnecting",
 };
 
 /**
@@ -910,6 +1020,10 @@ async function machineViews(db: Database, actorId: string, orgId: string, only?:
             chrome: m.executors.browser.chrome ?? null,
             reason: m.executors.browser.reason ?? null,
             code: m.executors.browser.code ?? null,
+            /** No Google Chrome there, nor the runner's Chrome for Testing: its agents' browsers fail (ADR 0133). */
+            chromeMissing: m.executors.browser.chromeMissing === true,
+            /** `chrome` is the runner's own Chrome for Testing, since the computer has no browser of its own. */
+            chromeForTesting: m.executors.browser.chromeForTesting === true,
           }
         : null,
       /** Whether agents can use their desktops there (protocol 21, ADR 0062); null when its runner doesn't say. */

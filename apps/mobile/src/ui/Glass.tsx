@@ -17,6 +17,8 @@ export interface GlassProps {
    * draws the press (a button in `PressScale`): two answers to one press read as a glitch.
    */
   interactive?: boolean;
+  /** A color laid over the Liquid Glass (a bar button's glass on iOS 26, `barGlassTint`). */
+  tint?: string | undefined;
   children?: ReactNode;
 }
 
@@ -33,6 +35,7 @@ export function Glass({
   solid = false,
   liquid = false,
   interactive = true,
+  tint,
   children,
 }: GlassProps) {
   const { colors, scheme } = useTheme();
@@ -43,6 +46,7 @@ export function Glass({
       <GlassView
         glassEffectStyle="regular"
         isInteractive={interactive}
+        {...(tint ? { tintColor: tint } : {})}
         colorScheme={scheme}
         style={[{ overflow: "hidden" }, style]}
       >

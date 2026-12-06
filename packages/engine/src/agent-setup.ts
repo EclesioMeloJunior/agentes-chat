@@ -28,7 +28,14 @@ import { planIsOwners } from "./brains/select";
 import { type BrainKind, isComputerBrain } from "./brains/types";
 import { caches } from "./cache";
 import { ValidationError } from "./errors";
-import { defaultAccountLabel, listMachineAccounts, type MachineAccountView } from "./machine-accounts";
+import {
+  type AccountNameRow,
+  accountDisplayName,
+  accountNameColumns,
+  defaultAccountLabel,
+  listMachineAccounts,
+  type MachineAccountView,
+} from "./machine-accounts";
 import { getMachine } from "./machines";
 import { setAgentMissionApproval } from "./mission-settings";
 import {
@@ -258,11 +265,7 @@ export async function applyAgentSetup(
   const [owns, computers] = await Promise.all([
     ownIds.length
       ? deps.db
-          .select({
-            id: schema.machineAccounts.id,
-            label: schema.machineAccounts.label,
-            provider: schema.machineAccounts.provider,
-          })
+          .select({ id: schema.machineAccounts.id, ...accountNameColumns })
           .from(schema.machineAccounts)
           .where(and(eq(schema.machineAccounts.orgId, orgId), inArray(schema.machineAccounts.id, ownIds)))
       : Promise.resolve([]),
@@ -436,7 +439,7 @@ function planFor(
     userId: string;
     machine: Awaited<ReturnType<typeof getMachine>>;
     account: MachineAccountView | undefined;
-    ownById: Map<string, { label: string; provider: string | null }>;
+    ownById: Map<string, AccountNameRow>;
     computerName: Map<string, string>;
     sourcePlan: string | null;
     /** Whoever connected the setup's computer, when not the caller. */
@@ -503,7 +506,7 @@ function planFor(
       });
     }
     if (thinksSo(t.brainAccountId)) return { status: "same", ownAccount: true };
-    return { status: "applied", brain: how, keeps: { account: own?.label ?? null } };
+    return { status: "applied", brain: how, keeps: { account: own ? accountDisplayName(own, c.userId) : null } };
   }
   return takes;
 }

@@ -4,6 +4,7 @@ import { aiConnectIntent, type ConnectIntent } from "./ai-intent";
 import { type AgentAi, type AiStatusDeps, agentAiState, NO_AI_REASONS, orgHasAi } from "./ai-status";
 import { audienceError, canTalkTo, type Speaker, speakerFor } from "./audience";
 import { recordAudit } from "./audit";
+import { routineBriefOfRun } from "./background";
 import { BRAIN_NAMES } from "./brains/types";
 import { mayStopRun, runRequester } from "./cancel";
 import { requireChannelAccess } from "./channels";
@@ -59,6 +60,7 @@ const REASON_TEXT: Partial<Record<NoAiCardReason, string>> = {
     "I didn't answer: the request didn't come from a person, and the workspace's plan serves only its owner.",
   runner_outdated: "I can't answer now: the program on my plan's computer needs an update.",
   plan_tools: "I stopped before answering: my plan's AI on that computer offers tools of its own.",
+  account_on_hold: "I can't answer yet: Claude put the account I think with on hold.",
   plan_hold: "I kept your message. I'll answer here once the workspace has an agentes.chat plan and an AI connected.",
 };
 /** `cli_failed` with what the plan's CLI said (`NoAiCard.why`). */
@@ -93,6 +95,8 @@ export interface NoAiCard extends ConnectIntent {
   plan?: string;
   /** The run that couldn't think (deleted when "Responder agora" starts it again). */
   runId: string;
+  /** A routine's run, said where the routine reports: "Responder agora" runs the routine again. */
+  routineId?: string;
 }
 
 export const noAiCardOf = (m: Pick<Message, "authorType" | "meta">): NoAiCard | null => {
@@ -134,14 +138,14 @@ async function cardsPosted(
 }
 
 /**
- * The agent says it can't answer for want of an AI, where the run replies, with Connect (`meta.noAi`).
- * Once per agent and conversation every 6 hours, and once per conversation while the whole organization
- * has no AI. A person's message is read by Jev for the Connect step it asks for, outside the transaction
- * (a slow call must not hold its lock). Null when it wasn't repeated.
+ * The agent says it can't answer for want of an AI, where the run replies, with Connect (`meta.noAi`): a routine's
+ * run (but a widget's, which its widget says) where the routine reports. Once per agent and conversation every 6
+ * hours, and once per conversation while the whole organization has no AI. A person's message is read by Jev for the
+ * Connect step it asks for, outside the transaction (a slow call must not hold its lock). Null when it wasn't repeated.
  */
 export async function postNoAiCard(
   deps: AiStatusDeps & { db: Database; pubsub: PubSub; judge?: Judge | null },
-  run: AgentRun,
+  given: AgentRun,
   reason: NoAiCardReason,
   own?: AgentAi["own"],
   model?: string,
@@ -149,6 +153,17 @@ export async function postNoAiCard(
   notYours?: Pick<AgentAi, "owner" | "plan">,
 ): Promise<Message | null> {
   const { db } = deps;
+  const brief = given.background ? await routineBriefOfRun(db, given) : null;
+  if (given.background && (!brief || brief.widget)) return null;
+  // A routine works in its room, which no person reads: the card goes where it reports.
+  const run: AgentRun = brief
+    ? {
+        ...given,
+        channelId: brief.deliverTo.channelId,
+        threadRootId: brief.deliverTo.threadId ?? given.triggerMessageId,
+        replyInThread: false,
+      }
+    : given;
   const threadId = replyThreadOf(run);
   const posted = await cardsPosted(db, run, threadId);
   if (posted.includes(run.agentId)) return null;
@@ -160,7 +175,7 @@ export async function postNoAiCard(
   const forUserId = trigger ? await requesterOf(db, trigger) : null;
   // On a billing hold nothing reads the message: no model call before a plan.
   const intent: ConnectIntent =
-    trigger?.authorType === "person" && reason !== "plan_hold"
+    trigger?.authorType === "person" && reason !== "plan_hold" && !brief
       ? await aiConnectIntent(deps.judge, { orgId: run.orgId, agentId: run.agentId, runId: run.id, text: trigger.body })
       : { intent: "task" };
   const card = await db.transaction(async (tx) => {
@@ -179,6 +194,7 @@ export async function postNoAiCard(
       ...(reason === "plans_not_yours" && notYours?.owner ? { owner: notYours.owner, plan: notYours.plan } : {}),
       ...intent,
       runId: run.id,
+      ...(brief ? { routineId: brief.routineId } : {}),
     };
     return insertMessage(tx, {
       orgId: run.orgId,
@@ -448,6 +464,19 @@ async function rerouteNoAiMessage(deps: AnswerNowDeps, userId: string, membershi
   return res.runs.map((r) => ({ agentId: r.agentId, runId: r.id }));
 }
 
+/** "Responder agora" on a routine's card: once its agent can think, the routine runs again now ("Executar agora"). */
+async function runRoutineAgain(deps: AnswerNowDeps, userId: string, orgId: string, card: NoAiCard) {
+  const [agent] = await deps.db
+    .select()
+    .from(agents)
+    .where(and(eq(agents.orgId, orgId), eq(agents.id, card.agentId)));
+  if (!agent || (await agentAiState(deps, agent, undefined, undefined, true)).state === "no_ai") throw stillMissing();
+  const { runRoutineNow } = await import("./routines");
+  if (deps.pubsub && card.routineId)
+    await runRoutineNow({ db: deps.db, pubsub: deps.pubsub }, userId, orgId, card.routineId);
+  return { runs: [] };
+}
+
 /**
  * "Responder agora" (`POST …/messages/{id}/answer-now`, ADR 0061), once an AI is connected. The id is a
  * no-AI card (its agent's newest run in that conversation) or the person's message (the runs it started,
@@ -480,6 +509,7 @@ export async function answerNow(
   if (paused) return continueStretch(deps, userId, membership, message, paused);
   if (usage) return continueUsagePause(deps, userId, membership, message, usage);
   const card = noAiCardOf(message);
+  if (card?.routineId) return runRoutineAgain(deps, userId, orgId, card);
   const found = await answeringRuns(deps.db, message, card);
   // "Tentar de novo" on a person's own message restarts any failed run of theirs; elsewhere only `no_ai` ones.
   const retried = !card && message.authorType === "person";

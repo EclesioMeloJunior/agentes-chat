@@ -26,7 +26,7 @@ async function tags(name: string) {
 }
 
 test("what a setting or a field does goes behind its ⓘ: no help line under a field, a setting or a settings row", async () => {
-  for (const name of ["Field", "PrefRow", "SettingRow", "AddressList", "CheckRow"]) {
+  for (const name of ["Field", "SettingRow", "AddressList", "CheckRow"]) {
     const found = (await tags(name)).filter(([, tag]) => /\shelp=/.test(tag)).map(([at]) => at);
     expect([name, found]).toEqual([name, []]);
   }

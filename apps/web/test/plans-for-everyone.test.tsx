@@ -73,14 +73,16 @@ describe("IA e uso › Contas de IA: who may use each account", () => {
     await settle(6);
     const plans = screen().getByRole("region", { name: "Contas" });
     const rows = [...plans.querySelectorAll(".plan-row")] as HTMLElement[];
-    // The viewer's own, with the automatic name and no email: unnamed. Someone else's keeps its name.
+    // The viewer's own, with the automatic name and no email: unnamed. Someone else's goes by its maker, never
+    // the automatic "Claude 2".
     const mine = rows.find((r) => r.textContent?.includes("Conta sem nome")) as HTMLElement;
-    const joao = rows.find((r) => r.textContent?.includes("Claude 2")) as HTMLElement;
+    const joao = rows.find((r) => r.textContent?.includes("Só João usa")) as HTMLElement;
+    expect(joao.textContent).not.toContain("Claude 2");
     expect(joao.querySelector(".aa-state")?.textContent).toBe("Só João usa");
     expect(mine.querySelector(".aa-state")).toBeNull();
     // João's, opened: its permissions in sight, none to change.
     await click(joao.querySelector(".plan-row__head") as HTMLElement);
-    const his = screen().getByRole("dialog", { name: "Claude 2" });
+    const his = screen().getByRole("dialog", { name: "Claude" });
     expect(within(his).getByRole("combobox", { name: "Usar em agentes" }).hasAttribute("disabled")).toBe(true);
     await click(within(his).getByRole("button", { name: "Fechar" }));
     await click(mine.querySelector(".plan-row__head") as HTMLElement);

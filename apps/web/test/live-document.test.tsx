@@ -48,6 +48,7 @@ interface Seen {
   room: LiveRoomView["room"];
   selection: LiveSelection | null;
   asked: number;
+  quoted: string[];
   reveal: (reveal: LiveReveal | null) => void;
 }
 
@@ -92,6 +93,9 @@ function Harness({
                 }
               : undefined
           }
+          onQuote={(text) => {
+            seen.quoted.push(text);
+          }}
           reveal={reveal}
         />
       </div>
@@ -118,7 +122,7 @@ async function setup(options: { blocks?: DocBlock[]; readOnly?: boolean; ask?: b
     title: "Campanha de verão",
     init: (doc) => void writeDocument(doc, blocks, SYSTEM),
   });
-  const seen: Seen = { room: null, selection: null, asked: 0, reveal: () => {} };
+  const seen: Seen = { room: null, selection: null, asked: 0, quoted: [], reveal: () => {} };
   await renderPage(<Harness artifact={file} seen={seen} readOnly={options.readOnly} ask={options.ask} />, {
     api,
     org: true,
@@ -453,6 +457,18 @@ describe("the file's conversation", () => {
     const ask = await waitFor(() => screen().getByRole("button", { name: "Pedir ao Atlas" }));
     await act(async () => fireEvent.click(ask));
     expect(seen.asked).toBe(1);
+  });
+
+  test("Citar floats over a selection too (with no agent on the file) and quotes the words whole", async () => {
+    const { view, seen } = await setup();
+    act(() => {
+      view().focus();
+      select(view(), 10, 51);
+    });
+    const quote = await waitFor(() => screen().getByRole("button", { name: "Citar" }));
+    expect(screen().queryByRole("button", { name: "Pedir ao Atlas" })).toBeNull();
+    await act(async () => fireEvent.click(quote));
+    expect(seen.quoted).toEqual(["Pessoas de 25 a 40 anos\n\nBanner principal"]);
   });
 
   test("a message's line about the document: its words selected and lit", async () => {

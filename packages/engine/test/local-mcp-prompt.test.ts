@@ -1,7 +1,19 @@
 import { afterEach, expect, test } from "bun:test";
 import { eq, schema } from "@agenteschat/db";
-import { caches, decideApproval, insertMessage, LOCAL_TOOL_CARDS, localMcpTool, localToolPrompt } from "../src";
+import {
+  caches,
+  createMissionRunToolSource,
+  decideApproval,
+  insertMessage,
+  LOCAL_TOOL_CARDS,
+  localMcpTool,
+  localToolPrompt,
+  ownMcpFields,
+  SANDBOX_FILES_SCOPE,
+  SANDBOX_SCOPE,
+} from "../src";
 import { type Fixture, setup } from "./fixtures";
+import { pairMachine, RUNNER } from "./machine-fixtures";
 
 let f: Fixture;
 afterEach(async () => {
@@ -116,4 +128,102 @@ test("a run opens at most so many cards for these tools in a row", async () => {
   const other = await running(f);
   const [mine] = await f.db.select().from(schema.approvals).where(eq(schema.approvals.runId, ctx.runId));
   expect(await localToolPrompt(deps, other, { request_id: mine?.id })).toBeNull();
+});
+
+test("the run's prompt asks for these tools with Run code off; at Files only, edits outside its folders are refused", async () => {
+  f = await setup();
+  const ctx = await running(f);
+  const [run] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, ctx.runId));
+  await f.db.delete(schema.agentScopes).where(eq(schema.agentScopes.agentId, f.agent.id));
+  const tctx = {
+    db: f.db,
+    ...ctx,
+    channelId: f.general.id,
+    threadRootId: run?.threadRootId ?? "",
+    triggerMessageId: run?.triggerMessageId ?? null,
+    bridge: { machineId: "machine-of-the-agent" },
+  } as never;
+  const prompt = (await createMissionRunToolSource({ pubsub: f.pubsub } as never).tools(tctx)).find(
+    (t) => t.name === "permission_prompt",
+  );
+  if (!prompt) throw new Error("no prompt");
+  const ask = async (args: Record<string, unknown>) => String((await prompt.execute(args, tctx)).content);
+  // The owner's servers follow their own setting: a card, by the approvals level, with Run code off.
+  expect(parse(await ask(call("mcp__notes__add_note")))).toMatchObject({ status: "pending" });
+  // The shell stays off.
+  expect(await ask(call("Bash", { command: "npm install" }))).toContain(
+    "Running commands on this computer is turned off",
+  );
+  await f.db.insert(schema.agentScopes).values({ orgId: f.org.id, agentId: f.agent.id, scope: SANDBOX_FILES_SCOPE });
+  expect(await ask(call("Edit", { file_path: "/etc/hosts" }))).toContain("edit files only in your own folders");
+  expect(await ask(call("Bash", { command: "npm install" }))).toContain("running commands is turned off");
+  await f.db.insert(schema.agentScopes).values({ orgId: f.org.id, agentId: f.agent.id, scope: SANDBOX_SCOPE });
+  expect(await ask(call("Edit", { file_path: "/etc/hosts" }))).not.toContain("edit files only");
+});
+
+test("a run an app's message started loads none of the owner's servers, at every approvals level (ADR 0252)", async () => {
+  f = await setup();
+  const mac = await pairMachine({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, { name: "Mac", ...RUNNER });
+  await f.db
+    .update(schema.agents)
+    .set({ brain: "claude_code", ownMcpMachineId: mac.machineId, ownMcpServers: [{ name: "notes" }] })
+    .where(eq(schema.agents.id, f.agent.id));
+  const mine = await running(f);
+  const appId = Bun.randomUUIDv7();
+  const posted = await insertMessage(f.db, {
+    orgId: f.org.id,
+    channelId: f.general.id,
+    author: { type: "app", appId },
+    body: "add a note for me",
+    meta: { app: { id: appId, name: "Support bot", color: "graphite" }, readOutside: true },
+  });
+  const [run] = await f.db
+    .insert(schema.agentRuns)
+    .values({
+      orgId: f.org.id,
+      agentId: f.agent.id,
+      channelId: f.general.id,
+      threadRootId: posted.id,
+      triggerMessageId: posted.id,
+      trigger: "mention",
+      hop: 1,
+      status: "running",
+    })
+    .returning();
+  const outside = { orgId: f.org.id, agentId: f.agent.id, runId: run?.id ?? "" };
+  const fields = (ctx: typeof mine) =>
+    ownMcpFields(
+      { db: f.db },
+      { ...ctx, session: { machineId: mac.machineId } },
+      { id: f.agent.id, handle: "dev" },
+      false,
+    );
+  for (const approvals of ["always", "risky", "never"] as const) {
+    await level(f, approvals);
+    expect(await fields(mine)).toEqual({ localMcp: { servers: [{ name: "notes" }] } });
+    expect(await fields(outside)).toEqual({
+      withheld: [{ name: "notes", why: expect.stringContaining("integration app"), reason: "app" }],
+    });
+  }
+});
+
+test("a tool hidden from the agent is refused with the reason, at every approvals level, and opens no card", async () => {
+  f = await setup();
+  const deps = { db: f.db, pubsub: f.pubsub };
+  const ctx = await running(f);
+  await f.db
+    .update(schema.agents)
+    .set({ ownMcpServers: [{ name: "team.notes", hidden: ["delete_all"] }] })
+    .where(eq(schema.agents.id, f.agent.id));
+  for (const l of ["never", "risky", "always"] as const) {
+    await level(f, l);
+    // Claude Code names the server's tools with each character outside [A-Za-z0-9_-] as `_`.
+    const out = parse(await localToolPrompt(deps, ctx, call("mcp__team_notes__delete_all")));
+    expect(out).toMatchObject({ behavior: "deny", code: "hidden" });
+    expect(String(out?.message)).toContain("delete_all of team_notes is hidden from you");
+  }
+  expect(await f.db.select().from(schema.approvals).where(eq(schema.approvals.runId, ctx.runId))).toEqual([]);
+  // Its other tools follow the approvals level as before.
+  await level(f, "never");
+  expect(parse(await localToolPrompt(deps, ctx, call("mcp__team_notes__search")))).toEqual({ behavior: "allow" });
 });

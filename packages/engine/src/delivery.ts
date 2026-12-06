@@ -74,9 +74,13 @@ export async function deliverNotice(
 }
 
 /** After the commit: the notice shows up and the agent's working indicator starts. */
-export async function publishDelivery(pubsub: PubSub | undefined, delivered: { message: Message; runs: AgentRun[] }) {
+export async function publishDelivery(
+  pubsub: PubSub | undefined,
+  delivered: { message: Message; runs: AgentRun[]; added?: true },
+) {
   if (!pubsub) return;
-  await publishMessageCreated(pubsub, messageView(delivered.message));
+  // A routine's post grown in place (`deliverRoutineReport`): redrawn where it is, never a new line in the lists.
+  await publishMessageCreated(pubsub, messageView(delivered.message), { activity: !delivered.added });
   for (const run of delivered.runs) {
     await publishChannelEvent(pubsub, {
       type: "agent.thinking",

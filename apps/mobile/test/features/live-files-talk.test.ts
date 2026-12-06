@@ -446,7 +446,7 @@ describe("the conversation pushed over the file (ADR 0208)", () => {
     const layout = readFileSync(join(import.meta.dir, "../../app/(app)/_layout.tsx"), "utf8");
     expect(layout).not.toContain("file-talk");
     // The viewer is a screen of the stack, so the conversation pushed from it shows over it, not hidden under it.
-    const main = readFileSync(join(import.meta.dir, "../../app/(app)/(main)/_layout.tsx"), "utf8");
+    const main = readFileSync(join(import.meta.dir, "../../app/(app)/(main,sheet)/_layout.tsx"), "utf8");
     expect(main).not.toContain('presentation: "transparentModal"');
     expect(src("features/files/ImageViewer.tsx")).toContain("navigation.setParams({ at: String(index) } as never);");
     // The conversation is the one every other is: no sheet mode, its bar the stack's.

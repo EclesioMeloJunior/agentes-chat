@@ -176,27 +176,34 @@ export function applyMachineEvent(qc: QueryClient, orgId: string, event: { type:
     case "machine.status": {
       // A computer gone into standby reads online still (ADR 0161); its hello ends the standby.
       const asleep = e.online !== true && qc.getQueryData<Machine[]>(list)?.find((m) => m.id === machineId)?.standby;
-      const online = e.online === true || asleep === true;
+      // Gone: the server says whether it is reconnecting or offline, so nothing reads offline before it does.
+      if (e.online !== true && !asleep) {
+        void qc.invalidateQueries({ queryKey: list });
+        void qc.invalidateQueries({ queryKey: keys.computers(orgId) });
+        break;
+      }
       const now = new Date().toISOString();
       qc.setQueryData<Machine[]>(list, (old) =>
         old?.map((m) =>
           m.id === machineId
             ? {
                 ...m,
-                online,
+                online: true,
                 egress: null,
                 lastSeenAt: e.online === true ? now : m.lastSeenAt,
-                ...(online ? { offlineCause: null, movedAway: false } : {}),
+                offlineCause: null,
+                movedAway: false,
                 ...(e.online === true && m.standby ? { standby: false } : {}),
                 // Back on the new server: it moved.
                 ...(e.online === true && m.moving ? { moving: false } : {}),
+                ...(e.online === true && m.maintenance?.kind === "reconnecting" ? { maintenance: null } : {}),
               }
             : m,
         ),
       );
-      patchTargets(qc, orgId, machineId, { online });
-      // A machine we don't know yet (paired in another tab), or one gone offline (why it went is on the server): fetch.
-      if (!online || !qc.getQueryData<Machine[]>(list)?.some((m) => m.id === machineId)) {
+      patchTargets(qc, orgId, machineId, { online: true });
+      // A machine we don't know yet (paired in another tab): fetch.
+      if (!qc.getQueryData<Machine[]>(list)?.some((m) => m.id === machineId)) {
         void qc.invalidateQueries({ queryKey: list });
       }
       break;

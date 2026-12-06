@@ -1,5 +1,5 @@
 /**
- * Sends paced per session (ADR 0274, addendum on pacing): every send the app asks for goes into the session's queue in
+ * Sends paced per session (ADR 0900, addendum on pacing): every send the app asks for goes into the session's queue in
  * memory and leaves it one at a time, a pause apart, so a burst from the app never reaches WhatsApp as a burst. When
  * the app asks faster than a person would write, the pause grows; past what reads as spam (`LIMITS`), the session's
  * sends are held for a while, longer each time it happens again, and stay queued meanwhile. WhatsApp's own refusal of a

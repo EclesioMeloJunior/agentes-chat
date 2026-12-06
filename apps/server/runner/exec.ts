@@ -140,6 +140,19 @@ export function killTree(
   }
 }
 
+/** How long `endTree` waits after SIGTERM before it kills what is left. */
+export const END_GRACE_MS = 10_000;
+
+/**
+ * Asks the command and everything it started to end, and kills what is left after `graceMs`. Claude Code saves a
+ * refreshed sign-in before it exits on SIGTERM; killed outright mid-refresh, the provider has already rotated the
+ * refresh token the folder still holds, and that sign-in is lost.
+ */
+export function endTree(child: Parameters<typeof killTree>[0], graceMs = END_GRACE_MS) {
+  killTree(child, "SIGTERM");
+  setTimeout(() => killTree(child, "SIGKILL"), graceMs).unref?.();
+}
+
 /**
  * Every process under `pid` on macOS and Linux, from `ps`, even those in a process group of their own (Claude Code
  * starts each shell command detached); empty when `ps` can't say.

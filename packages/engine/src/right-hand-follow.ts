@@ -1,17 +1,5 @@
 import type { PubSub } from "@agenteschat/adapters";
-import {
-  and,
-  type Database,
-  desc,
-  type Executor,
-  eq,
-  gte,
-  isNotNull,
-  isNull,
-  type SQL,
-  schema,
-  sql,
-} from "@agenteschat/db";
+import { and, type Database, desc, type Executor, eq, gte, isNotNull, isNull, schema, sql } from "@agenteschat/db";
 import { plainLine } from "@agenteschat/ui/markdown";
 import { runPerson } from "./authority";
 import { deliverNotice, publishDelivery } from "./delivery";
@@ -244,16 +232,6 @@ async function knownToRequester(db: Database, orgId: string, by: TaskChangedBy, 
         : null;
   return (await humanBehindRun({ db }, orgId, lodiRun)) === requester;
 }
-
-/**
- * In SQL: the right hand holds the news that task `taskId` ended, in its DM `dm` with the person, since `since` (the
- * notice `tellTaskEnd` writes there). The day's card leaves such a task out, so one thing tells an end. Read by
- * conversation and time, never across every message.
- */
-export const taskEndToldSql = (taskId: SQL, dm: SQL, since: string) => sql`exists (select 1 from messages tm
-  where tm.channel_id = ${dm} and tm.created_at >= ${since}::timestamptz
-    and tm.meta->'notice'->>'kind' = 'wait_result' and tm.meta->'notice'->'refs'->>'task' = ${taskId}::text
-    and tm.meta->'notice'->'refs'->>'state' in ('done', 'canceled'))`;
 
 /**
  * Job `right_hand.task_end`, and what a status change calls right after it: a task the right hand handed over ended

@@ -24,6 +24,9 @@ const type = (el: Element, value: string) => act(async () => fireEvent.change(el
 const section = () => document.querySelector(".store") as HTMLElement;
 /** "Connected": one line per connection of the side shown. */
 const connectedList = () => screen().queryByRole("region", { name: "Conectados" });
+/** The lines of a list's rows that open in place (a `Disclosure` row's summary), by their words. */
+const rowLines = (list: HTMLElement, words: RegExp) =>
+  [...list.querySelectorAll<HTMLElement>(".ac-foldrow__head")].filter((line) => words.test(line.textContent ?? ""));
 /** "Team | Personal": over the band and the list. */
 const ownerTabs = () => screen().getByRole("radiogroup", { name: "Conectores" });
 /** "Connect by address", under the list: any MCP server, in the connect dialog. */
@@ -148,7 +151,7 @@ describe("Conectores: Equipe | Pessoal", () => {
     expect(connectionLine("Equipe MCP")).toBeTruthy();
     expect(within(connectedList() as HTMLElement).queryByRole("button", { name: /CRM do João/ })).toBeNull();
 
-    await click(within(others).getByRole("button", { name: /CRM do João/ }));
+    await click(rowLines(others, /CRM do João/)[0] as HTMLElement);
     await click(within(others).getByRole("button", { name: "Tirar de um agente" }));
     const takeOff = screen().getByRole("dialog", { name: "Tirar CRM do João de um agente" });
     await click(within(takeOff).getByRole("button", { name: "Tirar CRM do João de Ada" }), 6);
@@ -245,12 +248,12 @@ describe("Conectores: the split covers the band and the list", () => {
     await openConnectors(api);
     const others = screen().getByRole("region", { name: /Pessoais de outras pessoas/ });
     expect(others.textContent).toContain("Pessoais de outras pessoas · 7");
-    expect(within(others).getAllByRole("button", { name: /^CRM \d do João/ })).toHaveLength(5);
+    expect(rowLines(others, /CRM \d do João/)).toHaveLength(5);
     await click(within(others).getByRole("button", { name: "Ver todas as 7" }));
-    expect(within(others).getAllByRole("button", { name: /^CRM \d do João/ })).toHaveLength(7);
+    expect(rowLines(others, /CRM \d do João/)).toHaveLength(7);
     // And folds back the way it opened.
     await click(within(others).getByRole("button", { name: "Mostrar menos" }));
-    expect(within(others).getAllByRole("button", { name: /^CRM \d do João/ })).toHaveLength(5);
+    expect(rowLines(others, /CRM \d do João/)).toHaveLength(5);
   });
 
   test("Pessoal: one's mailboxes are a group of their own with their own rule; the note is over the connections", async () => {

@@ -3,9 +3,11 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Artifact } from "@agenteschat/client";
 import {
+  DRIVE_TOP,
   DRIVE_TYPES,
   driveFilters,
   driveKinds,
+  driveListFilters,
   driveView,
   keepsLooking,
   matchesType,
@@ -24,6 +26,15 @@ describe("the Drive's type chips", () => {
     expect(driveFilters("", "all")).toEqual({});
     expect(driveFilters("plano", "all")).toEqual({ q: "plano" });
     expect(driveFilters("plano", "documents")).toEqual({ q: "plano", kinds: ["document", "file"] });
+  });
+
+  test("a screen lists its folder while browsing; words or a chip look through the whole Drive", () => {
+    expect(driveListFilters("", "all", "f1")).toEqual({ folderId: "f1" });
+    expect(driveListFilters("plano", "all", "f1")).toEqual({ q: "plano" });
+    expect(driveListFilters("", "documents", "f1")).toEqual({ kinds: ["document", "file"] });
+    // The top level as the Drive opens: its key is the one read ahead on the iPhone's toolbar.
+    expect(driveListFilters("", "all", null)).toEqual({ folderId: null });
+    expect(DRIVE_TOP).toEqual({ folderId: null });
   });
 
   test("whatever the server sends for a chip, the phone keeps only the files its name says are of the type", () => {
@@ -70,8 +81,10 @@ describe("the Drive's type chips", () => {
 
   test("the screen asks the server with the chip, refines on the phone, and says why when nothing matches", () => {
     const screen = src("features/drive/DriveScreen.tsx");
-    // Browsing a folder adds it; a search or a chip looks through the whole Drive.
-    expect(screen).toContain("() => ({ ...driveFilters(search, type), ...(browsing ? { folderId } : {}) }),");
+    // Browsing a folder adds it; a search or a chip looks through the whole Drive (`driveListFilters`).
+    expect(screen).toContain(
+      "const filters = useMemo(() => driveListFilters(search, type, folderId), [search, type, folderId]);",
+    );
     expect(screen).toContain('const browsing = search === "" && type === "all";');
     expect(screen).toContain("(list.artifacts ?? []).filter((a) => matchesType(a, type))");
     expect(screen).toContain("failed: list.isFetchNextPageError,");

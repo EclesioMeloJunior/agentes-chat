@@ -28,10 +28,12 @@ import {
   grantScopes,
   type Judge,
   type JudgeReach,
+  listNotifications,
   type MachineCaller,
   MachineRequestError,
   type MachineStatus,
   normalizeRef,
+  openRefusal,
   runnerFailureText,
   setAgentBrowserDomains,
   startTakeover,
@@ -457,16 +459,33 @@ test("a hidden file field is reached by a CSS selector", async () => {
   expect(sent()).toMatchObject([{ command: "upload", args: ["input[type=file]", "reports/q3.pdf"] }]);
 });
 
-test("a scroll step that names a target scrolls the page as before: the target isn't looked for", async () => {
-  const judge = createFakeJudge();
-  const b = await browserSetup({ judge });
+test("a scroll over a list wheels over it (a list inside the page doesn't move with the window); without one the page scrolls", async () => {
+  const b = await browserSetup();
   await grantScopes(f.db, f.org.id, f.agent.id, [{ connectionId: null, scope: "browser:use" }]);
-  b.s.respond = () => page('- heading "Shop"');
+  b.s.respond = () => page('- grid "Chats" [ref=e5]');
   const sent = b.since();
-  const out = await b.call("browser_do", { steps: [{ do: "scroll", target: "the results list", direction: "down" }] });
+  const out = await b.call("browser_do", {
+    steps: [
+      { do: "scroll", target: "e5", direction: "down", pixels: 1500 },
+      { do: "scroll", direction: "up" },
+    ],
+  });
   expect(out.isError).toBeUndefined();
-  expect(sent()[0]).toMatchObject({ command: "scroll", args: ["down", "800"] });
-  expect(judge.calls).toHaveLength(0);
+  const ran = sent().map((c) => [c.command, ...c.args]);
+  expect(ran).toContainEqual(["hover", "@e5"]);
+  expect(ran).toContainEqual(["mouse", "wheel", "1500", "0"]);
+  expect(ran).toContainEqual(["scroll", "up", "800"]);
+  expect(ran.findIndex((c) => c[0] === "hover")).toBeLessThan(ran.findIndex((c) => c[1] === "wheel"));
+
+  const again = b.since();
+  await b.call("browser_scroll", { direction: "left", pixels: 300, target: "e5" });
+  expect(again().map((c) => [c.command, ...c.args])).toContainEqual(["mouse", "wheel", "0", "-300"]);
+  expect(
+    actionCommands({ kind: "scroll", direction: "up", pixels: 200, at: { x: 40.4, y: 90 } }, () => null),
+  ).toMatchObject([
+    { command: "mouse", args: ["move", "40", "90"] },
+    { command: "mouse", args: ["wheel", "-200", "0"] },
+  ]);
 });
 
 test("a box found only on the image isn't ticked by a click there (a click would only flip it)", () => {
@@ -639,14 +658,38 @@ test("a computer's Google Chrome failing: the agent tells the person plainly, an
   await b.call("browser_open", { url: "https://shop.example/" });
   expect(errors.reports).toHaveLength(1);
   b.s.error = new MachineRequestError("browser_unavailable", CHROME_FAILURES.missing);
+  b.s.status = { ...b.s.status, pairedByUserId: f.owner.id };
   expect((await b.call("browser_open", { url: "https://shop.example/" })).content).toContain(
     "Install it from google.com/chrome, then try again. Tell the person.",
   );
   expect(errors.reports.map((r) => r.tags.browser_failure)).toEqual(["start", "missing"]);
+  // A routine needing the browser fails loudly: whoever connected the computer hears it, once a day.
+  await b.call("browser_open", { url: "https://shop.example/" });
+  const notices = (await listNotifications({ db: f.db }, f.owner.id, f.org.id, { limit: 50 })).items.filter(
+    (n) => n.kind === "computer_no_chrome",
+  );
+  expect(notices).toHaveLength(1);
+  expect(notices[0]?.source).toMatchObject({ machineId: b.machineId, label: "MacBook" });
   // A busy computer isn't Chrome failing.
   b.s.error = new MachineRequestError("browser_unavailable", "This computer already has 8 browsers open (its limit).");
   await b.call("browser_open", { url: "https://shop.example/" });
   expect(errors.reports).toHaveLength(2);
+});
+
+test("a person's open on a computer without Google Chrome is refused with a code the apps word, naming the way out", () => {
+  const code = (e: unknown) => (e as { code?: string }).code;
+  expect(code(openRefusal(new MachineRequestError("browser_unavailable", CHROME_FAILURES.missing)))).toBe(
+    "browser.chrome_missing",
+  );
+  expect(code(openRefusal(new MachineRequestError("browser_unavailable", CHROME_FAILURES.missingServer)))).toBe(
+    "browser.chrome_missing_admin",
+  );
+  expect(code(openRefusal(new MachineRequestError("browser_unavailable", CHROME_FAILURES.outdated)))).toBe(
+    "browser.chrome_outdated",
+  );
+  expect(code(openRefusal(new MachineRequestError("not_allowed", "outside")))).toBe("browser.not_allowed");
+  const busy = new MachineRequestError("browser_unavailable", "This computer already has 8 browsers open.");
+  expect(openRefusal(busy)).toBe(busy);
 });
 
 test("after a person had the browser, the agent must read the page before acting again", async () => {
@@ -1060,6 +1103,14 @@ test("browser_screenshot with share: sent to the Drive and attached to the reply
     "Saved shots/kept.png in your folder. To show a screenshot in this conversation, take it with share: true.",
   );
   expect(b.calls.filter((c) => c.op === "push")).toEqual([]);
+  // A computer brain (through the bridge) looks at it with its own Read.
+  const bridged = await (f.tools as NonNullable<Fixture["tools"]>).invoke(
+    { ...b.ctx, bridge: { machineId: b.machineId } },
+    { toolUseId: "tu_bridged", name: "browser_screenshot", input: { path: "shots/own.png" } },
+  );
+  expect(bridged.type === "result" && bridged.output.content).toBe(
+    "Saved shots/own.png in your folder. Open it with your own Read tool to look at it. To show a screenshot in this conversation, take it with share: true.",
+  );
 
   const sent = b.since();
   const out = await b.call("browser_screenshot", { share: true });

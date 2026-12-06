@@ -322,6 +322,11 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   extra: {
     apiUrl,
     variant,
+    // The Xcode an iOS build was made with ("1620", "16C5032a"), for its error reports: expo-constants writes the
+    // config the app reads in one of the build's Xcode phases, where Xcode sets these; absent anywhere else.
+    ...(process.env.XCODE_VERSION_ACTUAL
+      ? { xcode: { version: process.env.XCODE_VERSION_ACTUAL, build: process.env.XCODE_PRODUCT_BUILD_VERSION } }
+      : {}),
     ...(projectId ? { eas: { projectId } } : {}),
   },
   runtimeVersion: { policy: "appVersion" },

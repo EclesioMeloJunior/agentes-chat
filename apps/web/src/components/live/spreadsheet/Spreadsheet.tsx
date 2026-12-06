@@ -1522,7 +1522,7 @@ export function Spreadsheet(props: LiveEditorProps) {
         title={t("live.sheet.tabs.deleteTitle", { name: deleting ? sheetName(doc, deleting) : "" })}
         description={t("live.sheet.tabs.deleteBody")}
         closeLabel={t("common.close")}
-        width={440}
+        size="sm"
       >
         <DialogFooter>
           <Button onClick={() => setDeleting(null)}>{t("common.cancel")}</Button>

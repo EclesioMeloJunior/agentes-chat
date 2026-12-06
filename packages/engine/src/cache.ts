@@ -176,6 +176,8 @@ export const caches = {
   intents: new TtlCache<unknown>(3600_000, 5000),
   /** Automático's choice for a routine's prompt (`orgId:agentId:routineId:hash`): the same work every firing. */
   routineAutoModel: new TtlCache<unknown>(24 * 3600_000, 5000),
+  /** The tool groups the judge chose for a routine's prompt (`orgId:agentId:routineId:hash:groups`), as above. */
+  routineToolGroups: new TtlCache<unknown>(24 * 3600_000, 5000),
   /**
    * The whole workspace's part of what its members poll (`orgId:what`): its agents' statuses and work, its returns
    * still to come, the task manager's asks and computers. What each person may see of it is read apart, per request

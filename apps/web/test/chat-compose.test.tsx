@@ -45,9 +45,9 @@ const rowOf = (box: HTMLElement) =>
   );
 
 describe("composer row and formatting", () => {
-  test("a channel, a thread and a DM: attach, emoji, the text and send, and no formatting bar at rest", async () => {
+  test("a channel, a thread and a DM: the +, the text and send, and no formatting bar at rest", async () => {
     await open();
-    expect(rowOf(composer())).toEqual(["Anexar arquivo", "Emojis, GIFs e figurinhas", "Mensagem para #eng", "Enviar"]);
+    expect(rowOf(composer())).toEqual(["Adicionar", "Mensagem para #eng", "Enviar"]);
     expect(screen().queryByRole("toolbar", { name: "Formatação" })).toBeNull();
     // A draft that calls an agent grows no chip over the text: the @ picker and the sent message say who.
     await act(async () => fireEvent.change(composer(), { target: { value: "@ada olha isso" } }));
@@ -57,15 +57,44 @@ describe("composer row and formatting", () => {
     await act(async () => fireEvent.click(within(bar).getByRole("button", { name: "Responder" })));
     await settle(6);
     const reply = screen().getByRole("combobox", { name: "Responder na thread" });
-    expect(rowOf(reply)).toEqual(["Anexar arquivo", "Emojis, GIFs e figurinhas", "Responder na thread", "Enviar"]);
+    expect(rowOf(reply)).toEqual(["Adicionar", "Responder na thread", "Enviar"]);
     cleanup();
     await renderApp(`/org/${ORG_ID}/dm/agent/${ADA_ID}`, { api: createFakeApi(seedState()) });
     await settle(8);
     const dm = screen().getByRole("combobox", { name: "Mensagem para Ada" });
-    expect(rowOf(dm)).toEqual(["Anexar arquivo", "Emojis, GIFs e figurinhas", "Mensagem para Ada", "Enviar"]);
+    expect(rowOf(dm)).toEqual(["Adicionar", "Mensagem para Ada", "Enviar"]);
     // No chip for the DM's agent: the header and the placeholder already say who.
     expect(dm.closest(".ac-composer")?.querySelector(".ac-composer__pills")).toBeNull();
     expect(screen().queryByRole("toolbar", { name: "Formatação" })).toBeNull();
+  });
+
+  test("the + menu: what goes in the message, each item told in a line; calling an agent opens the list", async () => {
+    await renderApp(`/org/${ORG_ID}/dm/agent/${ADA_ID}`, { api: createFakeApi(seedState()) });
+    await settle(8);
+    const plus = screen().getByRole("button", { name: "Adicionar" });
+    expect(plus.getAttribute("title")).toBe("Anexar, emoji, agente ou comando");
+    plus.focus();
+    await act(async () => {
+      fireEvent.keyDown(plus, { key: "Enter" });
+      fireEvent.keyUp(plus, { key: "Enter" });
+    });
+    await settle(1);
+    const menu = screen().getByRole("menu", { name: "Adicionar" });
+    expect(
+      within(menu)
+        .getAllByRole("menuitem")
+        .map((i) => i.textContent),
+    ).toEqual([
+      "Anexar arquivoDo computador, ou arraste para cá",
+      "Emojis, GIFs e figurinhasOu digite : e o nome",
+      "Chamar um agenteOu digite @ e o nome",
+      "ComandosOu digite / no começo",
+    ]);
+    await act(async () => fireEvent.click(within(menu).getByRole("menuitem", { name: /Chamar um agente/ })));
+    await settle(2);
+    const dm = screen().getByRole("combobox", { name: "Mensagem para Ada" }) as HTMLTextAreaElement;
+    expect(dm.value).toBe("@");
+    expect(screen().getByRole("listbox", { name: "Pessoas e agentes" })).toBeTruthy();
   });
 
   test("Negrito wraps the selection in the channel composer; ⌘K makes a link, not the palette", async () => {

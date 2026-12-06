@@ -47,6 +47,10 @@
 .tw__sec {
   margin-top: var(--space-4);
 }
+/* The reader's own numbers, right under the head or the lead, before the counts. */
+.tw__kpis {
+  margin-top: var(--space-3);
+}
 .tw__sec-t {
   margin: 0 0 var(--space-2);
   color: var(--muted);
@@ -247,9 +251,42 @@ html:not([data-pointer]) button.tw__go:focus-visible {
 label.tw__mark {
   cursor: pointer;
 }
-.tw__end {
+/* What ends a row ("Less of this", Dismiss, a fix's own action), on the words' edge: beside them while they keep 24
+   characters, else on a line of their own. */
+.tw__end,
+.tw__ends {
   margin-inline-start: calc(18px + 10px);
   line-height: 20px;
+}
+.tw__ends {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+}
+/* A place to open, and its "Less of this" under its words, on their edge. */
+.tw__place > .tw__ends {
+  margin-block-start: var(--space-1);
+  margin-inline-start: calc(var(--tw-face) + var(--space-3));
+}
+/* The week's lead: what changed, from the server's facts, above the numbers. */
+.tw__lead {
+  margin: var(--space-3) 0 0;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--ink);
+  text-wrap: pretty;
+}
+/* A fix the agents weighed: its words take the row whole, and its action ("Apply anyway", Undo) always starts the line
+   under them, on their edge. Beside them, a long why kept to a narrow column. */
+.tw__item[data-stack] > .tw__mark {
+  flex-basis: 100%;
+}
+/* The review's why: three lines at most, the whole of it where the change shows alone (Agent improvements). */
+.tw__why {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 /* Round, on the title's first line: in ink with the check in the card's color while marked, a thin ring while not. */
 .ac-check.tw__check {

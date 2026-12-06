@@ -118,8 +118,11 @@ const logins = new Map<string, { login: string | null; at: number }>();
 const LOGIN_TTL_MS = 24 * 3600_000;
 const MISS_TTL_MS = 10 * 60_000;
 
+/** What GitHub just said of an account (its own sign-in): no lookup for a day. */
+export const rememberGitHubLogin = (id: string, login: string) => logins.set(id, { login, at: Date.now() });
+
 /** A GitHub account's login by its id (`GET /user/{id}`), cached for a day; null when GitHub didn't say. */
-async function githubLogin(http: GitHubHttp, id: string, token?: string | null) {
+export async function githubLogin(http: GitHubHttp, id: string, token?: string | null) {
   const known = logins.get(id);
   if (known && Date.now() - known.at < (known.login ? LOGIN_TTL_MS : MISS_TTL_MS)) return known.login;
   const res = await http

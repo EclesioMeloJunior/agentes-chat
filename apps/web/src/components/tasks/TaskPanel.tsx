@@ -13,10 +13,10 @@ import {
   taskTitle,
 } from "@agenteschat/client/lib/task-manager";
 import { formatDuration } from "@agenteschat/client/lib/work";
-import { Button, Chip, GroupHeading, PixelStop } from "@agenteschat/ui";
+import { Button, Chip, CloseButton, GroupHeading, PixelStop } from "@agenteschat/ui";
 import { type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AgentAvatar, AgentSpinner } from "@/components/AgentAvatar";
+import { AgentAvatar } from "@/components/AgentAvatar";
 import { ErrorState, LoadingList } from "@/components/Loading";
 import { MetaLine } from "@/components/MetaLine";
 import { OpensAgent } from "@/components/OpensAgent";
@@ -128,7 +128,7 @@ export function TaskPanel({
       <header className="channel__header thread-head thread-head--panel">
         <span className="thread-head__who">
           <OpensAgent agentId={source.agentId}>
-            <AgentAvatar agentId={source.agentId} name={name} size="sm" />
+            <AgentAvatar agentId={source.agentId} name={name} size="sm" running={working} />
           </OpensAgent>
         </span>
         <div className="thread-head__text">
@@ -141,17 +141,14 @@ export function TaskPanel({
               .join(" · ")}
           />
         </div>
-        <Button size="sm" variant="ghost" iconOnly icon="close" aria-label={t("common.close")} onClick={onClose} />
+        <CloseButton label={t("threads.side.close")} onClick={onClose} />
       </header>
 
       <div className="thread-panel__page tm-panel__body">
         {working && (
-          <p className="tm-panel__now ac-iconline" aria-live="polite">
-            <AgentSpinner agentId={source.agentId} size={14} />
-            <span>
-              <b className="ac-tools__shimmer">{capitalize(activityVerb(t, doing), i18n.language)}…</b>
-              {task?.now?.detail && <small> {inlineWords(task.now.detail)}</small>}
-            </span>
+          <p className="tm-panel__now" aria-live="polite">
+            <b className="ac-tools__shimmer">{capitalize(activityVerb(t, doing), i18n.language)}…</b>
+            {task?.now?.detail && <small> {inlineWords(task.now.detail)}</small>}
           </p>
         )}
         {end === "stopped" && (

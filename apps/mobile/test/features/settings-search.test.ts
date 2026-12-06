@@ -92,12 +92,13 @@ describe("settings found by name (Você's magnifier, the Buscar tab)", () => {
     expect(names("conta")).toContain("Apagar conta");
     // Accents and case aside, and every word must be somewhere.
     expect(names("NOTIFICACOES")).toEqual(["Notificações"]);
-    expect(names("tema escuro")).toEqual(["Aparência"]);
+    // The theme is a row of Aparência now: found by its own name.
+    expect(names("tema escuro")).toEqual(["Tema"]);
     expect(names("senhas")[0]).toBe("Cofre");
     expect(names("")).toEqual([]);
     expect(names("zzz")).toEqual([]);
-    // Sons and Aparência change in their menu: no screen to push.
-    const look = findSettings("aparência", index, t)[0]?.entry;
+    // Sons and the theme change in their menu: no screen to push.
+    const look = findSettings("tema", index, t)[0]?.entry;
     expect(look?.pick).toBe("appearance");
     expect(look?.href).toBeUndefined();
   });
@@ -106,8 +107,8 @@ describe("settings found by name (Você's magnifier, the Buscar tab)", () => {
     const me = src("src/features/me/MeScreen.tsx");
     expect(me).toContain('sf: "magnifyingglass",');
     expect(me).toContain('onPress: () => pushScreen("/me/search"),');
-    expect(me).toContain('action={{ label: t("mobile.me.edit"), onPress: () => open("/me/account"), opens: true }}');
-    expect(src("app/(app)/(main)/me/search.tsx")).toContain("<SettingsSearchScreen />");
+    expect(me).toContain('{ action: { label: t("mobile.me.edit"), onPress: () => open("/me/account"), opens: true } }');
+    expect(src("app/(app)/(main,sheet)/me/search.tsx")).toContain("<SettingsSearchScreen />");
     const results = src("src/features/search/SearchResults.tsx");
     expect(results.indexOf('t("settings.title")')).toBeLessThan(results.indexOf('t("mobile.find.conversations")'));
     expect(results).toContain("isEmpty(r) && settingItems.length === 0");

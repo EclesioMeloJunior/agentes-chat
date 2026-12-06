@@ -177,6 +177,10 @@ export const BUILTIN_SCOPES: Record<string, { label: string; description: string
     label: "Run code",
     description: "Run code and skill scripts on the agent's computer (files kept between conversations).",
   },
+  "sandbox:files": {
+    label: "Files only",
+    description: "Read and edit files in its folders on the agent's computer, with no commands.",
+  },
   "browser:use": {
     label: "Use a browser",
     description:
@@ -202,14 +206,14 @@ export const BUILTIN_SCOPES: Record<string, { label: string; description: string
     description:
       "Save and update contact details in the Vault, change a saved login's username or a description, make passwords for accounts it creates, and delete what it saved.",
   },
-  // WhatsApp for agents (ADR 0274): never in a default set nor in "all tools"; each message asks a person.
+  // WhatsApp for agents (ADR 0900): never in a default set nor in "all tools"; each message asks a person.
   "whatsapp:send": {
     label: "Send WhatsApp messages",
     description:
       "Send WhatsApp messages and pictures from the workspace's linked phone (Settings › Connectors), to a number or to a group it is in, each approved by a person unless the agent never asks.",
     sensitive: true,
   },
-  // Reading the linked phone's groups (ADR 0274 addendum of 2026-11-27): never private chats, never in "all tools".
+  // Reading the linked phone's groups (ADR 0900 addendum of 2026-11-27): never private chats, never in "all tools".
   "whatsapp:read": {
     label: "Read WhatsApp groups",
     description:
@@ -327,18 +331,20 @@ export function toolAccess(
   return "off";
 }
 
-/** `drive:read` → `drive:write` for built-in scopes that have both; otherwise null. */
+/** `drive:read` → `drive:write` for built-in scopes that have both (and files → running code); otherwise null. */
 export function impliedByWrite(scope: string) {
+  if (scope === "sandbox:files") return "sandbox:run";
   const m = /^(drive|issues|calendar|wiki):read$/.exec(scope);
   return m ? `${m[1]}:write` : null;
 }
 
 /**
  * Scopes that "all tools" (`*`) doesn't cover: the agent's computer (commands, its browser, its desktop) and the
- * workspace's WhatsApp number, its messages and its groups (ADR 0274).
+ * workspace's WhatsApp number, its messages and its groups (ADR 0900).
  */
 export const NOT_IN_ALL: ReadonlySet<string> = new Set([
   "sandbox:run",
+  "sandbox:files",
   "browser:use",
   "desktop:use",
   "whatsapp:send",

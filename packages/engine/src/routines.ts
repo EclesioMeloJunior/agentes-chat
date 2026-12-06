@@ -3,7 +3,6 @@ import {
   and,
   type Database,
   desc,
-  type Executor,
   eq,
   gte,
   inArray,
@@ -57,6 +56,14 @@ import { widgetChangeOf, widgetRoutineGone, widgetRoutineHeld } from "./dashboar
 import { openDm } from "./dms";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { publishListChanged, publishMessageCreated, publishRoutineRuns, publishUserEvent } from "./events";
+import {
+  checkGitHubFilter,
+  type GitHubRoutineFilter,
+  githubEventsReach,
+  githubFilterOf,
+  isGitHubPrEvent,
+  normalizeGitHubFilter,
+} from "./git/github-routines";
 import { releaseRoutineEmails } from "./mail/inbound";
 import {
   checkWatchable,
@@ -73,6 +80,7 @@ import { resolveRoutinePaused } from "./notification-producers";
 import { can, getMembership, requirePermission } from "./organizations";
 import { PermanentJobError } from "./outbox";
 import { maySql } from "./permissions";
+import { firstIn, productEvent } from "./product-events";
 import { isRightHand } from "./right-hand";
 import {
   type RoutineAccess,
@@ -165,6 +173,12 @@ export type RoutineTarget =
 export const ROUTINE_EVENTS = [
   "sentry.issue_created",
   "github.pr_opened",
+  /** New commits pushed to a pull request (one event per head commit). */
+  "github.pr_updated",
+  /** A comment on a pull request: on its conversation or on its code. */
+  "github.pr_comment",
+  /** A pull request merged or closed. */
+  "github.pr_closed",
   "issue.created",
   "deploy.succeeded",
   /** New mail in a watched mailbox folder (only through an `email` trigger: it needs a watch). */
@@ -176,11 +190,15 @@ export const ROUTINE_EVENTS = [
 ] as const;
 export type RoutineEvent = (typeof ROUTINE_EVENTS)[number];
 /**
- * The webhook an event comes through (`webhooks.ts`): a routine on it never runs while the workspace has none. The
- * GitHub App's own webhook (`github-app-installs.ts`) keeps installations in step and fires no routine.
+ * The webhook an event comes through (`webhooks.ts`): a routine on it never runs while the workspace has none. A pull
+ * request's events also come from the GitHub App's webhook and the poller (`github-routines.ts`), so they need none
+ * where the app is installed or GitHub connected (`githubEventsReach`).
  */
 export const EVENT_WEBHOOK: Partial<Record<RoutineEvent, "github" | "sentry">> = {
   "github.pr_opened": "github",
+  "github.pr_updated": "github",
+  "github.pr_comment": "github",
+  "github.pr_closed": "github",
   "deploy.succeeded": "github",
   "sentry.issue_created": "sentry",
 };
@@ -191,12 +209,13 @@ export const EVENT_WEBHOOK: Partial<Record<RoutineEvent, "github" | "sentry">> =
  * `needs_webhook` and set it up from the routine (`webhookSetup`).
  */
 export async function missingEventSource(
-  db: Executor,
+  db: Database,
   orgId: string,
   event: RoutineEvent,
 ): Promise<"github" | "sentry" | null> {
   const provider = EVENT_WEBHOOK[event];
   if (!provider) return null;
+  if (isGitHubPrEvent(event) && (await githubEventsReach(db, orgId))) return null;
   const [hook] = await db
     .select({ id: webhookEndpoints.id })
     .from(webhookEndpoints)
@@ -223,7 +242,8 @@ export type RoutineTrigger =
       /** The structured form (always present when it can be derived; null for exotic cron). */
       rule: ScheduleRule | null;
     }
-  | { type: "event"; event: RoutineEvent }
+  /** `github`: a pull request event's filters (`GitHubRoutineFilter`), the defaults filled in. */
+  | { type: "event"; event: RoutineEvent; github?: GitHubRoutineFilter }
   /** A one-off (reminders): fires once at `at`, then the routine is done (inactive). */
   | { type: "once"; at: string; timezone: string; description: string }
   /**
@@ -405,7 +425,8 @@ export type RoutineTriggerInput =
       rule?: Omit<ScheduleRule, "freq"> & { freq: ScheduleRule["freq"] | "once" };
       timezone?: string;
     }
-  | { type: "event"; event: RoutineEvent }
+  /** `github`: a pull request event's filters; left out, the defaults. */
+  | { type: "event"; event: RoutineEvent; github?: Partial<GitHubRoutineFilter> }
   /** Once, at this moment (ISO 8601). */
   | { type: "once"; at: string; timezone?: string }
   /** New mail in a mailbox the routine's agent can read; `folder` default the inbox. */
@@ -522,7 +543,12 @@ function triggerOf(
       status: watch.status as "active" | "needs_reconnect" | "error",
     };
   }
-  if (r.triggerType === "event") return { type: "event", event: (r.event ?? "issue.created") as RoutineEvent };
+  if (r.triggerType === "event") {
+    const event = (r.event ?? "issue.created") as RoutineEvent;
+    return isGitHubPrEvent(event)
+      ? { type: "event", event, github: githubFilterOf(r.eventFilter) }
+      : { type: "event", event };
+  }
   if (r.triggerType === "once") {
     return {
       type: "once",
@@ -991,6 +1017,8 @@ async function views(
     routinesAhead(db, orgId, ids, viewerId, now),
   ]);
   const hooked = new Set(hookRows.map((h) => h.provider));
+  // A pull request's events also come without a webhook where the app is installed or GitHub connected.
+  const githubReaches = rows.some((r) => isGitHubPrEvent(r.event)) && (await githubEventsReach(db, orgId));
   const machineIds = [
     ...new Set([
       ...agentRows.flatMap((a) => a.machineId ?? []),
@@ -1097,7 +1125,7 @@ async function views(
             ? "running"
             : !r.active
               ? "paused"
-              : hook && !hooked.has(hook)
+              : hook && !hooked.has(hook) && !(githubReaches && isGitHubPrEvent(r.event))
                 ? "needs_webhook"
                 : r.failuresInRow > 0
                   ? "failing"
@@ -1255,6 +1283,7 @@ async function resolveTrigger(
     description: null as string | null,
     event: null as string | null,
     rule: null as Record<string, unknown> | null,
+    eventFilter: null as Record<string, unknown> | null,
   };
   // The picker's "once": a one-off at its first day and time (a time skipped by DST moves forward).
   if (trigger.type === "schedule" && (trigger.rule?.freq as string | undefined) === "once") {
@@ -1330,7 +1359,16 @@ async function resolveTrigger(
   // Mail events need a mailbox and a folder, webhook calls an address: only through their own triggers.
   if (!ROUTINE_EVENTS.includes(trigger.event) || trigger.event === "email.received" || trigger.event === WEBHOOK_EVENT)
     throw new ValidationError("Unknown event", "routine.unknown_event");
-  return { ...none, triggerType: "event", event: trigger.event as string | null, nextRunAt: null as Date | null };
+  const eventFilter = isGitHubPrEvent(trigger.event)
+    ? (normalizeGitHubFilter(trigger.github ?? {}) as unknown as Record<string, unknown>)
+    : null;
+  return {
+    ...none,
+    triggerType: "event",
+    event: trigger.event as string | null,
+    eventFilter,
+    nextRunAt: null as Date | null,
+  };
 }
 
 /**
@@ -1497,6 +1535,7 @@ export async function createRoutine(
   if (!input.paused && startsRuns(trigger.triggerType, input.target)) await checkRoutineCap(db, orgId, agent.id);
   if (input.trigger.type === "email") await checkWatchable(db, orgId, agent.id, input.trigger.accountId, actorId);
   if (input.trigger.type === "connector") await checkConnectorTrigger(db, orgId, agent.id, input.trigger, actorId);
+  if (trigger.eventFilter) await checkGitHubFilter(db, orgId, agent.id, githubFilterOf(trigger.eventFilter));
   const hooks = input.trigger.type === "webhook" || input.trigger.type === "connector" ? hooksOf(deps) : null;
   const ownActions = ownActionsOf(input.ownActions ?? []);
   if (ownActions.length > 0) await requireActionApprover(db, actorId, orgId, agent);
@@ -1544,6 +1583,13 @@ export async function createRoutine(
     },
   });
   await publishListChanged(deps.pubsub, orgId, "routines");
+  await productEvent(db, {
+    orgId,
+    userId: actorId,
+    event: "routine_created",
+    props: { trigger: input.trigger.type, paused: Boolean(input.paused) },
+    first: { event: "first_routine_created", is: firstIn.routine(orgId) },
+  });
   const [view] = await views(db, [row], actorId, deps.hooks);
   return view as RoutineView;
 }
@@ -1834,6 +1880,11 @@ export async function updateRoutine(
   }
   if (patch.trigger !== undefined) {
     Object.assign(set, await resolveTrigger(deps, actorId, orgId, patch.trigger, current.timezone));
+  }
+  // A GitHub routine's repositories must be its agent's.
+  const eventFilter = patch.trigger !== undefined ? set.eventFilter : current.eventFilter;
+  if (eventFilter && (patch.trigger !== undefined || set.agentId)) {
+    await checkGitHubFilter(db, orgId, agentId, githubFilterOf(eventFilter));
   }
   // A mail routine's agent must be able to read the mailbox it watches.
   const watched = await watchesOf(db, [current.id]);

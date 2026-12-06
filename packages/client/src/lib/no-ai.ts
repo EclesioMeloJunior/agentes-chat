@@ -63,8 +63,11 @@ export interface NoAiCard {
   model?: string;
   /** With `planLine` `cli_failed`: what the plan's CLI said, the cause its line names. */
   why?: string;
-  /** Not "no AI": its computer has no such CLI installed, or it has no computer at all. */
-  missing?: "cli_missing" | "no_computer";
+  /**
+   * Not "no AI": its computer has no such CLI installed, it has no computer at all, or its provider put its account
+   * on hold (`account_on_hold`: Connect picks another account, its owner appeals from the account's card).
+   */
+  missing?: "cli_missing" | "no_computer" | "account_on_hold";
   /** A billing hold stopped the run: the message is kept for after the plan (`keptCardState`). */
   held?: boolean;
   /** With `plans_not_yours`: whose the workspace's plans are (first name) and what they are ("Claude"). */
@@ -167,7 +170,9 @@ export function noAiCardOf(meta: Record<string, unknown> | null | undefined): No
       : {}),
     ...(typeof o.model === "string" && o.model ? { model: o.model } : {}),
     ...(o.reason === "cli_failed" && typeof o.why === "string" && o.why ? { why: o.why } : {}),
-    ...(o.reason === "cli_missing" || o.reason === "no_computer" ? { missing: o.reason } : {}),
+    ...(o.reason === "cli_missing" || o.reason === "no_computer" || o.reason === "account_on_hold"
+      ? { missing: o.reason }
+      : {}),
     ...(o.reason === "plan_hold" ? { held: true } : {}),
     ...(o.reason === "plans_not_yours" && typeof o.owner === "string" && o.owner
       ? { owner: firstName(o.owner), plan: typeof o.plan === "string" && o.plan ? o.plan : "Claude" }
@@ -216,6 +221,7 @@ const MISSING_LINES = {
   cli_missing: "noAi.cliMissing",
   no_computer: "noAi.noComputer",
   not_signed_in: "noAi.signedOut",
+  account_on_hold: "noAi.accountOnHold",
 } as const;
 
 /**
@@ -263,7 +269,9 @@ export const noAiLineKey = (card: Pick<NoAiCard, "own" | "computer" | "signedOut
         ? "noAi.cliMissing"
         : card.missing === "no_computer"
           ? "noAi.noComputer"
-          : "noAi.agent";
+          : card.missing === "account_on_hold"
+            ? "noAi.accountOnHold"
+            : "noAi.agent";
 
 type ConnectingAgent = {
   ownerUserId?: string | null;
@@ -347,7 +355,9 @@ export function noAiStatusKey(status: AiStatus | undefined, agentId: string) {
   const reason = status?.agents.find((a) => a.agentId === agentId)?.reason;
   return noAiLineKey({
     signedOut: reason === "not_signed_in",
-    ...(reason === "cli_missing" || reason === "no_computer" ? { missing: reason } : {}),
+    ...(reason === "cli_missing" || reason === "no_computer" || reason === "account_on_hold"
+      ? { missing: reason }
+      : {}),
   });
 }
 
@@ -900,7 +910,8 @@ export const choiceOfIntent = (intent: ConnectIntent | undefined): AiChoice | nu
 /**
  * The option chosen when the picker opens: what was asked for; the API key for someone who owns no agent but may
  * add keys, or where Claude can't sign in at all (no computer); else the plan the agent it's for thinks
- * with (`plan`, `agentPlan`), else Claude.
+ * with (`plan`, `agentPlan`), else Claude. Null while Claude's gate, which decides it, still loads: the picker waits
+ * for it rather than open on a plan and flip to the key once it comes.
  */
 export function defaultChoice({
   intent,
@@ -914,10 +925,11 @@ export function defaultChoice({
   mayAddKey: boolean;
   claudeGate: PlanGate;
   plan?: PlanChoice | null;
-}): AiChoice {
+}): AiChoice | null {
   const asked = choiceOfIntent(intent);
   if (asked) return asked;
   if (!ownsAgents && mayAddKey) return "key";
+  if (claudeGate.state === "loading") return null;
   return claudeGate.state === "missing" ? "key" : (plan ?? "claude");
 }
 

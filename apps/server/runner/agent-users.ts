@@ -17,6 +17,7 @@ import { type AgentScope, isAccountId } from "@agenteschat/adapters/machine-prot
 import { agentTmpOnDisk, isAgentUid } from "./config";
 import { RunnerError } from "./errors";
 import { readJson, writeJson } from "./json-file";
+import { NO_MCP_RESULT_FILES_ENV } from "./mcp";
 import { validateNetworkMark } from "./network-mark";
 import { agentId8 } from "./paths";
 import {
@@ -1212,6 +1213,7 @@ export function accountLauncher(
       // Undocumented, so `neutralizeFileMentions` covers a CLI that ignores it.
       CLAUDE_CODE_DISABLE_FILE_MENTIONS: "1",
       DISABLE_AUTOUPDATER: "1",
+      ...NO_MCP_RESULT_FILES_ENV,
     },
     home: run,
   };

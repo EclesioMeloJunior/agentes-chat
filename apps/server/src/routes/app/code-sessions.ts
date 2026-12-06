@@ -50,6 +50,15 @@ const CodeSession = z
       removed: z.number().int(),
       at: z.string().nullable(),
     }),
+    plan: z
+      .object({
+        items: z.array(z.object({ title: z.string(), status: z.enum(["todo", "doing", "done"]) })),
+        at: z.string(),
+      })
+      .nullable()
+      .openapi({
+        description: "The plan its CLI keeps (Claude Code's TodoWrite), pinned on top; null until it keeps one.",
+      }),
     work: z.enum(["preparing", "failed", "working", "waiting", "idle"]).openapi({
       description: "What it is doing now: its worktree being prepared or failed, a live run, waiting on you, or idle.",
     }),

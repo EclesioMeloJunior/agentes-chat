@@ -24,6 +24,7 @@ import {
   NOTE_COLORS,
   type NoteColor,
   type PendingStatus,
+  type ShapeSrc,
   type ShapeType,
   type ShapeView,
   STROKE_WIDTH,
@@ -166,6 +167,21 @@ function isShapeOrAssetId(value: unknown): value is string {
   return typeof value === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(value);
 }
 
+/** A screen piece's origin as stored (`ShapeSrc`), or undefined. */
+function srcOf(value: unknown): ShapeSrc | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const o = value as Record<string, unknown>;
+  const el = finite(o.el);
+  if (el === undefined || !Number.isInteger(el) || el < -1 || el > 1_000_000) return undefined;
+  const src: ShapeSrc = { el };
+  if (typeof o.t === "string" && /^[0-9a-f]{1,16}$/.test(o.t)) src.t = o.t;
+  for (const key of ["fill", "stroke", "color"] as const) {
+    const color = colorOf(o[key], true);
+    if (color) src[key] = color;
+  }
+  return src;
+}
+
 function styleOf(value: unknown): CanvasTextStyle | undefined {
   if (!value || typeof value !== "object") return undefined;
   const o = value as Record<string, unknown>;
@@ -188,8 +204,11 @@ function styleOf(value: unknown): CanvasTextStyle | undefined {
   return Object.keys(style).length ? style : undefined;
 }
 
-/** Keys every shape may hold besides its box and stacking key: turn, frame, lock, who made it, hidden, group. */
-export const COMMON_PROPS: readonly string[] = ["rot", "parent", "locked", "by", "hidden", "group"];
+/**
+ * Keys every shape may hold besides its box and stacking key: turn, frame, lock, who made it, hidden, group, and
+ * where a screen's piece came from (ADR 0276 §2).
+ */
+export const COMMON_PROPS: readonly string[] = ["rot", "parent", "locked", "by", "hidden", "group", "src"];
 
 /** Keys each type holds besides the common ones. */
 export const TYPE_PROPS: Record<ShapeType, readonly string[]> = {
@@ -291,6 +310,8 @@ export function cleanProp(key: string, value: unknown): unknown {
       return text(value, 4000);
     case "by":
       return userOf(value);
+    case "src":
+      return srcOf(value);
     default:
       return undefined;
   }
@@ -325,6 +346,8 @@ export function readShape(id: string, map: Y.Map<unknown>, opts: ReadShapesOptio
   if (map.get("hidden") === true) view.hidden = true;
   const group = cleanProp("group", map.get("group"));
   if (typeof group === "string") view.group = group;
+  const src = srcOf(map.get("src"));
+  if (src) view.src = src;
   const fragment = opts.text === false ? undefined : map.get("text");
   if (fragment instanceof Y.XmlFragment) view.text = readRich(fragment);
   const props = view as unknown as Record<string, unknown>;

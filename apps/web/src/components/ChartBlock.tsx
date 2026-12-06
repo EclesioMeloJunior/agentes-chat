@@ -15,6 +15,7 @@ import {
   Dialog,
   DialogBody,
   gradientOf,
+  lineAreaClip,
   paintCells,
   paintLineArea,
   useElementWidth,
@@ -146,7 +147,7 @@ export function ChartBlock({
         title={spec.title}
         description={spec.subtitle}
         closeLabel={t("common.close")}
-        width={880}
+        size="lg"
         className="chart-viewer"
       >
         <DialogBody className="chart-viewer__body">
@@ -517,7 +518,12 @@ function LineChart({
           setCursor(null);
         }}
       >
-        <canvas ref={area} className="chart-cells chart-line__area" data-shown={shown} />
+        <canvas
+          ref={area}
+          className="chart-cells chart-line__area"
+          data-shown={shown}
+          style={lineAreaClip(first, width, h)}
+        />
         {width > 10 && (
           <svg viewBox={`0 0 ${width} ${h}`} width={width} height={h} aria-hidden="true">
             {!spark &&
@@ -541,7 +547,7 @@ function LineChart({
               d={smoothPath(first)}
               fill="none"
               stroke={ink}
-              strokeWidth={big ? 3 : 2.4}
+              strokeWidth={big ? 2.25 : 1.8}
               strokeLinecap="round"
               className="chart-line__stroke"
               style={length ? { strokeDasharray: length, strokeDashoffset: shown ? 0 : length } : undefined}

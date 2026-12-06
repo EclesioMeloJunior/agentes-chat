@@ -4,6 +4,7 @@ import { z } from "zod";
 import { decodeCursor, encodeCursor } from "./cursor";
 import { ValidationError } from "./errors";
 import type { WakeWhy } from "./machine-wake";
+import { productEvent, productEventsOn } from "./product-events";
 
 /**
  * The operator API's events feed (ADR 0056 §5): what happened on this instance, for the operator's own
@@ -109,19 +110,30 @@ export async function recordSupportReplied(
   await insertEvents(db, [{ type: "support.replied", orgId, userId, data }]);
 }
 
-/** `user.signed_up`, from a new sign-in method: the account's first one is its sign-up, later ones are links. */
+/**
+ * `user.signed_up`, from a new sign-in method: the account's first one is its sign-up, later ones are links. Product
+ * analytics hears of it too (`signed_up`, with the method alone).
+ */
 export async function recordSignUp(db: Database, account: { userId: string; providerId: string }) {
-  if (!enabled) return;
+  if (!enabled && !productEventsOn()) return;
   const methods = sql`(select count(*) from ${accounts} where ${accounts.userId} = ${account.userId})`;
   const [user] = await db
     .select({ email: users.email, methods: methods.mapWith(Number) })
     .from(users)
     .where(eq(users.id, account.userId));
   if (user?.methods !== 1) return;
+  const method = account.providerId === "credential" ? "email" : account.providerId;
   await recordOperatorEvent(db, {
     type: "user.signed_up",
     userId: account.userId,
-    data: { email: user.email, method: account.providerId === "credential" ? "email" : account.providerId },
+    data: { email: user.email, method },
+  });
+  await productEvent(db, {
+    orgId: null,
+    userId: account.userId,
+    event: "signed_up",
+    props: { method },
+    once: account.userId,
   });
 }
 

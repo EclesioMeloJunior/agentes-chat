@@ -301,7 +301,8 @@ describe("a board in a workspace being deleted (ADR 0088 §7)", () => {
       );
       const page = {
         share: screen().queryByRole("button", { name: "Compartilhar" }) !== null,
-        organize: screen().queryByRole("group", { name: "Metas" }) !== null,
+        // The page header's own small buttons, as Share (the mural's head has them as links).
+        organize: screen().queryByRole("button", { name: "Organizar" }) !== null,
         refresh: screen().queryAllByRole("button", { name: "Atualizar agora" }).length > 0,
       };
       // The open menu hides the page from these queries: it is read last.
@@ -348,7 +349,7 @@ describe("a board on Início (ADR 0135 §18)", () => {
     expect(within(screen().getByRole("menu")).getByRole("menuitem", { name: "Tirar do Início" })).toBeTruthy();
   });
 
-  test("Início shows the board with See all; Dashboards marks it and My Home is a page", async () => {
+  test("Início shows the board, Painéis in its header; Dashboards marks it and My Home is a page", async () => {
     await open(`/org/${ORG_ID}/home`, (fake) => {
       metas(fake);
       fake.homeDashboardId = "dash-m";
@@ -360,9 +361,8 @@ describe("a board on Início (ADR 0135 §18)", () => {
     expect(grids).toHaveLength(1);
     expect(grids[0]?.textContent).toContain("Esperando você");
     expect(grids[0]?.textContent).toContain("Receita hoje");
-    expect(within(mural).getByRole("link", { name: "Ver todos" }).getAttribute("href")).toBe(
-      `/org/${ORG_ID}/dashboards`,
-    );
+    const head = document.querySelector(".ac-pagehead__actions") as HTMLElement;
+    expect(within(head).getByRole("link", { name: "Painéis" }).getAttribute("href")).toBe(`/org/${ORG_ID}/dashboards`);
     cleanup();
     await open(`/org/${ORG_ID}/dashboards`, (fake) => {
       metas(fake);

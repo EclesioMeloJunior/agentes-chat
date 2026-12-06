@@ -30,9 +30,10 @@ function dither(top: string, bottom: string) {
 /**
  * The agent mark, as the web's (`packages/ui` `LogoMark`): the square with the cut corner in the sky's dither, on
  * the theme's `agent` color, and the engine's white eyes. A workspace without a logo of its own wears it. `sky`: a
- * given workspace's pair (`workspaceSky`) in place of the active one's.
+ * given workspace's pair (`workspaceSky`) in place of the active one's. `eyes` false: the body alone, for a mark whose
+ * eyes open on their own (the swipe to You's, `features/you-sky`).
  */
-export function LogoMark({ size, sky }: { size: number; sky?: SkyPair }) {
+export function LogoMark({ size, sky, eyes = true }: { size: number; sky?: SkyPair; eyes?: boolean }) {
   const { colors } = useTheme();
   const [top, bottom] = sky ?? gradientOf("sky");
   // By the colors `sky` resolves to now: it follows the workspace's accent.
@@ -51,11 +52,13 @@ export function LogoMark({ size, sky }: { size: number; sky?: SkyPair }) {
           <Rect key={`${r.x}:${r.y}`} x={r.x} y={r.y} width={r.w} height={r.h} fill={r.fill} />
         ))}
       </G>
-      <G fill="#ffffff">
-        {EYES.map((e) => (
-          <Rect key={e.x} x={e.x} y={e.y} width={e.w} height={e.h} rx={e.w / 2} />
-        ))}
-      </G>
+      {eyes ? (
+        <G fill="#ffffff">
+          {EYES.map((e) => (
+            <Rect key={e.x} x={e.x} y={e.y} width={e.w} height={e.h} rx={e.w / 2} />
+          ))}
+        </G>
+      ) : null}
     </Svg>
   );
 }

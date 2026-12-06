@@ -123,7 +123,7 @@ test("the confirmation says what goes with them; removing takes the row away", a
   ]);
 });
 
-test("the row: @handle beside the email, a message button, and removing in the ⋯ by when they were here", async () => {
+test("the row: @handle beside the email, and messaging and removing in the ⋯ by when they were here", async () => {
   const { router } = await members();
   const row = nameOf("João").closest(".members-person") as HTMLElement;
   expect(row.querySelector(".members-person__ids")?.textContent).toBe("@joaojoao@acme.com.br");
@@ -133,10 +133,8 @@ test("the row: @handle beside the email, a message button, and removing in the �
   );
   await settle(2);
   expect(screen().getByRole("menuitem", { name: "Remover do workspace" })).toBeTruthy();
-  expect(screen().queryByRole("menuitem", { name: "Mensagem direta" })).toBeNull();
-  await act(async () => fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" }));
-  await settle(1);
-  await click(within(row).getByRole("button", { name: "Mensagem para João" }));
+  expect(within(row).queryByRole("button", { name: "Mensagem para João" })).toBeNull();
+  await click(screen().getByRole("menuitem", { name: "Mensagem direta" }));
   await settle(4);
   expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/dm/person/u-joao`);
 });

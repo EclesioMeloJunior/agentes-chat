@@ -10,12 +10,18 @@ import {
   audiencePatch,
   audienceSummary,
   audienceWithMe,
+  callChannelOf,
+  hiddenAgentIds,
   opensDetails,
   opensOthersPlan,
+  planKeepsOut,
+  planOwnerOnlyText,
   setupPlanOpens,
   setupPlanQuestion,
+  startsDm,
   unavailableNotice,
   widenQuestion,
+  writesDm,
 } from "../src/lib/audience";
 import { knownErrorText } from "../src/lib/errors";
 import { agentWorkingIn, type StreamsState } from "../src/realtime/streams";
@@ -242,6 +248,62 @@ describe("unavailableNotice (an agent I named won't answer me)", () => {
     const refused = new ApiError(403, "audience.plan_owner_only", "Lia thinks with a plan…", { agentName: "Lia" });
     expect(knownErrorText(t, refused)).toBe('audience.notice.planOwnerOnly{"name":"Lia","context":"female"}');
     expect(knownErrorText(t, new ApiError(403, "audience.no_talk", "Your roles…", {}))).toBe("audience.notice.noTalk");
+    const noDm = new ApiError(403, "audience.no_dm", "Your roles don't include…", { agentName: "Theo" });
+    expect(knownErrorText(t, noDm)).toBe('audience.notice.noDm{"name":"Theo"}');
+  });
+
+  test("its plan's refusal names the owner whose plan it is, the server's name or the directory's", () => {
+    const named = { code: "audience.plan_owner_only", params: { agentName: "Theo", ownerName: "Bruno Lima" } };
+    expect(unavailableNotice(t, named, undefined, nobody)).toBe('audience.plan.only{"name":"Theo","owner":"Bruno"}');
+    const plan = { ownerUserId: "u-bruno", canOpen: false };
+    const theo = {
+      name: "Theo",
+      ownerUserId: "u-bruno",
+      canTalk: true,
+      brain: { kind: "claude_code", model: null, planOwnerOnly: plan },
+    } as unknown as Agent;
+    const names = (id: string) => (id === "u-bruno" ? "Bruno Lima" : undefined);
+    expect(planOwnerOnlyText(t, theo, names)).toBe('audience.plan.only{"name":"Theo","owner":"Bruno"}');
+    // Someone else's plan given to it: who may change it, never a name that isn't whom it answers.
+    expect(planOwnerOnlyText(t, { ...theo, ownerUserId: "u-other" }, names)).toBe(
+      'audience.notice.planOwnerOnly{"name":"Theo"}',
+    );
+    expect(planOwnerOnlyText(t, { ...theo, canTalk: false }, names)).toBe("");
+    expect(planKeepsOut({ ...theo, brain: { kind: "claude_code", model: null } })).toBeNull();
+  });
+});
+
+describe("DMs with agents (`dm_agents`, ADR 0085 addendum of 2026-12-02)", () => {
+  const theo = { id: "a-theo", canTalk: true } as Agent;
+  const lodi = { id: "a-lodi", canTalk: true, builtin: "right_hand" } as Agent;
+  const writer = { permissions: ["talk_to_agents", "dm_agents"] } as unknown as OrgSummary;
+  const caller = { permissions: ["talk_to_agents"] } as unknown as OrgSummary;
+
+  test("without it I write only to my right hand, and the other agents' empty DMs leave my lists", () => {
+    expect([writesDm(writer, theo), writesDm(caller, theo), writesDm(caller, lodi)]).toEqual([true, false, true]);
+    expect([startsDm(writer, theo), startsDm(caller, theo), startsDm(caller, lodi)]).toEqual([true, false, true]);
+    expect([...hiddenAgentIds(caller, [theo, lodi])]).toEqual(["a-theo"]);
+    expect([...hiddenAgentIds(writer, [theo, lodi])]).toEqual([]);
+  });
+
+  test("an owner and an administrator write to every agent, even where the server's list leaves the key out", () => {
+    // A server from before the key lists `dm_agents` for nobody; it still lets an owner and an administrator write.
+    const owner = { role: "owner", permissions: ["read", "talk_to_agents", "manage_roles"] } as unknown as OrgSummary;
+    const admin = { role: "member", permissions: ["read", "administrator", "talk_to_agents"] } as unknown as OrgSummary;
+    expect([writesDm(owner, theo), writesDm(admin, theo), writesDm(caller, theo)]).toEqual([true, true, false]);
+    expect([startsDm(owner, theo), startsDm(admin, theo)]).toEqual([true, true]);
+    expect([...hiddenAgentIds(owner, [theo, lodi])]).toEqual([]);
+  });
+
+  test("the channel to call it in: one I'm in first, else one I see, never one I don't", () => {
+    const mine = [
+      { id: "c-geral", name: "geral", isMember: false },
+      { id: "c-produto", name: "produto", isMember: true },
+    ] as unknown as Parameters<typeof callChannelOf>[1];
+    expect(callChannelOf([{ id: "c-geral" }, { id: "c-produto" }], mine)?.name).toBe("produto");
+    expect(callChannelOf([{ id: "c-oculto" }, { id: "c-geral" }], mine)?.name).toBe("geral");
+    expect(callChannelOf([{ id: "c-oculto" }], mine)).toBeUndefined();
+    expect(callChannelOf(undefined, mine)).toBeUndefined();
   });
 });
 

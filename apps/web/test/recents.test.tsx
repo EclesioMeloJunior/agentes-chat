@@ -74,9 +74,10 @@ test("Início's card and ⌘K list where I was; a place opens where it lives", a
   const rows = within(card)
     .getAllByRole("button")
     .filter((b) => b.classList.contains("home-row"));
-  // Three places on Início; the first says Continuar, and someone wrote there after me.
+  // Three places on Início, in the mural's tile: each whole row opens its place (no button of its own), and someone
+  // wrote there after me.
   expect(rows).toHaveLength(3);
-  expect(rows[0]?.textContent).toContain("Continuar");
+  expect(rows[0]?.textContent).not.toContain("Continuar");
   expect(rows[0]?.textContent).toContain("Thread em #engineering");
   expect(rows[0]?.textContent).toContain("Você escreveu há 12 min");
   expect(rows[0]?.hasAttribute("data-unread")).toBe(true);

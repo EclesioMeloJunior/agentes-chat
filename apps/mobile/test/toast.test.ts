@@ -9,7 +9,11 @@ describe("toasts", () => {
 
   test("drawn in TrueSheet's overlay, above every sheet, and only while one shows", () => {
     expect(toast).toContain('import { TrueSheetOverlay } from "@lodev09/react-native-true-sheet";');
-    expect(toast).toMatch(/\{toasts\.shown \? \(\s*<ToastLayer>/);
+    // iOS's toast from the top, Android's snackbar at the bottom (android-snackbar-sheets.test.ts), each in its layer.
+    expect(toast).toMatch(
+      /\{toasts\.shown \? \(\s*ANDROID \? \(\s*<SnackbarLayer>\s*<SnackbarView [^>]*\/>\s*<\/SnackbarLayer>\s*\) : \(\s*<ToastLayer>\s*<ToastView /,
+    );
+    expect(toast.match(/<TrueSheetOverlay>/g)?.length).toBe(2);
     // A root of its own for the gestures there, as tall as the toast: a touch elsewhere goes to what is under it. Its
     // sides are 12 from the window's, or from the half past the iPhone Duo's fold (fold-room.test.ts).
     expect(toast).toMatch(

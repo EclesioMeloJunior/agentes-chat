@@ -194,6 +194,8 @@ test("a background task runs in the asker's seat, and what follows it names that
   for (let i = 0; i < 200 && !requests().some((r) => r.op === "task.start"); i++) await Bun.sleep(5);
   const start = requests().find((r) => r.op === "task.start");
   expect(start?.agent?.id).toBe(seat);
+  // Each seat is its own OS user here: its folder is its own home's, never the agent's.
+  expect(start?.agent).not.toHaveProperty("folder");
   const taskId = (start as { taskId?: string } | undefined)?.taskId as string;
   await runner.frame({
     type: "result",
@@ -214,7 +216,7 @@ test("a background task runs in the asker's seat, and what follows it names that
   for (const r of requests().slice(before)) expect(r.agent?.id).not.toBe(lodi.id);
 });
 
-test("a channel mention and a routine in its creator's own DM both work in the shared seat", async () => {
+test("a channel mention works in the shared seat, a routine in its creator's own DM in theirs", async () => {
   const { lodi, ran } = await home();
   const channel = await lodiRun(lodi.id, f.owner.id, { channelId: f.general.id });
   expect((await runCode(channel)).isError).toBeFalsy();
@@ -224,12 +226,11 @@ test("a channel mention and a routine in its creator's own DM both work in the s
   const shared = await seatId(SHARED_SEAT);
   expect(ran.map((r) => r.agent)).toEqual([shared]);
 
-  // A routine's run may carry what it read from outside: it works in the shared seat, never its creator's.
+  // A routine that reports in its creator's own DM is that person's: it works where their own requests do.
   const routine = await lodiRun(lodi.id, f.owner.id, { routine: true });
   expect((await runCode(routine)).isError).toBeFalsy();
-  expect(await seatState(f.db, { ...routine, id: routine.runId })).toBe("shared");
-  expect(await seatOf(f.db, f.org.id, f.owner.id, false)).toBeNull();
-  expect(ran.map((r) => r.agent)).toEqual([shared, shared]);
+  expect(await seatState(f.db, { ...routine, id: routine.runId })).toBe("seat");
+  expect(ran.map((r) => r.agent)).toEqual([shared, await seatId(f.owner.id)]);
 });
 
 test("a computer that runs every agent as one user gives each person a place there, driven only by who connected it", async () => {
@@ -271,6 +272,54 @@ test("a computer that runs every agent as one user gives each person a place the
   expect(await stream(f.owner.id, terminal)).toMatchObject({ machineId, agent: { id: await seatId(f.owner.id) } });
   expect((await computerDriving(f.db, bia.id, f.org.id, lodi.id)).refusal).toBe("pairer");
   expect((await computerDriving(f.db, f.owner.id, f.org.id, lodi.id)).refusal).toBeNull();
+});
+
+test("on a one-user computer every run of the workspace's only person works in the agent's own folder, never another's", async () => {
+  const { lodi, requests } = await home(false);
+  const execs = () => requests().filter((r) => r.op === "exec");
+  const channel = () => lodiRun(lodi.id, f.owner.id, { channelId: f.general.id });
+
+  // The shared seat keeps its own folder, before and after: it is the workspace's, there for whoever joins.
+  expect((await runCode(await channel())).isError).toBeFalsy();
+  expect(execs().at(-1)?.agent).not.toHaveProperty("folder");
+  const shared = await seatId(SHARED_SEAT);
+
+  // Their DM and their routine: one folder, the agent's own. The request that takes it also moves the shared seat's
+  // notes in, once; every one of theirs names their own seats' folders to merge.
+  for (const run of [await lodiRun(lodi.id, f.owner.id), await lodiRun(lodi.id, f.owner.id, { routine: true })]) {
+    expect((await runCode(run)).isError).toBeFalsy();
+  }
+  const mine = await seatId(f.owner.id);
+  const [took, ...after] = requests().filter((r) => r.agent?.id === mine);
+  expect(took?.agent).toMatchObject({ folder: lodi.id, mergeFolders: [mine], mergeNotes: [shared] });
+  expect(after.length).toBe(3);
+  for (const r of after) {
+    expect(r.agent).toMatchObject({ folder: lodi.id, mergeFolders: [mine] });
+    expect(r.agent).not.toHaveProperty("mergeNotes");
+  }
+  expect((await runCode(await channel())).isError).toBeFalsy();
+  expect(execs().at(-1)?.agent).toMatchObject({ id: shared });
+  expect(execs().at(-1)?.agent).not.toHaveProperty("folder");
+
+  // Another person joins: their runs keep a folder of their own, the first person keeps the agent's; nobody's merge
+  // names another person's seat.
+  const bia = await addMember(f.db, f.org.id, "member", "Bia");
+  expect((await runCode(await lodiRun(lodi.id, bia.id))).isError).toBeFalsy();
+  const hers = await seatId(bia.id);
+  expect(execs().at(-1)?.agent).toMatchObject({ id: hers });
+  expect(execs().at(-1)?.agent).not.toHaveProperty("folder");
+  expect((await runCode(await lodiRun(lodi.id, f.owner.id))).isError).toBeFalsy();
+  expect(execs().at(-1)?.agent).toMatchObject({ id: mine, folder: lodi.id, mergeFolders: [mine] });
+
+  // The first person leaves: the one left alone never gets the agent's folder, which holds the other's notes.
+  await f.db
+    .delete(schema.organizationMembers)
+    .where(and(eq(schema.organizationMembers.orgId, f.org.id), eq(schema.organizationMembers.userId, f.owner.id)));
+  expect((await runCode(await lodiRun(lodi.id, bia.id))).isError).toBeFalsy();
+  expect(execs().at(-1)?.agent).toMatchObject({ id: hers });
+  expect(execs().at(-1)?.agent).not.toHaveProperty("folder");
+  const holders = await f.db.select().from(schema.rightHandSeats).where(eq(schema.rightHandSeats.agentFolder, true));
+  expect(holders.map((s) => s.id)).toEqual([mine]);
 });
 
 test("a connected computer marked the workspace's and open to everyone is the right hand's computer", async () => {

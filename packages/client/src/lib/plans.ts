@@ -134,8 +134,6 @@ export function signInKey(provider: string | undefined, kind: string, cursorKey:
 export const geminiPersonal = (account: { provider?: string | null } | undefined) =>
   account?.provider !== GEMINI_ENTERPRISE_PROVIDER;
 
-export const planName = (plan: string) => plan.charAt(0).toUpperCase() + plan.slice(1);
-
 /** Team and enterprise seats are one person's each, not a personal subscription. */
 const SEATS = new Set(["team", "enterprise"]);
 

@@ -309,7 +309,7 @@ fn build_app_menu(
 
 const MAX_LABEL: usize = 120;
 
-/// "Servers ›": the servers this app opens (✓ the one open now), then Add a server… and Manage servers….
+/// "Servers ›": the servers this app opens (✓ the one open now), then Add a server and Manage servers.
 pub fn servers_menu(
     app: &AppHandle,
     l: &dyn Fn(&str) -> String,

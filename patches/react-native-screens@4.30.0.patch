@@ -1,3 +1,26 @@
+diff --git a/android/src/main/java/com/swmansion/rnscreens/ScreenStackHeaderConfig.kt b/android/src/main/java/com/swmansion/rnscreens/ScreenStackHeaderConfig.kt
+index 68b8d85..e587ad3 100644
+--- a/android/src/main/java/com/swmansion/rnscreens/ScreenStackHeaderConfig.kt
++++ b/android/src/main/java/com/swmansion/rnscreens/ScreenStackHeaderConfig.kt
+@@ -22,6 +22,7 @@ import com.facebook.react.views.text.ReactTypefaceUtils
+ import com.swmansion.rnscreens.events.HeaderAttachedEvent
+ import com.swmansion.rnscreens.events.HeaderDetachedEvent
+ import kotlin.math.max
++import kotlin.math.roundToInt
+ import kotlin.properties.Delegates
+ 
+ class ScreenStackHeaderConfig(
+@@ -112,7 +113,9 @@ class ScreenStackHeaderConfig(
+         get() = defaultStartInset
+ 
+     val preferredContentInsetEnd
+-        get() = defaultStartInset
++        // agentes: Material 3's top app bar ends 4dp from the edge (AppBarTokens.TrailingSpace), so the last 48dp
++        // icon button's 24dp glyph sits 16dp in, as the title's start does on the other side.
++        get() = (4 * resources.displayMetrics.density).roundToInt()
+ 
+     val preferredContentInsetStartWithNavigation
+         get() =
 diff --git a/android/src/main/java/com/swmansion/rnscreens/bottomsheet/DimmingViewManager.kt b/android/src/main/java/com/swmansion/rnscreens/bottomsheet/DimmingViewManager.kt
 index 885c2b0..edbf92f 100644
 --- a/android/src/main/java/com/swmansion/rnscreens/bottomsheet/DimmingViewManager.kt
@@ -257,6 +280,81 @@ index e217b24..dfe1117 100644
      [subview updateShadowStateInContextOfAncestorView:navigationBar];
    }
  }
+diff --git a/ios/RNSSearchBar.mm b/ios/RNSSearchBar.mm
+index 2345734..dd0c896 100644
+--- a/ios/RNSSearchBar.mm
++++ b/ios/RNSSearchBar.mm
+@@ -14,6 +14,10 @@
+ 
+ namespace react = facebook::react;
+ 
++// agentes: the search bar is its search controller's delegate too, to report the search closing (onClose below).
++@interface RNSSearchBar () <UISearchControllerDelegate>
++@end
++
+ @implementation RNSSearchBar {
+   UISearchController *_controller;
+   UIColor *_textColor;
+@@ -46,6 +50,8 @@ - (void)initCommonProps
+ #endif
+ 
+   _controller.searchBar.delegate = self;
++  // agentes: only to hear the search closing; the default presentation stays (no presentSearchController:).
++  _controller.delegate = self;
+ 
+   _isObscureBackgroundSet = NO;
+   _isHideNavigationBarSet = NO;
+@@ -97,6 +103,14 @@ - (void)emitOnChangeTextEventWithText:(NSString *)text
+   }
+ }
+ 
++- (void)emitOnCloseEvent
++{
++  if (_eventEmitter != nullptr) {
++    std::dynamic_pointer_cast<const react::RNSSearchBarEventEmitter>(_eventEmitter)
++        ->onClose(react::RNSSearchBarEventEmitter::OnClose{});
++  }
++}
++
+ - (void)setObscureBackground:(RNSOptionalBoolean)obscureBackground
+ {
+   switch (obscureBackground) {
+@@ -267,6 +281,16 @@ - (void)searchBarTextDidEndEditing:(UISearchBar *)searchBar
+ {
+   [self emitOnBlurEvent];
+   [self hideCancelButton];
++  // agentes: the field's editing ends when the keyboard is put away by a drag, which leaves the search on (on the
++  // iPhone its field kept its search state), and when the search closes. Once this turn is over, a search controller
++  // no longer active means it closed: reported as onClose too, for a close that does not reach the delegate below.
++  __weak auto weakSelf = self;
++  dispatch_async(dispatch_get_main_queue(), ^{
++    auto strongSelf = weakSelf;
++    if (strongSelf && !strongSelf->_controller.active) {
++      [strongSelf emitOnCloseEvent];
++    }
++  });
+ }
+ 
+ - (void)searchBar:(UISearchBar *)searchBar textDidChange:(NSString *)searchText
+@@ -291,6 +315,18 @@ - (void)searchBarCancelButtonClicked:(UISearchBar *)searchBar
+ }
+ #endif // !TARGET_OS_TV
+ 
++#pragma mark - UISearchControllerDelegate
++
++// agentes: the search controller's own dismissal, reported as onClose, which iOS never sent. UISearchController.h:
++// "These methods are called when automatic presentation or dismissal occurs. They will not be called if you present or
++// dismiss the search controller yourself." The X beside the field and the system closing the search are expected to
++// come here, still to be seen on an iPhone; cancelSearch's `active = NO` may not. Sent as the dismissal starts, so what
++// the app shows for the search can leave with the field.
++- (void)willDismissSearchController:(UISearchController *)searchController
++{
++  [self emitOnCloseEvent];
++}
++
+ - (void)blur
+ {
+   [_controller.searchBar resignFirstResponder];
 diff --git a/ios/integrations/RNSDismissibleModalProtocol.h b/ios/integrations/RNSDismissibleModalProtocol.h
 index dd08f3a..d9f4c94 100644
 --- a/ios/integrations/RNSDismissibleModalProtocol.h

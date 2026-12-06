@@ -205,11 +205,26 @@ describe("error reports (ADR 0104)", () => {
     });
   });
 
+  test("the desktop app reports to its own project when SENTRY_DESKTOP_DSN is set, else to the web app's", async () => {
+    t = await createTestServer({
+      env: {
+        SENTRY_WEB_DSN: "https://public@example.invalid/2",
+        SENTRY_DESKTOP_DSN: "https://public@example.invalid/4",
+      },
+    });
+    expect(await (await browser(t)("/api/app/auth-config")).json()).toMatchObject({
+      errorReports: { dsn: "https://public@example.invalid/2" },
+      desktopErrorReports: { dsn: "https://public@example.invalid/4", environment: "production" },
+      mobileErrorReports: { dsn: "https://public@example.invalid/2" },
+    });
+  });
+
   test("without SENTRY_WEB_DSN the web app gets no reporting, and the version is the server's own", async () => {
     t = await createTestServer();
     expect(await (await t.app.request("/api/instance")).json()).toMatchObject({ version: "test" });
     expect(await (await browser(t)("/api/app/auth-config")).json()).toMatchObject({
       errorReports: null,
+      desktopErrorReports: null,
       mobileErrorReports: null,
     });
   });

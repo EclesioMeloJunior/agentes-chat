@@ -3,7 +3,7 @@ import { markedPieces, markInk } from "@agenteschat/client/lib/activity";
 import { returnClock, returnFaces, returnSentence, returnWhen } from "@agenteschat/client/lib/agent-work";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
-import { Button, Icon, Popover, useNow } from "@agenteschat/ui";
+import { Button, CloseButton, Icon, Popover, useNow } from "@agenteschat/ui";
 import { type ReactNode, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActorAvatar, AgentAvatar } from "@/components/AgentAvatar";
@@ -178,12 +178,8 @@ function ReturnsPopover({
                 <div className="thread-pop__row ac-mediarow returns-pop__still">{row}</div>
               )}
               {r.canCancel && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  iconOnly
-                  icon="close"
-                  aria-label={t("followUps.cancelOf", {
+                <CloseButton
+                  label={t("followUps.cancelOf", {
                     name: g.name,
                     context: g.context,
                     when: returnWhen(t, i18n.language, r.at, now),

@@ -650,6 +650,20 @@ export const words: EmailWords = {
       },
     },
   },
+  githubLinked: {
+    subject: "agentes.chat hesabınıza bir GitHub hesabı bağlandı",
+    preheader: "Siz değilseniz 7 gün boyunca bağlantıyı kaldırabilirsiniz.",
+    headline: "Bir GitHub hesabı bağlandı",
+    body: (login, day, time) => [
+      { b: login },
+      ` GitHub hesabı ${day} ${time} tarihinde hesabınıza bağlandı. Bu hesabın GitHub'daki yorumları artık sizin adınıza ajanları uyandırıyor.`,
+    ],
+    notYou:
+      "Siz değil miydiniz? 7 gün içinde düğmeye basın. GitHub hesabının bağlantısı kaldırılır ve hesabınızın tüm oturumları kapatılır.",
+    button: "Bu ben değildim",
+    small: "Bunu siz yaptıysanız bir şey yapmanıza gerek yok.",
+    why: "Bu e-postayı, agentes.chat hesabınıza bir GitHub hesabı bağlandığı için aldınız.",
+  },
   surface: {
     linked: {
       subject: (surface) => `${surface} agentes.chat hesabına bağlandı`,

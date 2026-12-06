@@ -7,6 +7,7 @@ import { rightHandOf, sceneTeam } from "@agenteschat/client/lib/right-hand";
 import {
   Button,
   Chip,
+  CloseButton,
   ComputerPortrait,
   cx,
   Dialog,
@@ -149,22 +150,14 @@ export function PaidDialog({
       onOpenChange={(open) => !open && onClose()}
       title={facts.title}
       closeLabel={t("common.close")}
-      width={480}
+      size="sm"
       bare
       initialFocus={go}
       className="arrival arrival-paid"
     >
       <div className="arrival-hero">
         <PaidScene agents={dir.agents} name={me.user.name} computer={facts.computer} />
-        <Button
-          variant="ghost"
-          size="sm"
-          iconOnly
-          icon="close"
-          className="arrival-hero__close"
-          aria-label={t("common.close")}
-          onClick={onClose}
-        />
+        <CloseButton glass className="arrival-hero__close" onClick={onClose} />
       </div>
       {/* The dialog's name is its hidden title; this is the same line, drawn. */}
       <div className="arrival-lede">
@@ -214,7 +207,6 @@ export function PaidCard({
   onClose: () => void;
   onScreen: () => void;
 }) {
-  const { t } = useTranslation();
   const { org, me } = useOrg();
   const dir = useDirectory(org.id);
   const facts = usePaidFacts(org.id, moment, org.role === "owner");
@@ -229,15 +221,7 @@ export function PaidCard({
     <section className="paid-card" aria-labelledby={titleId} aria-live="polite">
       <div className="paid-card__band">
         <PaidScene agents={dir.agents} name={me.user.name} computer={facts.computer} />
-        <Button
-          variant="ghost"
-          size="sm"
-          iconOnly
-          icon="close"
-          className="arrival-hero__close"
-          aria-label={t("common.close")}
-          onClick={onClose}
-        />
+        <CloseButton glass className="arrival-hero__close" onClick={onClose} />
       </div>
       <div className="paid-card__body">
         <h2 id={titleId} className="paid-card__title">

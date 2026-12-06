@@ -410,3 +410,26 @@ function cutLine(line: string, room: number): string[] {
   out.push(rest);
   return out;
 }
+
+/**
+ * A number as people write it, in any of the usual conventions: "18.400,50" and "18,400.50" are both 18400.5, "1.240"
+ * and "1,240" are 1240 (a lone separator before exactly three digits groups thousands), "3,5" is 3.5.
+ */
+export function parseNumber(written: string): number | null {
+  const s = written.replace(/[   ]/g, "");
+  const dot = s.lastIndexOf(".");
+  const comma = s.lastIndexOf(",");
+  let n: string;
+  if (dot >= 0 && comma >= 0) {
+    const decimal = dot > comma ? "." : ",";
+    n = s.replace(decimal === "." ? /,/g : /\./g, "").replace(",", ".");
+  } else {
+    const sep = dot >= 0 ? "." : comma >= 0 ? "," : "";
+    const parts = sep ? s.split(sep) : [s];
+    // A group of thousands never starts with a 0: "0.125" is a fraction.
+    const grouped = parts[0] !== "0" && (parts.length > 2 || (parts.length === 2 && parts[1]?.length === 3));
+    n = grouped ? parts.join("") : parts.join(".");
+  }
+  const value = Number(n);
+  return Number.isFinite(value) ? value : null;
+}

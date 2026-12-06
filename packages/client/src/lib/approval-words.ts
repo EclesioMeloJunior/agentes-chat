@@ -69,11 +69,72 @@ const say = (v: unknown) => (typeof v === "string" || typeof v === "number" ? St
 /**
  * The approval's title, in the person's language: the app's own tools, email ("Salvar um rascunho de resposta
  * para…"), a connector tool that runs another by name ("Ver stack trace do evento", not "Sentry: Execute sentry
- * tool"), GitHub's sensitive actions and what a mission asks by name, then the action or the tool in words. The server's
- * title stays only for a tool whose name holds no verb: there it is the one name the tool has.
+ * tool"), GitHub's sensitive actions, what a mission asks by name and what the agent itself asks to be approved (its
+ * summary), then the action or the tool in words. The server's title stays only for a tool whose name holds no verb:
+ * there it is the one name the tool has. A title that would say only the asking ("Approve", "Publish") never shows: the
+ * request's own words say what will happen instead (`carriedTitle`).
  */
-export const approvalTitle = (t: TFunction, approval: TitledApproval): string =>
-  wordedTitle(t, approval) ?? approval.title;
+export function approvalTitle(t: TFunction, approval: TitledApproval): string {
+  const title = wordedTitle(t, approval) ?? approval.title;
+  return namesAction(t, title) ? title : (carriedTitle(t, approval, true) ?? title);
+}
+
+/** The longest title a request's own words make (its details, its why): a card's two lines at most. */
+const CARRIED_MAX = 80;
+
+/** One line of `text`, cut on a word to `max` characters ("Apply a 15% coupon to the annual…"). */
+function oneLine(text: string, max = CARRIED_MAX): string {
+  const line = text.replace(/\s+/g, " ").trim();
+  if (line.length <= max) return line;
+  const space = line.lastIndexOf(" ", max - 1);
+  return `${line.slice(0, space > max / 2 ? space : max - 1).replace(/[\s,;:.]+$/, "")}…`;
+}
+
+/** `text`'s first sentence, on one line: what a paragraph leads with. */
+const firstSentence = (text: string) => {
+  const line = text.replace(/\s+/g, " ").trim();
+  const end = line.search(/[.!?:;](\s|$)/);
+  return oneLine(end > 0 ? line.slice(0, end) : line);
+};
+
+/**
+ * Whether a title says what will happen, not only that something is asked: empty, a mission's or the agent's request
+ * with no target ("Approve"), a publication with no object ("Publish") or the server's own bare "Approve" don't.
+ */
+function namesAction(t: TFunction, title: string): boolean {
+  const plain = (s: string) =>
+    s
+      .replace(/[\s.:…!]+/g, " ")
+      .trim()
+      .toLocaleLowerCase();
+  const said = plain(title);
+  if (!said) return false;
+  const tt = t as unknown as Tt;
+  const bare = [tt("approval.titles.request_approval.other", { target: "" }), tt("approval.titles.action.publish")];
+  return ![...bare, "Approve"].some((word) => plain(word) === said);
+}
+
+/**
+ * A title from what the request carries, for one whose own names no action: an agent's request (`request_approval`), by
+ * what it will do once approved (the details it gave); any other tool, by its name in words. Then, where a title may be
+ * the agent's reason (`why`), the first sentence of it.
+ */
+function carriedTitle(t: TFunction, approval: TitledApproval, why: boolean): string | null {
+  if (approval.tool === "request_approval") {
+    // The agent's own words (ADR 0126's `details`, a mission's `detail`). Another tool's `details` is one of its
+    // inputs (a ticket's text, a row's error), never what it does.
+    const p = approval.params ?? {};
+    const details = firstSentence(say(p.details) || say(p.detail));
+    if (details && namesAction(t, details)) return details;
+  } else {
+    const own = ownToolName(approval);
+    const parts = partsOf(own);
+    const words = catalogLabel(t, own) ?? (parts.verb ? toolName(t, parts, own) : null);
+    if (words && namesAction(t, words)) return words;
+  }
+  const reason = why ? firstSentence(approval.why ?? "") : "";
+  return reason || null;
+}
 
 /** A pull request's or an issue's number, as GitHub's tools name it. */
 const numberOf = (p: Record<string, unknown>) =>
@@ -121,7 +182,7 @@ function githubObjectTitle(t: TFunction, own: string, p: Record<string, unknown>
 }
 
 type TitledApproval = Pick<Approval, "tool" | "title" | "params" | "email"> &
-  Partial<Pick<Approval, "connector" | "scope">>;
+  Partial<Pick<Approval, "connector" | "scope" | "why">>;
 
 function wordedTitle(t: TFunction, approval: TitledApproval): string | null {
   if (approval.email) {
@@ -144,8 +205,15 @@ function wordedTitle(t: TFunction, approval: TitledApproval): string | null {
       defaultValue: approval.title,
     });
   if (approval.tool === "request_approval") {
-    const action = ASKED_ACTIONS.has(say(p.action)) ? say(p.action) : "other";
-    return t(`approval.titles.request_approval.${action}`, { target: say(p.target), defaultValue: approval.title });
+    // A mission's request names its action and its target (`mission-tools.ts`): "Merge PR #42".
+    const target = say(p.target).trim();
+    if (target) {
+      const action = ASKED_ACTIONS.has(say(p.action)) ? say(p.action) : "other";
+      return t(`approval.titles.request_approval.${action}`, { target, defaultValue: approval.title });
+    }
+    // The agent's own request (ADR 0126) names no target: its summary, written for the approvers in their language,
+    // says what is asked ("Approve {{target}}" with no target read only "Approve").
+    return oneLine(say(p.summary)) || null;
   }
   const own = ownToolName(approval);
   if (GITHUB_TITLES.has(own) && p.owner && p.repo)
@@ -244,15 +312,19 @@ function innerTool(approval: Pick<Approval, "params"> & Partial<Pick<Approval, "
 
 /**
  * What it will do, said after "Ada quer …": the title's own words (`approvalTitle`) with a lower-case start, never the
- * server's English: a tool with no verb in its name goes by that name.
+ * server's English: a tool with no verb in its name goes by that name. Only where the title would say just the asking
+ * (as `approvalTitle` tells it), what the request carries, never its reason (which doesn't follow "wants to").
  */
 export function approvalDoing(
   t: TFunction,
-  approval: Pick<Approval, "tool" | "title" | "params" | "connector" | "scope" | "email">,
+  approval: Pick<Approval, "tool" | "title" | "params" | "connector" | "scope" | "email"> &
+    Partial<Pick<Approval, "why">>,
   locale: string,
 ) {
+  const worded = wordedTitle(t, approval);
+  const carried = namesAction(t, worded ?? approval.title) ? null : carriedTitle(t, approval, false);
   // "Ver …" → "ver …"; an acronym ("PR #42") stays.
-  return lowerFirst(wordedTitle(t, approval) ?? toolName(t, partsOf(approval.tool), approval.tool), locale);
+  return lowerFirst(carried ?? worded ?? toolName(t, partsOf(approval.tool), approval.tool), locale);
 }
 
 /** It only looks: asked under a read scope, or its tool's name starts with a reading verb. */
@@ -340,34 +412,6 @@ export function approvalValues(
   };
   walk(approval.params ?? {}, true);
   return out.slice(0, max);
-}
-
-/**
- * Its values on one line ("Role: seller · Month: 2026-10 · Revenue: 97.000"): what tells apart two requests
- * for the same tool, on the card while it waits and on the line once decided. The raw call stays in the details.
- */
-export const approvalSummary = (
-  approval: Pick<Approval, "params" | "connector" | "email"> & Partial<Pick<Approval, "tool">>,
-  locale: string,
-  max = 4,
-) =>
-  approvalValues(approval, { max, locale })
-    .map(([label, value]) => `${label}: ${value}`)
-    .join(" · ");
-
-/**
- * A request's line under its title: a connector's values in words (`approvalSummary`); any other's own detail, but
- * not the tool's code name it may start with (`github.merge_pull_request · …`, a call kept after its connection
- * went), which the title already says in words: its values in words instead, else the rest of the line.
- */
-export function approvalDetail(
-  approval: Pick<Approval, "detail" | "tool" | "params" | "connector" | "email">,
-  locale: string,
-) {
-  if (approval.connector) return approvalSummary(approval, locale);
-  const [first = "", ...rest] = approval.detail.split(" · ");
-  if (rest.length === 0 || toolKey(first).key !== toolKey(approval.tool).key) return approval.detail;
-  return approvalSummary(approval, locale) || rest.join(" · ");
 }
 
 /** Articles in an action's slug (`GITHUB_CREATE_AN_ISSUE_COMMENT`) that only make its words longer. */

@@ -1,13 +1,23 @@
 import { ALL_AGENTS, type RunnerFolderGrant } from "@agenteschat/adapters/machine-protocol";
-import { Button, Checkbox, Dialog, DialogFooter, Icon, Menu, MenuItem, Popover } from "@agenteschat/ui";
+import {
+  Button,
+  Checkbox,
+  CloseButton,
+  Dialog,
+  DialogFooter,
+  Menu,
+  MenuItem,
+  Popover,
+  Section,
+  SettingRow,
+} from "@agenteschat/ui";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useHost, useSnapshot, useStore } from "../../app";
 import { ControlError } from "../../control/client";
 import { type Home, orgName, pairedHomes } from "../../control/store";
 import { usePending } from "../../hooks";
-import { AgentFace, HelpLink } from "../../ui/bits";
-import { PrefCard, PrefRow } from "../../ui/settings";
+import { AgentFace, HelpLink, OrgTile } from "../../ui/bits";
 import { useToast } from "../../ui/Toast";
 import { baseName, listNames, shortPath } from "../../ui/time";
 
@@ -67,7 +77,7 @@ export function Folders() {
       label={t("desktop.settings.access.addTitle")}
       trigger={
         <Button size="sm" loading={pending === "add"}>
-          {t("desktop.server.choose")}
+          {t("desktop.settings.access.addTitle")}
         </Button>
       }
     >
@@ -79,13 +89,13 @@ export function Folders() {
     </Menu>
   ) : only ? (
     <Button size="sm" loading={pending === "add"} onClick={() => void run("add", () => add(only))}>
-      {t("desktop.server.choose")}
+      {t("desktop.settings.access.addTitle")}
     </Button>
   ) : undefined;
 
   return (
     <>
-      <PrefCard>
+      <Section title={t("desktop.settings.access.folders")} action={choose}>
         {rows.map(({ home, folder }) => {
           const key = `${home.homeId} ${folder.path}`;
           return (
@@ -100,30 +110,19 @@ export function Folders() {
             />
           );
         })}
-        <PrefRow
-          lead={
-            <span className="dk-logo dk-logo--soft">
-              <Icon name="plus" size={20} />
-            </span>
-          }
-          title={t("desktop.settings.access.addTitle")}
-          desc={t("desktop.settings.access.addDesc")}
-          end={choose}
-        />
-      </PrefCard>
-      <p className="dk-help dk-under-card">
-        <HelpLink slug="computers" section="folders">
-          {t("desktop.prefs.folders.how")}
-        </HelpLink>
-      </p>
+        <p className="dk-help">
+          <HelpLink slug="computers" section="folders">
+            {t("desktop.prefs.folders.how")}
+          </HelpLink>
+        </p>
+      </Section>
 
       <Dialog
         open={!!removing}
         onOpenChange={(o) => !o && pending !== "remove" && setRemoving(null)}
         title={t("desktop.prefs.folders.removeTitle", { folder: removing ? baseName(removing.folder.path) : "" })}
         description={t("desktop.prefs.folders.removeBody")}
-        closeLabel={t("desktop.common.close")}
-        width={440}
+        size="sm"
       >
         <DialogFooter bar>
           <Button disabled={pending === "remove"} onClick={() => setRemoving(null)}>
@@ -173,18 +172,12 @@ function FolderRow({
   };
 
   return (
-    <PrefRow
-      lead={
-        <span className="dk-logo dk-logo--soft">
-          <Icon name="drive" size={20} />
-        </span>
-      }
+    <SettingRow
       title={name}
-      desc={
+      status={
         <>
-          <span className="dk-path">{shortPath(folder.path)}</span>
-          {org && <span>{org}</span>}
-          <span className="dk-crow__line">
+          <span className="dk-path">{org ? `${shortPath(folder.path)} · ${org}` : shortPath(folder.path)}</span>
+          <span className="dk-folder__agents">
             {using.length > 0 ? (
               <>
                 <span className="dk-avs">
@@ -203,52 +196,71 @@ function FolderRow({
           </span>
         </>
       }
-      end={
-        <>
-          <Popover
-            label={t("desktop.prefs.folders.whoUses", { folder: name })}
-            side="bottom"
-            align="end"
-            open={open}
-            onOpenChange={onOpenChange}
-            trigger={
-              <Button size="sm" icon="members">
-                {t("desktop.prefs.folders.agents")}
-              </Button>
-            }
-          >
-            <div className="dk-drop">
-              <div className="dk-drop__cap">{t("desktop.prefs.folders.whoUses", { folder: name })}</div>
-              {agents.length === 0 && (
-                <p className="dk-help dk-drop__empty">{t("desktop.prefs.folders.noOrgAgents")}</p>
-              )}
-              {agents.map((a) => {
-                const id = `fa-${home.homeId}-${a.id}-${name}`.replace(/[^\w-]/g, "");
-                return (
-                  <label key={a.id} htmlFor={id} className="dk-drop__row">
-                    <Checkbox
-                      id={id}
-                      checked={folder.agents.includes(a.id)}
-                      disabled={pending !== null}
-                      onCheckedChange={(on) => void run("agents", () => toggle(a.id, on))}
-                    />
-                    <AgentFace agent={a} size="xs" />
-                    <b>{a.name}</b>
-                  </label>
-                );
-              })}
-            </div>
-          </Popover>
-          <Button
-            size="sm"
-            variant="ghost"
-            iconOnly
-            icon="close"
-            aria-label={t("desktop.prefs.folders.removeLabel", { folder: name })}
-            onClick={onRemove}
-          />
-        </>
-      }
-    />
+    >
+      <Popover
+        label={t("desktop.prefs.folders.whoUses", { folder: name })}
+        side="bottom"
+        align="end"
+        open={open}
+        onOpenChange={onOpenChange}
+        trigger={
+          <Button size="sm" icon="members">
+            {t("desktop.prefs.folders.agents")}
+          </Button>
+        }
+      >
+        <div className="dk-drop">
+          <div className="dk-drop__cap">{t("desktop.prefs.folders.whoUses", { folder: name })}</div>
+          {agents.length === 0 && <p className="dk-help dk-drop__empty">{t("desktop.prefs.folders.noOrgAgents")}</p>}
+          {agents.map((a) => {
+            const id = `fa-${home.homeId}-${a.id}-${name}`.replace(/[^\w-]/g, "");
+            return (
+              <label key={a.id} htmlFor={id} className="dk-drop__row">
+                <Checkbox
+                  id={id}
+                  checked={folder.agents.includes(a.id)}
+                  disabled={pending !== null}
+                  onCheckedChange={(on) => void run("agents", () => toggle(a.id, on))}
+                />
+                <AgentFace agent={a} size="xs" />
+                <b>{a.name}</b>
+              </label>
+            );
+          })}
+        </div>
+      </Popover>
+      <CloseButton label={t("desktop.prefs.folders.removeLabel", { folder: name })} onClick={onRemove} />
+    </SettingRow>
+  );
+}
+
+/** Each workspace's agents' folder on this computer: where their files land, to open. */
+export function AgentFolders() {
+  const { t } = useTranslation();
+  const host = useHost();
+  const homes = pairedHomes(useSnapshot());
+  return (
+    <Section
+      title={t("desktop.prefs.advanced.folder")}
+      info={{
+        name: t("common.about", { label: t("desktop.prefs.advanced.folder") }),
+        text: t("desktop.prefs.advanced.folderDesc"),
+      }}
+    >
+      {homes.map((h) => (
+        <SettingRow
+          key={h.homeId}
+          lead={<OrgTile logo={h.logo} size="md" />}
+          title={orgName(h)}
+          status={h.status?.workspace && <span className="dk-path">{shortPath(h.status.workspace)}</span>}
+        >
+          {h.status?.workspace && (
+            <Button size="sm" onClick={() => void host.revealFolder(h.status?.workspace ?? "")}>
+              {t("desktop.common.open")}
+            </Button>
+          )}
+        </SettingRow>
+      ))}
+    </Section>
   );
 }

@@ -37,11 +37,11 @@ mod window_state;
 mod workspaces;
 
 use std::io::{self, Read};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{mpsc, Mutex};
-use std::time::{Duration, Instant};
+use std::sync::{mpsc, Mutex, OnceLock};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, Url, WindowEvent};
@@ -680,6 +680,39 @@ fn reopen(app: AppHandle) {
     leave(app, true);
 }
 
+/// The app's own file and its stamp (modified, size) at the start: an AppImage's (`APPIMAGE`), whose binary runs from a
+/// mount, or the binary's.
+static STARTED_FROM: OnceLock<(PathBuf, Option<(SystemTime, u64)>)> = OnceLock::new();
+
+fn stamp_of(path: &Path) -> Option<(SystemTime, u64)> {
+    let meta = std::fs::metadata(path).ok()?;
+    Some((meta.modified().ok()?, meta.len()))
+}
+
+fn remember_app_file() {
+    let file = std::env::var_os("APPIMAGE").map(PathBuf::from).or_else(|| tauri::utils::platform::current_exe().ok());
+    if let Some(file) = file {
+        let stamp = stamp_of(&file);
+        let _ = STARTED_FROM.set((file, stamp));
+    }
+}
+
+/// Another version was installed over the running app by hand (the updater reopens by itself): a file there now that
+/// isn't the one it started from. Gone (moved away) is not newer: a reopen would find nothing to open.
+fn newer_on_disk(started: Option<(SystemTime, u64)>, now: Option<(SystemTime, u64)>) -> bool {
+    started.is_some() && now.is_some() && started != now
+}
+
+/// Opened again after another version was installed over it: the old server here and runners stop, as before an
+/// update, and the new version opens and starts its own (a launch would otherwise only bring this one forward).
+fn reopen_if_replaced(app: &AppHandle) -> bool {
+    let replaced = STARTED_FROM.get().is_some_and(|(file, at)| newer_on_disk(*at, stamp_of(file)));
+    if replaced {
+        reopen(app.clone());
+    }
+    replaced
+}
+
 /// A start at login stays in the background, unless a person's Reopen brought the app back with its arguments.
 fn started_at_login(mut args: impl Iterator<Item = String>, reopened: bool) -> bool {
     !reopened && args.any(|a| a == AUTOSTART_ARG)
@@ -737,10 +770,14 @@ pub fn run() {
     // Taken once: a later reopen for an update keeps a start at login in the background.
     let reopened = std::env::var_os(REOPENED_VAR).is_some() || std::env::args().any(|a| a == REOPENED_ARG);
     std::env::remove_var(REOPENED_VAR);
+    remember_app_file();
     let builder = tauri::Builder::default()
         // First: a second launch brings the running app's window back; one carrying a link (Windows,
         // Linux) goes to the deep-link plugin first (`deep_link.rs` shows it).
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            if reopen_if_replaced(app) {
+                return;
+            }
             // `--compatibility-mode` over a running app: it reopens, drawing as the switch now says (graphics.rs).
             #[cfg(target_os = "linux")]
             if argv.iter().any(|a| a == graphics::COMPAT_ARG) {
@@ -859,6 +896,7 @@ pub fn run() {
             menus::context_menu,
             cover::page_ready,
             cover::cover_retry,
+            cover::cover_moved,
             cover::cover_hide,
             cover::cover_hold,
             cover::cover_server,
@@ -957,6 +995,9 @@ pub fn run() {
         // A click on the Dock icon: bring the app's window back.
         #[cfg(target_os = "macos")]
         RunEvent::Reopen { .. } => {
+            if reopen_if_replaced(app) {
+                return;
+            }
             // Back to the front: this computer's essentials are read again (ADR 0265 §7).
             always_on::on_front(app);
             // A click on a notification of the server here brings the app forward: the popover, which says why.
@@ -1066,6 +1107,16 @@ mod tests {
         assert!(!started_at_login(args(&["agentes-chat", AUTOSTART_ARG]), true));
         assert!(!started_at_login(args(&["agentes-chat"]), false));
         assert!(!started_at_login(args(&["agentes-chat"]), true));
+    }
+
+    #[test]
+    fn only_another_file_in_the_apps_place_is_a_newer_version() {
+        let at = |secs: u64, len: u64| Some((SystemTime::UNIX_EPOCH + Duration::from_secs(secs), len));
+        assert!(!newer_on_disk(at(10, 5), at(10, 5)));
+        assert!(newer_on_disk(at(10, 5), at(20, 5)));
+        assert!(newer_on_disk(at(10, 5), at(10, 6)));
+        assert!(!newer_on_disk(at(10, 5), None));
+        assert!(!newer_on_disk(None, at(10, 5)));
     }
 
     #[test]

@@ -40,6 +40,8 @@ export interface LiveEditorProps {
    * saved version shown read-only). The same function `useAskInConversation()` gives.
    */
   onAsk?(request?: LiveAskRequest): void;
+  /** "Citar" on selected words (a document): they go into the file's conversation's composer as a quote. */
+  onQuote?(text: string): void;
   /**
    * A message's line about part of this file was clicked (ADR 0199): select that part and bring it into view. A new
    * `key` for each click, so the same part shown twice moves there twice.

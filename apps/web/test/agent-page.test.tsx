@@ -1022,6 +1022,16 @@ describe("agent page: activity", () => {
     ...over,
   });
 
+  test("Desempenho: the last 7 days against its usual, the measure far off it in words", async () => {
+    await go("?tab=activity", seedState());
+    const card = await screen().findByRole("region", { name: "Desempenho" });
+    expect(card.textContent).toContain("23 execuções concluídas nos últimos 7 dias");
+    const off = within(card).getByText("Pedidos para refazer").closest("li");
+    expect(off?.textContent).toContain("O normal é 1 por semana. Muito fora do normal");
+    expect(off?.querySelector(".agp-li__tail")?.getAttribute("data-tone")).toBe("warn");
+    expect(within(card).getByText("Tempo de uma execução típica").closest("li")?.textContent).toContain("2 min");
+  });
+
   test("what started a run reads as words: no list or bold marks", async () => {
     const state = seedState();
     state.runs.push(extra({ id: "run-md", what: "- **Verificado:** o login\n- **Mudou:** nada" }));

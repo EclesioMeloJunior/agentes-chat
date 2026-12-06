@@ -237,7 +237,7 @@ describe("the wave's handle", () => {
     return { canvas, bars, dots };
   }
 
-  test("stands flush with the left edge before the first bar at 0:00 and flush with the right one after the last at the end, like WhatsApp's dot", () => {
+  test("the bars fill the wave's width and the handle travels within their span, never cut at either end", () => {
     // Every width the bars leave 0 to 4px over on, and the players' own.
     for (const width of [200, 201, 202, 203, 204, 263, 276, 401]) {
       const start = drawn(width, 0);
@@ -246,20 +246,21 @@ describe("the wave's handle", () => {
       const last = end.bars.at(-1) as { x: number; w: number };
       const [atStart] = start.dots as [{ x: number; r: number }];
       const [atEnd] = end.dots as [{ x: number; r: number }];
-      expect([width, atStart.x - atStart.r, atEnd.x + atEnd.r]).toEqual([width, 0, width]);
-      // Never on a bar: 2px of room or more between it and the first bar, and the last bar and it.
-      expect(first.x - (atStart.x + atStart.r)).toBeGreaterThanOrEqual(2);
-      expect(atEnd.x - atEnd.r - (last.x + last.w)).toBeGreaterThanOrEqual(2);
-      // The bars on whole pixels, the room at both ends within a pixel of each other.
+      // No room left after the last bar but the pixels a whole bar doesn't fit in, the same at both ends.
+      expect(first.x).toBeLessThanOrEqual(3);
+      expect(width - last.x - last.w).toBeLessThanOrEqual(3);
       expect(Number.isInteger(first.x)).toBe(true);
       expect(Math.abs(first.x - (width - last.x - last.w))).toBeLessThanOrEqual(1);
+      // The handle inside the wave at both ends.
+      expect(atStart.x - atStart.r).toBeGreaterThanOrEqual(0);
+      expect(atEnd.x + atEnd.r).toBeLessThanOrEqual(width);
       // Nothing is played at 0:00, all of it at the end.
       expect(new Set(start.bars.map((b) => b.fill)).size).toBe(1);
       expect(new Set(end.bars.map((b) => b.fill)).size).toBe(1);
       expect(start.bars[0]?.fill).not.toBe(end.bars[0]?.fill);
-      // A press where the handle is goes there: 0 flush left, 1 flush right.
-      expect(waveAt(start.canvas, 100 + atStart.x)).toBe(0);
-      expect(waveAt(end.canvas, 100 + atEnd.x)).toBeCloseTo(1, 9);
+      // A press at the bars' ends goes to 0 and 1.
+      expect(waveAt(start.canvas, 100 + first.x)).toBe(0);
+      expect(waveAt(end.canvas, 100 + last.x + last.w)).toBeCloseTo(1, 9);
     }
   });
 
@@ -280,7 +281,7 @@ test("the speed chips of a voice message and a video keep one width as the speed
   const css = await Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text();
   for (const chip of [".ac-voice__speed", ".ac-video__speed"]) {
     const rule = css.split(`\n${chip} {`)[1]?.split("}")[0] ?? "";
-    expect(rule).toContain("width: 36px;");
+    expect(rule).toMatch(/width: (36px|var\(--control-h-md\));/);
     expect(rule).toContain("padding: 0;");
     expect(rule).toContain("text-align: center;");
   }

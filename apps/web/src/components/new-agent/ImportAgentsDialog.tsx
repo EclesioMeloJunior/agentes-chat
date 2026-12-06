@@ -46,7 +46,6 @@ export function ImportAgentsDialog({
       onOpenChange={(open) => !open && !running && onClose({ applied: flow.report !== null })}
       title={t("shell.importAgents")}
       closeLabel={t("common.close")}
-      width={720}
     >
       <DialogBody>
         {loading ? (

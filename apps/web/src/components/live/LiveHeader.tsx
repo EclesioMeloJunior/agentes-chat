@@ -5,7 +5,18 @@ import { artifactPlace } from "@agenteschat/client/lib/drive";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { joinNames, relativeTime, whenAt } from "@agenteschat/client/lib/format";
 import type { Peer } from "@agenteschat/live/awareness";
-import { Button, cx, Icon, Menu, MenuItem, MenuSeparator, MenuSub, Skeleton, useDelayed } from "@agenteschat/ui";
+import {
+  Button,
+  CloseButton,
+  cx,
+  Icon,
+  MenuItem,
+  MenuSeparator,
+  MenuSub,
+  MoreMenu,
+  Skeleton,
+  useDelayed,
+} from "@agenteschat/ui";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -186,20 +197,7 @@ export function LiveHeader({
                   </Button>
                 ))}
               {talk}
-              <Menu
-                align="end"
-                label={t("live.shell.more")}
-                trigger={
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    iconOnly
-                    icon="more"
-                    aria-label={t("live.shell.more")}
-                    title={t("live.shell.more")}
-                  />
-                }
-              >
+              <MoreMenu label={t("live.shell.more")}>
                 {compact && shares && (
                   <>
                     <MenuItem icon="personAdd" onSelect={onShare}>
@@ -245,7 +243,7 @@ export function LiveHeader({
                     </MenuItem>
                   </>
                 )}
-              </Menu>
+              </MoreMenu>
             </>
           )}
           {panel && (
@@ -259,15 +257,7 @@ export function LiveHeader({
                 title={t("contextMenu.openPage")}
                 onClick={panel.onExpand}
               />
-              <Button
-                size="sm"
-                variant="ghost"
-                iconOnly
-                icon="close"
-                aria-label={t("common.close")}
-                title={t("common.close")}
-                onClick={panel.onClose}
-              />
+              <CloseButton onClick={panel.onClose} />
             </>
           )}
         </div>

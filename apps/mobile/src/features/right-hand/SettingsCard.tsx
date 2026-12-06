@@ -39,6 +39,7 @@ import { type AskAnswer, AskButtons, AskCard, AskFoot } from "../chat/asks";
 import { useFailed } from "../routines/hooks";
 import { AgentFace } from "../shared/Face";
 import { useColors, useDirectory, useMeId, useWhen } from "../shared/hooks";
+import { RuleChoiceView } from "./RuleChoiceCard";
 
 /**
  * The right hand's card of a teammate's settings (ADR 0137), as on the web: a row per agent, each applied or left out
@@ -50,6 +51,7 @@ export function SettingsProposals({ message: m }: { message: Message }) {
   const ids = card?.kind === "settings_proposal" ? card.proposalIds : [];
   const rows = useCardProposals(orgId, ids);
   if (m.author.type !== "agent") return null;
+  if (card?.kind === "rule_choice") return <RuleChoiceView message={m} card={card} />;
   if (card?.kind === "workspace_action")
     return (
       <WorkspaceActionView

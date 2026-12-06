@@ -373,7 +373,8 @@ function PendingShape({ shape }: { shape: ShapeView }) {
           </>
         ) : (
           <span className="cnv-pending__state ac-iconline">
-            <PixelSpinner size={16} color={tone} />
+            {/* An agent's face under it wears its aura (ADR 0084 §26); a person's picture keeps the loader. */}
+            {!agent && <PixelSpinner size={16} color={tone} />}
             {shape.status === "running" ? t("live.images.making") : t("live.images.queued")}
           </span>
         )}

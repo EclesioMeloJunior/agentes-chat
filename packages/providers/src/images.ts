@@ -55,6 +55,8 @@ export interface ImageModelInfo {
   perCall: number;
   /** It takes pictures to start from (variations, edits). */
   refs: boolean;
+  /** The most pictures it starts from, when its API takes fewer than `MAX_IMAGE_REFERENCES` (it refuses more). */
+  maxRefs?: number;
   price: ImagePrice;
   /** The day its price was read on the maker's page (prices change often; each call is priced at its time). */
   pricedAt: string;
@@ -182,8 +184,11 @@ export const IMAGE_CATALOG: Record<string, ImageModelInfo> = {
     aspects: ALL_ASPECTS,
     sizes: ["1K"],
     maxCount: MAX_IMAGES_PER_REQUEST,
-    perCall: MAX_IMAGES_PER_REQUEST,
+    // OpenRouter's Images API takes one picture a call (`n` up to 1) and three to start from for this model: more is
+    // refused outright (its `GET /api/v1/images/models`).
+    perCall: 1,
     refs: true,
+    maxRefs: 3,
     price: { per: "reported", typical: usd(0.039), worst: usd(0.06) },
     pricedAt: "2026-11-17",
   },
@@ -249,6 +254,10 @@ export function imageModelInfo(model: string): ImageModelInfo | undefined {
 
 export const isImageModel = (model: string) => imageModelInfo(model) !== undefined;
 
+/** The most pictures a model starts from: none when it takes none, its own limit, else `MAX_IMAGE_REFERENCES`. */
+export const imageReferencesAtMost = (info: Pick<ImageModelInfo, "refs" | "maxRefs">) =>
+  info.refs ? Math.min(MAX_IMAGE_REFERENCES, info.maxRefs ?? MAX_IMAGE_REFERENCES) : 0;
+
 /** The catalog's ids, in the order a workspace's default is picked. */
 export const IMAGE_MODEL_IDS = Object.keys(IMAGE_CATALOG);
 
@@ -266,6 +275,8 @@ export interface ImageRequest {
   aspect: ImageAspect;
   size?: ImageSize;
   references?: ImageReference[];
+  /** Pictures one API call may return (the model's `perCall`): an adapter asks for the rest in calls of their own. */
+  perCall?: number;
   signal?: AbortSignal;
 }
 

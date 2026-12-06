@@ -1,3 +1,4 @@
+import type { ApiClient } from "../api/client";
 import type { Message, ThreadInfo, ThreadStartMeta } from "../api/types";
 import { clockHour } from "./format";
 import { plainLine } from "./markdown";
@@ -232,6 +233,12 @@ export function hiddenByThreads(threads: ThreadInfo[], list: Message[]) {
     archived.has(m.id) || Boolean(m.threadId && (collapsed.has(m.threadId) || fromRange.has(m.threadId)));
 }
 
+/**
+ * Closed by itself when the run that answered there ended with nothing waiting (ADR 0261 addendum of 2026-12-02), not
+ * by a person: its first message stays in the channel with the closed line under it, and any reply reopens it.
+ */
+export const closedByItself = (t: Pick<ThreadInfo, "state" | "closedBy">) => t.state === "closed" && !t.closedBy;
+
 /** The chip a thread shows: what it waits on or how it is, never a colored dot. */
 export type ThreadStatus = "needsYou" | "working" | "open" | "closed" | "archived";
 export function threadStatus(t: Pick<ThreadInfo, "state" | "working" | "needsYou">): ThreadStatus {
@@ -265,4 +272,27 @@ export function threadAnchor(t: Pick<ThreadInfo, "id" | "channelId" | "state" | 
   if (t.state === "archived") return null;
   const ctx = t.context;
   return ctx && !ctx.moved && ctx.channelId === t.channelId ? ctx.firstMessageId : t.id;
+}
+
+/**
+ * Work still on in a thread: a run at it, or one waiting on an approval, an answer, its computer or a place in line.
+ * The same runs the task manager lists, so closing or archiving asks about all of them: a thread never closes while
+ * its task stays on there unless the person chose that.
+ */
+export const hasThreadWork = (t: Pick<ThreadInfo, "working" | "wait">) => t.working || Boolean(t.wait);
+
+/** Stops the agent runs still on in these threads (the chat's "Parar"), before "Parar e fechar" closes them. */
+export async function stopThreadWork(
+  api: Pick<ApiClient, "agents">,
+  orgId: string,
+  threads: Pick<ThreadInfo, "id" | "channelId" | "working" | "wait">[],
+) {
+  for (const thread of threads.filter(hasThreadWork)) {
+    const runs = (await api.agents.activeRuns(orgId, thread.channelId).catch(() => null)) ?? [];
+    await Promise.all(
+      runs
+        .filter((r) => r.threadId === thread.id)
+        .map((r) => api.agents.cancelRun(orgId, r.runId).catch(() => undefined)),
+    );
+  }
 }

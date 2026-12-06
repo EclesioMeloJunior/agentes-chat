@@ -391,16 +391,7 @@ th.pu-num .pu-sort {
   .pu-head {
     flex-direction: column;
   }
-  /* A control stays on its row's line while the words wrap, down to 14 characters a line (at 320 it goes under them,
-     on the rows' right edge); the lone Salvar fills the card. */
-  .pu-limits .settings-row > .ac-actrow__text {
-    flex-basis: 14ch;
-  }
-  .pu-limits .settings-row > .settings-row__end {
-    flex-basis: auto;
-    margin-left: auto;
-    padding-left: 0;
-  }
+  /* The lone Salvar fills the card. */
   .pu-pick__select {
     width: 176px;
   }

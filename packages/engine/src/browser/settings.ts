@@ -27,6 +27,8 @@ export interface AgentBrowserView {
   machine: { id: string; name: string } | null;
   /** Its default browser: a shared profile it may use (ADR 0110); null = its own. */
   profileId: string | null;
+  /** On, but its computer has no Google Chrome (nor the runner's Chrome for Testing): every command fails (ADR 0133). */
+  chromeMissing: boolean;
 }
 
 /** The agent's browser settings and whether its computer can serve the browser (every member may look). */
@@ -49,6 +51,7 @@ export async function getAgentBrowser(
     detail: status.available ? null : status.detail,
     machine,
     profileId: agent.browserProfileId ?? null,
+    chromeMissing: status.available && status.chromeMissing === true,
   };
 }
 

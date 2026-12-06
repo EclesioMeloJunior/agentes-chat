@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import type { TFunction } from "i18next";
+import { en } from "@agenteschat/i18n";
+import i18next, { type TFunction } from "i18next";
 import type { LiveRun, LiveWork } from "../src/index";
 import { applyChannelEvent, emptyStreams, isQuiet, QUIET_AFTER_MS } from "../src/index";
 import { type Activity, barEntries, serviceKey, toolActivity } from "../src/lib/activity";
@@ -7,6 +8,7 @@ import {
   callLogo,
   foldSteps,
   formatLineTime,
+  leftOutLine,
   makingImage,
   oneCall,
   quietLine,
@@ -945,5 +947,33 @@ describe("a call a rule approved for good", () => {
     );
     expect(hints).toHaveLength(2);
     expect(hints[1]).toBe('chat.work.autoApprovedReads|{"name":"Ana"}');
+  });
+});
+
+describe("the agent's own MCP servers a run left out", () => {
+  const at = (s: number) => new Date(Date.UTC(2026, 11, 5, 10, 0, s)).toISOString();
+  const missing = (seq: number, ownMcpMissing: unknown[]) =>
+    ({ seq, kind: "context", data: { ownMcpMissing }, createdAt: at(seq) }) as const;
+
+  test("each server once, a line each in the person's words, with the way out where there is one", async () => {
+    const i18n = i18next.createInstance();
+    await i18n.init({ lng: "en", resources: { en: { translation: en } }, interpolation: { escapeValue: false } });
+    const notLent = { name: "acme", why: "…", reason: "not_lent", keys: ["ACME_API_KEY"] };
+    const work = workFromSteps([
+      missing(1, [notLent, { name: "notes", why: "…", reason: "vault_off", keys: ["NOTES_TOKEN"] }]),
+      // A run saved before it was noted once a run: its second turn said the same.
+      missing(2, [notLent]),
+      // Saved before the entries carried a reason: no line.
+      missing(3, [{ name: "legacy", why: "…" }]),
+      missing(4, [{ name: "every server of the computer's owner", why: "…", reason: "app", every: true }]),
+      missing(5, [{ name: "tracker", why: "…", reason: "creator", keys: ["TRACKER_TOKEN"] }]),
+    ]);
+    expect(work.leftOut.map((l) => leftOutLine(i18n.t, l))).toEqual([
+      "Left out: acme (the routine doesn't lend ACME_API_KEY). Add it under Vault keys it uses in the routine.",
+      "Left out: notes (See the Vault is off for this agent). Turn on See the Vault in the agent's tools.",
+      "Left out: the computer owner's MCP servers (an integration app's message started this run)",
+      "Left out: tracker (the routine's creator no longer has Create routines). Give them a role with Create routines.",
+    ]);
+    expect(work.steps).toEqual([]);
   });
 });

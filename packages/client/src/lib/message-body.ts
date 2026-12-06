@@ -116,7 +116,8 @@ export function serverBody(t: TFunction, body: string, meta: Meta, locale?: stri
     (RIGHT_HAND_PLAN_LINES.has(noAi.reason) ||
       noAi.reason === "cli_missing" ||
       noAi.reason === "no_computer" ||
-      noAi.reason === "plan_hold")
+      noAi.reason === "plan_hold" ||
+      noAi.reason === "account_on_hold")
       ? `no_ai_${noAi.reason}`
       : null;
   // The plan's CLI failed: the line says what it said.

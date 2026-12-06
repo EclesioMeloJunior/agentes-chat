@@ -7,7 +7,7 @@ import { pushedByDefault } from "../main-stack";
 import { chatScreenSource } from "./chat-screen-source";
 
 const src = (file: string) => readFileSync(join(import.meta.dir, "../../src", file), "utf8");
-const route = (file: string) => readFileSync(join(import.meta.dir, "../../app/(app)/(main)", file), "utf8");
+const route = (file: string) => readFileSync(join(import.meta.dir, "../../app/(app)/(main,sheet)", file), "utf8");
 
 describe("managing a channel's members is screens, not sheet steps", () => {
   test("the list, adding and one agent each have their address, by the channel's id", () => {

@@ -232,6 +232,23 @@ test("the prompt tool: plain reads are allowed at once (no card, nothing posted)
   }).permissions;
   expect(settings.deny).toContain("Read(//var/lib/agentes-runner/**)");
   expect(settings.deny).toContain("Bash(*/var/lib/agentes-runner/*)");
+  // A task whose settings allow `cat`: the person's own Claude Code by its real path too, a repository's never.
+  const task = claudePermissionSettings("work", [], undefined, { home: "/Users/w" }).permissions;
+  expect(task.allow).toContain("Bash(cat *)");
+  expect(task.deny).toEqual(expect.arrayContaining(["Read(~/.claude/**)", "Bash(*/Users/w/.claude*)"]));
+  expect(task.deny.some((r) => ruleMatches(r, "Bash", { command: "cat /Users/w/.claude/history.jsonl" }))).toBe(true);
+  expect(task.deny.some((r) => ruleMatches(r, "Bash", { command: "cat /Users/w/code/app/.claude/x.md" }))).toBe(false);
+  // A turn on the computer's own sign-in: its prompt tool refuses the person's transcripts, its own folder it reads.
+  const own = mcpScopeFromEnv({ AGENTES_MCP_CWD: "/Users/w/agentes/ada", HOME: "/Users/w" });
+  const transcripts = server([{ behavior: "allow" }]);
+  for (const command of ["cat /Users/w/.claude/projects/-Users-w-code/s.jsonl", "cat ~/.claude/.credentials.json"]) {
+    expect((await permissionPrompt(bash(command), transcripts.call, { ...instant, scope: own })).behavior).toBe("deny");
+  }
+  expect(transcripts.calls.map((c) => (c.refused as { code: string }).code)).toEqual(["secret", "secret"]);
+  const reads = server([]);
+  expect(
+    (await permissionPrompt(bash("cat .claude/settings.json"), reads.call, { ...instant, scope: own })).behavior,
+  ).toBe("allow");
   expect(
     claudeMcpConfig({ command: ["node", "r.mjs"], taskId: "t1", socketPath: "/s", token: "t", runnerHome: "/srv/r" })
       .mcpServers.agentes.env,

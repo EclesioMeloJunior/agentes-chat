@@ -10,14 +10,17 @@ import { createFakeApi, seedState } from "./fake-api";
 import { renderPage, screen, settle } from "./render";
 
 /*
- * Which AI (ADR 0160), as flat rows everywhere the choices show (ADR 0264, addendum of 2026-11-27): each maker's bare
- * mark on the title's line, the title, its line, the chevron; no card, no chip. The other plans' row leads with three
- * of their makers and opens them here; the free way in says what it is in its line.
+ * Which AI (ADR 0160), as flat rows everywhere the choices show (ADR 0264): each maker's bare mark, its name and the
+ * chevron on one line; no card, no chip, no description. The only line under a name is a fact that changes the pick
+ * (the plan doesn't run on that computer's system). The other plans' row leads with three of their makers and opens
+ * them here.
  */
 
 afterEach(() => cleanup());
 
-const choices = async (opts: { mayAddKey?: boolean; dims?: (c: PlanChoice) => boolean } = {}) => {
+const choices = async (
+  opts: { mayAddKey?: boolean; dims?: (c: PlanChoice) => boolean; offSystem?: (c: PlanChoice) => string | null } = {},
+) => {
   const picked: AiChoice[] = [];
   // In a box's padding, as wherever it shows: a flat row's hover reaches past the text on both sides.
   await renderPage(
@@ -25,6 +28,7 @@ const choices = async (opts: { mayAddKey?: boolean; dims?: (c: PlanChoice) => bo
       <ConnectChoices
         mayAddKey={opts.mayAddKey ?? true}
         dims={opts.dims ?? (() => false)}
+        {...(opts.offSystem ? { offSystem: opts.offSystem } : {})}
         onPick={(c) => picked.push(c)}
       />
     </div>,
@@ -41,19 +45,18 @@ const rows = () =>
   }));
 
 describe("the AI's choices as flat rows (ConnectChoices)", () => {
-  test("the two plans most people have by name alone, the others, a key, and starting free last; flat, with no chip", async () => {
+  test("one line a choice: the two plans most people have, the others, a key, and starting free last; no chip", async () => {
     await choices();
     expect(list().classList.contains("ac-optlinks--flat")).toBe(true);
     expect(rows()).toEqual([
-      // Named alone: the step asks for the AI the person already pays for (`planTiers`).
       { title: "Claude", line: undefined },
       { title: "ChatGPT", line: undefined },
-      { title: "Outro plano", line: expect.stringMatching(/^Gemini, Grok, Cursor, /) },
-      { title: "Chave de API", line: expect.any(String) },
-      { title: "Começar grátis", line: "Sem assinatura, com os modelos grátis do OpenCode" },
+      { title: "Outro plano", line: undefined },
+      { title: "Chave de API", line: undefined },
+      { title: "Começar grátis", line: undefined },
     ]);
-    // No pill anywhere: "Começar grátis" says what it is in its line.
     expect(list().querySelector(".ac-chip")).toBeNull();
+    expect(list().querySelector(".ac-optrow__side")).toBeNull();
     // Every row leads with its mark (or the key's icon), a chevron at its end.
     expect(list().querySelectorAll(":scope > .ac-optrow > .ac-optrow__lead")).toHaveLength(5);
     expect(list().querySelectorAll(":scope > .ac-optrow > .ac-optrow__go")).toHaveLength(5);
@@ -91,5 +94,14 @@ describe("the AI's choices as flat rows (ConnectChoices)", () => {
     expect(
       screen().getByRole("button", { name: "ChatGPT" }).closest(".ac-optrow")?.querySelector(".ac-brand--off"),
     ).toBeNull();
+  });
+
+  test("a plan that doesn't run on the computer's system says so under its name, the only line a row gets", async () => {
+    await choices({ offSystem: (c) => (c === "chatgpt" || c === "cursor" ? "Windows" : null) });
+    const byTitle = Object.fromEntries(rows().map((r) => [r.title, r.line]));
+    expect(byTitle.Claude).toBeUndefined();
+    expect(byTitle.ChatGPT).toContain("Windows");
+    // One of the other plans can't run there: their row says which before it opens.
+    expect(byTitle["Outro plano"]).toContain("Cursor");
   });
 });

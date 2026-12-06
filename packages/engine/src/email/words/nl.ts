@@ -661,6 +661,21 @@ export const words: EmailWords = {
       },
     },
   },
+  githubLinked: {
+    subject: "Er is een GitHub-account aan je agentes.chat-account gekoppeld",
+    preheader: "Was jij het niet? Je kunt het 7 dagen lang ontkoppelen.",
+    headline: "Er is een GitHub-account gekoppeld",
+    body: (login, day, time) => [
+      "Het GitHub-account ",
+      { b: login },
+      ` is op ${day} om ${time} aan je account gekoppeld. Reacties ervan op GitHub wekken nu agents namens jou.`,
+    ],
+    notYou:
+      "Was jij het niet? Druk binnen 7 dagen op de knop. Het GitHub-account wordt ontkoppeld en elke sessie van je account wordt afgemeld.",
+    button: "Dit was ik niet",
+    small: "Was jij het wel? Dan hoef je niets te doen.",
+    why: "Je krijgt deze e-mail omdat er een GitHub-account aan je agentes.chat-account is gekoppeld.",
+  },
   surface: {
     linked: {
       subject: (surface) => `${surface} is gekoppeld aan je agentes.chat-account`,

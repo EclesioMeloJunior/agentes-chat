@@ -37,7 +37,7 @@ export function FileFontsDialog({
       onOpenChange={onOpenChange}
       title={t(`live.type.fileFonts.${choices.kind}`)}
       closeLabel={t("common.close")}
-      width={440}
+      size="sm"
     >
       <DialogBody className="lf-filefonts">
         <p className="lf-filefonts__note">{t("live.type.fileFontsNote")}</p>

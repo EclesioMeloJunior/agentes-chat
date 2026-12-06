@@ -13,6 +13,28 @@ export function reminderBody(body: string, meta: Record<string, unknown> | undef
   return body.replace(/^((?:@[\w.-]+\s+)*)(?:Reminder|Lembrete): /, "$1");
 }
 
+/** A reminder's message (`meta.reminder`): the routine it comes from, which Routines opens, and whom it is for. */
+export interface ReminderOf {
+  routineId: string | null;
+  /** `meta.reminderFor`: the person it reminds (a user id). */
+  forUserId: string | null;
+}
+
+export function reminderOf(meta: Record<string, unknown> | undefined): ReminderOf {
+  const text = (v: unknown) => (typeof v === "string" && v ? v : null);
+  const routine = meta?.routine as { id?: unknown } | undefined;
+  return { routineId: text(routine?.id) ?? text(meta?.routineId), forUserId: text(meta?.reminderFor) };
+}
+
+/**
+ * A reminder's words under its head (the phone's `RoutineHead`, the web's `MessageHead`): without the mentions the
+ * server opens them with ("@ana …"), since the head says whom it is for. Words that are nothing but mentions stay.
+ */
+export const reminderWords = (body: string) => body.replace(/^(?:@[\w.-]+\s+)+/, "") || body;
+
+/** The person a reminder's words open with ("@ana"), named that way where the workspace no longer lists them. */
+export const leadingMention = (body: string) => body.match(/^@[\w.-]+/)?.[0] ?? null;
+
 /**
  * The routine an agent's message comes from (ADR 0053 §7): a routine's own message (`meta.routine` with
  * `id`, `name`, the routine run `runId`), or the reply of the run its hand-off woke, which also carries

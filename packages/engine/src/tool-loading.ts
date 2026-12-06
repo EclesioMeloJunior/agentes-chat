@@ -1,5 +1,6 @@
 import { and, type Database, desc, eq, gt, isNull, ne, or, schema, sql } from "@agenteschat/db";
 import { transcriptKeys } from "./authority";
+import { caches } from "./cache";
 import { isConfidentialRun } from "./confidential";
 import { cutText } from "./format";
 import { JevOffError } from "./jev-key";
@@ -85,6 +86,11 @@ export async function chooseToolGroups(
     group?: JudgeGroup;
     /** A run another agent started (a note or a question between agents): a judge that fails loads only `keep`. */
     lean?: boolean;
+    /**
+     * The same work every time (a routine's prompt, as `chooseAutoModel` keys it): what the judge chose for these
+     * groups stands for a day, unasked.
+     */
+    cacheKey?: string;
   },
 ): Promise<ToolGroupChoice> {
   const all = deferrableGroups(input.tools);
@@ -95,6 +101,33 @@ export async function chooseToolGroups(
     input.group?.skip("tool_groups");
     return none("none");
   }
+  if (input.cacheKey) {
+    let asked = false;
+    const key = `${input.cacheKey}:${groups.map((g) => g.key).join(",")}`;
+    const judged = (await caches.routineToolGroups.getOrLoad(
+      key,
+      () => {
+        asked = true;
+        return askToolGroups(judge, input, groups, kept);
+      },
+      (c) => (c as ToolGroupChoice).source === "judge",
+    )) as ToolGroupChoice;
+    if (!asked) input.group?.skip("tool_groups");
+    if (judged.source !== "judge") return judged;
+    const picked = judged.groups.filter((g) => !judged.kept.includes(g));
+    return { ...judged, groups: [...kept, ...picked], kept };
+  }
+  return askToolGroups(judge, input, groups, kept);
+}
+
+async function askToolGroups(
+  judge: Judge,
+  input: Omit<Parameters<typeof chooseToolGroups>[1], "cacheKey">,
+  groups: ToolGroup[],
+  kept: string[],
+): Promise<ToolGroupChoice> {
+  const none = (source: ToolGroupChoice["source"]): ToolGroupChoice => ({ groups: kept, scores: {}, source, kept });
+  const all = deferrableGroups(input.tools);
   const questions = Object.fromEntries(
     groups.map((g, i) => [
       `g${i}`,

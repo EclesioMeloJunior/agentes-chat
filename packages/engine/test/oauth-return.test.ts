@@ -4,11 +4,13 @@ import {
   appOAuthRedirect,
   desktopBackLink,
   desktopBackPage,
+  desktopGitHubAppRedirect,
   desktopOAuthRedirect,
   desktopReturnPath,
   isAppReturn,
   isDesktopReturn,
   oauthReturnTo,
+  orgInPath,
 } from "../src/connectors/oauth-return";
 
 test("returnTo: a path on our site, the phone app's marker, or the home page", () => {
@@ -58,4 +60,13 @@ test("the desktop app's link goes through the browser's page, in its fragment on
   expect(page.startsWith("https://agentes.example.com/desktop/back#")).toBe(true);
   expect(new URL(page).search).toBe("");
   expect(desktopBackLink(page)).toBe(link);
+});
+
+test("a GitHub App return says only how it went, in the organization the path names", () => {
+  expect(desktopGitHubAppRedirect(orgInPath("/org/o1/settings/connectors"), { code: "created" })).toBe(
+    "agenteschat://desktop/connectors/oauth?org=o1&state=github_app&code=created",
+  );
+  expect(desktopGitHubAppRedirect(orgInPath("/"), { error: "expired" })).toBe(
+    "agenteschat://desktop/connectors/oauth?error=expired&state=github_app",
+  );
 });

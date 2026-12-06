@@ -98,6 +98,13 @@ describe("classification by the rules", () => {
     expect(
       ["pixel_track", "report_task_run", "close_ticket", "execute_sql", "catalog_feed_refresh"].map(level),
     ).toEqual([null, null, null, null, null]);
+    // A tool that runs whatever query it's given is no read by its name: `query` at the end is what it runs.
+    expect(["planetscale_execute_write_query", "execute_read_query", "run_graphql_query"].map(level)).toEqual([
+      null,
+      null,
+      null,
+    ]);
+    expect(level("planetscale_list_query_tags")).toBe("read");
   });
 
   test("readable parts and subjects from the name (shared prefixes dropped)", () => {

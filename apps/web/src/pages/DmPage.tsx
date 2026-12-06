@@ -1,8 +1,15 @@
 import type { DmTarget } from "@agenteschat/client";
 import { addDm } from "@agenteschat/client";
-import { audienceNotice, canTalk, othersPrivateAgent, seesDetails } from "@agenteschat/client/lib/audience";
+import {
+  audienceNotice,
+  canTalk,
+  othersPrivateAgent,
+  planKeepsOut,
+  seesDetails,
+  writesDm,
+} from "@agenteschat/client/lib/audience";
 import { greetingSuggestions } from "@agenteschat/client/lib/chat";
-import { isGone } from "@agenteschat/client/lib/errors";
+import { errorCode, isGone } from "@agenteschat/client/lib/errors";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import { Avatar, Button, EmptyState } from "@agenteschat/ui";
@@ -19,12 +26,14 @@ import { ComputerButton } from "@/components/computer/ComputerDialog";
 import { ErrorState } from "@/components/Loading";
 import { NavToggle } from "@/components/NavDrawer";
 import { useOrg } from "@/components/org-context";
+import { PlanOwnerOnlyNote } from "@/components/PlanOwnerOnly";
 import { ProfileTrigger } from "@/components/ProfileCard";
-import { LetMeTalkButton, WorksForNote } from "@/components/ReachLines";
+import { LetMeTalkButton, NoDmNote, WorksForNote } from "@/components/ReachLines";
 import { RightHandIntro } from "@/components/RightHandIntro";
 import { HeaderSearch } from "@/components/search/HeaderSearch";
 import { AgentTasksPill } from "@/components/tasks/AgentTasksPanel";
 import { useDirectory } from "@/hooks/useDirectory";
+import { useAgentPresence } from "@/hooks/usePresence";
 import { ChannelPage, ChannelSkeleton, type DmSideControl } from "./ChannelPage";
 
 /** A direct message with an agent or a person: the channel layout with its own header and empty state. */
@@ -51,6 +60,8 @@ export function DmPage({ target, focusMessageId }: { target: DmTarget; focusMess
   const person = "userId" in target ? dir.memberById.get(target.userId) : undefined;
   const name = agent?.name ?? person?.name ?? "";
   const rightHand = isRightHand(agent);
+  // At work anywhere, its face here wears its aura (ADR 0084 §26).
+  const working = useAgentPresence(agent?.id)?.presence === "working";
   // A new agent's setup checklist (ADR 0155 §2) for whoever sets it up: its greeting and the checklist on top.
   const setup = useSetupSteps(agent).length > 0;
   const setupSettled = useSetupSettled(agent);
@@ -64,7 +75,10 @@ export function DmPage({ target, focusMessageId }: { target: DmTarget; focusMess
     return (
       <main className="shell__main">
         <div className="page page--mid">
-          {isGone(dm.error) ? (
+          {/* A new DM my roles don't write in (`audience.no_dm`): why, and the agent's channel. */}
+          {agent && errorCode(dm.error) === "audience.no_dm" ? (
+            <NoDmNote agent={agent} />
+          ) : isGone(dm.error) ? (
             <EmptyState icon={toAgent ? "agent" : "person"}>
               {toAgent ? t("agent.notFound") : t("errors.said.notInWorkspace")}
             </EmptyState>
@@ -85,6 +99,8 @@ export function DmPage({ target, focusMessageId }: { target: DmTarget; focusMess
       ? dir.memberById.get(agent.ownerUserId)
       : undefined;
   const role = agent ? agent.role || `@${agent.handle}` : "";
+  // My roles don't write to agents in DMs (ADR 0085 addendum of 2026-12-02): the history stays, the composer gives way.
+  const noDm = Boolean(agent) && !writesDm(org, agent);
   // The right hand (ADR 0137) says what it is and whose permissions it acts with, never an owner, nor a model: each
   // person's DM with it thinks with their own AI, shown with its maker's logo in the side panel's Como pensa.
   const agentLine = agent
@@ -110,7 +126,7 @@ export function DmPage({ target, focusMessageId }: { target: DmTarget; focusMess
         <DmWho agentId={agent?.id} userId={person?.userId} label={t("profile.of", { name })} tip={agentLine}>
           <div className="dm-who__text">
             {agent ? (
-              <AgentAvatar agentId={agent.id} name={agent.name} />
+              <AgentAvatar agentId={agent.id} name={agent.name} running={working} />
             ) : (
               <Avatar name={name} imageUrl={person?.image} />
             )}
@@ -171,7 +187,7 @@ export function DmPage({ target, focusMessageId }: { target: DmTarget; focusMess
         composerTarget: name,
         ...(rightHand && agent
           ? {
-              composerLabel: `${t("channel.composerDm", { name })} · ${t("rightHand.composerHint")}`,
+              composerLabel: t("channel.composerDm", { name }),
               intro: <RightHandIntro agent={agent} channelId={dm.data.channelId} />,
             }
           : setup && agent
@@ -185,10 +201,18 @@ export function DmPage({ target, focusMessageId }: { target: DmTarget; focusMess
             ? audienceNotice(t, agent, (uid) => dir.memberById.get(uid)?.name, dir.roleName)
             : undefined,
         lockedAction: agent ? <LetMeTalkButton agent={agent} /> : undefined,
-        composerReplacement: agent && ownerToReach ? <WorksForNote agent={agent} owner={ownerToReach} /> : undefined,
+        composerReplacement:
+          agent && ownerToReach ? (
+            <WorksForNote agent={agent} owner={ownerToReach} />
+          ) : agent && noDm ? (
+            <NoDmNote agent={agent} />
+          ) : agent && planKeepsOut(agent) ? (
+            // Its audience takes me, but its plan answers only its owner: why, and the way out, before I write.
+            <PlanOwnerOnlyNote agent={agent} />
+          ) : undefined,
         emptyText: agent ? t("dm.emptyAgent", agentGrammar(agent.name)) : undefined,
         emptyTitle: agent ? t("chat.sayHiAgent", agentGrammar(agent.name)) : t("chat.sayHiPerson", { name }),
-        suggestions: agent ? greetingSuggestions(t, agent.role) : [],
+        suggestions: agent && !noDm ? greetingSuggestions(t, agent.role) : [],
       }}
     />
   );

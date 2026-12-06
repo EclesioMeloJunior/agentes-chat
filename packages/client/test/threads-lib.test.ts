@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { Message, ThreadInfo } from "../src/index";
 import {
   excludedRuns,
+  hasThreadWork,
   hiddenByThreads,
   moveEdge,
   opensInConversation,
@@ -225,5 +226,15 @@ describe("where a thread opens", () => {
     expect(threadAnchor(thread({ context: { ...context, channelId: "other" } }))).toBe("root");
     expect(threadAnchor(thread({ state: "closed" }))).toBe("root");
     expect(threadAnchor(thread({ state: "archived" }))).toBeNull();
+  });
+});
+
+describe("a thread's work, as the task manager lists it", () => {
+  test("a run at it or one waiting (approval, answer, computer, line) is work that closing asks about", () => {
+    expect(hasThreadWork({ working: true, wait: null })).toBe(true);
+    expect(hasThreadWork({ working: false, wait: "input" })).toBe(true);
+    expect(hasThreadWork({ working: false, wait: "approval" })).toBe(true);
+    expect(hasThreadWork({ working: false, wait: null })).toBe(false);
+    expect(hasThreadWork({ working: false })).toBe(false);
   });
 });

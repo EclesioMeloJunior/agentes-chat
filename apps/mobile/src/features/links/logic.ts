@@ -288,14 +288,14 @@ export function notificationHref(
   // An agent paused on its budget: its page, where its budget is raised.
   if (n.kind === "budget_paused") return isSafeId(s.agentId) ? `/agent/${s.agentId}` : "/usage";
   // Someone gave an agent the person's plan: their AI accounts, where the agents on each plan are.
-  if (n.kind === "plan_lent") return "/ai-accounts";
-  if (n.kind === "plan_serves") return "/usage";
+  // Whom a plan serves is the account's own: AI accounts too, where each account opens its usage.
+  if (n.kind === "plan_lent" || n.kind === "plan_serves") return "/ai-accounts";
   // What the right hand found (ADR 0177 §1) opens where it is fixed: the AI accounts, the agent whose budget it is,
   // the computer, the connections. A database is reconnected on the web alone, and a cause this build doesn't know
   // has no screen: neither opens anything here, so the tap goes to its web page (`notificationWebPath`).
   if (n.kind === "team_watch") {
     const cause = n.latest?.reason;
-    if (cause === "sign_in") return "/ai-accounts";
+    if (cause === "sign_in" || cause === "sign_in_soon" || cause === "sign_in_hold") return "/ai-accounts";
     if (cause === "budget_out" || cause === "budget_low") return isSafeId(s.agentId) ? `/agent/${s.agentId}` : "/usage";
     if (cause === "computer") return isSafeId(s.machineId) ? `/settings/devices/${s.machineId}` : "/settings/devices";
     return cause === "connector" || cause === "mailbox" ? "/connectors" : null;

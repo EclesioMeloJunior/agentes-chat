@@ -1,15 +1,14 @@
 import { LICENSE_URL, PUBLIC_SOURCE_URL } from "@agenteschat/client/lib/about";
 import { DOCS_SITE } from "@agenteschat/i18n/docs";
-import { Button, Switch } from "@agenteschat/ui";
+import { Button, MenuItem, MoreMenu, Section, SettingRow, Switch } from "@agenteschat/ui";
 import { type ReactNode, useEffect, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { useHost } from "../../app";
 import { AUTO_UPDATE_PREF, autoUpdateOn, noteLines } from "../../control/version";
 import { readPref, type UpdateCheck, useAppInfo, useLocalServer } from "../../hooks";
-import { CardTitle, hintFor, PrefCard, PrefRow } from "../../ui/settings";
+import { hintFor } from "../../ui/settings";
 import { useToast } from "../../ui/Toast";
 import { clock } from "../../ui/time";
-import { Lead } from "./AlwaysOn";
 import { writeAutoUpdate } from "./fixes";
 
 /**
@@ -79,39 +78,32 @@ export function Updates({ update }: { update: UpdateCheck }) {
     : t("desktop.prefs.updates.neverChecked");
 
   return (
-    <section data-focus="updates">
-      <CardTitle>{t("desktop.prefs.updates.title")}</CardTitle>
-      <PrefCard>
-        <PrefRow
-          lead={<Lead icon="download" />}
+    <div className="dk-group" data-focus="updates">
+      <Section title={t("desktop.prefs.updates.title")}>
+        <SettingRow
           title={t("desktop.settings.app.version", { version: update.version ?? "…" })}
           hint={
             local.run ? hintFor(t, t("desktop.prefs.updates.title"), t("desktop.server.updatesWithApp")) : undefined
           }
-          desc={
-            <span>
-              {/* Its state in words, in its colour (never a pill). */}
-              {required ? (
+          status={
+            // Its state in words, in its colour (never a pill). Before any check nothing is known: that alone.
+            required ? (
+              <span>
                 <span className="dk-sx__warn">{t("desktop.prefs.updates.required")}</span>
-              ) : available && latest ? (
+                {` · ${checked}`}
+              </span>
+            ) : available && latest ? (
+              <span>
                 <span className="dk-sx__warn">{t("desktop.prefs.updates.newer", { version: latest.version })}</span>
-              ) : (
+                {` · ${checked}`}
+              </span>
+            ) : update.checkedAt ? (
+              <span>
                 <span className="dk-sx__ok">{t("desktop.prefs.updates.upToDate")}</span>
-              )}
-              {` · ${checked}`}
-            </span>
-          }
-          end={
-            installNow ? (
-              !installing && (
-                <Button size="sm" variant="primary" icon="download" onClick={() => void install()}>
-                  {t("desktop.prefs.updates.install")}
-                </Button>
-              )
+                {` · ${checked}`}
+              </span>
             ) : (
-              <Button size="sm" loading={update.checking} onClick={() => void checkNow()}>
-                {t("desktop.prefs.updates.checkNow")}
-              </Button>
+              checked
             )
           }
           under={
@@ -145,76 +137,75 @@ export function Updates({ update }: { update: UpdateCheck }) {
               </div>
             )
           }
-        />
-        <PrefRow
+        >
+          {installNow ? (
+            !installing && (
+              <Button size="sm" variant="primary" icon="download" onClick={() => void install()}>
+                {t("desktop.prefs.updates.install")}
+              </Button>
+            )
+          ) : (
+            <Button size="sm" loading={update.checking} onClick={() => void checkNow()}>
+              {t("desktop.prefs.updates.checkNow")}
+            </Button>
+          )}
+          {details && (
+            <MoreMenu>
+              <MenuItem icon="copy" onSelect={() => void copyDetails(details)}>
+                {t("desktop.prefs.updates.copyDetails")}
+              </MenuItem>
+            </MoreMenu>
+          )}
+        </SettingRow>
+        <SettingRow
           htmlFor="auto-update"
           title={t("desktop.prefs.updates.autoInstall")}
           hint={hintFor(t, t("desktop.prefs.updates.autoInstall"), t("desktop.prefs.updates.autoInstallDesc"))}
-          end={
-            <Switch
-              id="auto-update"
-              aria-describedby="auto-update-hint"
-              checked={auto}
-              onCheckedChange={(on) => {
-                setAuto(on);
-                writeAutoUpdate(on);
-              }}
-            />
-          }
-        />
-        {details && (
-          <PrefRow
-            title={t("desktop.prefs.updates.systemDetails")}
-            // Each separator stays with the part before it, so a wrapped line never starts with one.
-            desc={details.replaceAll(" · ", "\u00a0· ")}
-            end={
-              <Button size="sm" icon="copy" onClick={() => void copyDetails(details)}>
-                {t("desktop.common.copy")}
-              </Button>
-            }
+        >
+          <Switch
+            id="auto-update"
+            checked={auto}
+            onCheckedChange={(on) => {
+              setAuto(on);
+              writeAutoUpdate(on);
+            }}
           />
-        )}
-      </PrefCard>
+        </SettingRow>
+      </Section>
 
       {available && latest && (
         <>
           {manual && (
-            <>
-              <CardTitle>{t("desktop.prefs.updates.howTitle")}</CardTitle>
-              <PrefCard padded>
-                {host.platform === "mac" ? (
-                  <ol className="dk-steps-list">
-                    <li>{t("desktop.prefs.updates.step1")}</li>
-                    <li>{t("desktop.prefs.updates.step2")}</li>
-                    <li>{t("desktop.prefs.updates.step3")}</li>
-                  </ol>
-                ) : (
-                  <p className="dk-help">{t("desktop.prefs.updates.installerNote")}</p>
-                )}
-                <div className="dk-ver__acts">
-                  <Button variant="primary" icon="download" onClick={() => void host.openExternal(latest.url)}>
-                    {t("desktop.prefs.updates.download", { version: latest.version })}
-                  </Button>
-                  <span className="dk-help">{t("desktop.prefs.updates.keepNote")}</span>
-                </div>
-              </PrefCard>
-            </>
+            <Section title={t("desktop.prefs.updates.howTitle")}>
+              {host.platform === "mac" ? (
+                <ol className="dk-steps-list">
+                  <li>{t("desktop.prefs.updates.step1")}</li>
+                  <li>{t("desktop.prefs.updates.step2")}</li>
+                  <li>{t("desktop.prefs.updates.step3")}</li>
+                </ol>
+              ) : (
+                <p className="dk-help">{t("desktop.prefs.updates.installerNote")}</p>
+              )}
+              <div className="dk-ver__acts">
+                <Button variant="primary" icon="download" onClick={() => void host.openExternal(latest.url)}>
+                  {t("desktop.prefs.updates.download", { version: latest.version })}
+                </Button>
+                <span className="dk-help">{t("desktop.prefs.updates.keepNote")}</span>
+              </div>
+            </Section>
           )}
           {noteLines(latest.notes).length > 0 && (
-            <>
-              <CardTitle>{t("desktop.prefs.updates.whatsNew", { version: latest.version })}</CardTitle>
-              <PrefCard padded>
-                <ul className="dk-changes">
-                  {noteLines(latest.notes).map((line) => (
-                    <li key={line}>{line}</li>
-                  ))}
-                </ul>
-              </PrefCard>
-            </>
+            <Section title={t("desktop.prefs.updates.whatsNew", { version: latest.version })}>
+              <ul className="dk-changes">
+                {noteLines(latest.notes).map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+            </Section>
           )}
         </>
       )}
-    </section>
+    </div>
   );
 }
 
@@ -240,41 +231,38 @@ export function About() {
   const address = local.publicUrl ?? local.url ?? "";
   const running = local.phase === "running";
   return (
-    <section data-focus="about">
-      <CardTitle>{t("settings.section.about")}</CardTitle>
-      {local.run && (
-        <PrefCard>
-          {local.installedVersion && (
-            <PrefRow title={t("desktop.server.installedVersion")} desc={local.installedVersion} />
-          )}
-          {local.serverVersion && <PrefRow title={t("desktop.server.internalVersion")} desc={local.serverVersion} />}
-          <PrefRow
+    <div className="dk-group" data-focus="about">
+      <Section title={t("settings.section.about")}>
+        {local.run && local.installedVersion && (
+          <SettingRow title={t("desktop.server.installedVersion")} status={local.installedVersion} />
+        )}
+        {local.run && local.serverVersion && (
+          <SettingRow title={t("desktop.server.internalVersion")} status={local.serverVersion} />
+        )}
+        {local.run && (
+          <SettingRow
             title={t("desktop.server.jev")}
             hint={hintFor(t, t("desktop.server.jev"), t("desktop.server.jevText"))}
-            end={
-              <Button
-                size="sm"
-                disabled={!running}
-                onClick={() => void host.openExternal(`${address}/?open=jev`).catch(() => {})}
-              >
-                {t("desktop.servers.open")}
-              </Button>
-            }
-          />
-        </PrefCard>
-      )}
-      <PrefCard padded>
+          >
+            <Button
+              size="sm"
+              disabled={!running}
+              onClick={() => void host.openExternal(`${address}/?open=jev`).catch(() => {})}
+            >
+              {t("desktop.servers.open")}
+            </Button>
+          </SettingRow>
+        )}
+        {/* AGPL-3.0's Appropriate Legal Notices and the 7(b) attribution (NOTICE): always in sight, as one line. */}
         <p className="dk-help">
           <Trans i18nKey="settings.about.basedOn" components={{ site: <Out href={DOCS_SITE} /> }} />
-        </p>
-        <p className="dk-help">
-          <Trans i18nKey="settings.about.license" components={{ license: <Out href={LICENSE_URL} /> }} />
-        </p>
-        <p className="dk-help">
+          {" · "}
+          <Trans i18nKey="settings.about.license" components={{ license: <Out href={LICENSE_URL} /> }} />{" "}
           <Out href={PUBLIC_SOURCE_URL}>{t("settings.about.source")}</Out>
+          {" · "}
+          {t("settings.about.copyright")}
         </p>
-        <p className="dk-help">{t("settings.about.copyright")}</p>
-      </PrefCard>
-    </section>
+      </Section>
+    </div>
   );
 }

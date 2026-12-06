@@ -147,12 +147,15 @@ export function FileConversationPanel({
   kind: TalkKind;
   rootId: string | null;
   docked: boolean;
-  /** The file is in a panel beside a conversation: its own conversation is a column inside that panel. */
+  /** The file opened from a conversation (`FilePanel`): its own conversation is a column inside it, with a handle. */
   inline?: boolean;
   focusMessageId?: string;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
+  // Inside the file (`inline`): the box it is a column of, which its handle sizes.
+  const [host, setHost] = useState<HTMLElement | null>(null);
+  const placeGrip = useCallback((el: HTMLElement | null) => setHost(el?.parentElement ?? null), []);
   const label = t(`live.conversation.title.${kind}` as "live.conversation.title.file");
   const body = rootId ? (
     <ThreadPage threadId={rootId} focusMessageId={focusMessageId} onClose={onClose} escInside={docked || inline} />
@@ -167,9 +170,12 @@ export function FileConversationPanel({
   };
   if (inline) {
     return (
-      <aside className="lf-talk-inline" aria-label={label} onKeyDownCapture={onKey}>
-        {body}
-      </aside>
+      <>
+        {host && <TalkGrip work={host} className="lf-talk-grip--inline" />}
+        <aside ref={placeGrip} className="lf-talk-inline" aria-label={label} onKeyDownCapture={onKey}>
+          {body}
+        </aside>
+      </>
     );
   }
   if (!docked) {
@@ -213,31 +219,17 @@ export interface GripDock {
   fallback: (work: HTMLElement) => number | null;
 }
 
-/** A file's conversation docked beside it (the page's, or the viewer's beside a picture, a video or a PDF). */
+/**
+ * A file's conversation docked beside it: the page's, the viewer's beside a picture, a video or a PDF, or the column
+ * inside a file opened from a conversation.
+ */
 const TALK_DOCK: GripDock = {
   prop: "--lf-talk-w",
   key: STORAGE_KEYS.liveTalkWidth,
-  panel: ":scope > .lf-talk, :scope > .viewer-talk",
+  panel: ":scope > .lf-talk, :scope > .viewer-talk, :scope > .lf-talk-inline",
   min: TALK_MIN,
   max: talkMax,
   fallback: () => null,
-};
-
-/** A live file's panel beside a conversation: at least this wide, and it leaves the conversation at least this. */
-export const SIDE_MIN = 420;
-const SIDE_CHAT_MIN = 360;
-/** Its share of the work area until the person drags it. */
-const SIDE_SHARE = 0.6;
-const sideMax = (work: HTMLElement) => Math.max(SIDE_MIN, work.clientWidth - SIDE_CHAT_MIN);
-
-/** A live file opened from a preview, in the panel beside the conversation (`FilePanel`). */
-export const SIDE_DOCK: GripDock = {
-  prop: "--lf-side-w",
-  key: STORAGE_KEYS.liveSideWidth,
-  panel: ":scope > .lf-side",
-  min: SIDE_MIN,
-  max: sideMax,
-  fallback: (work) => clampTo(SIDE_DOCK, work, work.clientWidth * SIDE_SHARE),
 };
 
 /** A width within what `dock` allows in `work` now. */
@@ -248,9 +240,9 @@ export const clampTo = (dock: GripDock, work: HTMLElement, width: number) =>
  * The handle on a docked panel's left edge (ADR 0199): dragged, the panel takes that width and what is beside it
  * follows as it moves; ←/→ change it a step, Home and End go to the narrowest and the widest, a double click gives
  * back the default. The width is the person's, kept per person and workspace, and set on `work`: the page's work area,
- * whose right padding keeps the page clear of it, or the viewer's body beside a picture, a video or a PDF (ADR 0208),
- * whose column follows it. `dock`: which panel (a file's conversation by default, `SIDE_DOCK` a file beside a
- * conversation). `className` places it there.
+ * whose right padding keeps the page clear of it, the viewer's body beside a picture, a video or a PDF (ADR 0208), or
+ * the body of a file opened from a conversation, whose column follows it. `dock`: which panel (a file's conversation by
+ * default). `className` places it there.
  */
 export function TalkGrip({
   work,

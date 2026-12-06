@@ -5,7 +5,7 @@
  * workspace and since when. Nothing going on: a calm line (or, paused, that nothing new starts).
  */
 import type { ControlAppUse, ControlBrowser, ControlJob } from "@agenteschat/adapters/runner-control";
-import { type AgentState, Button, Icon, normalizeAppearance, PixelSpinner } from "@agenteschat/ui";
+import { type AgentState, Button, Icon } from "@agenteschat/ui";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useHost, useStore } from "../../app";
@@ -108,7 +108,6 @@ function BrowserRow({ home, browser }: { home: Home; browser: ControlBrowser }) 
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const agent = agentOf(home, { id: browser.agentId, name: t("desktop.tray.browser.someAgent") });
-  const color = normalizeAppearance(agent.look).color;
   const state = browserRowState(browser);
   const open = (path?: string) => {
     const server = homeServer(home);
@@ -179,7 +178,8 @@ function BrowserRow({ home, browser }: { home: Home; browser: ControlBrowser }) 
           </span>
         </b>
         <small>
-          {state.kind === "needs" ? <Icon name="globe" size={14} /> : <PixelSpinner size={14} color={color} />}
+          {/* At work its face's aura says it (ADR 0084 §26); asking for help, the globe. */}
+          {state.kind === "needs" && <Icon name="globe" size={14} />}
           <span className="dk-job__detail">{detail}</span>
         </small>
       </span>
@@ -221,7 +221,6 @@ function AppUseRow({ home, use }: { home: Home; use: ControlAppUse }) {
   const toast = useToast();
   const [busy, setBusy] = useState(false);
   const agent = agentOf(home, { id: use.agentId, name: t("desktop.tray.browser.someAgent") });
-  const color = normalizeAppearance(agent.look).color;
   const stop = async () => {
     setBusy(true);
     try {
@@ -243,7 +242,6 @@ function AppUseRow({ home, use }: { home: Home; use: ControlAppUse }) {
           <span>{t("desktop.tray.apps.title", { agent: agent.name, app: use.app })}</span>
         </b>
         <small>
-          <PixelSpinner size={14} color={color} />
           <span className="dk-job__detail">{t("desktop.tray.apps.detail")}</span>
         </small>
       </span>

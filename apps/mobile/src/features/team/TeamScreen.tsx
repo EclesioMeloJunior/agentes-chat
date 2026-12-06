@@ -19,14 +19,16 @@ import {
   supervisorOf,
 } from "@agenteschat/client/lib/team-views";
 import { useTranslation } from "react-i18next";
-import { RefreshControl, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { useOrg } from "@/providers/org";
 import {
   Disclosure,
   EmptyState,
   Icon,
+  LIST_AVATAR,
   ListRow,
   PressScale,
+  RefreshControl,
   RoleMark,
   RowPressable,
   SCREEN_X,
@@ -238,7 +240,7 @@ function TeamBody({
             <ListRow
               key={s.key}
               divider={i > 0}
-              leading={<Tile icon="members" size={52} />}
+              leading={<Tile icon="members" size={LIST_AVATAR} />}
               title={s.title ?? ""}
               sub={who || t("team.sectors.nobody")}
               subLines={1}

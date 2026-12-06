@@ -223,11 +223,13 @@ function Form({
   const people = [...dir.memberById.values()].filter(
     (m) => !(drive && maker.type === "person" && m.userId === maker.id),
   );
+  // The copy's word is copyText's to say (Android 13 and later say it themselves); a refusal is said everywhere.
   const copy = async () => {
-    if (await copyText(`${serverUrl().replace(/\/+$/, "")}${filePath(orgId, a.id)}`)) {
-      successHaptic();
-      toast({ title: t("share.copied"), icon: "link" });
-    } else toast({ title: t("mobile.app.failed"), icon: "x" });
+    const ok = await copyText(`${serverUrl().replace(/\/+$/, "")}${filePath(orgId, a.id)}`, {
+      confirm: () => toast({ title: t("share.copied"), icon: "link" }),
+    });
+    if (ok) successHaptic();
+    else toast({ title: t("mobile.app.failed"), icon: "x" });
   };
   const keep = () =>
     save.mutate(
@@ -253,7 +255,7 @@ function Form({
     );
   return (
     <SheetScreen>
-      {/* A task sheet: the close plate and the title in its bar, as every task sheet has them (no "Concluído" under it). */}
+      {/* A task sheet: the close and the title in its bar, as every task sheet has them (no "Done" under it). */}
       <SheetBar inset title={t("share.title", { name: a.title })} onClose={onClose} />
       <Locked when={save.isPending} style={styles.fields}>
         {readOnly ? <GroupedFooter>{t(drive ? "share.readOnlyDrive" : "share.readOnly")}</GroupedFooter> : null}

@@ -20,7 +20,8 @@ import { serverUrl } from "@/lib/server";
 import { Text, useTheme } from "@/ui";
 import { router } from "@/ui/navigation";
 import { withAlpha } from "@/ui/palette";
-import { variantStyle } from "@/ui/Text";
+import { os, variantStyle } from "@/ui/Text";
+import { weightOn, weights } from "@/ui/type-scale";
 import { openPage } from "../ai/parts";
 import { ownLinkHref } from "../links/app-links";
 import { useColors } from "../shared/hooks";
@@ -521,7 +522,9 @@ const styles = StyleSheet.create({
   cellText: { fontVariant: ["tabular-nums"] },
   site: { flexDirection: "row", alignItems: "center", gap: 6 },
   siteName: { flexShrink: 1 },
-  bold: { fontWeight: "600" },
+  // Bold words and mentions are raw text inside the paragraph, which the kit's `Text` doesn't reach: semibold on iOS,
+  // Material's medium on Android (which has no semibold).
+  bold: { fontWeight: weightOn(os, weights.semibold) },
   italic: { fontStyle: "italic" },
   link: { textDecorationLine: "underline" },
   inlineCode: { fontFamily: MONO, fontSize: 15 },

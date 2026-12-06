@@ -1,7 +1,23 @@
-import { ApiError, keys, useApi, useMe, useSettings } from "@agenteschat/client";
-import { emailChangeRefusal, errorCode, errorText, REAUTH_SIGN_IN } from "@agenteschat/client/lib/errors";
+import {
+  ApiError,
+  keys,
+  useAnalyticsSwitch,
+  useApi,
+  useMe,
+  useSettings,
+  useSignIns,
+  useUnlinkSignIn,
+} from "@agenteschat/client";
+import {
+  emailChangeRefusal,
+  errorCode,
+  errorText,
+  knownErrorText,
+  REAUTH_SIGN_IN,
+} from "@agenteschat/client/lib/errors";
 import { CODE_LENGTH, typedCode } from "@agenteschat/client/lib/join-requests";
 import { browserTimezone, zoneDisplayName } from "@agenteschat/client/lib/routines";
+import { SIGN_IN_NAMES, signInStatus } from "@agenteschat/client/lib/sign-ins";
 import { isEmail } from "@agenteschat/client/lib/text";
 import { filterZones, type ZoneOption, zoneOptions } from "@agenteschat/ui/timezones";
 import { type SheetDetent, TrueSheet } from "@lodev09/react-native-true-sheet";
@@ -32,13 +48,15 @@ import {
   useTheme,
   useToast,
 } from "@/ui";
+import { SocialMark } from "@/ui/auth/SocialMarks";
 import { router } from "@/ui/navigation";
 import { sheetColors } from "@/ui/palette";
+import { SHEET_TOP } from "@/ui/Sheet";
 import { ThemeColorsOverride } from "@/ui/theme";
 import { openOwnPage } from "../ai/parts";
+import { useLinkGitHubHere } from "../connectors/GitHubApp";
 import { SheetHeader } from "../new/parts";
-import { ResendCode, Uploading, useUnsavedGuard } from "../settings/parts";
-import { confirmDeleteWorkspace } from "../settings/WorkspaceScreen";
+import { confirmAction, ResendCode, Uploading, useUnsavedGuard } from "../settings/parts";
 import { useColors, useDirectory, useMeId } from "../shared/hooks";
 import { goBack, PushedHeader } from "../shared/parts";
 import { usePersonPhoto } from "../shared/photo";
@@ -226,6 +244,8 @@ export function AccountPage() {
           {shownProblem ?? error}
         </Text>
       ) : null}
+      <SignInRows />
+      <UsageRow />
       <View style={styles.gapBig} />
       <GroupedList>
         <GroupedRow
@@ -246,21 +266,86 @@ export function AccountPage() {
         />
       </GroupedList>
       <GroupedFooter>{t("deleteAccount.card.text")}</GroupedFooter>
-      {org.org?.role === "owner" ? (
-        <>
-          <View style={styles.gapBig} />
-          <GroupedList>
-            {/* Red words alone, as on the workspace's settings, and the same confirmation before the proof. */}
-            <GroupedRow
-              label={t("deleteOrg.card.title")}
-              danger
-              onPress={() => confirmDeleteWorkspace(t, org.org?.name ?? "")}
-            />
-          </GroupedList>
-          <GroupedFooter>{t("deleteOrg.card.text", { name: org.org.name })}</GroupedFooter>
-        </>
-      ) : null}
     </Page>
+  );
+}
+
+/**
+ * Ways to sign in, as on the web's Sua conta: each linked provider with Unlink (never the last way in, `sign_in.last`),
+ * and GitHub to link through the server's GitHub App (so the person's comments on GitHub wake agents). Linking Google or
+ * Apple goes through their own sign-in in a browser session, which the phone doesn't have: on the web.
+ */
+/**
+ * Product analytics, about the person on every device (ADR 0274): a switch, only where the server sends it, as the web's
+ * Settings › Account.
+ */
+function UsageRow() {
+  const { t } = useTranslation();
+  const usage = useAnalyticsSwitch();
+  if (!usage.shown) return null;
+  return (
+    <>
+      <View style={styles.gapBig} />
+      <GroupedList>
+        <GroupedRow
+          icon="chart"
+          label={t("settings.account.usage")}
+          hint={{
+            name: t("common.about", { label: t("settings.account.usage") }),
+            text: t("settings.account.usageHelp"),
+          }}
+          toggle={usage.on}
+          disabled={usage.saving}
+          onPress={() => usage.set(!usage.on)}
+        />
+      </GroupedList>
+    </>
+  );
+}
+
+function SignInRows() {
+  const { t } = useTranslation();
+  const c = useColors();
+  const toast = useToast();
+  const list = useSignIns();
+  const unlink = useUnlinkSignIn();
+  const link = useLinkGitHubHere("account");
+  const providers = (list.data?.providers ?? []).filter((p) => p.linked || p.link === "app");
+  if (providers.length === 0) return null;
+  return (
+    <>
+      <GroupedHeader>{t("signIns.title")}</GroupedHeader>
+      <GroupedList>
+        {providers.map((p) => {
+          const provider = SIGN_IN_NAMES[p.id];
+          const drop = () =>
+            unlink.mutate(p.id, {
+              onSuccess: () => toast({ title: t("signIns.unlinked", { provider }) }),
+              onError: (error) => toast({ title: knownErrorText(t, error) ?? t("mobile.app.failed"), icon: "x" }),
+            });
+          return (
+            <GroupedRow
+              key={p.id}
+              leading={<SocialMark provider={p.id} color={c.ink} />}
+              label={provider}
+              sub={signInStatus(t, p)}
+              value={t(p.linked ? "signIns.unlink" : "signIns.link")}
+              disabled={unlink.isPending || link.busy}
+              onPress={() =>
+                p.linked
+                  ? confirmAction({
+                      title: t("signIns.unlinkName", { provider }),
+                      action: t("signIns.unlink"),
+                      cancel: t("common.cancel"),
+                      onConfirm: drop,
+                    })
+                  : link.run()
+              }
+            />
+          );
+        })}
+      </GroupedList>
+    </>
   );
 }
 
@@ -742,8 +827,15 @@ const ZoneRow = memo(function ZoneRow({
 });
 
 const styles = StyleSheet.create({
-  // The zones sheet's bar and search, on every sheet's side margin, over the list.
-  sheetHead: { paddingHorizontal: SHEET_X, paddingBottom: 8, gap: 4 },
+  // The zones sheet's bar and search, on every sheet's side margin, over the list: a sheet's padded body, its room
+  // under the grabber (Android: the handle's band) its own, so the bar draws only its row here and its close stands
+  // where every sheet's does.
+  sheetHead: {
+    paddingHorizontal: SHEET_X,
+    paddingTop: SHEET_TOP,
+    paddingBottom: 8,
+    gap: 4,
+  },
   // A sheet's body under a pinned header (`useSheetBody(8)`); its gap between blocks is the headers' own room here.
   zoneSheetList: { paddingHorizontal: SHEET_X, paddingTop: 8, paddingBottom: 24 },
   zoneHeadFirst: { paddingBottom: SHEET_GAP },

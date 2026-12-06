@@ -252,6 +252,14 @@ test("the profile: Chrome's own frame, whenever its window manager came up, no s
     password_manager_leak_detection: false,
   });
   expect(saved.autofill).toEqual({ last_version_deduped: 150, profile_enabled: false, credit_card_enabled: false });
+  // Downloads land in the agent's folder without a dialog asking where; Chrome's other download settings stay.
+  writeFileSync(prefs, JSON.stringify({ download: { directory_upgrade: true, prompt_for_download: true } }));
+  prepareProfile(profile, "/home/agent/downloads");
+  expect(JSON.parse(readFileSync(prefs, "utf8")).download).toEqual({
+    directory_upgrade: true,
+    default_directory: "/home/agent/downloads",
+    prompt_for_download: false,
+  });
   // The old start page extension no longer answers new tabs (Google Chrome doesn't load it); others' entries stay.
   const old = { entry: "chrome-extension://mbgkclemiokgppkieijlfaoehgdjlhbl/start.html", active: true };
   const other = { entry: "chrome-extension://abcdefghijklmnopabcdefghijklmnop/tab.html", active: false };

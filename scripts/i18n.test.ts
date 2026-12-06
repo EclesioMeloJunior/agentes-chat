@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { flatten } from "../packages/i18n/test/check-locale";
 import { outdatedKeys, SURFACES } from "./i18n";
 
@@ -19,6 +21,49 @@ describe("what the apps say", () => {
       [...flatten(s.en), ...flatten(s.ptBR)].map(([key, text]) => ({ surface, key, text })),
     );
     expect(said.filter((s) => writeIn.test(s.text) && !WRITTEN_TO[s.surface]?.includes(s.key))).toEqual([]);
+  });
+});
+
+/**
+ * "…" says something is under way ("Loading…", "Signing in…") or invites typing (a placeholder). A label that does
+ * something ("Add a channel", "Use for") ends without it, in every language. A key is a state by its English: a
+ * gerund in it, or a key named for a state or a placeholder. Composer placeholders not named so are listed here.
+ */
+const PLACEHOLDERS = ["files.comments.write."];
+const NOT_GERUND = /\b(some|any|every|no)thing\b|\b(string|bring|king|ring|sing|spring|morning|evening|wing|thing)\b/gi;
+function isState(key: string, en: string) {
+  const last = (key.split(".").at(-1) ?? "").replace(/_(zero|one|two|few|many|other|female)$/g, "");
+  if (/(ing|busy|pending)$/i.test(last) || /placeholder/i.test(key)) return true;
+  if (PLACEHOLDERS.some((p) => key.startsWith(p))) return true;
+  return /\balmost\b/i.test(en) || /\b\w{2,}ing\b/i.test(en.replace(NOT_GERUND, ""));
+}
+
+describe("labels end without an ellipsis (G10)", () => {
+  test("a string ending in … is a state or a placeholder, in English, pt-BR and every locale", () => {
+    const wrong: string[] = [];
+    for (const [surface, s] of Object.entries(SURFACES)) {
+      const en = new Map(flatten(s.en));
+      const english = (key: string) => en.get(key) ?? en.get(key.replace(/_female(?=_|$)/, "")) ?? "";
+      const check = (where: string, pairs: [string, string][]) => {
+        for (const [key, text] of pairs)
+          if (/(…|\.\.\.)$/.test(text) && !isState(key, english(key)))
+            wrong.push(`${surface} ${where} ${key}: ${text}`);
+      };
+      check("en", [...en]);
+      check("pt-BR", flatten(s.ptBR));
+      const dir = join(import.meta.dir, "..", s.target("x").replace(/x\.json$/, ""));
+      for (const file of readdirSync(dir).filter((f) => f.endsWith(".json") && !f.endsWith(".source.json")))
+        check(file, flatten(JSON.parse(readFileSync(join(dir, file), "utf8"))));
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  test("the rule tells a label from a state", () => {
+    expect(isState("invites.addChannel", "Add a channel…")).toBe(false);
+    expect(isState("common.loading", "Loading…")).toBe(true);
+    expect(isState("machines.pair.found", "Found a phone. Pairing…")).toBe(true);
+    expect(isState("search.placeholder", "Search…")).toBe(true);
+    expect(isState("x.more", "Something more…")).toBe(false);
   });
 });
 

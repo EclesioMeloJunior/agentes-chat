@@ -1,6 +1,7 @@
 import type { Message } from "@agenteschat/client";
 import { MEDIA_AFTER_KEY, messageMediaOf } from "@agenteschat/client/lib/media";
 import { masonryColumns } from "@agenteschat/ui/media-grid";
+import type { OS } from "@/ui/type-scale";
 
 /**
  * GIFs and stickers in chat (ADR 0091), the phone's pure rules: how big a GIF shows, when the sticker or GIF an agent
@@ -33,8 +34,11 @@ export const GIF_AHEAD = 320;
 export const GIF_MORE_AHEAD = 480;
 /** The picker's height against the window's: a short sheet, the conversation still there behind it. */
 const PICKER_SHARE = 0.62;
-/** What the sheet takes around the picker: the status bar's room, the grabber, its paddings (points). */
-const PICKER_CHROME = 140;
+/**
+ * What the sheet takes around the picker: the status bar's room, the grabber, its paddings (points). Android's sheet
+ * starts what it holds under its handle's band, 48 down where iOS's starts 24 under the grabber: 24 more there.
+ */
+const PICKER_CHROME: Record<OS, number> = { ios: 140, android: 164 };
 /** The least the picker takes with the keyboard up (points): the box, the chips and a row of results. */
 const PICKER_LEAST = 240;
 
@@ -76,9 +80,12 @@ export function continuesReply(
   );
 }
 
-/** The picker's height: short, and it fits in the room left above the keyboard (the sheet would scroll otherwise). */
-export function pickerHeight(windowHeight: number, keyboard: number): number {
-  const room = windowHeight - keyboard - PICKER_CHROME;
+/**
+ * The picker's height: short, and it fits in the room left above the keyboard (the sheet would scroll otherwise), its
+ * sheet's top room as the system draws it (`os`).
+ */
+export function pickerHeight(windowHeight: number, keyboard: number, os: OS = "ios"): number {
+  const room = windowHeight - keyboard - PICKER_CHROME[os];
   return Math.max(PICKER_LEAST, Math.min(Math.round(windowHeight * PICKER_SHARE), Math.round(room)));
 }
 

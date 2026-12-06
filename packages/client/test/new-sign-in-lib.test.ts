@@ -24,6 +24,9 @@ test("a new sign-in says what the device said of itself, and opens Your account"
     "Nova entrada na sua conta: app agentes · iOS",
   );
   expect(newSignInLine(en, notice({}))).toBe("Your account signed in on another device");
+  expect(newSignInLine(en, notice({ reason: "github", title: "eve-gh" }))).toBe(
+    "GitHub account @eve-gh was linked to your account. Not you? Unlink it in your account.",
+  );
   expect(openTarget(chrome)).toEqual({ to: "/org/$orgId/settings/$section", params: { section: "account" } });
 });
 

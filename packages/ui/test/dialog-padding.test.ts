@@ -55,10 +55,12 @@ const EDGES: [RegExp, Side[], string][] = [
 ];
 
 describe("dialog padding", () => {
-  test("one inset per dialog: 20 px (a phone's sheet 16), details 24 (16)", async () => {
+  test("one inset for every dialog, details too: 24 (a phone's sheet 16)", async () => {
     const css = strip(await Bun.file(KIT).text());
-    expect(css).toMatch(/\n\.ac-dialog \{[^}]*--dialog-pad: 20px;/);
-    expect(css).toMatch(/\n\.ac-details \{[^}]*--details-pad: 24px;/);
+    const tokens = strip(await Bun.file(join(ROOT, "packages/ui/src/styles/tokens.css")).text());
+    expect(tokens).toMatch(/--dialog-pad: var\(--space-6\);/);
+    expect(css).not.toMatch(/\n\.ac-dialog \{[^}]*--dialog-pad:/);
+    expect(css).toMatch(/\n\.ac-details \{[^}]*--details-pad: var\(--dialog-pad\);/);
     const phone = css.split("@media (max-width: 640px) {").slice(1).join("\n");
     expect(phone).toMatch(/\.ac-dialog \{[^}]*--dialog-pad: 16px;/);
     expect(phone).toMatch(/\.ac-details--lg[\s,.a-z-]*\{[^}]*--details-pad: 16px;/);

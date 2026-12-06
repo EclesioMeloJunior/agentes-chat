@@ -15,11 +15,11 @@ import { can } from "@agenteschat/client/lib/permissions";
 import { titleOfSlug, toggleTask, wikiImportOf } from "@agenteschat/client/lib/wiki";
 import { type DiffLine, diffLines } from "@agenteschat/ui/diff";
 import { useQueryClient } from "@tanstack/react-query";
-import { useFocusEffect } from "expo-router";
+import { useFocusEffect, useIsFocused, useNavigation } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
-import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ActivityIndicator, Alert, Platform, RefreshControl, StyleSheet, TextInput, View } from "react-native";
+import { ActivityIndicator, Alert, BackHandler, Platform, StyleSheet, TextInput, View } from "react-native";
 import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { readValueSync, STORED, writeValueSync } from "@/lib/storage";
@@ -36,10 +36,13 @@ import {
   GroupedList,
   type HeaderAction,
   Icon,
+  IconButton,
   type IconName,
+  LIST_AVATAR,
   ListRow,
   Locked,
   padPastFold,
+  RefreshControl,
   Row,
   SCREEN_X,
   SearchField,
@@ -104,8 +107,9 @@ export const openWikiLink = (title: string, page: WikiPageSummary | undefined) =
  * and "…" for the rest (who sees it, choosing pages, the trash). Under the search, the wiki's connections as the
  * web's graph draws them (pages and their [[links]], the most linked bigger): it lights up the first time it is seen,
  * a tap lights a page's links and a second tap opens it, "Ver o grafo" opens it whole. Then one list, each page once:
- * Continuar lendo (the last pages opened here), Fixadas, Pastas (with how many pages), Páginas; every row a tile of 52
- * with its text at 80, who changed it last and when. `folder`: the same screen for one folder (its folders and pages).
+ * Continuar lendo (the last pages opened here), Fixadas, Pastas (with how many pages), Páginas; every row a tile in
+ * the list's 40 face column with its text at 68, who changed it last and when. `folder`: the same screen for one
+ * folder (its folders and pages).
  */
 export function WikiScreen({ folder = "" }: { folder?: string }) {
   const { t, i18n } = useTranslation();
@@ -131,10 +135,30 @@ export function WikiScreen({ folder = "" }: { folder?: string }) {
   const bulkDelete = useWikiBulkDelete();
   // Folded like a book (ADR 0212), the choosing bar's buttons keep to the half past the fold, never across it.
   const foldSide = useFoldRoom();
-  const stopSelecting = () => {
+  const stopSelecting = useCallback(() => {
     setSelecting(false);
     setChosen(new Set());
-  };
+  }, []);
+  // Choosing on Android is Material 3's contextual bar: a close button where the back arrow was, the count as the
+  // title, no word on the right (the dock has the actions), and the system's back ends the choice before it leaves the
+  // wiki.
+  const closeLabel = t("mobile.common.close");
+  const navigation = useNavigation();
+  useLayoutEffect(() => {
+    if (!CONTEXTUAL) return;
+    navigation.setOptions({
+      headerLeft: selecting ? () => <IconButton icon="x" label={closeLabel} onPress={stopSelecting} /> : undefined,
+    });
+  }, [navigation, selecting, closeLabel, stopSelecting]);
+  const focused = useIsFocused();
+  useEffect(() => {
+    if (!CONTEXTUAL || !selecting || !focused) return;
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      stopSelecting();
+      return true;
+    });
+    return () => sub.remove();
+  }, [selecting, focused, stopSelecting]);
   const [q, setQ] = useState("");
   const search = useDeferredValue(q.trim());
   const pages = useMemo(() => tree.data ?? [], [tree.data]);
@@ -282,17 +306,21 @@ export function WikiScreen({ folder = "" }: { folder?: string }) {
       </View>
     </View>
   ) : null;
+  const chosenTitle = chosen.size ? t("wiki.bulk.selected", { count: chosen.size }) : t("wiki.bulk.select");
   return (
     // The large title's scroll view is the screen's own first view (the system folds the title as it scrolls): the bar
     // of a selection goes in its dock, never in a view around it.
     <PushedLargeTitle
-      title={title}
+      title={CONTEXTUAL && selecting ? chosenTitle : title}
       bottomInset={selecting ? 96 : 24}
       dock={pickBar}
       refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />}
-      // Choosing pages, the bar's word ends the choice; otherwise the system's own "+" and "…" (its menu on iOS).
+      // Choosing pages, the bar's word ends the choice (Android: its close button, above); otherwise the system's own
+      // "+" and "…" (its menu on iOS).
       {...(selecting
-        ? { action: { label: t("common.cancel"), onPress: stopSelecting } }
+        ? CONTEXTUAL
+          ? {}
+          : { action: { label: t("common.cancel"), onPress: stopSelecting } }
         : {
             actions: [
               ...(writes
@@ -435,8 +463,11 @@ export function WikiScreen({ folder = "" }: { folder?: string }) {
   );
 }
 
-/** The rows' tile, in the 52 column of a list row (the text at 80). */
-const ROW_TILE = 52;
+/** Choosing pages on Android is Material 3's contextual bar (`WikiScreen`); iOS keeps its bar's word. */
+const CONTEXTUAL = Platform.OS === "android";
+
+/** The rows' tile: the list row's face column, filled as a face fills it (`LIST_AVATAR`; the text at 68). */
+const ROW_TILE = LIST_AVATAR;
 /** The home's graph: tall enough to read a cluster, short enough that the list starts above the fold. */
 const GRAPH_HEIGHT = 220;
 /** How many pages the home's graph draws: past this, names collide and stars crowd the card. */
@@ -626,12 +657,11 @@ export function WikiPageScreen({ slug }: { slug: string }) {
       icon: "copy",
       sf: "link",
       label: t("wiki.copyLink"),
+      // The copy's word is copyText's to say (Android 13 and later say it themselves); a refusal is said everywhere.
       run: () =>
-        void copyText(`[[${p.title}]]`).then((ok) =>
-          toast(
-            ok ? { title: t("wiki.linkCopied", { title: p.title }) } : { title: t("mobile.app.failed"), icon: "x" },
-          ),
-        ),
+        void copyText(`[[${p.title}]]`, {
+          confirm: () => toast({ title: t("wiki.linkCopied", { title: p.title }) }),
+        }).then((ok) => ok || toast({ title: t("mobile.app.failed"), icon: "x" })),
     });
     if (editable)
       items.push({
@@ -983,7 +1013,7 @@ function PageSkeleton() {
 const backlinkKey = (b: WikiBacklink) =>
   b.kind === "page" ? `page:${b.slug}` : b.kind === "message" ? `message:${b.messageId}` : `issue:${b.number}`;
 
-/** Where a page is mentioned: another page, a conversation (opens there) or a task; the list's 52 rows. */
+/** Where a page is mentioned: another page, a conversation (opens there) or a task; the list's rows, a tile of 40. */
 function BacklinkRow({ link: b, divider }: { link: WikiBacklink; divider: boolean }) {
   switch (b.kind) {
     case "page":

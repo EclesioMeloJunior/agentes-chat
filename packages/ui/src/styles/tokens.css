@@ -134,6 +134,16 @@
      between them sits as far from it on each side: one line 36, with a 24 face 40, with a 32 control 48 (12 on touch,
      in the kit). */
   --row-py: var(--space-2);
+  /* A row whose own box is its hover plate (an option row, a section's head): its words this far in from the plate's
+     edge, so the plate never runs past the row. */
+  --plate-px: var(--space-3);
+  /* Dialogs: one inset for every edge, and one width per kind (a confirm, a form or list, a wide editor). */
+  --dialog-pad: var(--space-6);
+  --dialog-sm: 440px;
+  --dialog-md: 600px;
+  --dialog-lg: 960px;
+  /* Every card under a message (a receipt, the tools, an approval, a file, a voice message): one width. */
+  --msg-card-w: 640px;
   /* The least a button with a plate stands from the edges of its row or card. */
   --action-clear: 8px;
   /* Between an icon and the words it leads (a button's, a pill's, a card's): measured from the glyph's box. */

@@ -35,6 +35,7 @@ import { StickerCanvas, StickerStageContext, useStickerLive } from "@/agent/Stic
 import { createStickerStage } from "@/agent/sticker-stage";
 import { lastCookie } from "@/lib/auth";
 import { Button, EmptyState, Filters, PressScale, SearchField, Segmented, SHEET_X, Text, usePulse } from "@/ui";
+import { os } from "@/ui/Text";
 import { useReducedMotion } from "@/ui/theme";
 import { AgentFace } from "../shared/Face";
 import { useColors, useDirectory, useOrgId } from "../shared/hooks";
@@ -99,7 +100,7 @@ export function MediaPickerSheet({
   const { height: windowHeight } = useWindowDimensions();
   const keyboard = useKeyboardRoom();
   return (
-    <View style={[styles.picker, { height: pickerHeight(windowHeight, keyboard) }]}>
+    <View style={[styles.picker, { height: pickerHeight(windowHeight, keyboard, os) }]}>
       {tabs.length > 1 ? (
         <View style={styles.tabs} accessibilityLabel={t("media.picker.tabs")}>
           <Segmented

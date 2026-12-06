@@ -33,7 +33,7 @@ const cancels = (state: ReturnType<typeof seedState>) => state.calls.filter((c) 
 const esc = () => act(async () => fireEvent.keyDown(window, { key: "Escape" }));
 
 describe("Parar is immediate", () => {
-  test("the conversation's last row: its face with its rings, name, step and its stop; the composer stops it too", async () => {
+  test("the conversation's last row: its face in its aura, name and step, no stop of its own; the composer stops it", async () => {
     const { state, ev } = await open((s) => {
       const ada = s.agents.find((a) => a.id === ADA_ID);
       if (ada) (ada as { appearance?: unknown }).appearance = { color: "amber", accessory: "hat" };
@@ -42,17 +42,17 @@ describe("Parar is immediate", () => {
     await settle(3);
     // At work it has no row of its own: the conversation's last row speaks for it, in its colour.
     const tail = document.querySelector(".working-tail") as HTMLElement;
-    const orbit = tail.querySelector(".ac-orbit") as HTMLElement;
-    expect(orbit.querySelector(".ac-avatar--agent")).not.toBeNull();
-    expect(orbit.style.getPropertyValue("--orbit-l1")).not.toBe("");
+    const aura = tail.querySelector(".ac-avatar--agent > .ac-aura") as HTMLElement;
+    expect(aura.style.getPropertyValue("--aura-glow-l")).not.toBe("");
     expect(tail.querySelector(".ac-typing__text")?.textContent).toBe("Ada pensando…");
     // It is at the end already: nothing to go back to.
     expect(within(tail).queryByRole("button", { name: "Ver" })).toBeNull();
     await ev({ type: "agent.typing", ...ids });
     await settle(3);
     expect(tail.querySelector(".ac-typing__text")?.textContent).toBe("Ada escrevendo…");
-    // Its row's stop, one click, nothing asked.
-    await act(async () => fireEvent.click(within(tail).getByRole("button", { name: "Parar" })));
+    // The row only says what it does: the composer's stop is the one, one click, nothing asked.
+    expect(within(tail).queryByRole("button", { name: "Parar" })).toBeNull();
+    await act(async () => fireEvent.click(screen().getByRole("button", { name: "Parar a Ada" })));
     await settle(2);
     expect(screen().queryByRole("dialog")).toBeNull();
     expect(cancels(state)).toHaveLength(1);

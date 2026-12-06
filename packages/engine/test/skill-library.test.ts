@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { ROUTE_PROTOCOL } from "@agenteschat/adapters";
 import { eq, schema } from "@agenteschat/db";
-import { systemText } from "@agenteschat/providers";
+import { customModelId, systemText } from "@agenteschat/providers";
 import {
   agentSkillList,
   agentSkillSuggestions,
   ConflictError,
+  createCredential,
   describeSkill,
   draftSkill,
   ForbiddenError,
@@ -27,7 +28,7 @@ import {
   type ToolContext,
   undoSkillUpdate,
 } from "../src";
-import type { MachineCaller } from "../src/machine-hub";
+import { type MachineCaller, MachineRequestError } from "../src/machine-hub";
 import { listZip } from "../src/zip";
 import { addMember, type Fixture, setup } from "./fixtures";
 import { pairMachine } from "./machine-fixtures";
@@ -188,7 +189,7 @@ describe("the skill library as people read it (ADR 0020, amendment of 2026-11-25
       icon: "wallet",
       apps: [],
     };
-    const calls: { machineId: string; request: { op: string; system?: string } }[] = [];
+    const calls: { machineId: string; request: { op: string; system?: string; yieldIdle?: boolean } }[] = [];
     const hub = {
       async status(id: string) {
         return {
@@ -202,7 +203,7 @@ describe("the skill library as people read it (ADR 0020, amendment of 2026-11-25
           executors: { claude: { version: "2.1.311", loggedIn: true, authMethod: "claude.ai" } },
         };
       },
-      async call(machineId: string, request: { op: string; system?: string }) {
+      async call(machineId: string, request: { op: string; system?: string; yieldIdle?: boolean }) {
         calls.push({ machineId, request });
         return {
           json: draft,
@@ -235,6 +236,8 @@ describe("the skill library as people read it (ADR 0020, amendment of 2026-11-25
     expect(written).toMatchObject({ name: "weekly-refunds", title: "Weekly refunds", icon: "wallet" });
     expect(calls.map((c) => [c.machineId, c.request.op])).toEqual([[machineId, "brain.route"]]);
     expect(calls[0]?.request.system).toStartWith("You write a skill");
+    // The person waits on it: a process kept idle on the sign-in gives way.
+    expect(calls[0]?.request).toMatchObject({ yieldIdle: true });
     const [usage] = await f.db.select().from(schema.usageRecords).where(eq(schema.usageRecords.agentId, f.agent.id));
     expect(usage).toMatchObject({ kind: "summary", outputTokens: 300 });
 
@@ -249,6 +252,127 @@ describe("the skill library as people read it (ADR 0020, amendment of 2026-11-25
       .set({ replyMode: "everyone" })
       .where(eq(schema.machineAccounts.id, accountId));
     expect(await draftSkill(f.context, bia.id, f.org.id, hers, hub)).toMatchObject({ name: "weekly-refunds" });
+  });
+
+  test("an agent chosen to know it, on the workspace's own endpoint: its model writes it, and a change too", async () => {
+    const draft = {
+      name: "weekly-refunds",
+      title: "Weekly refunds",
+      summary: "Every Monday, the week's refund requests",
+      description: "Refund requests, every Monday.",
+      body: "1. Find the week's requests.\n2. Answer each one.",
+      icon: "wallet",
+      apps: [],
+    };
+    f = await setup({ reply: library({ draft, rewrite: { description: "Refunds.", body: "1. Answer each one." } }) });
+    // The workspace's only AI is its endpoint: no key of any maker's, so no summary or small model.
+    await f.db.update(schema.providerCredentials).set({ revokedAt: new Date() });
+    const key = await createCredential(
+      f.db,
+      f.keyWrapper,
+      f.owner.id,
+      f.org.id,
+      {
+        provider: "custom",
+        label: "GW",
+        apiKey: "gw-key-1234567",
+        endpoint: { style: "openai", baseURL: "https://gw.example/v1", models: [{ id: "llama-4" }] },
+      },
+      { net: { allowPrivate: true } },
+    );
+    const model = customModelId(key.id, "llama-4");
+    await f.db.update(schema.agents).set({ model, credentialId: key.id }).where(eq(schema.agents.id, f.agent.id));
+    const noPlans = {
+      status: async () => null,
+      call: async () => {
+        throw new Error("no computer");
+      },
+    } as unknown as Pick<MachineCaller, "call" | "status">;
+    const written = await draftSkill(
+      f.context,
+      f.owner.id,
+      f.org.id,
+      { words: "Every Monday, answer the week's refund requests.", agentIds: [f.agent.id] },
+      noPlans,
+    );
+    expect(written).toMatchObject({ name: "weekly-refunds", title: "Weekly refunds" });
+    expect(f.provider.calls.at(-1)?.request.model).toBe(model);
+    expect(f.provider.calls.at(-1)?.apiKey).toBe("gw-key-1234567");
+
+    const skill = await weekly(f);
+    await f.db
+      .insert(schema.agentSkills)
+      .values({ orgId: f.org.id, agentId: f.agent.id, skillId: skill.id, enabled: true });
+    const proposal = await proposeSkillRewrite(f.context, deps(f), f.owner.id, f.org.id, skill.id, "Shorter.", noPlans);
+    expect(proposal).toMatchObject({ body: "1. Answer each one." });
+    expect(f.provider.calls.at(-1)?.request.model).toBe(model);
+  });
+
+  test("with no key, a plan busy with a turn says to wait; one that fails says to connect it again", async () => {
+    f = await setup();
+    await f.db.update(schema.providerCredentials).set({ revokedAt: new Date() });
+    const { machineId } = await pairMachine({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, { name: "MacBook" });
+    const accountId = crypto.randomUUID();
+    await f.db.insert(schema.machineAccounts).values({
+      id: accountId,
+      orgId: f.org.id,
+      machineId,
+      kind: "claude_code",
+      label: "Trabalho",
+      status: "active",
+      createdBy: f.owner.id,
+    });
+    await f.db
+      .update(schema.agents)
+      .set({ brain: "claude_code", machineId, brainAccountId: accountId })
+      .where(eq(schema.agents.id, f.agent.id));
+    const hub = (call: () => Promise<unknown>) =>
+      ({
+        status: async (id: string) => ({
+          id,
+          orgId: f.org.id,
+          name: "MacBook",
+          online: true,
+          execAllowed: true,
+          os: "darwin",
+          protocol: ROUTE_PROTOCOL,
+          executors: { claude: { version: "2.1.311", loggedIn: true, authMethod: "claude.ai" } },
+        }),
+        call,
+      }) as unknown as Pick<MachineCaller, "call" | "status">;
+    const words = { words: "Every Monday, answer the week's refund requests.", agentIds: [f.agent.id] };
+    await expect(
+      draftSkill(
+        f.context,
+        f.owner.id,
+        f.org.id,
+        words,
+        hub(async () => ({ busy: true })),
+      ),
+    ).rejects.toMatchObject({ code: "skill.draft_unavailable" });
+    await expect(
+      draftSkill(
+        f.context,
+        f.owner.id,
+        f.org.id,
+        words,
+        hub(async () => {
+          throw new Error("That account is signed out here");
+        }),
+      ),
+    ).rejects.toMatchObject({ code: "skill.draft_plan_failed" });
+    // A turn starting on that sign-in stopped the route: a wait too.
+    await expect(
+      draftSkill(
+        f.context,
+        f.owner.id,
+        f.org.id,
+        words,
+        hub(async () => {
+          throw new MachineRequestError("no_slot", "Claude Code didn't answer: canceled");
+        }),
+      ),
+    ).rejects.toMatchObject({ code: "skill.draft_unavailable" });
   });
 
   test("quotes and dashes around a name are read in linear time", async () => {

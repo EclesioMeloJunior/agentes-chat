@@ -3,7 +3,7 @@ import type { LegalDocument } from "./types";
 export const privacyPtBR: LegalDocument = {
   title: "Política de privacidade",
   summary: "O que coletamos, o que os agentes enviam e para onde, quem pode ver o seu workspace e os seus direitos.",
-  updated: "2026-11-20",
+  updated: "2026-12-04",
   sections: [
     {
       id: "overview",
@@ -44,6 +44,7 @@ export const privacyPtBR: LegalDocument = {
         "Para fornecer e proteger o Serviço (inclusive detectar e impedir abusos), cobrar pelos planos do agentes.chat, aplicar orçamentos e limites, responder a pedidos de suporte, cumprir obrigações legais e enviar mensagens do serviço, como confirmação de e-mail, convites, troca de senha, pedidos de aprovação e as notificações que você ativou. Para a lista de espera, só escrevemos para confirmar o e-mail e para convidar você.",
         "Para responder a pedidos de suporte e para analisar falhas e suspeitas de abuso, usamos assistentes de IA que trabalham para a nossa equipe. Eles pensam com modelos Claude. Quem fornece esses modelos é a Anthropic, que faz o Claude: os assistentes chegam a ela pela API dela, sob os termos comerciais dela, que não permitem que ela treine os modelos dela com o que recebe. Eles leem registros de conta e de uso: identificadores, estados e horários, o texto de erros que os nossos sistemas registraram (com credenciais e endereços mascarados) e um nome quando um caso exige. Eles podem pesquisar um erro desses na web. Uma pessoa da nossa equipe também pode analisar um caso com uma ferramenta de IA que ela mesma usa, que também pensa com modelos Claude: essa ferramenta recebe o que a pessoa lê, e isso pode incluir o endereço de e-mail de uma pessoa.",
         "Quando um workspace é criado, verificamos o cadastro contra abuso: o domínio do e-mail vai ao registro do domínio, a rede do primeiro login (nunca o endereço) à Team Cymru e o nome do workspace à TypeSafe. Nas páginas de cadastro e de login, uma verificação contra robôs feita pelo nosso provedor de rede lê sinais do seu navegador.",
+        "**Indicações:** se você cria um workspace pelo link ou código de afiliado de outra pessoa, essa pessoa vê o workspace só como um código e uma data. Se o workspace assinar um plano, ela vê também o plano, o status dele, quanto cada pagamento dele rende para ela e, durante os 12 meses em que recebe comissão pelos pagamentos dele, o e-mail de quem paga, parcialmente oculto (como r•••••@g•••.com). Ela nunca vê um nome, o nome do workspace nem um e-mail completo. A pessoa afiliada também vê os totais das visitas pelo link dela: quantas foram e de quais sites e países. Para mostrar o ícone de cada site, enviamos ao serviço de favicons do Google o nome do site, nunca quem o visitou.",
         "Não vendemos dados pessoais, não usamos o Conteúdo do Workspace para treinar modelos de aprendizado de máquina e não permitimos que os nossos suboperadores façam isso.",
       ],
     },
@@ -181,7 +182,7 @@ export const privacyPtBR: LegalDocument = {
       heading: "14. Cookies e armazenamento local",
       blocks: [
         "O workspace usa só os cookies e o armazenamento local necessários para manter você conectado, proteger formulários e lembrar preferências como tema e idioma. O site público agentes.chat lembra o idioma que você escolheu e usa a análise da Himetrica (Seção 2). Não usamos cookies de publicidade nem de rastreamento entre sites.",
-        "**Cookie de indicação:** quando você abre um link de indicação do agentes.chat, nosso serviço de cobrança guarda a indicação em um cookie no seu navegador por 60 dias, para que quem enviou o link receba o crédito se você assinar. No Espaço Econômico Europeu, no Reino Unido e na Suíça, só o definimos depois que você concorda no agentes.chat. Para esquecer a indicação neste aparelho, abra https://agentes.chat/pt/privacidade?forget-referral#cookies.",
+        "**Cookie de indicação:** quando você abre um link de indicação do agentes.chat, nosso serviço de cobrança guarda a indicação em um cookie no seu navegador por 60 dias, para que a pessoa dona do link receba o crédito se você assinar. No Espaço Econômico Europeu, no Reino Unido e na Suíça, só o definimos depois que você concorda no agentes.chat. Enquanto esse cookie dura, o site também guarda neste aparelho o desconto do link, para mostrar os preços com desconto. Esquecer a indicação apaga os dois. Para esquecer a indicação neste aparelho, abra https://agentes.chat/pt/privacidade?forget-referral#cookies.",
       ],
     },
     {
@@ -195,7 +196,7 @@ export const privacyPtBR: LegalDocument = {
       id: "changes",
       heading: "16. Mudanças nesta política",
       blocks: [
-        "Podemos atualizar esta política. Mudanças relevantes serão anunciadas por e-mail ou no app antes de entrarem em vigor. A versão atual fica sempre nesta página. Se uma tradução divergir da versão em inglês, prevalece a versão em inglês, exceto quando a lei exigir outra coisa.",
+        "Podemos atualizar esta política. A versão atual fica sempre nesta página. Se uma tradução divergir da versão em inglês, prevalece a versão em inglês, exceto quando a lei exigir outra coisa.",
       ],
     },
     {

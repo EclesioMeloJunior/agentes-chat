@@ -5,7 +5,7 @@ import { cx, Icon } from "@agenteschat/ui";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { AgentAvatar, AgentSpinner } from "@/components/AgentAvatar";
+import { AgentAvatar } from "@/components/AgentAvatar";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useStreams } from "@/realtime/context";
@@ -46,10 +46,10 @@ export function SessionState({ session }: { session: CodeSession }) {
         <span>{t("codeSessions.state.waiting")}</span>
       </span>
     );
+  // At work, the row's face beside it wears its aura (ADR 0084 §26): the words alone.
   if (work === "working" || work === "preparing")
     return (
       <span className="code-st code-st--work">
-        <AgentSpinner agentId={session.agentId} size={14} />
         <span>
           {t(work === "working" ? "codeSessions.state.working" : "codeSessions.state.preparing")}
           {work === "working" && subagents ? ` · ${subagents}` : ""}
@@ -156,6 +156,7 @@ export function CodeList({ activeId }: { activeId: string | null }) {
                       name={agent?.name ?? ""}
                       size="xs"
                       state={s.work === "working" ? "writing" : undefined}
+                      running={s.work === "preparing"}
                     />
                   </span>
                   <span className="code-row__main">

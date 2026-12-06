@@ -1,4 +1,5 @@
 import type { Agent, Message, TalkAsk } from "../api/types";
+import { planKeepsOut } from "./audience";
 import { mentionsHandle } from "./markdown";
 
 /**
@@ -9,11 +10,13 @@ import { mentionsHandle } from "./markdown";
  */
 export type TalkLine =
   | { kind: "locked"; agentId: string }
+  /** Its audience takes me, but its plan answers only its owner (`planKeepsOut`): who decides, never an ask. */
+  | { kind: "plan"; agentId: string }
   | { kind: "sent"; agentId: string; ask: TalkAsk }
   | { kind: "denied"; agentId: string; ask: TalkAsk }
   | { kind: "decide"; agentId: string; ask: TalkAsk };
 
-type AgentFacts = Pick<Agent, "id" | "canTalk">;
+type AgentFacts = Pick<Agent, "id" | "canTalk" | "brain">;
 
 export function talkLinesOf(
   message: Pick<Message, "id" | "author" | "mentionedAgentIds" | "local" | "receipts">,
@@ -37,6 +40,8 @@ export function talkLinesOf(
     // answered before its audience changed isn't one to ask about).
     else if (!ask && talks && agentById.get(agentId)?.canTalk === false && !answeredBefore(message, agentId))
       out.push({ kind: "locked", agentId });
+    else if (!ask && talks && planKeepsOut(agentById.get(agentId)) && message.receipts?.blocked?.includes(agentId))
+      out.push({ kind: "plan", agentId });
   }
   return out;
 }
@@ -44,8 +49,14 @@ export function talkLinesOf(
 const answeredBefore = (message: Pick<Message, "receipts">, agentId: string) =>
   message.receipts?.blocked !== undefined && !message.receipts.blocked.includes(agentId);
 
-/** The agents a draft @mentions that don't answer me (`canTalk` false), in the order the team lists them. */
-export function lockedMentions<A extends Pick<Agent, "handle" | "canTalk">>(text: string, agents: readonly A[]): A[] {
+/**
+ * The agents a draft @mentions that don't answer me (`canTalk` false, or its plan keeps me out: `planKeepsOut`), in
+ * the order the team lists them.
+ */
+export function lockedMentions<A extends Pick<Agent, "handle" | "canTalk" | "brain">>(
+  text: string,
+  agents: readonly A[],
+): A[] {
   if (!text.includes("@")) return [];
-  return agents.filter((a) => a.canTalk === false && mentionsHandle(text, a.handle));
+  return agents.filter((a) => (a.canTalk === false || planKeepsOut(a)) && mentionsHandle(text, a.handle));
 }

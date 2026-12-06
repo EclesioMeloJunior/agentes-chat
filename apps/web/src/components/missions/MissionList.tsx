@@ -3,11 +3,10 @@ import { useChannels, useMissionList } from "@agenteschat/client";
 import { formatShortDate, relativeTime } from "@agenteschat/client/lib/format";
 import { isOpenMission, missionCells, missionCellTitles, waitingText } from "@agenteschat/client/lib/missions";
 import { can } from "@agenteschat/client/lib/permissions";
-import { Button, EmptyState, GroupHeading, Icon, Menu, Refreshing } from "@agenteschat/ui";
+import { Button, EmptyState, GroupHeading, Icon, MoreMenu, Refreshing } from "@agenteschat/ui";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AgentSpinner } from "@/components/AgentAvatar";
 import { MenuEntries } from "@/components/DesktopMenus";
 import { ErrorState, LoadingList } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
@@ -170,13 +169,9 @@ function MissionCard({ mission: m }: { mission: Mission }) {
         right={
           <>
             <MissionStatusChip mission={m} />
-            <Menu
-              align="end"
-              label={more}
-              trigger={<Button size="sm" variant="ghost" iconOnly icon="more" aria-label={more} />}
-            >
+            <MoreMenu label={more}>
               <MenuEntries entries={entries} />
-            </Menu>
+            </MoreMenu>
           </>
         }
       />
@@ -202,10 +197,7 @@ function MissionCard({ mission: m }: { mission: Mission }) {
             </button>
           )}
           {m.runningTasks > 0 && (
-            <span className="mi-pill">
-              <AgentSpinner agentId={m.agentId} />
-              {t("missions.list.running", { count: m.runningTasks })}
-            </span>
+            <span className="mi-pill">{t("missions.list.running", { count: m.runningTasks })}</span>
           )}
           {m.machine ? <ExecutorChip mission={m} agentName={agent?.name ?? ""} /> : <MachineChip machine={m.machine} />}
           {m.status === "paused" && m.pausedAt && (

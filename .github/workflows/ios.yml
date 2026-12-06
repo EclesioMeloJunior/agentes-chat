@@ -39,12 +39,25 @@ on:
         description: "Build for the iOS Simulator instead (Release, unsigned, with the timing log on): kept as the run's artifact, nothing goes to TestFlight"
         type: boolean
         default: false
+      screens:
+        description: "Pictures instead of a build: the number of a Simulator run of this workflow, whose app is opened on the Simulator with this commit's JavaScript and walked through its preview screens. Nothing goes to TestFlight"
+        type: string
+        required: false
+      tours:
+        description: "With `screens`: the preview links to walk, separated by spaces (what follows agenteschat://)"
+        type: string
+        default: "preview?tour=toolbar&v=toolbar preview/kit preview/kit?header=menu preview/sheet"
+      devices:
+        description: "With `screens`: the Simulator devices, separated by commas (a name, or the start of one)"
+        type: string
+        default: "iPhone 18 Pro Max,iPhone 17"
 
 permissions:
   contents: read
 
 concurrency:
-  group: ios-${{ github.ref }}
+  # Pictures and builds don't cancel each other.
+  group: ios-${{ github.ref }}${{ inputs.screens && '-screens' || '' }}
   cancel-in-progress: true
 
 defaults:
@@ -56,6 +69,7 @@ jobs:
   # goes up (apps/mobile/versions.json's ios, the other store's untouched), committed and tagged ios-v<version>
   # on main, as the desktop app's (desktop.yml); elsewhere, with none, or a build kept as an artifact (no upload), the build carries the current version.
   version:
+    if: ${{ !inputs.screens }}
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 10
     permissions:
@@ -260,3 +274,140 @@ jobs:
         run: |
           rm -f "$RUNNER_TEMP/AuthKey.p8" "$RUNNER_TEMP/ExportOptions.plist" "$RUNNER_TEMP/dev.p12"
           security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2> /dev/null || true
+
+  # The preview screens (apps/mobile/app/preview) on the Simulator, with nobody at the screen: a look at what a change
+  # draws on a real system before a build reaches anyone. The app is a Simulator build of an earlier run (`screens`:
+  # its number), with this commit's JavaScript put in its place: only the JavaScript may have changed since. Each
+  # preview link is opened at launch (`-perfOpen`, src/lib/perf-bench.ts) and walks itself, saying each step in the
+  # device log; a picture is taken after each. The pictures are the run's artifact.
+  screens:
+    if: ${{ inputs.screens }}
+    runs-on: ${{ vars.CI_RUNNER_MACOS || 'xcode-27' }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+    env:
+      APP_VARIANT: production
+      APP_PLATFORM: ios
+      EXPO_PUBLIC_PERF_LOG: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: Xcode
+        run: |
+          xcode=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)
+          sudo xcode-select -s "$xcode"
+          xcodebuild -version
+      - run: bun install --frozen-lockfile
+      - name: The Simulator app
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.screens }}
+        run: |
+          gh run download "$RUN" --repo "$GITHUB_REPOSITORY" --pattern 'ios-simulator-*' --dir "$RUNNER_TEMP/app"
+          zip=$(find "$RUNNER_TEMP/app" -name simulator.zip | head -1)
+          ditto -x -k "$zip" "$RUNNER_TEMP/app"
+          app=$(ls -d "$RUNNER_TEMP"/app/*.app | head -1)
+          test -d "$app"
+          echo "APP=$app" >> "$GITHUB_ENV"
+      # As the Xcode build does it: the bundle, its assets beside it, compiled for Hermes.
+      - name: This commit's JavaScript
+        working-directory: apps/mobile
+        run: |
+          entry=$(node -e "require('expo/scripts/resolveAppEntry')" "$PWD" ios absolute | tail -n 1)
+          bunx expo export:embed --platform ios --dev false --reset-cache \
+            --entry-file "$entry" --bundle-output "$RUNNER_TEMP/main.js" --assets-dest "$APP"
+          hermesc=$(ls ../../node_modules/.bun/hermes-compiler@*/node_modules/hermes-compiler/hermesc/osx-bin/hermesc | head -1)
+          "$hermesc" -emit-binary -max-diagnostic-width=80 -O -out "$APP/main.jsbundle" "$RUNNER_TEMP/main.js"
+          codesign --force --sign - "$APP"
+      - name: Pictures
+        env:
+          TOURS: ${{ inputs.tours }}
+          DEVICES: ${{ inputs.devices }}
+        run: |
+          out="$RUNNER_TEMP/screens"
+          mkdir -p "$out"
+          bundle=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Info.plist")
+          xcrun simctl list devices available > "$out/devices.txt"
+          # The newest system's device whose name is, or starts with, the one asked for.
+          pick() {
+            xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          want = sys.argv[1].strip().lower()
+          found = []
+          for runtime, devices in json.load(sys.stdin)["devices"].items():
+              if "iOS" not in runtime:
+                  continue
+              version = tuple(int(n) for n in runtime.rsplit("iOS-", 1)[-1].split("-") if n.isdigit())
+              for d in devices:
+                  name = d["name"].lower()
+                  if name == want or name.startswith(want):
+                      found.append((name == want, version, -len(name), d["udid"]))
+          print(sorted(found)[-1][3] if found else "")' "$1"
+          }
+          IFS=, read -ra devices <<< "$DEVICES"
+          for device in "${devices[@]}"; do
+            udid=$(pick "$device")
+            if [ -z "$udid" ]; then echo "::warning::No Simulator device named $device"; continue; fi
+            name=$(echo "$device" | tr ' ' '-' | tr -cd 'A-Za-z0-9-')
+            xcrun simctl boot "$udid" || true
+            xcrun simctl bootstatus "$udid" -b > /dev/null
+            xcrun simctl install "$udid" "$APP"
+            for look in light dark; do
+              xcrun simctl ui "$udid" appearance "$look"
+              for tour in $TOURS; do
+                label="$name-$look-$(echo "$tour" | tr -cd 'A-Za-z0-9')"
+                log="$out/$label.log"
+                xcrun simctl terminate "$udid" "$bundle" 2> /dev/null || true
+                xcrun simctl spawn "$udid" log stream --style compact --level debug \
+                  --predicate 'eventMessage CONTAINS "[perf]"' > "$log" 2>&1 &
+                stream=$!
+                sleep 1
+                docs="$(xcrun simctl get_app_container "$udid" "$bundle" data 2> /dev/null)/Documents"
+                rm -f "$docs/preview-step.txt" "$docs/preview-error.txt"
+                xcrun simctl launch "$udid" "$bundle" -perfOpen "agenteschat://$tour" > /dev/null
+                seen=""
+                count=0
+                deadline=$((SECONDS + 180))
+                # The app writes each step to a file of its own as it is done (src/features/preview/tour.ts): read at
+                # once, where the Simulator's log comes seconds late.
+                steps="$(xcrun simctl get_app_container "$udid" "$bundle" data 2> /dev/null)/Documents/preview-step.txt"
+                while [ "$SECONDS" -lt "$deadline" ]; do
+                  [ -f "$steps" ] || steps="$(xcrun simctl get_app_container "$udid" "$bundle" data 2> /dev/null)/Documents/preview-step.txt"
+                  now=$(cat "$steps" 2> /dev/null || true)
+                  if [ -n "$now" ] && [ "$now" != "$seen" ]; then
+                    seen="$now"
+                    count=$((count + 1))
+                    step=${now#* }
+                    if [ "$step" = done ]; then break; fi
+                    sleep 1.5
+                    xcrun simctl io "$udid" screenshot "$out/$label-$(printf '%02d' "$count")-$step.png" > /dev/null 2>&1
+                  else
+                    sleep 0.15
+                    if [ "$count" = 0 ] && [ "$SECONDS" -gt "$((deadline - 130))" ]; then
+                      xcrun simctl io "$udid" screenshot "$out/$label-00-silent.png" > /dev/null 2>&1
+                      break
+                    fi
+                  fi
+                done
+                kill "$stream" 2> /dev/null || true
+                # What broke, if a screen did (src/features/preview/tour.ts noteError).
+                cp "$docs/preview-error.txt" "$out/$label-error.txt" 2> /dev/null || true
+              done
+            done
+            xcrun simctl shutdown "$udid" || true
+          done
+          ls -la "$out"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: ios-screens-${{ github.run_number }}
+          path: ${{ runner.temp }}/screens
+          if-no-files-found: warn
+          retention-days: 7

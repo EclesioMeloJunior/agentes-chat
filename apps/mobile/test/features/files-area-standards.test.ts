@@ -108,7 +108,10 @@ describe("the Vault's flows are real navigation", () => {
     // The review takes the draft as it opens and drops it as it closes; without one it starts over.
     expect(env).toContain("const [draft] = useState(envDraftNow);");
     expect(env).toContain("useEffect(() => () => closeEnvDraft(draft), [draft]);");
-    const route = readFileSync(join(import.meta.dir, "../../app/(app)/(main)/settings/vault-env-review.tsx"), "utf8");
+    const route = readFileSync(
+      join(import.meta.dir, "../../app/(app)/(main,sheet)/settings/vault-env-review.tsx"),
+      "utf8",
+    );
     expect(route).toContain("<VaultEnvReviewScreen />");
   });
 
@@ -216,15 +219,22 @@ describe("the search tab", () => {
   test("opens with the keyboard down: the field takes the focus only when the person taps it", () => {
     const search = src("features/search/SearchScreen.tsx");
     expect(search).not.toContain("FOCUS_DELAY_MS");
-    // The only focus left is the one a filter word asks for (a tap on the screen already open).
-    expect(search.match(/field\.current\?\.focus\(\)/g)?.length).toBe(1);
-    expect(search.slice(search.indexOf("const startOp"))).toContain("field.current?.focus();");
+    // The only focus asked for is a filter word's (a tap on the screen already open), through the field's owner.
+    expect(search.match(/\.focus\(\)/g)?.length).toBe(1);
+    const model = src("features/search/model.ts");
+    expect(model.match(/\.focus\(\)/g)?.length).toBe(1);
+    expect(model.slice(model.indexOf("const startOp"))).toContain("words.focus();");
   });
 
   test("a pull asks for the conversations and every search again", () => {
+    const model = src("features/search/model.ts");
+    expect(model).toContain("export function useSearchPull(model: SearchModel) {");
+    expect(model).toContain('qc.refetchQueries({ queryKey: searchQueryRoot(orgId), type: "active" })');
     const search = src("features/search/SearchScreen.tsx");
-    expect(search).toContain('qc.refetchQueries({ queryKey: searchQueryRoot(orgId), type: "active" })');
+    expect(search.match(/const pull = useSearchPull\(model\);/g)).toHaveLength(2);
     expect(search).toContain("pull={pull}");
+    // The same pull on the search at a tab root's foot on the iPhone's toolbar.
+    expect(src("features/dock/SectionBar.tsx")).toContain("const pull = useSearchPull(model);");
   });
 
   test("a search that failed says so with a retry, never as nothing found", () => {

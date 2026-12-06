@@ -1,4 +1,5 @@
 import { type ArtifactRef, type LiveRef, newClientId } from "@agenteschat/client";
+import { deviceFailure } from "@agenteschat/client/lib/errors";
 import { can } from "@agenteschat/client/lib/permissions";
 import { playSound } from "@agenteschat/client/lib/sounds";
 import { VOICE_MAX_MS, VOICE_MIN_MS } from "@agenteschat/client/lib/voice";
@@ -18,11 +19,12 @@ import { useTranslation } from "react-i18next";
 import { AccessibilityInfo, Alert, AppState, Linking, Platform } from "react-native";
 import { useSharedValue } from "react-native-reanimated";
 import { appAudio, voiceAudio } from "@/lib/audio-mode";
+import { reportError } from "@/lib/error-reports";
 import { paysHere } from "@/lib/store";
 import { allowFeedbackWhileRecording } from "@/lib/voice-session";
 import { useOrgMaybe } from "@/providers/org";
 import { haptics, useToast } from "@/ui";
-import { levelOf, peaksOf, START_SOUND_MS, secondsLeft } from "./logic";
+import { levelOf, mustPrepare, peaksOf, START_SOUND_MS, secondsLeft } from "./logic";
 import { joinM4a } from "./m4a";
 import { flushVoice, queueVoice, type VoiceRefusal } from "./outbox";
 import { playingId, seekPlayback, startPlayback, stopPlayback } from "./playback";
@@ -148,6 +150,10 @@ export function useVoiceTake(target: VoiceTarget) {
     if (!recorderRef.current) recorderRef.current = new AudioModule.AudioRecorder(nativeRecording(RECORDING));
     return recorderRef.current;
   }, []);
+  const prepare = useCallback(async () => {
+    const recorder = recorderNow();
+    if (mustPrepare(Platform.OS, recorder.getStatus())) await recorder.prepareToRecordAsync();
+  }, [recorderNow]);
   useEffect(
     () => () => {
       try {
@@ -193,6 +199,12 @@ export function useVoiceTake(target: VoiceTarget) {
   const warming = useRef<Promise<boolean> | null>(null);
   /** The last seconds' haptic was given for this take. */
   const warned = useRef(false);
+  /**
+   * By the clock: when the stretch in progress started (0: none), and how long the take's stretches recorded. A take
+   * held for seconds that the recorder says is shorter than `VOICE_MIN_MS` is the recorder's failure, reported.
+   */
+  const stretchAt = useRef(0);
+  const heldMs = useRef(0);
 
   const setPhase = useCallback((next: VoicePhase) => {
     phaseRef.current = next;
@@ -227,11 +239,14 @@ export function useVoiceTake(target: VoiceTarget) {
   /** Ends the stretch in progress, if any, and keeps its file. */
   const finishStretch = useCallback(async () => {
     stopTimer();
+    if (stretchAt.current) heldMs.current += Date.now() - stretchAt.current;
+    stretchAt.current = 0;
     const recorder = recorderRef.current;
     if (!recorder || (!recorder.getStatus().isRecording && liveMs.current === 0)) return;
     const ms = liveMs.current;
     await recorder.stop();
     if (recorder.uri && ms > 0) stretches.current.push({ uri: recorder.uri, ms });
+    else if (ms > 0) reportError(new Error("The recorder kept no file"), { where: "voice.noFile", recorded_ms: ms });
     doneMs.current += ms;
     liveMs.current = 0;
   }, [stopTimer]);
@@ -241,6 +256,8 @@ export function useVoiceTake(target: VoiceTarget) {
     stopTimer();
     warned.current = false;
     warming.current = null;
+    stretchAt.current = 0;
+    heldMs.current = 0;
     levels.current = [];
     stretches.current = [];
     doneMs.current = 0;
@@ -330,6 +347,12 @@ export function useVoiceTake(target: VoiceTarget) {
       await finishStretch();
       const total = doneMs.current;
       if (total < VOICE_MIN_MS) {
+        if (heldMs.current >= 2 * VOICE_MIN_MS)
+          reportError(new Error("A voice take recorded nothing"), {
+            where: "voice.empty",
+            held_ms: heldMs.current,
+            recorded_ms: total,
+          });
         for (const s of stretches.current) removeFile(s.uri);
         haptics.warning();
         setNope((n) => n + 1);
@@ -456,15 +479,16 @@ export function useVoiceTake(target: VoiceTarget) {
     async (ready = false) => {
       if (!ready) {
         await voiceAudio(true);
-        await recorderNow().prepareToRecordAsync();
+        await prepare();
       }
       // Again after the recorder set the session up itself: the take's haptics reach the hand.
       allowFeedbackWhileRecording();
       recorderNow().record();
+      stretchAt.current = Date.now();
       progress.value = 1;
       timer.current = setInterval(tick, TICK_MS);
     },
-    [progress, recorderNow, tick],
+    [prepare, progress, recorderNow, tick],
   );
 
   /**
@@ -476,12 +500,12 @@ export function useVoiceTake(target: VoiceTarget) {
     if (phaseRef.current !== "idle" || starting.current || warming.current) return;
     if (granted.current !== true || targetRef.current.allowed === false || playingId() !== null) return;
     warming.current = voiceAudio(true)
-      .then(() => recorderNow().prepareToRecordAsync())
+      .then(prepare)
       .then(
         () => true,
         () => false,
       );
-  }, [recorderNow]);
+  }, [prepare]);
 
   /** The finger lifted before the hold: nothing was recorded, and the app's sounds get the session back. */
   const cool = useCallback(() => {
@@ -502,6 +526,7 @@ export function useVoiceTake(target: VoiceTarget) {
       sayRefusal(targetRef.current.needsPlan ? "plan" : "limit");
       return;
     }
+    let recording = false;
     starting.current = true;
     released.current = false;
     const warmed = warming.current;
@@ -533,13 +558,15 @@ export function useVoiceTake(target: VoiceTarget) {
       await record(ready);
       // Deleted while the recorder was starting (`cancel` found nothing to stop yet): it stops here, not never.
       if (phaseRef.current === "idle") return void (await cancel(false));
-      if (released.current) await send();
-    } catch {
-      toast({ title: t("voice.notSent"), icon: "x" });
+      recording = true;
+    } catch (error) {
+      if (deviceFailure(error)) reportError(error, { where: "voice.record" });
+      toast({ title: t("voice.failed"), icon: "x" });
       void reset();
     } finally {
       starting.current = false;
     }
+    if (recording && released.current) await send();
   }, [cancel, record, reset, sayRefusal, send, setPhase, t, toast]);
 
   /** The finger came up: a hold sends; a lock already took over. */
@@ -563,7 +590,10 @@ export function useVoiceTake(target: VoiceTarget) {
     setListening(false);
     setWave(wavePaths(levels.current, width.current, LIVE_WAVE, true));
     setPhase("locked");
-    await record().catch(() => setPhase("paused"));
+    await record().catch((error: unknown) => {
+      reportError(error, { where: "voice.resume" });
+      setPhase("paused");
+    });
   }, [setWave, record, setPhase]);
 
   const listen = useCallback(async () => {

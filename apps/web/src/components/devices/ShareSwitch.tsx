@@ -1,8 +1,7 @@
 import type { DeviceAudience } from "@agenteschat/client";
 import { errorText } from "@agenteschat/client/lib/errors";
-import { Card, Switch } from "@agenteschat/ui";
+import { Card, SettingRow, SettingRows, Switch } from "@agenteschat/ui";
 import { useTranslation } from "react-i18next";
-import { PrefRow } from "@/components/NoticePrefs";
 import { useOrg } from "@/components/org-context";
 import { useToast } from "@/lib/toast";
 import { useDevices, useUpdateComputer } from "./queries";
@@ -31,16 +30,16 @@ export function ShareSwitch({
   const on = audience.mode === "everyone";
   return (
     <Card aria-label={t("devices.sharing")}>
-      <div className="settings-rows">
-        <PrefRow
+      <SettingRows>
+        <SettingRow
           id={id}
-          icon="audienceEveryone"
-          label={t("devices.share.title")}
+          title={t("devices.share.title")}
           hint={hint}
           status={on ? t("devices.share.on", { org: org.name }) : t("devices.share.off")}
-          control={<Switch checked={on} disabled={saving} onCheckedChange={(next) => onChange(shared(next))} />}
-        />
-      </div>
+        >
+          <Switch checked={on} disabled={saving} onCheckedChange={(next) => onChange(shared(next))} />
+        </SettingRow>
+      </SettingRows>
     </Card>
   );
 }

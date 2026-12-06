@@ -2,7 +2,7 @@ import { type Message, usePinMessage } from "@agenteschat/client";
 import { messagePath } from "@agenteschat/client/lib/message-links";
 import { can } from "@agenteschat/client/lib/permissions";
 import { listedText } from "@agenteschat/client/lib/voice";
-import { Button, EmojiPickerPopover, Menu } from "@agenteschat/ui";
+import { Button, EmojiPickerPopover, MoreMenu } from "@agenteschat/ui";
 import { chartBlocksOf, chartBlockToWidgetSpec } from "@agenteschat/ui/widgets/spec";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -37,13 +37,9 @@ export function MessageMoreMenu({ entries }: { entries: MenuEntry[] }) {
   const { t } = useTranslation();
   if (!entries.length) return null;
   return (
-    <Menu
-      align="end"
-      label={t("channel.more")}
-      trigger={<Button variant="ghost" size="sm" iconOnly icon="more" aria-label={t("channel.more")} />}
-    >
+    <MoreMenu label={t("channel.more")}>
       <MenuEntries entries={entries} />
-    </Menu>
+    </MoreMenu>
   );
 }
 
@@ -90,7 +86,7 @@ export function PersonMessageActions({
 /**
  * A message's menu (lib/context-menu.ts), one list for its right click and its "…" (`more`): reactions with every
  * emoji, Responder, Copiar texto, Copiar link, Fixar mensagem, Salvar na wiki. With text selected in it, the
- * selection's own menu (Copiar, Responder; Salvar na wiki saves the selection). `touch` is the same menu for a long press on
+ * selection's own menu (Copiar, Citar, Responder; Salvar na wiki saves the selection). `touch` is the same menu for a long press on
  * touch, where it stands in for the bar, so an agent's reply (`feedback`) also has the bar's Não ajudou and Corrigir
  * resposta. `dialog` goes with the message. Fixar needs `post` (the server's rule) and a conversation that isn't
  * read only.
@@ -156,7 +152,26 @@ export function useMessageMenu(
       run: () => setSaving(text),
     });
     if (selected) {
-      return [copy(selected, "copy", t("contextMenu.copy")), ...reply, { kind: "separator" }, copyLink, wiki(selected)];
+      // "Citar": the selected words into the composer, as a quote (the Q key does the same).
+      const quote: MenuEntry[] = actions?.quote
+        ? [
+            {
+              kind: "item",
+              id: "quote",
+              label: t("contextMenu.quote"),
+              icon: "quote",
+              run: () => actions.quote?.(selected, { kind: "message", messageId: message.id }),
+            },
+          ]
+        : [];
+      return [
+        copy(selected, "copy", t("contextMenu.copy")),
+        ...quote,
+        ...reply,
+        { kind: "separator" },
+        copyLink,
+        wiki(selected),
+      ];
     }
     // A file with no words has no text to copy or save; a voice message only what was typed beside it.
     const text = listedText(message.body, message.meta);

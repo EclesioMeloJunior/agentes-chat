@@ -4,6 +4,7 @@ import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import type { WorkItem } from "@agenteschat/client/lib/working";
 import type { TFunction } from "i18next";
 import { needsHeaderBlur } from "@/lib/nav";
+import { TOOLBAR_SPACING, TOOLBAR_TOP } from "@/ui/toolbar-glass";
 import { latestFirst } from "../chats/logic";
 import { type AppHref, chatHref } from "../links/logic";
 
@@ -85,6 +86,12 @@ export const alongInAccessory = (os: string, version: string | number) => os ===
 /** The strip's height: the tab roots' lists keep as much room at their end, so no row moves under it. */
 export const ALONG_STRIP = 48;
 
+/**
+ * The strip's height on a system: `ALONG_STRIP` on iOS; on Android the line is Material's one-line list item, 56dp
+ * (ListTokens), on the navigation bar's own surface.
+ */
+export const alongStrip = (os: string) => (os === "android" ? 56 : ALONG_STRIP);
+
 /** UIKit's tab bar before iOS 26, over the home indicator's room: the strip sits on its top edge. */
 const LEGACY_TAB_BAR = 49;
 
@@ -93,3 +100,17 @@ const LEGACY_TAB_BAR = 49;
  * older iOS lays it under its translucent bar.
  */
 export const alongStripBottom = (os: string, safeBottom: number) => (os === "ios" ? safeBottom + LEGACY_TAB_BAR : 0);
+
+/** The line's capsule over the system's bottom toolbar on the iPhone (`features/dock/SectionBar`): its height. */
+export const ALONG_LINE = 44;
+
+/**
+ * How far the capsule's foot stands over the screen's bottom edge: over the top of the toolbar's glass (`TOOLBAR_TOP`),
+ * which the system places from that edge whatever the bottom safe area (the iPhone SE has none), by the same room the
+ * toolbar keeps between its items (`TOOLBAR_SPACING`), so the capsule reads as one group with the bar under it, as
+ * the system's tab bar accessory does over its bar.
+ */
+export const TOOLBAR_RISE = TOOLBAR_TOP + TOOLBAR_SPACING;
+
+/** The room the tab roots' lists keep at their end for the capsule over the toolbar (the toolbar's own is the system's). */
+export const ALONG_OVER_TOOLBAR = ALONG_LINE + 12;

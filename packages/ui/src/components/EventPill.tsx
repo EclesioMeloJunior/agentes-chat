@@ -11,19 +11,23 @@ export interface EventPillProps extends Omit<HTMLAttributes<HTMLDivElement>, "ch
   /** One sentence: what happened ("You stopped Ada", "Routine «Sentry» delivered a report"). */
   children: ReactNode;
   time?: string;
-  /** Its `EventPillAction`s and `EventPillMore`, inside the frame after a hairline. */
+  /** Its `EventPillAction`s and `EventPillMore`: words after the sentence, set apart by space. */
   actions?: ReactNode;
   /** Under the frame: the opened text, a reason's field. */
   below?: ReactNode;
   /** The pill drawn in its place by another component once its state changes (a request decided) glides and fades
    * from this one: the same key on both. */
   morphKey?: string;
+  /** `talk`: one agent asking another ("Lodi ⇄ Nick"), its `mark` the two faces. */
+  variant?: "line" | "talk";
+  /** Said after the sentence only while it isn't done: at work, waiting on you, failed. */
+  state?: { label: ReactNode; tone: "working" | "waiting" | "failed" };
 }
 
 /**
- * An automatic event of a conversation (an agent stopped, a follow-up set, a request decided) as one object: a thin
- * frame holding the sentence and what can be done about it, aligned with the messages' text. Never a voice, never a
- * card: no fill, one hairline.
+ * The one automatic line of a conversation (an agent stopped, a follow-up set, a request decided, one agent asking
+ * another): centred, no frame and no hairlines, its sentence and what can be done about it as words. Never a voice,
+ * never a card.
  */
 export function EventPill({
   mark,
@@ -34,17 +38,29 @@ export function EventPill({
   waiting = false,
   className,
   morphKey,
+  variant = "line",
+  state,
   ...rest
 }: EventPillProps) {
   const ref = useRef<HTMLDivElement>(null);
   // A size or state change glides and fades in place (a request decided, a stop continued).
   useMorph(ref, { key: morphKey, live: waiting });
   return (
-    <div ref={ref} className={cx("ac-eventpill", waiting && "ac-eventpill--waiting", className)} {...rest}>
+    <div
+      ref={ref}
+      className={cx(
+        "ac-eventpill",
+        waiting && "ac-eventpill--waiting",
+        variant === "talk" && "ac-eventpill--talk",
+        className,
+      )}
+      {...rest}
+    >
       <span className="ac-eventpill__frame">
         <span className="ac-eventpill__main">
           <span className="ac-eventpill__mark">{mark}</span>
           <span className="ac-eventpill__text">{children}</span>
+          {state && <span className={`ac-eventpill__state ac-eventpill__state--${state.tone}`}>{state.label}</span>}
           {time && <span className="ac-eventpill__time">{time}</span>}
         </span>
         {actions && <span className="ac-eventpill__actions">{actions}</span>}
@@ -60,7 +76,7 @@ export interface EventPillActionProps extends ButtonHTMLAttributes<HTMLButtonEle
   primary?: boolean;
 }
 
-/** One action inside an `EventPill` ("Continue", "Add a reason", "Cancel"), split from the next by a hairline. */
+/** One action of an `EventPill` ("Continue", "Add a reason", "Cancel"): its words, set apart from the next by space. */
 export function EventPillAction({
   lead,
   primary = false,

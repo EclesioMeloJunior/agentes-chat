@@ -100,7 +100,7 @@ export function CodeBlock({
         onOpenChange={setOpen}
         title={label}
         closeLabel={t("common.close")}
-        width={920}
+        size="lg"
         className="code-viewer"
         actions={
           <>

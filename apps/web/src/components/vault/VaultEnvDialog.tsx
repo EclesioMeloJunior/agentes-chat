@@ -172,7 +172,6 @@ export function VaultEnvDialog({
       title={t("vault.env.title")}
       description={file ? undefined : t("vault.env.text")}
       closeLabel={t("common.close")}
-      width={560}
     >
       <Locked when={importer.busy}>
         <DialogBody className="vlt-import">

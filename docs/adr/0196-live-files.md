@@ -244,3 +244,22 @@ three kinds join the Drive's filters, its cards and message cards with a live pr
   reconnect elsewhere.
 - Viewer and editor levels, comments anchored to a cell or a shape, charts inside a spreadsheet and dynamic arrays
   are left for later.
+
+## Addendum (2026-12-05): a file opened from a conversation opens in the viewer's frame
+
+A live file opened from a preview in a conversation (a channel, a DM, a thread) docked as a column beside it on a
+window 1100 px or wider. With the file's own conversation open, that made three columns (the conversation, the file
+and the file's conversation), each too narrow to read. Floating it at the window's right, as a thread opens, still
+broke with the rest of the files: a picture, a video or a PDF opens centered in the viewer (ADR 0208).
+
+- **Centered, as a picture opens.** The file opens over the conversation in the viewer's frame: 16 px from the
+  window's edges under the app's bar, the dialog's corners, shadow, scrim and entrance; the whole screen on a phone.
+  The address still holds it (`?file=`), so Back closes it. ↗ opens the file's page, Esc or × closes it.
+- **A sheet, not a Radix dialog.** Underneath it is a `SidePanel` (`lf-sheet`): the page behind goes inert while what
+  the editor hangs from `<body>` later (a formula's suggestions) stays in reach, which a modal Radix dialog would block.
+- **Its conversation is the viewer's column.** The file's own conversation opens on the right inside it, closed unless
+  it is for the person: the card the viewer's comments are, at the width the person left a file's conversation at,
+  sized by the same handle. Narrow, it takes the file's room, as the viewer's comments do.
+- **Unchanged over the viewer.** A file opened from inside the viewer (a document in a video's comments, ADR 0208)
+  stays the side panel floating over the viewer, inside its dialog.
+- **Gone:** the docked column, its own handle and the width it kept apart from the conversation's.

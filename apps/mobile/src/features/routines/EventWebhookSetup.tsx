@@ -230,7 +230,7 @@ function GitHubSteps({ setup, onAdded }: { setup: WebhookSetup; onAdded: () => v
       {setup.url ? <CommandBlock command={setup.url} copiedTitle={t("routines.setup.copied")} /> : null}
       <GroupedFooter>{t("routines.setup.github.type")}</GroupedFooter>
       <GroupedHeader>{t("routines.setup.github.secret")}</GroupedHeader>
-      {setup.secret ? <CommandBlock command={setup.secret} copiedTitle={t("routines.setup.copied")} /> : null}
+      {setup.secret ? <CommandBlock command={setup.secret} copiedTitle={t("routines.setup.copied")} sensitive /> : null}
       <GroupedFooter>{t("routines.setup.github.events")}</GroupedFooter>
     </>
   );

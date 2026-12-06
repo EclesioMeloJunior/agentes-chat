@@ -1,9 +1,9 @@
-import { and, eq, gt, schema, sql } from "@agenteschat/db";
+import { and, asc, eq, gt, schema, sql } from "@agenteschat/db";
 import { approverIds, deciderName, namesLabel, namesOf } from "./approvals";
 import { findMember, plainName } from "./chat-tools";
 import { cutText } from "./format";
-import { MISSION_TOOL_RATES } from "./missions";
 import { maySql } from "./permissions";
+import { actionHash } from "./tools/gateway";
 import type { ToolContext, ToolDefinition, ToolSource } from "./tools/types";
 
 const { agents, approvals, organizationMemberRoles, organizationMembers, orgRoles } = schema;
@@ -12,9 +12,6 @@ export const REQUEST_APPROVAL_TOOL = "request_approval";
 
 /** At most this many people named on one request. */
 const PEOPLE_MAX = 10;
-
-/** Requests per agent per hour, as a mission's `request_approval`: each one notifies and pushes every approver. */
-const REQUESTS_PER_HOUR = MISSION_TOOL_RATES.request_approval ?? 5;
 
 type Resolved = { ok: true; approvers: schema.ApprovalApprovers } | { ok: false; message: string };
 
@@ -29,23 +26,6 @@ export async function resolveApprovers(
   requestedBy: string | null,
 ): Promise<Resolved> {
   const { db, orgId } = ctx;
-  const [recent] = await db
-    .select({ n: sql<number>`count(*)::int` })
-    .from(approvals)
-    .where(
-      and(
-        eq(approvals.orgId, orgId),
-        eq(approvals.agentId, ctx.agentId),
-        eq(approvals.tool, REQUEST_APPROVAL_TOOL),
-        gt(approvals.createdAt, sql`now() - interval '1 hour'`),
-      ),
-    );
-  if ((recent?.n ?? 0) >= REQUESTS_PER_HOUR) {
-    return {
-      ok: false,
-      message: `Too many approval requests in the last hour (at most ${REQUESTS_PER_HOUR}). Tell the person to wait for the ones already asked, or to ask again later.`,
-    };
-  }
   const ids = new Set<string>();
   const labels: string[] = [];
   // An admin decides any approval, their own request too: the card says so (ADR 0126).
@@ -127,6 +107,36 @@ export async function resolveApprovers(
   return { ok: true, approvers: { ...approvers, label: namesLabel(await namesOf(db, asked)) } };
 }
 
+/**
+ * The agent's identical request still waiting for a decision, from another run: the only brake on `request_approval`
+ * (no hourly cap, ADR 0126 addendum of 2026-12-05), so a looping agent folds into one card and no decision is lost.
+ * Its own run is left out: a retried job asks again with the same call and finds its first request.
+ */
+async function waitingTwin(
+  ctx: Pick<ToolContext, "db" | "orgId" | "agentId" | "runId">,
+  input: Record<string, unknown>,
+) {
+  const [twin] = await ctx.db
+    .select({ createdAt: approvals.createdAt })
+    .from(approvals)
+    .where(
+      and(
+        eq(approvals.orgId, ctx.orgId),
+        eq(approvals.agentId, ctx.agentId),
+        eq(approvals.status, "pending"),
+        gt(approvals.expiresAt, sql`now()`),
+        eq(
+          approvals.actionHash,
+          actionHash({ tool: REQUEST_APPROVAL_TOOL, scope: "", connectionId: null, params: input }),
+        ),
+        sql`${approvals.runId} is distinct from ${ctx.runId || null}::uuid`,
+      ),
+    )
+    .orderBy(asc(approvals.createdAt))
+    .limit(1);
+  return twin ?? null;
+}
+
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 
 /**
@@ -178,15 +188,23 @@ export function createApprovalRequestToolSource(): ToolSource {
       title: str(input.summary).slice(0, 200),
       detail: str(input.details),
     }),
-    approvers: (input, ctx, requestedBy) =>
-      resolveApprovers(
+    async approvers(input, ctx, requestedBy) {
+      const twin = await waitingTwin(ctx, input);
+      if (twin) {
+        return {
+          ok: false,
+          message: `This same request already waits for a decision on its card (asked ${twin.createdAt.toISOString()}): don't ask again, its decision reaches the run that asked it.`,
+        };
+      }
+      return resolveApprovers(
         ctx,
         {
           role: str(input.role),
           people: Array.isArray(input.people) ? input.people.map(String) : [],
         },
         requestedBy,
-      ),
+      );
+    },
     // Runs only once someone approved it (the gateway asked first): says who, and their note.
     async execute(input, ctx) {
       const [row] = await ctx.db

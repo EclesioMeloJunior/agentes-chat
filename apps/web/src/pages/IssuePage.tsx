@@ -8,6 +8,7 @@ import {
   useIssueAction,
   useIssueActivity,
   useIssueColumns,
+  useIssues,
 } from "@agenteschat/client";
 import { canTalk } from "@agenteschat/client/lib/audience";
 import { FIELD_LIMITS } from "@agenteschat/client/lib/field-limits";
@@ -24,6 +25,7 @@ import {
   Button,
   Checkbox,
   Chip,
+  CloseButton,
   CriteriaPixels,
   codeAndBold,
   cx,
@@ -37,17 +39,17 @@ import {
   LimitLine,
   Locked,
   limitShown,
-  Menu,
   MenuItem,
   MenuSeparator,
+  MoreMenu,
   overLimit,
   Popover,
   SavedNote,
+  SearchSelect,
   Select,
   TabPanel,
   Tabs,
   useAutoGrow,
-  WorkSweep,
 } from "@agenteschat/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -246,20 +248,7 @@ function IssueMore({ issue: i, onConversation }: { issue: Issue; onConversation:
   const navigate = useNavigate();
   const { ask, mayDelete } = useIssueDeleting();
   return (
-    <Menu
-      label={t("issues.moreOptions")}
-      align="end"
-      trigger={
-        <Button
-          variant="ghost"
-          size="sm"
-          iconOnly
-          icon="more"
-          aria-label={t("issues.moreOptions")}
-          title={t("issues.moreOptions")}
-        />
-      }
-    >
+    <MoreMenu label={t("issues.moreOptions")}>
       <MenuItem icon="message" onSelect={onConversation}>
         {t("issues.conversation.button")}
       </MenuItem>
@@ -279,7 +268,7 @@ function IssueMore({ issue: i, onConversation }: { issue: Issue; onConversation:
           </MenuItem>
         </>
       )}
-    </Menu>
+    </MoreMenu>
   );
 }
 
@@ -372,6 +361,7 @@ export function IssueDetails({
           {/* Handed work: the box above follows it step by step, asks and ends; the line would say it twice. */}
           {i.backgroundWork?.how !== "handed" && <IssueWorkBlock issue={i} />}
           {!i.assignees.some((a) => a.type === "agent") && isOpen(i) && <AskAgent issue={i} />}
+          <WaitingBox issue={i} />
           <DetailsSection title={t("issues.description")}>
             <IssueDescription issue={i} hasFiles={createdFiles.length > 0} onSaved={flashSaved} />
             {createdFiles.length > 0 && (
@@ -577,14 +567,8 @@ function IssueCriteria({ issue: i, onSaved }: { issue: Issue; onSaved: () => voi
               }}
               aria-label={t("issues.criteria")}
             />
-            <Button
-              variant="ghost"
-              size="sm"
-              iconOnly
-              icon="close"
-              aria-label={t("issues.form.removeCriterion")}
-              title={t("issues.form.removeCriterion")}
-              // Keeps the field focused, so leaving it doesn't save the row first.
+            <CloseButton
+              label={t("issues.form.removeCriterion")}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => remove(c.id)}
             />
@@ -682,7 +666,6 @@ function WorkBox({ issue: i }: { issue: Issue }) {
   const qc = useQueryClient();
   const toast = useToast();
   const action = useIssueAction(org.id);
-  const color = useAssigneeColor();
   const stepText = useStepText();
   const stop = useMutation({
     mutationFn: (runId: string) => api.agents.cancelRun(org.id, runId),
@@ -774,7 +757,6 @@ function WorkBox({ issue: i }: { issue: Issue }) {
         )
       )}
       {handed?.question && w.state === "waiting_input" && <HandedAsk work={handed} />}
-      {!stalled && <WorkSweep color={color(i) ?? "sky"} waiting={waiting} />}
     </section>
   );
 }
@@ -870,6 +852,109 @@ function AskAgent({ issue }: { issue: Issue }) {
         </Locked>
       </div>
     </section>
+  );
+}
+
+/**
+ * A task waiting on another ("Depois de") that nobody started yet: its first agent starts when that one is done, said
+ * with Começar agora and Tirar a ordem.
+ */
+function WaitingBox({ issue: i }: { issue: Issue }) {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  const actors = useActors();
+  const action = useIssueAction(org.id);
+  const after = i.after;
+  const agent = i.assignees.find((a) => a.type === "agent");
+  if (!after || after.status === "done" || !agent || i.status !== "todo" || i.work || i.backgroundWork) return null;
+  const name = actors.name(agent);
+  const g = agentGrammar(name);
+  return (
+    <section aria-label={t("issues.after.label")} className="issue-ask">
+      <div className="issue-ask__row ac-mediarow ac-mediarow--row">
+        <span className="ac-mediarow__face">{actors.avatar(agent, "sm")}</span>
+        <span className="ac-mediarow__head">
+          <b>{t("issues.after.waits", { context: g.context, name, number: after.number })}</b>
+        </span>
+        <span className="ac-mediarow__body small muted">
+          <span>
+            <Link
+              to="/org/$orgId/issues/$number"
+              params={{ orgId: org.id, number: String(after.number) }}
+              className="ac-link"
+            >
+              #{after.number}
+              {after.title ? ` ${after.title}` : ""}
+            </Link>{" "}
+            · {t(`issues.statusLower.${after.status}`)}
+          </span>
+        </span>
+      </div>
+      <div className="issue-ask__actions">
+        <Locked when={action.isPending}>
+          <Button
+            variant="agent"
+            icon="agent"
+            size="sm"
+            loading={action.isPending}
+            onClick={() => action.mutate({ type: "ask", id: i.id, agentId: agent.id })}
+          >
+            {t("issues.after.startNow")}
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => action.mutate({ type: "update", id: i.id, patch: { afterIssueId: null } })}
+          >
+            {t("issues.after.clear")}
+          </Button>
+        </Locked>
+      </div>
+    </section>
+  );
+}
+
+/** "Depois de" in the props line: the task this one waits on, picked from the open ones, or none. */
+function AfterField({ issue: i }: { issue: Issue }) {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  const action = useIssueAction(org.id);
+  const list = useIssues(org.id).data ?? [];
+  const label = t("issues.after.label");
+  const option = (x: { id: string; number: number; title: string | null; status: Issue["status"] }) => ({
+    value: x.id,
+    label: x.title ? `#${x.number} ${x.title}` : `#${x.number}`,
+    leading: <Icon name={STATUS_ICON[x.status]} size={16} />,
+  });
+  const options = () => [
+    ...(i.after ? [{ value: "", label: t("issues.after.clear"), leading: <Icon name="close" size={16} /> }] : []),
+    ...(i.after && !list.some((x) => x.id === i.after?.id) ? [option(i.after)] : []),
+    ...list.filter((x) => x.id !== i.id && (isOpen(x) || x.id === i.after?.id)).map(option),
+  ];
+  return (
+    <SearchSelect
+      className="ac-select--sm"
+      aria-label={label}
+      value={i.after?.id ?? ""}
+      onValueChange={(v) => action.mutate({ type: "update", id: i.id, patch: { afterIssueId: v || null } })}
+      options={options}
+      renderValue={() => (
+        <span>
+          <span className="ac-select__lead" aria-hidden="true">
+            <Icon name="waiting" size={16} />
+          </span>
+          <span className="ac-select__text">
+            {i.after ? t("issues.after.value", { number: i.after.number }) : t("issues.after.placeholder")}
+          </span>
+        </span>
+      )}
+      labels={{
+        search: t("issues.after.search"),
+        searchPlaceholder: t("issues.after.search"),
+        noResults: t("issues.after.noResults"),
+        list: label,
+      }}
+    />
   );
 }
 
@@ -1070,6 +1155,7 @@ function PropsLine({ issue: i }: { issue: Issue }) {
           }
         />,
       )}
+      {isOpen(i) || i.after ? prop(t("issues.after.label"), <AfterField issue={i} />) : null}
       {whoSees &&
         prop(
           t("whoSees.label"),
@@ -1132,16 +1218,7 @@ function GithubLink({ issue: i }: { issue: Issue }) {
           <GitHubMark />
           <span className="ac-chip__text">{githubLinkLabel(i.githubUrl)}</span>
         </a>
-        <Button
-          size="sm"
-          variant="ghost"
-          iconOnly
-          icon="close"
-          aria-label={t("issues.github.remove")}
-          title={t("issues.github.remove")}
-          disabled={action.isPending}
-          onClick={() => save(null)}
-        />
+        <CloseButton label={t("issues.github.remove")} disabled={action.isPending} onClick={() => save(null)} />
       </span>
     );
   }

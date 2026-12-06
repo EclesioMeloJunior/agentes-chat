@@ -1,3 +1,4 @@
+import { TRACKER_LIMITS } from "@agenteschat/analytics";
 import { FEEDBACK_INBOX_BYTES } from "@agenteschat/engine";
 import { SKILL_ZIP_BASE64_CHARS } from "@agenteschat/tokens/skills";
 import type { Context } from "hono";
@@ -46,6 +47,8 @@ const LIMITS: [RegExp, number][] = [
   [/\/organizations\/[^/]+\/wiki\/import$/, 32 * MIB],
   // Another server's feedback with its pictures as base64 (ADR 0160 §13).
   [/^\/api\/feedback\/inbox$/, FEEDBACK_INBOX_BYTES],
+  // Product analytics' tracker calls (ADR 0274): a view or an event, read before anyone is known.
+  [/^\/api\/app\/t\//, TRACKER_LIMITS.bodyBytes],
 ];
 
 /** The most a request to `path` may send, or null where the route caps it itself. */

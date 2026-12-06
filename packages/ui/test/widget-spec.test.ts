@@ -8,6 +8,7 @@ import {
   exampleWidgetSpec,
   layoutToSize,
   nextSize,
+  noteLimitFor,
   phoneSpan,
   scheduleRunsPerDay,
   sizeToLayout,
@@ -241,6 +242,93 @@ describe("schedules and sizes", () => {
   });
 });
 
+describe("the newer kinds (ADR 0135 §21)", () => {
+  test("stats: two to four numbers with a name each; their moves and trends kept", () => {
+    const out = validateWidgetSpec({
+      kind: "stats",
+      items: [
+        { label: " Visitors ", value: 5295, delta: { text: "−50%", up: false }, spark: [3, 2, 1] },
+        { label: "Sessions", value: 10668, prefix: "R$", extra: true },
+      ],
+    });
+    expect(out).toEqual({
+      ok: true,
+      spec: {
+        kind: "stats",
+        items: [
+          { label: "Visitors", value: 5295, delta: { text: "−50%", up: false }, spark: [3, 2, 1] },
+          { label: "Sessions", value: 10668, prefix: "R$" },
+        ],
+      },
+    });
+    expect(validateWidgetSpec({ kind: "stats", items: [{ label: "One", value: 1 }] }).ok).toBe(false);
+    const five = Array.from({ length: 5 }, (_, i) => ({ label: `n${i}`, value: i }));
+    expect(validateWidgetSpec({ kind: "stats", items: five }).ok).toBe(false);
+    expect(
+      validateWidgetSpec({
+        kind: "stats",
+        items: [
+          { label: "a", value: "1" },
+          { label: "b", value: 2 },
+        ],
+      }).ok,
+    ).toBe(false);
+  });
+
+  test("rank: rows of a name and a number, at most the list's rows", () => {
+    expect(validateWidgetSpec({ kind: "rank", rows: [{ label: "Google", value: 937 }], unit: "sessions" }).ok).toBe(
+      true,
+    );
+    expect(validateWidgetSpec({ kind: "rank", rows: [] }).ok).toBe(false);
+    const many = Array.from({ length: WIDGET_LIMITS.rows + 1 }, (_, i) => ({ label: `r${i}`, value: i }));
+    expect(validateWidgetSpec({ kind: "rank", rows: many }).ok).toBe(false);
+    expect(validateWidgetSpec({ kind: "rank", rows: [{ label: "a", value: 1, delta: { text: "+1" } }] }).ok).toBe(
+      false,
+    );
+  });
+
+  test("days: a real last day and a number per day, half a year at most", () => {
+    expect(validateWidgetSpec({ kind: "days", end: "2026-12-02", values: [1, 2, 3] }).ok).toBe(true);
+    expect(validateWidgetSpec({ kind: "days", end: "2026-02-30", values: [1] }).ok).toBe(false);
+    expect(validateWidgetSpec({ kind: "days", end: "02/12/2026", values: [1] }).ok).toBe(false);
+    expect(validateWidgetSpec({ kind: "days", end: "2026-12-02", values: [] }).ok).toBe(false);
+    const year = Array.from({ length: WIDGET_LIMITS.days + 1 }, () => 1);
+    expect(validateWidgetSpec({ kind: "days", end: "2026-12-02", values: year }).ok).toBe(false);
+  });
+
+  test("status: a state of three, its words, its checks clamped to 0–1", () => {
+    const out = validateWidgetSpec({
+      kind: "status",
+      rows: [{ label: "API", state: "warn", value: "slow for 40 min", checks: [1, 2, -1, 0.5] }],
+    });
+    expect(out).toEqual({
+      ok: true,
+      spec: {
+        kind: "status",
+        rows: [{ label: "API", state: "warn", value: "slow for 40 min", checks: [1, 1, 0, 0.5] }],
+      },
+    });
+    expect(
+      validateWidgetSpec({ kind: "status", rows: [{ label: "API", state: "bad", value: "", checks: [] }] }).ok,
+    ).toBe(false);
+    const checks = Array.from({ length: WIDGET_LIMITS.checks + 1 }, () => 1);
+    expect(validateWidgetSpec({ kind: "status", rows: [{ label: "API", state: "ok", value: "", checks }] }).ok).toBe(
+      false,
+    );
+  });
+
+  test("funnel and share: their steps and parts in range, never negative, a share not all zero", () => {
+    const step = (label: string, value: number) => ({ label, value });
+    expect(validateWidgetSpec({ kind: "funnel", steps: [step("Visited", 10), step("Paid", 2)] }).ok).toBe(true);
+    expect(validateWidgetSpec({ kind: "funnel", steps: [step("Visited", 10)] }).ok).toBe(false);
+    expect(validateWidgetSpec({ kind: "funnel", steps: [step("Visited", 10), step("Paid", -1)] }).ok).toBe(false);
+    expect(validateWidgetSpec({ kind: "share", parts: [step("Team", 41), step("Free", 59)], unit: "%" }).ok).toBe(true);
+    expect(validateWidgetSpec({ kind: "share", parts: [step("Team", 0), step("Free", 0)] }).ok).toBe(false);
+    const six = Array.from({ length: 6 }, (_, i) => step(`p${i}`, 1));
+    expect(validateWidgetSpec({ kind: "share", parts: six }).ok).toBe(false);
+  });
+});
+
 describe("examples", () => {
   const words: ExampleWords = {
     days: ["wed", "thu", "fri", "sat", "sun", "mon", "tue"],
@@ -273,10 +361,31 @@ describe("examples", () => {
 describe("notes and text are never cut mid-word (ADR 0135 §17)", () => {
   const long = `${"visitantes únicos no site ".repeat(6)}(1.012 visitantes)`;
 
+  test("a note is one line of the card's foot: shorter on a 1-column card, refused past it with the limit said", () => {
+    expect(noteLimitFor(1)).toBe(WIDGET_LIMITS.noteSmall);
+    expect(noteLimitFor(2)).toBe(WIDGET_LIMITS.note);
+    const note = "x".repeat(WIDGET_LIMITS.noteSmall + 1);
+    expect(validateWidgetSpec({ kind: "kpi", value: 1, note }).ok).toBe(true);
+    const small = validateWidgetSpec({ kind: "kpi", value: 1, note }, { noteMax: noteLimitFor(1) });
+    expect(small.ok).toBe(false);
+    if (!small.ok) expect(small.error).toContain(`at most ${WIDGET_LIMITS.noteSmall} characters`);
+    // Never longer than the wide card's, whatever is asked.
+    expect(validateWidgetSpec({ kind: "kpi", value: 1, note: long }, { noteMax: 500 }).ok).toBe(false);
+  });
+
   test("an agent's note longer than one short sentence is refused, so it writes a shorter one", () => {
     expect(long.length).toBeGreaterThan(WIDGET_LIMITS.note);
-    for (const kind of ["kpi", "goal", "bars", "line"] as const) {
-      const raw = { kind, value: 1, pct: 10, line: "1 of 10", labels: ["a", "b"], values: [1, 2], note: long };
+    for (const kind of ["kpi", "goal", "bars", "line", "days"] as const) {
+      const raw = {
+        kind,
+        value: 1,
+        pct: 10,
+        line: "1 of 10",
+        labels: ["a", "b"],
+        values: [1, 2],
+        end: "2026-12-02",
+        note: long,
+      };
       const out = validateWidgetSpec(raw);
       expect(out.ok).toBe(false);
       if (!out.ok) expect(out.error).toContain(`at most ${WIDGET_LIMITS.note} characters`);

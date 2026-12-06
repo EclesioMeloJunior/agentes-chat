@@ -8,6 +8,7 @@ import {
   changedLines,
   memoryLine,
   messageProposalCards,
+  namesInternals,
   pendingOnAgent,
   proposalSections,
   proposalTarget,
@@ -15,6 +16,7 @@ import {
   proposalWhy,
   proposerOf,
   removalOf,
+  reviewWords,
   settingLineText,
 } from "../src/lib/proposals";
 
@@ -272,5 +274,70 @@ describe("removalOf", () => {
     expect(removalOf([line("archive"), line("model")])).toBeNull();
     expect(removalOf([{ settings: [...line("archive").settings, ...line("model").settings] }])).toBeNull();
     expect(removalOf([])).toBeNull();
+  });
+});
+
+describe("the review's line as people read it (ADR 0219)", () => {
+  const settings = { target: { type: "agent_settings" as const, agentId: "bia" } };
+  const instructions = { target: { type: "agent_instructions" as const, agentId: "bia" } };
+
+  test("a line the review wrote for people shows as it is, in any change", () => {
+    const why = "Ninguém pediu para colocar a Bia no #general, então fica para quem cuida dela.";
+    expect(reviewWords(t, { ...settings, review: why, reviewLocale: "pt-BR" })).toBe(why);
+    expect(reviewWords(t, { ...settings, review: null, reviewLocale: "pt-BR" })).toBeNull();
+    expect(reviewWords(t, { ...settings, review: "  ", reviewLocale: "pt-BR" })).toBeNull();
+  });
+
+  test("never a line naming a setting or a tool by its id, a field, an id or JSON, however it came", () => {
+    const named = [
+      "Turning on channel_add for Bia is a settings change no person asked for, so it is left out.",
+      "Raise MONTHLY_BUDGET for Bia.",
+      "Its channelId is not set.",
+      "Moved to 0198a3f2-6c1e-7a4b-9f00-12ab34cd56ef.",
+      'Sets {"mode":"owner"} on Bia.',
+      "Run `update_agent` again.",
+    ];
+    for (const review of named) {
+      expect({ review, internal: namesInternals(review) }).toEqual({ review, internal: true });
+      for (const p of [settings, instructions])
+        expect({ review, shown: reviewWords(t, { ...p, review, reviewLocale: "pt-BR" }) }).toEqual({
+          review,
+          shown: null,
+        });
+    }
+    // People's words, with a channel and a model's name in them, are words.
+    for (const words of ["Coloca a Bia no #general.", "Haiku → Sonnet custa menos.", "Responde pelo iPhone."])
+      expect({ words, internal: namesInternals(words) }).toEqual({ words, internal: false });
+  });
+
+  test("from before the review wrote for people: shown only on a text change, whose language it took", () => {
+    const old = "Turning on the seat in #general is a settings change nobody asked for.";
+    // A setting's line was written in English for the agent: the row says only how it ended.
+    expect(reviewWords(t, { ...settings, review: old })).toBeNull();
+    expect(reviewWords(t, { ...settings, review: old, reviewLocale: null })).toBeNull();
+    // A change to instructions took their language.
+    expect(reviewWords(t, { ...instructions, review: "Já está nas instruções." })).toBe("Já está nas instruções.");
+  });
+
+  test("the server's own lines from before read in the reader's language, on any change", () => {
+    const lines: [string, string][] = [
+      [
+        "Not applied: no AI account here could review it. Add one with an API key in Settings › AI and usage, or make the change yourself.",
+        "proposals.reviewLine.noReview",
+      ],
+      ["The review gave no answer.", "proposals.reviewLine.noAnswer"],
+      ["Left out after review.", "proposals.reviewLine.leftOut"],
+      ["The rule it made was refused by the content checks.", "proposals.reviewLine.ruleRefused"],
+      ["The lesson didn't make a rule that fits the current text.", "proposals.reviewLine.noRule"],
+      ["Nobody in the workspace may make this change.", "proposals.reviewLine.nobodyMay"],
+    ];
+    for (const [review, key] of lines) {
+      expect(reviewWords(t, { ...settings, review })).toBe(key);
+      expect(reviewWords(t, { ...instructions, review })).toBe(key);
+    }
+    // Written for people already: as it is.
+    expect(reviewWords(t, { ...settings, review: "Left out after review.", reviewLocale: "en" })).toBe(
+      "Left out after review.",
+    );
   });
 });

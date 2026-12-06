@@ -117,6 +117,10 @@
     "search": "Szukaj",
     "withCount": "{{label}}, {{count}}"
   },
+  "dock": {
+    "goTo": "Przejdź do",
+    "goToWaiting": "{{label}}, {{waiting}}"
+  },
   "home": {
     "greeting": {
       "morning": "Dzień dobry, {{name}}",
@@ -305,7 +309,7 @@
   },
   "new": {
     "title": "Nowe",
-    "chat": "Czat z…",
+    "chat": "Czat z",
     "name": "Nazwa",
     "channelFine": "Dla zespołu albo tematu.",
     "channelPersonal": "Rozmowa grupowa",
@@ -635,7 +639,7 @@
       "tonight": "Dziś wieczorem",
       "tomorrowMorning": "Jutro rano"
     },
-    "custom": "Wybierz godzinę…",
+    "custom": "Wybierz godzinę",
     "tomorrow": "Jutro",
     "todayAt": "Dziś, {{time}}",
     "tomorrowAt": "Jutro, {{time}}",
@@ -1189,8 +1193,9 @@
     "title": "Szukaj",
     "short": "Szukaj",
     "recent": "Ostatnie",
-    "placeholder": "Szukaj czatów, agentów, wiadomości",
+    "placeholder": "Szukaj osób, agentów, wiadomości",
     "actions": "Akcje",
+    "people": "Osoby",
     "agents": "Agenci",
     "conversations": "Czaty",
     "messages": "Wiadomości",
@@ -1242,6 +1247,7 @@
       "notifications": "alerty, push, plakietki",
       "approvals": "zatwierdzaj, deleguj",
       "start": "otwórz, start, pierwszy ekran",
+      "homeLayout": "start, sekcje, ukryj, kolejność, widżety, ulubione",
       "activity": "narzędzia, co zrobili agenci",
       "chatLook": "dymki, wiadomości, rozmowa",
       "wallpaper": "tło, tapeta, zdjęcie",
@@ -1268,6 +1274,21 @@
       "import": "eksport, import, migracja",
       "audit": "dziennik, historia"
     }
+  },
+  "homeLayout": {
+    "title": "Dostosuj Czaty",
+    "top": "Na górze",
+    "field": "Pole rozmowy: {{name}}",
+    "fieldHint": "Pisz pod tytułem do: {{name}}",
+    "parts": "Co jest widoczne",
+    "widgetsHint": "Widżety twoich agentów",
+    "always": "Zawsze",
+    "hint": "Przytrzymaj uchwyt i przeciągnij, aby zmienić kolejność. Lista czatów jest zawsze widoczna. Dotyczy tego telefonu.",
+    "reset": "Przywróć domyślne",
+    "move": "Przenieś: {{name}}",
+    "hide": "Ukryj w Czatach",
+    "hidden": "{{name}} nie jest już w Czatach",
+    "options": "Opcje: {{name}}"
   },
   "me": {
     "title": "Ty",
@@ -1478,7 +1499,11 @@
       "unmute": "Włącz dźwięk",
       "fullscreen": "Pełny ekran",
       "open": "Otwórz",
-      "cantPlay": "Tego filmu nie można odtworzyć na tym telefonie."
+      "cantPlay": "Tego filmu nie można odtworzyć na tym telefonie.",
+      "at": "{{time}} z {{length}}",
+      "playing": "Odtwarzanie",
+      "paused": "Wstrzymano",
+      "ended": "Zakończono"
     },
     "talk": {
       "hint": {
@@ -1511,7 +1536,7 @@
       "canceled": "Anulowane"
     },
     "columnEmpty": "Na razie nic tu nie ma.",
-    "commentHere": "Skomentuj…",
+    "commentHere": "Skomentuj",
     "state": {
       "running": "W pracy",
       "waiting": "Czeka na ciebie",
@@ -1701,7 +1726,7 @@
     "create": "Utwórz",
     "when": {
       "custom": "Po swojemu",
-      "write": "Napisz po swojemu…",
+      "write": "Napisz po swojemu",
       "day": "Dzień",
       "monthDay": "Dzień {{day}}",
       "lastDay": "Ostatni dzień"
@@ -1926,7 +1951,6 @@
       "forgotten": "Zapomniane"
     },
     "thinks": "Myśli za pomocą",
-    "asksApproval": "Prosi o twoje zatwierdzenie",
     "uses": {
       "title": "Czego może używać",
       "title_female": "Czego może używać",
@@ -3138,6 +3162,28 @@
       "titlePlaceholder": "Krótka nazwa widżetu",
       "titleSaved": "Zapisano tytuł"
     },
+    "example": {
+      "stats1": "Odwiedzający",
+      "stats2": "Wyświetlenia",
+      "stats3": "Sesje",
+      "rank1": "Bezpośrednio",
+      "rank2": "Wyszukiwanie",
+      "rank3": "Społeczności",
+      "rank4": "E-mail",
+      "rank5": "Reklamy",
+      "status1": "Strona",
+      "status2": "Logowanie",
+      "status3": "Płatności",
+      "statusSlow": "wolno od 10 min",
+      "funnel1": "Odwiedzili",
+      "funnel2": "Zarejestrowali się",
+      "funnel3": "Wypróbowali",
+      "funnel4": "Zapłacili",
+      "share1": "Zespół",
+      "share2": "Osobisty",
+      "share3": "Firma",
+      "share4": "Darmowy"
+    },
     "formatAuto": "{{name}} wybiera najlepszą",
     "newWidget": {
       "realData": "Prawdziwe dane",
@@ -3577,6 +3623,7 @@
     "keyFallbackHint": "Po ostatnim koncie agenci korzystają z klucza API workspace'u, rozliczanego za użycie. Misje nigdy nie przechodzą na klucz.",
     "keyFallbackLocked": "Tylko admin może to zmienić.",
     "limits": "Limity",
+    "usage": "Użycie według agenta",
     "permissions": "Uprawnienia",
     "manage": "Zarządzanie",
     "manageSub": "Zmiana nazwy, ponowne logowanie, usunięcie",
@@ -3592,8 +3639,8 @@
       "ownerOf": "Tylko {{name}}",
       "admins": "Ty i admini",
       "adminsOf": "{{name}} i admini",
-      "roles": "Role…",
-      "people": "Osoby…",
+      "roles": "Role",
+      "people": "Osoby",
       "everyone": "Wszyscy",
       "agentOwner": "Tylko właściciel agenta",
       "rolesCount_one": "{{count}} rola",

@@ -57,6 +57,43 @@ describe("an approval's preview: what will happen, drawn as an attachment's cove
     expect(card.querySelector(".rq__details .email-letter")).not.toBeNull();
   });
 
+  test("decided, the email stays: what was approved is still there to read, how it ended where the buttons were", async () => {
+    const state = seedState();
+    const first = state.approvals[0];
+    if (!first) throw new Error("no approval");
+    Object.assign(first, {
+      status: "approved",
+      decidedByUserId: state.me?.user.id ?? null,
+      decidedAt: new Date().toISOString(),
+      email: {
+        verb: "send",
+        mailbox: "suporte@acme.com",
+        provider: "Gmail",
+        from: "suporte@acme.com",
+        to: ["cliente@exemplo.com"],
+        cc: [],
+        bcc: [],
+        subject: "Seu reembolso foi aprovado",
+        body: "Olá! O reembolso do pedido 4821 foi aprovado hoje.",
+        original: null,
+      },
+    });
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
+    await settle(4);
+    const card = screen().getByRole("group", { name: "Aprovação concluída" });
+    const preview = card.querySelector(".rq__preview") as HTMLElement;
+    expect(preview.querySelector(".rq-mail__subject")?.textContent).toBe("Seu reembolso foi aprovado");
+    expect(preview.querySelector(".rq-mail__to")?.textContent).toBe("cliente@exemplo.com");
+    // How it ended comes after what it did, where the buttons stood.
+    const result = card.querySelector(".rq__result[data-tone='ok']") as HTMLElement;
+    expect(result.textContent).toContain("Aprovado por você");
+    expect(preview.compareDocumentPosition(result) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The whole email still opens; nothing to decide.
+    expect(within(card).queryByRole("button", { name: /^Aprovar/ })).toBeNull();
+    await click(within(card).getByRole("button", { name: "Ver o e-mail" }));
+    expect(card.querySelector(".rq__details .email-letter")).not.toBeNull();
+  });
+
   test("an action's values stay on its line: no preview (their names are the tool's own)", async () => {
     const card = await openCard((a) => {
       a.params = { repo: "agentes-chat/app", pull_number: 42 };

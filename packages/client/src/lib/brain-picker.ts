@@ -11,7 +11,7 @@ import type {
   PlanUsage,
 } from "../api/types";
 import { ownsAgentMe } from "./agent-owner";
-import { accountChoices, accountTitle, ownSignInReady } from "./ai-accounts";
+import { accountChoices, accountTitle, ownSignInReady, shownLabel } from "./ai-accounts";
 import { thinksWith } from "./brain";
 import { isClaudeAlias } from "./brain-advanced";
 import { namesComputers } from "./machines";
@@ -275,13 +275,15 @@ export function brainPickOptions(
           })),
         ];
       }
-      return keys.flatMap((a) =>
-        rows(
-          { kind, choice, machineId: a.machineId, accountId: a.id, account: a.label },
-          keys.length > 1 || names ? `${name} · ${a.label}` : name,
+      return keys.flatMap((a) => {
+        // An unnamed key reads by its end: its automatic "GLM Coding 2" tells nobody which key it is.
+        const key = a.named === false && a.keyHint ? t("aiAccounts.page.keyEnds", { hint: a.keyHint }) : shownLabel(a);
+        return rows(
+          { kind, choice, machineId: a.machineId, accountId: a.id, account: key },
+          keys.length > 1 || names ? `${name} · ${key}` : name,
           brainModelChoices(coding, []),
-        ),
-      );
+        );
+      });
     }
     if (on.length === 0) {
       // Cursor (ADR 0114), OpenCode (ADR 0132), Grok (ADR 0142), Gemini (ADR 0143) and Devin (ADR 0253) only where a
@@ -459,14 +461,14 @@ export function modelRows(
   return rows.map((r) => ({ ...r, checked: r.value === chosen }));
 }
 
-/** What picking a model saves, as the web's dialog does: Automático picks the effort too; a fixed one after it, Médio. */
+/** What picking a model saves, as the web's dialog does: Automático picks the effort too; a fixed one keeps the effort. */
 export function modelInput(
   value: string,
-  view: Pick<AgentBrain, "effort" | "options" | "brain">,
+  view: Pick<AgentBrain, "options" | "brain">,
 ): Pick<AgentBrainInput, "model" | "effort"> {
   if (isAuto(value)) return { model: AUTO, effort: AUTO };
   const defaultModel = view.options.find((o) => o.kind === view.brain)?.defaultModel;
-  return { model: value === defaultModel ? null : value, ...(isAuto(view.effort) ? { effort: "medium" } : {}) };
+  return { model: value === defaultModel ? null : value };
 }
 
 /** Those rows as a select's options: what each is under its name, grouped by maker where a plan has several. */

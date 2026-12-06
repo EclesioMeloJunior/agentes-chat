@@ -1,21 +1,49 @@
+import { space } from "@agenteschat/tokens";
+import { Platform } from "react-native";
+import { BAR_BEFORE_26, BAR_BUTTON, glassBars } from "./bar-button";
+import type { OS } from "./type-scale";
+
 /**
  * The phone's page rhythm: a screen's content 16 from its sides, a card's content 16 inside it, a toolbar's controls
- * (Segmented, Filters) 32 tall with their target grown to 44. Grouped rows are 52 with 10 above and below and 16 at the
- * sides, as the system's own grouped lists on the current iOS (taller than the web's 44: a finger, not a pointer, and
- * an icon's tile with room around it). A row whose text wraps starts its label where a one-line row's sits: its
- * 22-point line centred in 52. Whatever leads a row (an icon's tile, a face) sits in one 36-point column, so the text
- * and the hairline over the row start together at 64 (16 + 36 + the row's 12 gap).
+ * (Segmented, Filters) 32 tall with their target grown to a finger's (`TOUCH`). Grouped rows are 52 with 10 above and
+ * below and 16 at the sides, as the system's own grouped lists on the current iOS (taller than the web's 44: a finger,
+ * not a pointer, and an icon's tile with room around it). A row whose text wraps starts its label where a one-line
+ * row's sits: its 22-point line centred in 52. Whatever leads a row (an icon's tile, a face) sits in one 36-point
+ * column, so the text and the hairline over the row start together at 64 (16 + 36 + the row's 12 gap).
  */
 export const SCREEN_X = 16;
+/**
+ * The spacing steps, the web's `--space-N` (4, 8, 12, 16, 24, 32): every padding, margin and gap is one of them.
+ * `test/rhythm.test.ts` holds each file's count of other values to what it is (`spacing-ratchet.json`), never more.
+ */
+export const SPACE = space;
 export const CARD_PAD = 16;
 /**
- * A card's side room in a message: a bubble's own (its words' 14), so a card's content starts where the words over it
+ * A card's side room in a message: a bubble's own (its words' 16), so a card's content starts where the words over it
  * do, whatever the card (a request, its tools, what it changed, a poll, the work it handed).
  */
-export const MESSAGE_CARD_X = 14;
+export const MESSAGE_CARD_X = 16;
 export const TOOL_H = 32;
-export const TOUCH = 44;
-export const GROUPED_ROW = { minHeight: 52, padX: 16, padY: 10, tallPadY: (52 - 22) / 2, lead: 36 } as const;
+/**
+ * A finger's target, the least a control answers to, per system: Apple's 44 points; Android's 48dp, the minimum its
+ * accessibility guide asks of every control and the room Material 3 lays a control out in
+ * (`minimumInteractiveComponentSize`). A smaller control grows to it with slop, or with room around it.
+ */
+export const TOUCH_OF: Readonly<Record<OS, number>> = { ios: 44, android: 48 };
+/** The running system's `TOUCH_OF`. */
+export const TOUCH = TOUCH_OF[Platform.OS === "android" ? "android" : "ios"];
+/**
+ * A grouped row's measures, per system: iOS's as above. Android's is Material 3's list item: 56 tall with one line, 16
+ * at the sides and 10 above and below, whatever leads it in the 40 column of the list's avatar, and a label that wraps
+ * starting where a one-line row's sits, its 24 line centred in 56 ((56 - 24) / 2). Screens that build a row of their
+ * own on these (a field, an editor's row) follow on each system.
+ */
+export const GROUPED_ROW_OF = {
+  ios: { minHeight: 52, padX: 16, padY: 10, tallPadY: (52 - 22) / 2, lead: 36 },
+  android: { minHeight: 56, padX: 16, padY: 10, tallPadY: (56 - 24) / 2, lead: 40 },
+} as const;
+/** The running system's `GROUPED_ROW_OF`. */
+export const GROUPED_ROW = GROUPED_ROW_OF[Platform.OS === "android" ? "android" : "ios"];
 
 /**
  * A sheet's content sits as far from its sides as a screen's (every sheet: the ones a screen opens, their steps and the
@@ -25,7 +53,14 @@ export const SHEET_X = SCREEN_X;
 export const SHEET_GAP = 12;
 
 /**
- * The bar of a task sheet (`SheetBar`): 50 tall, so its 40-point close plate has room around it, and 14 under the
- * sheet's top edge, clear of the system's grabber (5 tall, 5 from the top).
+ * The bar of a task sheet (`SheetBar`), as the system's own bar lays it out in a sheet, so its close stands where a
+ * section sheet's does and its title sits on the same middle line: on iOS 26 the bar button's row (`BAR_BUTTON`), 44
+ * tall and 16 under the sheet's top edge (clear of the grabber, 5 tall and 5 from the top); before it the navigation
+ * bar's (`BAR_BEFORE_26`), 56 tall from the edge, its middle 28 under it.
  */
-export const SHEET_BAR = { height: 50, top: 14 } as const;
+export const SHEET_BAR_OF = {
+  glass: { height: BAR_BUTTON.size, top: BAR_BUTTON.edge },
+  before26: { height: BAR_BEFORE_26.row, top: 0 },
+} as const;
+/** The running system's `SHEET_BAR_OF`. */
+export const SHEET_BAR = glassBars(Platform.OS, Platform.Version) ? SHEET_BAR_OF.glass : SHEET_BAR_OF.before26;

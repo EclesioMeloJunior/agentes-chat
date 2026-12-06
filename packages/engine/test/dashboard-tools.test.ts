@@ -3,6 +3,7 @@ import type { PubSub } from "@agenteschat/adapters";
 import { type Database, eq, schema, sql } from "@agenteschat/db";
 import { type ModelRequest, systemText } from "@agenteschat/providers";
 import type { FakeReply } from "@agenteschat/providers/testing";
+import { WIDGET_LIMITS } from "@agenteschat/ui/widgets/spec";
 import {
   createDashboard,
   createDashboardToolSource,
@@ -241,6 +242,35 @@ describe("create_widget", () => {
     // Built in the background: its routine and a run were made for it.
     expect(building?.routineId).not.toBeNull();
     expect(results.some((r) => r.includes("It shows your data now"))).toBe(true);
+  });
+
+  test("a note is one line of its card: a small card's shorter limit is said and the agent writes again", async () => {
+    const results: string[] = [];
+    const note = "Duas assinaturas anuais viraram mensais na quinta";
+    await setupAgent((req) => {
+      const said = JSON.stringify(req.messages.at(-1)?.content);
+      if (!said.includes("receita")) return [];
+      return [
+        {
+          name: "create_widget",
+          input: { title: "MRR", prompt: "MRR em reais", schedule: "day", data: { kind: "kpi", value: 54737, note } },
+        },
+        {
+          name: "create_widget",
+          input: {
+            title: "MRR",
+            prompt: "MRR em reais",
+            schedule: "day",
+            size: "m",
+            data: { kind: "kpi", value: 54737, note },
+          },
+        },
+      ];
+    }, results);
+    await ask("põe a receita no meu início");
+    // A number starts small: one column, 28 letters on the line; two columns take the same note.
+    expect(results.some((r) => r.includes(`at most ${WIDGET_LIMITS.noteSmall} characters`))).toBe(true);
+    expect((await widgets()).map((w) => [w.w, (w.spec as { note?: string } | null)?.note])).toEqual([[2, note]]);
   });
 
   test("without a board, it goes on the person's Home; a board they can't edit is refused", async () => {

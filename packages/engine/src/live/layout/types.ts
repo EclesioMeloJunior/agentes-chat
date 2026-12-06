@@ -29,6 +29,11 @@ export interface PieceTextStyle {
 interface PieceBase {
   box: PieceBox;
   group?: string;
+  /**
+   * The element it came from (ADR 0276 §2): its place among the markup's elements in document order (0 is the first
+   * element inside the markup), -1 for the page. A screen writes people's edits back there.
+   */
+  src?: number;
 }
 
 /** A box with a look; `text` when its only content is one text (a badge, a card with a single paragraph). */

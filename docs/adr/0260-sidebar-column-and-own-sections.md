@@ -62,7 +62,7 @@ list.
    it), then every channel and DM with unread messages, mentions and DMs first, each with its unread messages, an
    Abrir and a Marcar como lida, and Marcar tudo como lido. The inbox page stays (links, pushes, "Ver tudo").
 7. **The usual marks.** An unread channel is bold with no count; a red count only for mentions and DMs. A muted
-   channel rests dim. An agent at work shows it in its face alone (it moves, with its orbit): no light behind its row,
+   channel rests dim. An agent at work shows it in its face alone (it moves, in its aura: ADR 0084 §25): no light behind its row,
    which read as the row chosen.
 8. **The phone.** Conversas' strip of pins becomes Favoritos, reading and changing the same `view.favorites` in its
    order; its grouped view (Seções) lists the person's own sections, then the channels in none, then the DMs, with no
@@ -145,3 +145,40 @@ Code: engine `chat-prefs.ts` (`CHAT_AGENT_LISTS`); server `routes/app/schemas.ts
 
 Code: web `SidebarLines.tsx` (`ListLines`, `RowName`), `ChatSamples.tsx` (`ListSample`), `chat/looks.css`; mobile
 `ui/Tag.tsx`, `ui/ListRow.tsx`.
+
+## Addendum (2026-12-02): the web at phone width keeps its menu in a top bar, with a count
+
+The web app at phone width (≤ 760px) has no bottom tab bar. In a phone's browser the browser's own bar already takes
+the bottom of the screen (Safari's address bar), so a tab bar of ours would stack on it, take room from the
+conversation and have to hide whenever the keyboard opens. The phone app keeps its tabs.
+
+1. **The ☰ is always on screen, in the same place.** Every page has a top bar with the ☰ at its left: the shell's
+   bar (menu, workspace, search) on pages that aren't a conversation, the conversation's own header on chat pages
+   (channel, DM, thread, mission, a task's conversation). The keyboard no longer pushes it off (`lib/keyboard-viewport.ts`
+   holds the shell at the visual viewport's height while a field has focus).
+2. **The ☰ counts what waits for me behind it.** One red count: the inbox's waiting items (the inbox row's count) plus
+   the tab title's unread total (unread DM messages and mentions of me), plus mentions of me in tasks (Tarefas' red
+   count), plus what Lodi's cursor dropped into the closed menu. Nothing waiting, no count.
+
+Code: web `NavDrawer.tsx` (`NavToggle`, `NavCount`), `hooks/useInboxWaiting.ts` (`useWaitingTotal`), `responsive.css`
+(`.nav-toggle`).
+
+## Addendum (2026-12-02): Threads counts what waits on the person
+
+The Threads tile read 99+ for anyone who follows many threads: every followed thread with an unread reply counted,
+whatever it held. It now counts only what waits on the person, as the inbox does.
+
+1. **Red for what waits.** The tile's red count, and the list row's, is the threads waiting on the person plus the
+   missions waiting for them. A thread waits on someone when an agent's open question is for them (as "Precisa de
+   você" reads it), an approval in it is one they may decide, or a reply in it mentions them and they haven't read it
+   there. Missions' threads are left out of the thread count: the missions' own count holds what waits there.
+2. **A dot for what is only unread.** A followed thread with an unread reply and nothing for the person is a dot on
+   the tile with no number (§3 of the 2026-11-29 addendum, for Threads only); the list row goes bold, as before.
+   "Marcar tudo como lido" clears the dot, never the red count.
+3. **The phone the same.** Você › Trabalho's Threads row shows the same red count, or the dot, from the same read
+   instead of counting the first page of the thread list.
+
+Code: engine `threads.ts` (`countWaitingThreads`); server `routes/app/threads.ts` (`GET …/unread-threads` answers
+`{ count, waiting }`; an older server's answer reads as none waiting); client `lib/unread.ts` (`UnreadThreads`,
+`unreadThreadsOf`); web `Sidebar.tsx` (`markOf`'s `dot`), `layout.css` (`.sidebar__tile-dot`); phone
+`features/shared/queries.ts` (`useThreadMarks`), `MeScreen.tsx`, `shared/parts.tsx` (`UnreadDot`).

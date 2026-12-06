@@ -1,6 +1,7 @@
 import { ApiError, type Approval, useApproval, useChannels } from "@agenteschat/client";
 import { approvalOriginWords } from "@agenteschat/client/lib/approval-origin";
-import { approvalDetail, approvalWaitsFor, requesterDecidesLine } from "@agenteschat/client/lib/approval-words";
+import { approvalDetail } from "@agenteschat/client/lib/approval-review";
+import { approvalWaitsFor, requesterDecidesLine } from "@agenteschat/client/lib/approval-words";
 import { upcomingAt, whenAt } from "@agenteschat/client/lib/format";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -70,7 +71,7 @@ function RequestDetails({ approval: a }: { approval: Approval }) {
   const pending = a.status === "pending" && new Date(a.expiresAt).getTime() > now;
   // Through which service, then the values it runs with, whole; a built-in tool's action in words.
   const facts = approvalTable(a, Number.POSITIVE_INFINITY, nameOf, true);
-  const detail = !a.connector && !a.email ? approvalDetail(a, i18n.language) : null;
+  const detail = !a.connector && !a.email ? approvalDetail(a) : null;
   const call = `${a.tool}(${Object.keys(a.params ?? {}).join(", ")})`;
   // Who may decide: the people it names, else the owner it was asked under or its agent's (a person, or a role: ADR
   // 0085, addendum of 2026-11-21), and who administers.

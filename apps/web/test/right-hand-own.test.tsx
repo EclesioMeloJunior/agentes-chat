@@ -51,9 +51,9 @@ test("an admin sets when each card comes and stops either with its row's switch,
   expect([on(own, "Resumo do dia"), on(own, "Semana da equipe")]).toEqual(["true", "true"]);
   expect(own.queryByRole("button", { name: "Parar de receber" })).toBeNull();
   // The selects stand before the switch, on the row's own line: nothing of the row goes under its name.
-  const row = day.closest(".settings-row") as HTMLElement;
-  expect(day.parentElement?.className).toBe("settings-row__value");
-  expect(row.querySelector(".settings-row__status")).toBeNull();
+  const row = day.closest(".ac-setrow") as HTMLElement;
+  expect(day.parentElement?.className).toBe("ac-setrow__value");
+  expect(row.querySelector(".ac-setrow__status")).toBeNull();
   expect(within(row).getByRole("button", { name: "Sobre Resumo do dia" })).toBeTruthy();
 
   await act(async () => fireEvent.click(within(day).getByRole("combobox")));
@@ -96,14 +96,14 @@ test("each feature the server has shows its switch: the person's own, and the wo
     on(own, "Cuidar da equipe"),
   ]).toEqual(["true", "false", "true"]);
   // The workspace's say who they are for before their switch: every row of the card is one line of one shape.
-  const watch = own.getByRole("switch", { name: "Cuidar da equipe" }).closest(".settings-row") as HTMLElement;
-  expect(watch.querySelector(".settings-row__value")?.textContent).toBe("Para todo o workspace");
+  const watch = own.getByRole("switch", { name: "Cuidar da equipe" }).closest(".ac-setrow") as HTMLElement;
+  expect(watch.querySelector(".ac-setrow__value")?.textContent).toBe("Para todo o workspace");
   expect(within(watch).getByRole("button", { name: "Sobre Cuidar da equipe" })).toBeTruthy();
   const rows = [...(watch.parentElement?.children ?? [])];
   expect(rows).toHaveLength(6);
   for (const r of rows) {
-    expect(r.className).toBe("settings-row ac-actrow settings-row--lead settings-row--toggle");
-    expect(r.querySelector(".settings-row__status")).toBeNull();
+    expect(r.className).toBe("ac-setrow ac-setrow--toggle");
+    expect(r.querySelector(".ac-setrow__status")).toBeNull();
   }
 
   await flip(own, "Resumir aprovações esperando");

@@ -242,30 +242,11 @@ html:not([data-pointer]) .audit-row:focus-visible {
   padding-top: 12px;
   border-top: 1px solid var(--line);
 }
-.audit-panel__tech summary {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--muted);
-  cursor: pointer;
-  list-style: none;
-}
-.audit-panel__tech summary::-webkit-details-marker {
-  display: none;
-}
-.audit-panel__tech summary .ac-icon {
-  transition: transform 0.15s var(--out);
-}
-.audit-panel__tech[open] summary .ac-icon {
-  transform: rotate(90deg);
-}
 .audit-panel__tech dl {
   display: grid;
   grid-template-columns: 110px minmax(0, 1fr);
   gap: 6px 12px;
-  margin: 10px 0 0;
+  margin: 0;
   font-size: 13px;
 }
 .audit-panel__tech dt {

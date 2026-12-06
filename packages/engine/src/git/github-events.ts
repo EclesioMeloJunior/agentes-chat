@@ -11,6 +11,7 @@ import { eligibleChannelAgents } from "../dispatch";
 import { isAgentOnlyDm, openPersonAgentDm } from "../dms";
 import { ConflictError, NotFoundError } from "../errors";
 import { cutText } from "../format";
+import { queueAfterMerged } from "../issues";
 import { inMillisecondOf } from "../message-place";
 import { getMessage } from "../messages";
 import type { Notice } from "../notices";
@@ -419,7 +420,7 @@ function checkLine(e: GitHubCheckEvent, pr: number | null) {
 }
 
 /** The member whose GitHub sign-in is this GitHub account, while they belong to the workspace. */
-async function linkedMember(db: Database, orgId: string, githubId: number) {
+export async function linkedMember(db: Database, orgId: string, githubId: number) {
   const [row] = await db
     .select({ id: users.id, name: users.name })
     .from(accounts)
@@ -481,6 +482,8 @@ export async function handleGitHubAppEvent(
   const opening = e.action === "pr_opened" || e.action === "opened" || e.action === "merged";
   if (opening && e.item === "pull_request" && e.branch && isAgentBranch(e.branch))
     await recordCodeSessionPr(deps, orgId, e.repo, e.branch, { number: e.number, url: e.url || null });
+  // A merge counts as its tasks done for the ones waiting on them ("Depois de"), whoever opened it.
+  if (e.action === "merged" && e.item === "pull_request") await queueAfterMerged(db, orgId, e.url);
   if (e.action === "pr_opened") return "recorded";
   const [item] = await db
     .select()

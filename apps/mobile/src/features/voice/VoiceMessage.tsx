@@ -425,8 +425,13 @@ export function VoiceClip({
   );
 }
 
+/** A voice note's widest: the chat's cards' width on a phone. */
+export const VOICE_MAX_W = 320;
+
 const styles = StyleSheet.create({
-  box: { gap: 6, maxWidth: 320 },
+  // As wide as the column gives it, up to the chat's card width: the wave spreads over it (a wave has no width of its
+  // own, so a box sized by its content left a few columns of it).
+  box: { gap: 6, width: "100%", maxWidth: VOICE_MAX_W },
   // The chat's card (files, tools, media): 14 round, the conversation's corner cut at the top left; the web's voice
   // card's room inside.
   card: {

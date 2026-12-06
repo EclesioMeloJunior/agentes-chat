@@ -165,9 +165,11 @@ test("a button inside a field is as far from its end as from its top and bottom,
   expect(last(kit, ".ac-token--sm", "--token-x-spare")).toBe("5px");
   expect(last(kit, ".ac-token--sm", "border-radius")).toBe("var(--radius-xs)");
   expect(last(kit, ".ac-token--sm .ac-token__remove", "border-radius")).toBe("var(--radius-cut)");
-  // The composer's row: one room on every side, its send button the card's corner less it.
+  // The composer's row: one room on every side; its buttons are circles, the card's corner a circle's plus that room.
   expect(last(kit, ".ac-composer__row", "padding")).toBe("var(--space-2)");
-  expect(last(kit, ".ac-composer__send", "border-radius")).toBe("var(--control-r-sm)");
+  expect(last(kit, ".ac-composer__send", "border-radius")).toBe("50%");
+  expect(last(kit, ".ac-composer", "border-radius")).toBe("var(--composer-r)");
+  expect(last(kit, ".ac-composer", "--composer-r")).toBe("calc(var(--composer-btn) / 2 + var(--space-2))");
   // The password field's eye: a 32px button in the ruler's 48px field, as far from its end as from its top and
   // bottom, its corner the field's less that room.
   const auth = topLevel(await read(join(SRC, "components/auth.css")));
@@ -185,11 +187,9 @@ test("every hairline between a card's rows, and over its foot, has one step of r
   expect(last(tokens, ":root", "--row-py")).toBe("var(--space-2)");
   expect(last(kit, ".ac-card", "gap")).toBe("var(--space-3)");
   expect(last(kit, ".ac-card__foot", "padding")).toBe("var(--row-py) var(--card-pad, 16px)");
-  const layout = topLevel(await read(join(SRC, "layout.css")));
-  expect(last(layout, ".settings-row", "padding")).toBe("var(--row-py) var(--card-pad)");
-  expect(last(layout, ".voice-engine__body", "padding")).toBe("var(--row-py) var(--card-pad)");
+  expect(last(kit, ".ac-setrows>.ac-setrow", "padding")).toBe("var(--row-py) var(--card-pad)");
   // Over a foot, the rows give back the card's gap: the last row's padding is all that's over the foot's hairline.
-  expect(last(layout, ".settings-rows:has(+.ac-card__foot)", "margin-bottom")).toBe("calc(-1 * var(--space-3))");
+  expect(last(kit, ".ac-setrows:has(+.ac-card__foot)", "margin-bottom")).toBe("calc(-1 * var(--space-3))");
   const roles = topLevel(await read(join(SRC, "components/roles/roles.css")));
   // The cargos' list keeps 12 above and below its words (a list row's), each row's words past its grip's slot.
   expect(last(roles, ".roles-row__open", "padding")).toBe(

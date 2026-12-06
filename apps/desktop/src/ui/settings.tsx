@@ -1,6 +1,7 @@
 import { InfoHint } from "@agenteschat/ui";
 import type { TFunction } from "i18next";
 import { createContext, type ReactNode, useContext } from "react";
+import { createPortal } from "react-dom";
 
 /** An ⓘ's accessible name ("About Show the agents in the notch") and the plain sentences it holds. */
 export type Hint = { name: string; text: ReactNode };
@@ -11,28 +12,20 @@ export const hintFor = (t: TFunction, label: string, text: ReactNode): Hint => (
   text,
 });
 
-/**
- * Inside a page whose fixed head already names the section (the Settings dialog, ADR 0265 §6): a section's heading
- * keeps its line and its actions, not a second title.
- */
-export const TitleInHead = createContext(false);
+/** The This Mac dialog's head line, where the open section puts its actions (beside ×). */
+export const HeadActions = createContext<HTMLElement | null>(null);
 
 /**
- * A section's heading: title in the display face (the site's semibold), at most one line under it, its actions on the right as one line of
- * actions (`ac-acts`), on the lead's last line. Under a head that names the section (`TitleInHead`), only the line and
- * the actions.
+ * The top of a section's page in the This Mac dialog: its state line, when it has one, and its actions, which go up to
+ * the dialog's head beside × (`HeadActions`). The dialog's nav already names the section.
  */
-export function PrefHead({ title, lead, action }: { title: string; lead?: ReactNode; action?: ReactNode }) {
-  const inHead = useContext(TitleInHead);
-  if (inHead && !lead && !action) return null;
+export function PageHead({ lead, action }: { lead?: ReactNode; action?: ReactNode }) {
+  const head = useContext(HeadActions);
   return (
-    <div className="dk-phead">
-      <div>
-        {!inHead && <h2>{title}</h2>}
-        {lead && <p className="dk-lead">{lead}</p>}
-      </div>
-      {action && <span className="dk-phead__acts ac-acts">{action}</span>}
-    </div>
+    <>
+      {lead && <p className="dk-pagelead">{lead}</p>}
+      {action && head && createPortal(action, head)}
+    </>
   );
 }
 
@@ -53,13 +46,6 @@ export const PrefCard = ({ children, padded }: { children: ReactNode; padded?: b
     {children}
   </div>
 );
-
-/**
- * Rows drawn inside this provider put their lead in a slot of its own (`.dk-crow__lead`): the Settings dialog gives
- * every picture one 32 px column, so each row's words start on the same line whatever leads it (ADR 0265 §6). Without
- * it a row's lead is its first child, as the sheets lay out.
- */
-export const LeadSlot = createContext(false);
 
 /**
  * One row: optional lead, a title with its ⓘ and one line under it, the control at the end. The line under the
@@ -95,7 +81,6 @@ export function PrefRow({
   /** A setting that only applies while the row above is on: its words under that row's, no hairline between. */
   nested?: boolean;
 }) {
-  const slot = useContext(LeadSlot);
   const label =
     title == null ? null : htmlFor ? (
       <label htmlFor={htmlFor} className="dk-crow__title">
@@ -106,7 +91,7 @@ export function PrefRow({
     );
   return (
     <div className="dk-crow" data-top={top || undefined} data-nested={nested || undefined}>
-      {lead != null && lead !== false && (slot ? <span className="dk-crow__lead">{lead}</span> : lead)}
+      {lead != null && lead !== false && lead}
       <span className="dk-crow__text">
         {/* The ⓘ sits outside the label: the label stays the control's name, and a press on the ⓘ never
             reaches the control. */}

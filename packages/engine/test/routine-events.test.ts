@@ -47,14 +47,14 @@ describe("events", () => {
   test("webhooks carry their identity: GitHub's delivery id, Sentry's issue id and action", () => {
     const gh = webhookEvent(
       "github",
-      new Headers({ "x-github-event": "pull_request", "x-github-delivery": "72d3162e-cc78" }),
+      new Headers({ "x-github-event": "deployment_status", "x-github-delivery": "72d3162e-cc78" }),
       {
-        action: "opened",
         repository: { full_name: "acme/app" },
-        pull_request: { number: 7, title: "Fix login", html_url: "https://github.com/acme/app/pull/7" },
+        deployment_status: { state: "success" },
+        deployment: { environment: "production" },
       },
     );
-    expect(gh).toMatchObject({ event: "github.pr_opened", dedupeKey: "github:72d3162e-cc78" });
+    expect(gh).toMatchObject({ event: "deploy.succeeded", dedupeKey: "github:72d3162e-cc78" });
     const sentry = webhookEvent("sentry", new Headers({ "sentry-hook-resource": "issue" }), {
       action: "created",
       data: { issue: { id: "4242", title: "TypeError: x is undefined", web_url: "https://sentry.io/i/4242" } },

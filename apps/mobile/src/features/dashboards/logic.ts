@@ -18,7 +18,7 @@ import {
 } from "@agenteschat/client";
 import type { AgentColorName } from "@agenteschat/ui/agent/engine";
 import { chartAreaTones, chartInk } from "@agenteschat/ui/sky/chart";
-import { bayerAt } from "@agenteschat/ui/sky/math";
+import { bayerAt, parseColor } from "@agenteschat/ui/sky/math";
 import {
   defaultSize,
   type ExampleWords,
@@ -78,8 +78,8 @@ export function widgetTones(color: string, dark: boolean): { stroke: string; fil
   return { stroke: chartInk(c, dark), fill: chartAreaTones(c, dark)[0] };
 }
 
-/** Points per dither cell in a widget's fill (the 2px Bayer tile). */
-export const WIDGET_CELL = 2;
+/** Points per dither cell in a widget's fill: the 1px Bayer tile, as the web's (ADR 0135 §22). */
+export const WIDGET_CELL = 1;
 
 /** A `cols` × `rows` field of dither cells: 1 where the 4×4 Bayer threshold is under `density`, else 0. */
 export function ditherCells(cols: number, rows: number, density: number): Uint8Array {
@@ -88,6 +88,32 @@ export function ditherCells(cols: number, rows: number, density: number): Uint8A
     for (let x = 0; x < cols; x++) {
       if (bayerAt(x, y) < density) out[y * cols + x] = 1;
     }
+  }
+  return out;
+}
+
+/**
+ * A field of cells as RGBA bytes, one pixel per cell (ADR 0135 §22): each cell in `tones[value]`, clear where that is
+ * missing (and below 0, as `cellPaths` skips them). The phone draws it as one image with nearest sampling
+ * (`CellImage`): at 1-point cells a path of rects took thousands of them per chart, the image is one texture.
+ */
+export function cellPixels(
+  cells: ArrayLike<number>,
+  cols: number,
+  rows: number,
+  tones: readonly (string | null | undefined)[],
+): Uint8Array {
+  const n = Math.max(0, cols * rows);
+  const out = new Uint8Array(n * 4);
+  const rgb = tones.map((t) => (t ? parseColor(t) : null));
+  for (let i = 0; i < n; i++) {
+    const v = cells[i] ?? -1;
+    const c = v >= 0 ? rgb[v] : null;
+    if (!c) continue;
+    out[i * 4] = c[0];
+    out[i * 4 + 1] = c[1];
+    out[i * 4 + 2] = c[2];
+    out[i * 4 + 3] = 255;
   }
   return out;
 }
@@ -333,6 +359,19 @@ export function exampleWordsOf(say: (key: string) => string): ExampleWords {
     rows: [say("widgets.example.row1"), say("widgets.example.row2"), say("widgets.example.row3")],
     rowMeta: [say("widgets.example.meta1"), say("widgets.example.meta2"), say("widgets.example.meta3")],
     items: [say("widgets.example.item1"), say("widgets.example.item2")],
+    // The newer kinds' names, the phone's own words (`mobile.dashboards.example.*`).
+    stats: [1, 2, 3].map((i) => say(`mobile.dashboards.example.stats${i}`)) as [string, string, string],
+    rank: [1, 2, 3, 4, 5].map((i) => say(`mobile.dashboards.example.rank${i}`)) as [
+      string,
+      string,
+      string,
+      string,
+      string,
+    ],
+    status: [1, 2, 3].map((i) => say(`mobile.dashboards.example.status${i}`)) as [string, string, string],
+    statusSlow: say("mobile.dashboards.example.statusSlow"),
+    funnel: [1, 2, 3, 4].map((i) => say(`mobile.dashboards.example.funnel${i}`)) as [string, string, string, string],
+    share: [1, 2, 3, 4].map((i) => say(`mobile.dashboards.example.share${i}`)) as [string, string, string, string],
   };
 }
 
@@ -478,16 +517,16 @@ export const withAudience = (draft: AudienceDraft, audience: DashboardAudience):
 export const withRoles = (draft: AudienceDraft, roleIds: readonly string[]): AudienceDraft =>
   fitEditRoles({ ...draft, roleIds: [...roleIds] });
 
-/** The "Who edits" menu: anyone who sees it, only you and admins, and (with roles to pick) "Some roles…". */
+/** The "Who edits" menu: anyone who sees it, only you and admins, and (with roles to pick) "Some roles". */
 export type EditorsChoice = "viewers" | "owner" | "roles";
 export const editorsChoices = (roleCount: number): EditorsChoice[] =>
   roleCount > 0 ? ["viewers", "owner", "roles"] : ["viewers", "owner"];
 
-/** A role checked or unchecked on the "Some roles…" screen. */
+/** A role checked or unchecked on the "Some roles" screen. */
 export const toggledEditRoles = (editRoleIds: readonly string[], roleId: string): string[] =>
   editRoleIds.includes(roleId) ? editRoleIds.filter((id) => id !== roleId) : [...editRoleIds, roleId];
 
-/** A choice of the "Who edits" menu other than "Some roles…" (which opens the roles' screen). */
+/** A choice of the "Who edits" menu other than "Some roles" (which opens the roles' screen). */
 export const withEditors = (draft: AudienceDraft, choice: "viewers" | "owner"): AudienceDraft => ({
   ...draft,
   editPolicy: choice,

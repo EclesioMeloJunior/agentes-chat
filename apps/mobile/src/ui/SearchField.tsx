@@ -2,6 +2,7 @@ import { type Ref, useImperativeHandle, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Keyboard,
+  Platform,
   Pressable,
   Text as RNText,
   TextInput,
@@ -10,7 +11,8 @@ import {
   View,
 } from "react-native";
 import Animated, { FadeInRight, FadeOutRight, LinearTransition } from "react-native-reanimated";
-import { Icon } from "./Icon";
+import { Icon, type IconName } from "./Icon";
+import { rippleOf } from "./ripple";
 import { searchCancelVisible } from "./searchMode";
 import { systemText } from "./Text";
 import { motion, useTheme } from "./theme";
@@ -23,25 +25,46 @@ const FIELD_MOVE = LinearTransition.duration(motion.panel).easing(motion.easeInO
 const CANCEL_IN = FadeInRight.duration(motion.panel).easing(motion.easeOut);
 const CANCEL_OUT = FadeOutRight.duration(motion.base).easing(motion.easeOut);
 
+const ANDROID = Platform.OS === "android";
+
+/**
+ * Android's field is Material 3's search bar (SearchBarTokens): 56 tall and fully round, its 24dp icons 16 from its
+ * ends, the words 16 after the leading icon in BodyLarge (16/24, 0.5 of tracking). The icon buttons in it (back and
+ * clear) are 24dp glyphs whose target grows to Material's 48 (12 each way), with a 40dp ripple. Its fill is the tonal
+ * step (`tonal`): Material's container-high, one step off whatever it sits on, a page, the grouped gray or a sheet (the
+ * bars' own tone is the grouped gray's and the sheets', and the bar vanished there).
+ */
+export const SEARCH_BAR = { height: 56, side: 16, gap: 16, icon: 24, slop: 12, ripple: 20 } as const;
+
 export interface SearchFieldProps extends Omit<TextInputProps, "style"> {
   value: string;
   onChangeText: (text: string) => void;
   ref?: Ref<TextInputInstance | null>;
   /**
    * Turns on the "Cancelar" button to the right of the field (like iOS's search bar): tapping it clears the
-   * words, drops the keyboard and calls this (the screen goes back to its list).
+   * words, drops the keyboard and calls this (the screen goes back to its list). On Android the back arrow that
+   * takes the magnifier's place does the same.
    */
   onCancel?: () => void;
   /** Forces the cancel button on or off; by default it shows while the field is focused or has words. */
   showCancel?: boolean;
   /**
    * On the grouped gray, the field is white with a hairline (the system's search over grouped lists): the default
-   * gray fill would sink into the gray around it.
+   * gray fill would sink into the gray around it. On Android it is white with no line.
    */
   raised?: boolean;
+  /**
+   * Android: the bar's row with no container of its own, for a screen that draws the bar's shape around it (the search
+   * tab's, which grows into its search view).
+   */
+  bare?: boolean;
 }
 
-/** The search box: sunken, a magnifier, a clear button when there is text, and "Cancelar" with `onCancel`. */
+/**
+ * The search box: sunken, a magnifier, a clear button when there is text, and "Cancelar" with `onCancel`. On Android,
+ * Material's search bar (`SEARCH_BAR`): no "Cancelar", the magnifier turns into a back arrow while the search is on
+ * (`searchCancelVisible`), which clears it, and a tap anywhere on the bar puts the cursor in it.
+ */
 export function SearchField({
   value,
   onChangeText,
@@ -50,6 +73,7 @@ export function SearchField({
   onCancel,
   showCancel,
   raised = false,
+  bare = false,
   onFocus,
   onBlur,
   ...rest
@@ -67,6 +91,74 @@ export function SearchField({
     setFocused(false);
     onCancel?.();
   };
+  const field = (
+    <TextInput
+      {...rest}
+      ref={input}
+      value={value}
+      onChangeText={onChangeText}
+      onFocus={(e) => {
+        setFocused(true);
+        onFocus?.(e);
+      }}
+      onBlur={(e) => {
+        setFocused(false);
+        onBlur?.(e);
+      }}
+      placeholder={placeholder ?? t("mobile.search.placeholder")}
+      placeholderTextColor={ANDROID ? colors.muted : colors.faint}
+      returnKeyType="search"
+      autoCorrect={false}
+      style={
+        ANDROID
+          ? {
+              flex: 1,
+              fontSize: systemText("body").fontSize,
+              letterSpacing: 0.5,
+              color: colors.ink,
+              paddingVertical: 8,
+              paddingHorizontal: 0,
+            }
+          : { flex: 1, fontSize: systemText("body").fontSize, color: colors.ink, paddingVertical: 8 }
+      }
+    />
+  );
+  if (ANDROID) {
+    const back = searchCancelVisible({ focused, value, showCancel });
+    return (
+      <Pressable
+        // The whole bar is the field: a tap on its icon or its ends puts the cursor in it too.
+        onPress={() => input.current?.focus()}
+        accessible={false}
+        style={[
+          {
+            flexDirection: "row",
+            alignItems: "center",
+            gap: SEARCH_BAR.gap,
+            minHeight: SEARCH_BAR.height,
+            paddingHorizontal: SEARCH_BAR.side,
+          },
+          bare ? null : { borderRadius: SEARCH_BAR.height / 2, backgroundColor: raised ? colors.raised : colors.tonal },
+        ]}
+      >
+        {/* The leading icon in ink (Material's on-surface), the trailing one muted (on-surface variant). */}
+        {back ? (
+          <BarButton icon="back" label={t("mobile.common.cancel")} color={colors.ink} onPress={cancel} />
+        ) : (
+          <Icon name="search" size={SEARCH_BAR.icon} color={colors.ink} />
+        )}
+        {field}
+        {value ? (
+          <BarButton
+            icon="x"
+            label={t("mobile.a11y.clearSearch")}
+            color={colors.muted}
+            onPress={() => onChangeText("")}
+          />
+        ) : null}
+      </Pressable>
+    );
+  }
   return (
     <View style={{ flexDirection: "row", alignItems: "center" }}>
       <Animated.View
@@ -85,25 +177,7 @@ export function SearchField({
         }}
       >
         <Icon name="search" size={18} color={colors.faint} />
-        <TextInput
-          {...rest}
-          ref={input}
-          value={value}
-          onChangeText={onChangeText}
-          onFocus={(e) => {
-            setFocused(true);
-            onFocus?.(e);
-          }}
-          onBlur={(e) => {
-            setFocused(false);
-            onBlur?.(e);
-          }}
-          placeholder={placeholder ?? t("mobile.search.placeholder")}
-          placeholderTextColor={colors.faint}
-          returnKeyType="search"
-          autoCorrect={false}
-          style={{ flex: 1, fontSize: systemText("body").fontSize, color: colors.ink, paddingVertical: 8 }}
-        />
+        {field}
         {value ? (
           <Pressable
             onPress={() => onChangeText("")}
@@ -135,5 +209,31 @@ export function SearchField({
         </Animated.View>
       ) : null}
     </View>
+  );
+}
+
+/** One of the Android bar's icon buttons: a 24dp glyph, a 48 target, the ripple's 40 circle around it. */
+function BarButton({
+  icon,
+  label,
+  color,
+  onPress,
+}: {
+  icon: IconName;
+  label: string;
+  color: string;
+  onPress: () => void;
+}) {
+  const { colors } = useTheme();
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      hitSlop={SEARCH_BAR.slop}
+      android_ripple={rippleOf(colors.ripple, { borderless: true, radius: SEARCH_BAR.ripple })}
+    >
+      <Icon name={icon} size={SEARCH_BAR.icon} color={color} />
+    </Pressable>
   );
 }

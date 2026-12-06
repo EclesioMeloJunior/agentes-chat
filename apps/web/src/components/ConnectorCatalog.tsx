@@ -618,7 +618,6 @@ export function ServiceDialog({
         </>
       }
       closeLabel={t("common.close")}
-      width={620}
       className="store-dialog"
       cover={<BrandArt look={entry.look} template="pattern" surface="--surface-raised" />}
     >

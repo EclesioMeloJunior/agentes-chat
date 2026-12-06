@@ -16,9 +16,14 @@ const shrink = require("../plugins/with-android-shrink-resources") as {
 const theme = require("../plugins/with-android-theme") as {
   INK: { light: string; dark: string };
   THEME_ITEMS: { name: string; value: string; targetApi?: string }[];
+  TOOLBAR_STYLE: { name: string; parent: string };
+  withThemeItems: (styles: StylesXml) => StylesXml;
 };
 
 type Property = { type: "property"; key: string; value: string } | { type: "comment"; value: string };
+/** An Android styles.xml as the config plugins read it (xml2js). */
+type StyleGroup = { $: { name: string; parent?: string }; item?: { $: { name: string }; _: string }[] };
+type StylesXml = { resources: { style?: StyleGroup[] } };
 
 const ROOT = join(import.meta.dir, "..");
 const plugins = (config({ config: {} } as never).plugins ?? []) as (string | [string, unknown])[];
@@ -97,6 +102,38 @@ describe("Android's own controls in the app's ink", () => {
       value: "false",
       targetApi: "29",
     });
+  });
+
+  test("the top bar is Material 3's small app bar: 64dp, its back arrow in the middle, the title right after it", () => {
+    // The template's theme, as prebuild writes it.
+    const template: StylesXml = {
+      resources: { style: [{ $: { name: "AppTheme", parent: "Theme.AppCompat.DayNight.NoActionBar" }, item: [] }] },
+    };
+    const values = (group: StyleGroup | undefined) =>
+      Object.fromEntries((group?.item ?? []).map((i) => [i.$.name, i._]));
+    const groups = (xml: StylesXml) => xml.resources.style ?? [];
+    const out = theme.withThemeItems(template);
+    const app = groups(out).find((s) => s.$.name === "AppTheme");
+    // The theme keeps its AppCompat parent (dialogs and colors don't change) and points its toolbars at the bar's style.
+    expect(app?.$.parent).toBe("Theme.AppCompat.DayNight.NoActionBar");
+    expect(values(app).toolbarStyle).toBe("@style/AppToolbar");
+    const bar = groups(out).find((s) => s.$.name === theme.TOOLBAR_STYLE.name);
+    expect(bar?.$.parent).toBe("Widget.AppCompat.Toolbar");
+    expect(values(bar)).toEqual({
+      // 64dp (AppBarSmallTokens.ContainerHeight): the toolbar sizes its content by its buttons, the status bar's room
+      // being padding inside it, so the buttons' height is the bar's.
+      "android:minHeight": "64dp",
+      maxButtonHeight: "64dp",
+      buttonGravity: "center_vertical",
+      // The title right after the 56dp back arrow (Material's own toolbar style's 0, AppCompat's 72 before), or at 16.
+      contentInsetStartWithNavigation: "0dp",
+      titleMarginStart: "0dp",
+    });
+    // A second prebuild over the first doubles nothing.
+    const again = theme.withThemeItems(out);
+    expect(groups(again).filter((s) => s.$.name === theme.TOOLBAR_STYLE.name)).toHaveLength(1);
+    expect(groups(again).find((s) => s.$.name === theme.TOOLBAR_STYLE.name)?.item).toHaveLength(5);
+    expect(groups(again).find((s) => s.$.name === "AppTheme")?.item).toHaveLength(theme.THEME_ITEMS.length);
   });
 });
 

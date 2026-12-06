@@ -1,4 +1,5 @@
 import type { MergeDone } from "./command-policy";
+import type { PageLayout, PageLayoutRequest, PageSnapshot } from "./page-layout";
 /**
  * The wire protocol between our server and the runner on a connected
  * computer (ADR 0025). JSON text frames over one WebSocket the runner opens
@@ -7,7 +8,7 @@ import type { MergeDone } from "./command-policy";
  */
 
 /** Bumped on breaking changes; the server refuses runners older than `MIN_RUNNER_PROTOCOL`. */
-export const MACHINE_PROTOCOL_VERSION = 100;
+export const MACHINE_PROTOCOL_VERSION = 106;
 export const MIN_RUNNER_PROTOCOL = 1;
 /** From this protocol on, requests carry `agent` and each agent works in its own folder. */
 export const AGENT_FOLDERS_PROTOCOL = 2;
@@ -53,9 +54,21 @@ export const isRunToolToken = (v: unknown): v is string =>
 export const SHARED_LOGIN_REFUSED = "This computer can't run this Claude sign-in";
 /** The runner's refusal while that login's switch is off on the computer or its self-check fails. */
 export const SHARED_LOGIN_OFF = `${SHARED_LOGIN_REFUSED} right now. Try again later, or remove it in AI accounts and connect Claude again.`;
+/**
+ * How long after the runner or that login's switch started a check not passed yet only settles: the first check and one
+ * retry (the runner's `SELF_CHECK_RETRY_MS`, 5 minutes), so a turn an update's restart catches waits instead of failing.
+ */
+export const SHARED_LOGIN_SETTLE_MS = 11 * 60_000;
+/**
+ * The runner's refusal while that login's check hasn't passed yet, within `SHARED_LOGIN_SETTLE_MS` of the runner or its
+ * switch starting: the server waits and tries the turn again instead of failing it.
+ */
+export const SHARED_LOGIN_STARTING = `${SHARED_LOGIN_REFUSED} yet: the computer just started and is still checking it.`;
 /** A computer brain's error that is such a refusal: the computer is online, its shared Claude login is what can't run. */
 export const sharedLoginRefused = (code: string, message: string) =>
   code === "unsupported" && message.startsWith(SHARED_LOGIN_REFUSED);
+export const sharedLoginStarting = (code: string, message: string) =>
+  code === "unsupported" && message === SHARED_LOGIN_STARTING;
 /**
  * From this protocol on, the runner runs conversational brain turns
  * (`brain.turn`, ADR 0032): Claude Code thinks for an agent on the machine,
@@ -926,11 +939,59 @@ export const OWN_MCP_PROTOCOL = 99;
  * takes them too. Older runners keep `personalMcp`, every server or none.
  */
 export const LOCAL_MCP_PROTOCOL = 100;
-/** Most servers a computer reports, and most Vault keys one server takes. */
-export const LOCAL_MCP_LIMITS = { servers: 40, keys: 10, needs: 20 } as const;
+/**
+ * From this protocol on (ADR 0133, addendum 2026-12-03): a computer with no Google Chrome of its own runs its agents'
+ * browsers on a pinned Chrome for Testing the runner fetches into its home (`hello.browser.chromeForTesting`), and
+ * the runner says when what `hello.browser` said changed (`browser.changed`: Chrome installed or removed, that copy
+ * fetched or failing). An older server drops the frame: its next `hello` carries the same.
+ */
+export const BROWSER_CHANGED_PROTOCOL = 101;
+/**
+ * From this protocol on (ADR 0252, addendum 2026-12-03): a Claude Code `brain.turn` takes `permissions.mode: "files"`,
+ * an agent at "Files only": Claude Code's own Read, Edit, Write, Glob and Grep in the agent's folders and its granted
+ * ones, never a shell, no settings files, skills or slash commands, none of the agent's secrets, checked on `init` as
+ * a `chat` turn is. A `chat` or `files` turn also takes `localMcp`: the owner's servers the agent picked follow their
+ * own setting, not Run code, and each of their tools reaches our permission prompt. An older runner reads `files` as
+ * `work`: the server sends it a `chat` turn instead, without `localMcp`.
+ */
+export const FILES_TURN_PROTOCOL = 102;
+/**
+ * From this protocol on (ADR 0032, addendum 2026-12-03): the runner reports each of the owner's servers' tools
+ * (`LocalMcpServerInfo.tools`) as Claude Code's `init` listed them in a turn that loaded it, and a turn's
+ * `localMcp.servers[].hidden` names tools of a server the agent doesn't get: each is a deny rule of the turn's settings,
+ * which takes it out of the model's tool list, and an `init` that still lists one stops the turn. An older runner
+ * ignores `hidden`, so the server leaves a server with hidden tools out of its turns.
+ */
+export const OWN_MCP_TOOLS_PROTOCOL = 103;
+/**
+ * From this protocol on (ADR 0059 §2, amended 2026-12-04), in system mode an OpenCode key is kept for all of its
+ * owner's agents there too (`begin`'s `shared` for `opencode`): root keeps the key (`opencode-key.json`, never lent)
+ * and each agent's turn gets it over its worker link (`opencode_key` grant), running OpenCode in that agent's own
+ * folder for the account. An older runner lends the account's folder to one agent, so the server reads it as one
+ * login per agent, as before.
+ */
+export const SHARED_OPENCODE_PROTOCOL = 104;
+/**
+ * From this protocol on (ADR 0175, addendum of 2026-12-04), a request's `agent` may name another folder than its id's
+ * (`AgentScope.folder`) and folders to move into it once (`AgentScope.mergeFolders`, `AgentScope.mergeNotes`): on a
+ * computer that runs every agent as one OS user, all of one person's seats of the right hand work in one folder. An older runner ignores both,
+ * so each seat keeps its own folder there.
+ */
+export const RIGHT_HAND_FOLDER_PROTOCOL = 105;
+/**
+ * From this protocol on (ADR 0276): `browser.layout` lays a screen's markup out in a browser context of its own on the
+ * agent's Chrome (no network, no tab of the agent's) and returns what the page drew (`PageLayout`), and
+ * `browser.snapshot` returns the agent's tab as markup a layout reads again (`PageSnapshot`). The server lays screens
+ * out without a computer below it.
+ */
+export const BROWSER_LAYOUT_PROTOCOL = 106;
+/** Most servers a computer reports, most Vault keys one server takes, and most tools reported or hidden per server. */
+export const LOCAL_MCP_LIMITS = { servers: 40, keys: 10, needs: 20, tools: 200 } as const;
 /** A server's name as `claude mcp add` takes it, and a variable's name. */
 export const LOCAL_MCP_NAME = /^[A-Za-z0-9_.-]{1,64}$/;
 export const LOCAL_MCP_VAR = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
+/** A server's tool as Claude Code names it after `mcp__<server>__`: each character outside `[A-Za-z0-9_-]` is `_`. */
+export const LOCAL_MCP_TOOL = /^[A-Za-z0-9_-]{1,128}$/;
 
 /**
  * A server name its tools can't pass for another server's. Claude Code names them `mcp__<name>__<tool>`, with each
@@ -954,11 +1015,18 @@ export interface LocalMcpServerInfo {
    * runner before this field lists them in `needs`; a server before it ignores it.
    */
   optional?: string[];
+  /** `OWN_MCP_TOOLS_PROTOCOL`: its tools, as a turn that loaded it last listed them (absent: none loaded it yet). */
+  tools?: string[];
 }
 
 /** `brain.turn.localMcp`: the servers this turn loads, by name, each with its sealed Vault keys. */
 export interface LocalMcpTurn {
-  servers: { name: string; keys?: { name: string; box: WireSecretBox }[] }[];
+  servers: {
+    name: string;
+    keys?: { name: string; box: WireSecretBox }[];
+    /** `OWN_MCP_TOOLS_PROTOCOL`: its tools the agent doesn't get. */
+    hidden?: string[];
+  }[];
   /** The one-use key (`vault.key`) every box is sealed to (`vaultAad` with use `mcp`); absent when no server has keys. */
   keyId?: string;
 }
@@ -966,6 +1034,12 @@ export interface LocalMcpTurn {
 const varNames = (v: unknown): string[] =>
   Array.isArray(v)
     ? [...new Set(v.filter((n): n is string => isString(n) && LOCAL_MCP_VAR.test(n)))].slice(0, LOCAL_MCP_LIMITS.needs)
+    : [];
+
+/** Tool names (`LOCAL_MCP_TOOL`), each once, at most `LOCAL_MCP_LIMITS.tools`. */
+export const localToolNames = (v: unknown): string[] =>
+  Array.isArray(v)
+    ? [...new Set(v.filter((n): n is string => isString(n) && LOCAL_MCP_TOOL.test(n)))].slice(0, LOCAL_MCP_LIMITS.tools)
     : [];
 
 /** `executors.claude.mcpServers` as a runner reported it, checked; anything else is dropped. */
@@ -978,11 +1052,13 @@ export function parseLocalMcpServers(v: unknown): LocalMcpServerInfo[] {
     if (out.some((x) => x.name === s.name)) continue;
     const needs = varNames(s.needs);
     const optional = varNames(s.optional).filter((n) => !needs.includes(n));
+    const tools = localToolNames(s.tools);
     out.push({
       name: s.name,
       type: s.type,
       ...(needs.length ? { needs } : {}),
       ...(optional.length ? { optional } : {}),
+      ...(tools.length ? { tools } : {}),
     });
     if (out.length >= LOCAL_MCP_LIMITS.servers) break;
   }
@@ -1593,6 +1669,27 @@ export const PROVIDER_FAILURE_CAUSES: readonly ProviderFailureCause[] = [
 export const isProviderFailureCause = (v: unknown): v is ProviderFailureCause =>
   PROVIDER_FAILURE_CAUSES.some((c) => c === v);
 
+/**
+ * The provider's own words that the account or its organization is shut off or held (`account_disabled`): Claude
+ * Code's "Your account is on hold and can't use Claude Code", "…has been disabled", "…is restricted". Read in a CLI's
+ * error text only, never in the model's prose.
+ */
+export const ACCOUNT_DISABLED_TEXT =
+  /\b(?:organization|account) (?:has been|is|was|is now) (?:disabled|suspended|banned|restricted|on hold)\b/i;
+
+/** Where the provider's appeal link may point: its own sites only, never another host a text names. */
+const APPEAL_URL =
+  /https:\/\/(?:[\w-]+\.)*(?:claude\.ai|claude\.com|anthropic\.com)(?![\w.-]*[\w-])(?:[/?#][^\s"'<>)\]]*)?/i;
+
+/** The appeal link a held account's text carries ("View details or appeal: https://claude.ai/…"), if any. */
+export function providerAppealUrl(text: string): string | undefined {
+  // A CLI's error is short: a long text is cut before the match, so no input makes it slow.
+  let url = APPEAL_URL.exec(text.slice(0, 2000))?.[0] ?? "";
+  // The sentence's own end ("…/restricted?ref=x."), trimmed without a regex anchored at the end.
+  while (url && ".,;:!?".includes(url.at(-1) ?? "")) url = url.slice(0, -1);
+  return url && url.length <= 500 ? url : undefined;
+}
+
 /** Claude's organization id (`claude auth status --json` `orgId`), when it is a short word. */
 export const providerOrgIdOf = (v: unknown): string | undefined =>
   typeof v === "string" && /^[\w-]{1,64}$/.test(v) ? v : undefined;
@@ -1634,6 +1731,47 @@ export interface RunnerAccountInfo {
   /** Protocol 50: the Claude organization it signed in to (no secret). */
   providerOrgId?: string;
   orgName?: string;
+  /** Signed out by a refusal the computer saw (`loggedIn` false): when and why. Absent: an older runner, or no refusal. */
+  signedOut?: AccountSignOut;
+}
+
+/**
+ * Why and when the computer marked an account signed out, with no secret: what the provider refused (a turn or a
+ * task), its HTTP status and the CLI's own words when they said them, and whether the CLI then tried the sign-in once
+ * more as its folder held it (`retried`, refreshing it first when due) before the computer gave up on it.
+ */
+export interface AccountSignOut {
+  at: string;
+  by?: "turn" | "task";
+  httpStatus?: number;
+  cause?: ProviderFailureCause;
+  /** At most `ACCOUNT_SIGN_OUT_SAID_MAX` characters, tokens masked. */
+  said?: string;
+  retried: boolean;
+}
+
+export const ACCOUNT_SIGN_OUT_SAID_MAX = 300;
+
+/** `RunnerAccountInfo.signedOut`, checked: a date, known words, a status, short words with no control characters. */
+export function parseAccountSignOut(v: unknown): AccountSignOut | undefined {
+  if (!isObject(v)) return undefined;
+  const at = isString(v.at) && v.at.length <= 40 && !Number.isNaN(Date.parse(v.at)) ? v.at : undefined;
+  if (!at) return undefined;
+  const status = typeof v.httpStatus === "number" && Number.isInteger(v.httpStatus) ? v.httpStatus : 0;
+  const said = isString(v.said)
+    ? v.said
+        .replace(/\p{Cc}/gu, " ")
+        .trim()
+        .slice(0, ACCOUNT_SIGN_OUT_SAID_MAX)
+    : "";
+  return {
+    at: new Date(at).toISOString(),
+    ...(v.by === "turn" || v.by === "task" ? { by: v.by } : {}),
+    ...(status >= 100 && status <= 599 ? { httpStatus: status } : {}),
+    ...(isProviderFailureCause(v.cause) ? { cause: v.cause } : {}),
+    ...(said ? { said } : {}),
+    retried: v.retried === true,
+  };
 }
 
 /** A plan's usage window: how much of it is used (0–100) and when it resets. */
@@ -1924,7 +2062,25 @@ export function browserDialogNotesOf(v: unknown): BrowserDialogNote[] {
 export const CHROME_DOWNLOAD_URL = "https://www.google.com/chrome/";
 
 /** What a runner's update or install says on a computer without Google Chrome (no root to install it). */
-export const CHROME_NEEDED = `The agents' browser needs Google Chrome, which this computer doesn't have: install it from ${CHROME_DOWNLOAD_URL}`;
+export const CHROME_NEEDED = `This computer has no Google Chrome, so the agents' browser runs on Chrome for Testing, which agentes.chat fetches and which doesn't update itself. For a browser that does, install Google Chrome from ${CHROME_DOWNLOAD_URL}`;
+
+/**
+ * The Chrome for Testing build a runner outside system mode fetches into its home when the computer has no browser of
+ * its own (ADR 0133, addendum 2026-12-03): one version, each system's zip checked against its SHA-256 before it is
+ * unpacked. It never updates itself: the pin moves with the runner.
+ */
+export const CHROME_FOR_TESTING_VERSION = "158.0.8127.107";
+/** Chrome for Testing's names for the systems it is built for (the zip is `chrome-<target>.zip`). */
+export type ChromeForTestingTarget = "linux-arm64" | "linux64" | "mac-arm64" | "mac-x64" | "win64";
+export const CHROME_FOR_TESTING_SHA256: Record<ChromeForTestingTarget, string> = {
+  "linux-arm64": "18368baabebfa6cef247752a0c2778f431ed03c3940f64befea8b8fe2cee6d10",
+  linux64: "6cd5523dce2a8fe69e1578f36602afcee2ddda3d89ca8030abe25d60929353f7",
+  "mac-arm64": "e4d6b2ed13ff288fc7500bb6e7398a20c173e74457f8514c0fb930811952f300",
+  "mac-x64": "49db2fdd120d18f9ca856ddffd1c99e4308ae839e52898c44e1652b0b65a686e",
+  win64: "d0a7815ae8a34213d3ebf1a212f012b19465d85d2d1518158e3fe27126214337",
+};
+export const chromeForTestingUrl = (target: ChromeForTestingTarget) =>
+  `https://storage.googleapis.com/chrome-for-testing-public/${CHROME_FOR_TESTING_VERSION}/${target}/chrome-${target}.zip`;
 
 /**
  * Linux on ARM, where Google makes no Chrome, runs the distribution's Chromium instead (ADR 0153): Debian's package
@@ -2026,6 +2182,8 @@ export interface RunnerBrowserInfo {
    * computer of the Cloud's). Absent from runners before ADR 0133, which fetched Chrome for Testing themselves.
    */
   chromeMissing?: true;
+  /** `chrome` is the runner's own Chrome for Testing, fetched since the computer has no browser of its own (protocol 101). */
+  chromeForTesting?: true;
 }
 
 /** `hello.desktop` (protocol 18): whether this machine can run the agents' desktops. */
@@ -2971,7 +3129,10 @@ export interface BrainTurnRequest {
   keepAlive?: boolean;
   /** Also load the machine owner's own MCP servers (default false: `--strict-mcp-config`; never in a `plan` turn). */
   personalMcp?: boolean;
-  /** `LOCAL_MCP_PROTOCOL`: these of the owner's MCP servers only, in the turn's own config (`work` turns only). */
+  /**
+   * `LOCAL_MCP_PROTOCOL`: these of the owner's MCP servers only, in the turn's own config (`work` turns; from
+   * `FILES_TURN_PROTOCOL` `chat` and `files` turns too, never `plan`).
+   */
   localMcp?: LocalMcpTurn;
   /**
    * A code session's turn (ADR 0215), Claude Code: its own subagents and skills too, and the worktree's `.claude`
@@ -2984,7 +3145,7 @@ export interface BrainTurnRequest {
    * rules) for the rest; `plan` reads only. Codex honours it from `BRAIN_PROFILES_PROTOCOL` on.
    */
   permissions?: {
-    mode?: "plan" | "work" | "chat";
+    mode?: "plan" | "work" | "chat" | "files";
     branchPrefix?: string;
     allow?: string[];
     /**
@@ -3256,6 +3417,12 @@ export interface BrainRouteRequest {
   prompt: string;
   /** JSON Schema of the answer. */
   schema: Record<string, unknown>;
+  /**
+   * A person waits for this answer (writing a skill), not a message's routing: the processes kept idle on that sign-in
+   * between turns close first, so only a turn, a task or another route makes it `busy`. A runner that doesn't read it
+   * answers `busy` as before.
+   */
+  yieldIdle?: boolean;
 }
 
 /** What a route answers: the CLI's answer as a JSON object, or `busy` while that sign-in has a process open. */
@@ -3551,6 +3718,21 @@ export interface AgentScope {
    * to a repository's config. A runner that doesn't know it leaves the checkout's author, the agent.
    */
   author?: CommitAuthor;
+  /**
+   * Protocol 105 (`RIGHT_HAND_FOLDER_PROTOCOL`): the id whose first 8 name the folder (`<handle>-<first 8>`) instead of
+   * `id`'s. Only the folder moves: what the runner keys by `id` (secrets, the browser session, the desktop) stays.
+   */
+  folder?: string;
+  /**
+   * Protocol 105: ids whose folders (`<anything>-<first 8>`, beside this one) the runner moves into this folder when it
+   * finds them, never overwriting, then removes: the same person's other seats. The server names only those.
+   */
+  mergeFolders?: string[];
+  /**
+   * Protocol 105: ids whose folders' notes (`MEMORY.md`, `memory/`) the runner moves into this folder the same way,
+   * leaving the rest of those folders where they are: the shared seat's, once, when the only person takes the folder.
+   */
+  mergeNotes?: string[];
 }
 
 /** Who a commit is authored as: a name and an address, each one line. */
@@ -3575,9 +3757,12 @@ export type MachineRequest = (
       mergeRepos?: string[];
       /** Protocol 45: Vault keys for this command only (ADR 0144). */
       vault?: ExecVault;
+      /** What the person's Activity says it ran, in place of the command line (run_code: its language and first line). */
+      label?: string;
     }
   | { op: "read"; path: string; maxBytes: number }
-  | { op: "write"; path: string; base64: string }
+  /** `internal`: the platform's own file (the script run_code writes before running it), kept out of the Activity. */
+  | { op: "write"; path: string; base64: string; internal?: boolean }
   | { op: "list"; path: string; depth: number }
   | ({ op: "secret" } & SecretRequest)
   /** Protocol 13: sign-ins and accounts of the computer brains (ADR 0041). Not per agent. */
@@ -3692,6 +3877,13 @@ export type MachineRequest = (
   | { op: "browser.capture"; allowedDomains?: string[] }
   /** Protocol 27: start the agent's Chrome before its first command (`desktop`: as on `browser.act`). */
   | { op: "browser.warm"; desktop?: boolean }
+  /**
+   * Protocol 106 (ADR 0276): lays `request` out in a context of its own on the agent's Chrome, started when it isn't
+   * running (`desktop`: as on `browser.warm`, so a Chrome started for it is where the agent's next command wants it).
+   */
+  | { op: "browser.layout"; request: PageLayoutRequest; desktop?: boolean }
+  /** Protocol 106 (ADR 0276): the agent's tab as markup, when its page is on the allowed sites (as `browser.capture`). */
+  | { op: "browser.snapshot"; allowedDomains?: string[] }
   /** Protocol 34: stops a browser profile's Chrome and removes its folder (the profile was deleted). */
   | { op: "browser.profile.delete" }
   /** Protocol 18: starts the agent's desktop; when it runs already, only marks it used (idempotent). */
@@ -3845,6 +4037,8 @@ export const MACHINE_OPS: readonly MachineOp[] = [
   "browser.batch",
   "browser.capture",
   "browser.warm",
+  "browser.layout",
+  "browser.snapshot",
   "browser.profile.delete",
   "desktop.session.start",
   "desktop.session.stop",
@@ -4015,6 +4209,10 @@ export interface MachineReplies {
     marks: BrowserCaptureMark[];
     url?: string;
   };
+  /** Protocol 106: what the page drew (ADR 0276). */
+  "browser.layout": { layout: PageLayout };
+  /** Protocol 106: the agent's tab as markup (ADR 0276 §3). */
+  "browser.snapshot": { snapshot: PageSnapshot };
   /** `started`: it wasn't running (a fresh desktop: whatever the agent saw on it before is gone). */
   "desktop.session.start": { display: number; width: number; height: number; startedAt: string; started: boolean };
   /** `false`: it wasn't running. */
@@ -4299,6 +4497,8 @@ export type RunnerFrame =
   | { type: "executors.changed"; executors: NonNullable<RunnerInfo["executors"]> }
   /** What `hello.toolchains` said changed (an Apple team found, Xcode updated), whole. An older server drops it. */
   | { type: "toolchains.changed"; toolchains: RunnerToolchains }
+  /** `BROWSER_CHANGED_PROTOCOL`: what `hello.browser` said changed, whole. An older server drops it. */
+  | { type: "browser.changed"; browser: RunnerBrowserInfo }
   /**
    * `OS_PERMISSIONS_PROTOCOL`: the permissions it waits on changed (one asked, one allowed), whole. `allowed`: the
    * ones that just ended because the person allowed them, so the agents that waited go on. An older runner omits it.
@@ -4640,6 +4840,7 @@ export function parseAccounts(v: unknown[]): RunnerAccountInfo[] {
     const keyHint = isString(a.keyHint) && /^[\x21-\x7e]{1,4}$/.test(a.keyHint) ? a.keyHint : undefined;
     const providerOrgId = providerOrgIdOf(a.providerOrgId);
     const orgName = providerOrgNameOf(a.orgName);
+    const signedOut = a.loggedIn === true ? undefined : parseAccountSignOut(a.signedOut);
     out.push({
       id: a.id,
       kind: a.kind,
@@ -4654,6 +4855,7 @@ export function parseAccounts(v: unknown[]): RunnerAccountInfo[] {
       ...(a.statusUnknown === true ? { statusUnknown: true as const } : {}),
       ...(providerOrgId ? { providerOrgId } : {}),
       ...(orgName ? { orgName } : {}),
+      ...(signedOut ? { signedOut } : {}),
     });
   }
   return out;
@@ -5051,6 +5253,8 @@ export function parseRunnerFrame(raw: string): RunnerFrame | null {
       return isObject(f.executors) ? { type: "executors.changed", executors: parseExecutors(f.executors) } : null;
     case "toolchains.changed":
       return isObject(f.toolchains) ? { type: "toolchains.changed", toolchains: parseToolchains(f.toolchains) } : null;
+    case "browser.changed":
+      return isObject(f.browser) ? { type: "browser.changed", browser: parseBrowserInfo(f.browser) } : null;
     case "permissions.changed":
       return Array.isArray(f.permissions)
         ? {
@@ -5684,6 +5888,7 @@ export function parseBrowserInfo(v: Record<string, unknown>): RunnerBrowserInfo 
     ...(reason !== undefined ? { reason } : {}),
     ...(code !== undefined ? { code } : {}),
     ...(v.chromeMissing === true ? { chromeMissing: true as const } : {}),
+    ...(v.chromeForTesting === true ? { chromeForTesting: true as const } : {}),
   };
 }
 
